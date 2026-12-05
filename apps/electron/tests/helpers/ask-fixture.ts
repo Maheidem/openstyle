@@ -400,6 +400,7 @@ export interface AskRequest {
   n: number;
   /** "native" (has tools), a response_format schema name, or "other". */
   kind:
+    | "conversational"
     | "native"
     | "chat_router"
     | "chat_slots"
@@ -482,6 +483,49 @@ interface ParsedSource {
   text: string;
   /** The meeting title of the source line, "" when the line has none. */
   title: string;
+}
+
+/** Parse `[S1] ...` blocks from both the system prompt and user prompt. */
+export function parseAllSources(text: string): ParsedSource[] {
+  const out: ParsedSource[] = [];
+  let cur: { label: string; title: string; lines: string[] } | null = null;
+  const flush = () => {
+    if (!cur) return;
+    const joined = cur.lines.join(" ").replace(/\s+/g, " ").trim();
+    if (joined) out.push({ label: cur.label, title: cur.title, text: joined });
+    cur = null;
+  };
+  for (const line of text.split("\n")) {
+    const start = /^\[(S\d+)\]\s*(.*)$/.exec(line);
+    if (start) {
+      flush();
+      const header = start[2] ?? "";
+      const titleMatch = /"([^"]+)"/.exec(header);
+      cur = {
+        label: start[1] as string,
+        title: titleMatch?.[1] ?? "",
+        lines: [],
+      };
+      // Some headers are single-line (`[S1] 2026-10-12 · "Weekly sync"`): keep non-empty header text if no body follows
+      if (!header.endsWith(":") && header.trim()) {
+        cur.lines.push(header.trim());
+      }
+      continue;
+    }
+    if (
+      /^(FULL TRANSCRIPT|RELEVANT|USER QUESTION|OPEN ITEMS|MEETINGS IN THIS|FOLDERS:|RECENT MEETINGS|FREQUENT PARTICIPANTS|How to answer|Tools|MEETING CONTEXT):?/.test(
+        line.trim(),
+      )
+    ) {
+      flush();
+      continue;
+    }
+    if (cur && line.trim()) {
+      cur.lines.push(line.trim());
+    }
+  }
+  flush();
+  return out;
 }
 
 /** The `[S1] Title, 2026-10-12: text` lines of the SOURCES block. */
@@ -607,6 +651,49 @@ export class FakeAskLlm {
     this.reply(res, { role: "assistant", content }, "stop");
   }
 
+  private async streamTextReply(
+    res: ServerResponse,
+    content: string,
+    delayMs: number,
+  ): Promise<void> {
+    if (res.destroyed || res.writableEnded) return;
+    res.writeHead(200, {
+      "Content-Type": "text/event-stream; charset=utf-8",
+      "Cache-Control": "no-cache",
+      Connection: "keep-alive",
+    });
+    const sendChunk = (
+      delta: Record<string, unknown>,
+      finish: string | null,
+    ) => {
+      if (res.destroyed || res.writableEnded) return;
+      res.write(
+        `data: ${JSON.stringify({
+          id: "chatcmpl-fake",
+          object: "chat.completion.chunk",
+          created: 1,
+          model: this.model,
+          choices: [{ index: 0, delta, finish_reason: finish }],
+        })}\n\n`,
+      );
+    };
+    sendChunk({ role: "assistant" }, null);
+    const mid = Math.max(1, Math.floor(content.length / 2));
+    const parts =
+      content.length > 4
+        ? [content.slice(0, mid), content.slice(mid)]
+        : [content];
+    sendChunk({ content: parts[0] }, null);
+    if (delayMs > 0) {
+      await new Promise((r) => setTimeout(r, delayMs));
+    }
+    if (res.destroyed || res.writableEnded) return;
+    if (parts[1]) sendChunk({ content: parts[1] }, null);
+    sendChunk({}, "stop");
+    res.write("data: [DONE]\n\n");
+    res.end();
+  }
+
   private toolCall(res: ServerResponse, name: string, args: unknown): void {
     this.reply(
       res,
@@ -660,11 +747,13 @@ export class FakeAskLlm {
     const tools = (
       (body.tools ?? []) as { function?: { name?: string } }[]
     ).map((t) => t.function?.name ?? "");
+    const isConversational = system.includes("You are Openstyle Ask");
     const schema = (
       body.response_format as { json_schema?: { name?: string } } | undefined
     )?.json_schema?.name;
-    const kind: AskRequest["kind"] =
-      tools.length > 0
+    const kind: AskRequest["kind"] = isConversational
+      ? "conversational"
+      : tools.length > 0
         ? "native"
         : schema === "chat_router" ||
             schema === "chat_slots" ||
@@ -687,6 +776,69 @@ export class FakeAskLlm {
       body,
     };
     this.requests.push(record);
+
+    if (kind === "conversational") {
+      const question =
+        user.split("USER QUESTION:\n").pop()?.trim() ?? user.trim();
+      const sources = parseAllSources(`${system}\n\n${user}`);
+      let replyText = "";
+      if (question.includes(NOT_FOUND_MARK) || sources.length === 0) {
+        replyText = `The provided meetings don't mention "${NOT_FOUND_MARK}".`;
+      } else if (
+        /\bstory\b|\bmore details\b|\bsummariz/i.test(question) &&
+        sources.length >= 2
+      ) {
+        const picked = this.spreadMeetings
+          ? [
+              sources[0] as ParsedSource,
+              ...sources.slice(1).filter((s) => s.title !== sources[0]?.title),
+            ].slice(0, 3)
+          : sources.slice(0, 3);
+        const snippet = (s: ParsedSource) => {
+          const line = s.text
+            .replace(/^(Overview|Key points|Decisions|Action items):?\s*/i, "")
+            .slice(0, 140)
+            .replace(/\s+\S*$/, "");
+          return `${line} [${s.label}]`;
+        };
+        replyText = [
+          `Here is an overview from your meetings [${picked[0]?.label}]:`,
+          ...picked.map((s) => `- ${snippet(s)}`),
+        ].join("\n");
+      } else {
+        const qw = new Set(words(question));
+        let best = sources[0] as ParsedSource;
+        let bestScore = -1;
+        for (const s of sources) {
+          const score = words(s.text).filter((w) => qw.has(w)).length;
+          if (score > bestScore) {
+            best = s;
+            bestScore = score;
+          }
+        }
+        const raw = best.text;
+        const snippet =
+          /\bdecid/i.test(question) && /Decisions:\s*([^\n]+)/i.test(raw)
+            ? (/Decisions:\s*(?:-\s*)?([^.]+\.?)/i.exec(raw)?.[1] ?? raw)
+            : /\bowns?\b|\bowner\b|\bcontract\b/i.test(question) &&
+                /Action items:\s*([^\n]+)/i.test(raw)
+              ? (/Action items:\s*(?:-\s*(?:\[(?:open|done)\]\s*)?)?([^(\n]+(?:\([^)]+\))?)/i.exec(
+                  raw,
+                )?.[1] ?? raw)
+              : raw.slice(0, 240);
+        replyText = `${snippet.trim()} [${best.label}]`;
+      }
+
+      if (body.stream === true) {
+        await this.streamTextReply(res, replyText, this.answerDelayMs);
+      } else {
+        if (this.answerDelayMs > 0) {
+          await new Promise((r) => setTimeout(r, this.answerDelayMs));
+        }
+        this.text(res, replyText);
+      }
+      return;
+    }
 
     if (
       kind === "native" &&

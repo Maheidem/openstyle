@@ -193,9 +193,7 @@ const NATIVE_TOOLS_ENV = "OPENSTYLE_MLX_LLM_NATIVE_TOOLS";
  * fallback router of the chat covers the gap (`chat_native_tools`).
  */
 function nativeToolsEnv(): Record<string, string> {
-  const on =
-    readSetting(SETTINGS_KEYS.meetingChatEnabled) === "true" &&
-    readSetting(SETTINGS_KEYS.chatNativeTools) !== "false";
+  const on = readSetting(SETTINGS_KEYS.meetingChatEnabled) === "true";
   return on ? { [NATIVE_TOOLS_ENV]: "1" } : {};
 }
 

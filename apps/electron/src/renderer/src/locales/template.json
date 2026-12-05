@@ -512,38 +512,9 @@
       "statusUnauthorized": "Invalid or missing access token"
     },
     "ask": {
-      "rounds": "Tool rounds",
-      "roundsDesc": "How many times Ask can search before it answers. Default: {{value}}.",
-      "sourceBudget": "Answer source budget",
-      "sourceBudgetDesc": "How much source text Ask gives the model for one answer. Default: {{value}}.",
-      "k": "Retrieval k",
-      "kDesc": "How many text parts a search returns. Default: {{value}}.",
-      "deadline": "Turn deadline",
-      "deadlineDesc": "Ask stops after this time and says so. Default: {{value}} seconds.",
-      "searchWider": "Search wider",
-      "searchWiderDesc": "When Ask finds nothing, it can offer to search a wider scope. It never does this alone.",
-      "searchWiderAsk": "Ask me",
-      "searchWiderOff": "Do not offer",
-      "clarify": "Ask clarifying questions",
-      "clarifyDesc": "When a question is unclear, Ask can first ask one short question with answer chips.",
-      "nativeTools": "Use native tool calls of the local model",
-      "nativeToolsDesc": "Applies at the next start of the model.",
-      "unmeasured": "unmeasured",
-      "tokens": "tokens",
-      "seconds": "seconds",
-      "numberRange": "Allowed: {{min}}–{{max}}",
-      "numberInvalid": "Enter {{min}}–{{max}}",
-      "numberSaveFailed": "Could not save. The server still has {{value}}.",
-      "numberStripped": "Digits only. {{dropped}} removed, the field shows {{value}}.",
       "hotkey": "Global shortcut",
       "hotkeyDesc": "Opens a small Ask window from any app. When it starts with the dictation keys, dictation starts only if this key does not follow within 150 ms.",
-      "hotkeyConflict": "Pick a combination with a key that is not a dictation shortcut.",
-      "research": "Research mode",
-      "researchDesc": "For questions that need digging, Ask searches several times in several meetings before it answers. A simple fact still gets a fast answer.",
-      "engine": "Answer method",
-      "engineDesc": "Tool loop lets the model pick its next step: list meetings, search, read, or list items. Classic uses a fixed router. Tool loop is the default.",
-      "engineLoop": "Tool loop",
-      "enginePipeline": "Classic"
+      "hotkeyConflict": "Pick a combination with a key that is not a dictation shortcut."
     },
     "agents": {
       "intro": "Let an AI agent on this Mac, such as Claude Code or pi, work with Openstyle. It can read meetings and folders, fix transcripts and summaries, and change settings and vocabulary.",
@@ -1839,11 +1810,8 @@
       "experimental": "Experimental",
       "warming": "Loading the transcription model...",
       "unavailable": "The live transcript is not available.",
-
       "unavailableNoKey": "Add the API key for the chosen transcription model in Settings > Models.",
-
       "unavailableNoModel": "Pick a transcription model for meetings or for dictation in Settings > Models.",
-
       "unavailableNoProvider": "The chosen transcription model cannot be reached. Check Settings > Models.",
       "unavailableModel": "The transcription model is not downloaded yet. Download it on the Models page.",
       "unavailableWorker": "The local transcription engine is not ready yet.",
@@ -1881,9 +1849,9 @@
       "threadUntitled": "Chat of {{date}}",
       "newChat": "New chat",
       "empty": "Ask a question about this meeting. Ask reads the transcript and the summary.",
-      "exampleDecisions": "What did we decide?",
-      "exampleActions": "Which action items are open?",
-      "exampleStatus": "Where do things stand?",
+      "exampleDecisions": "Summarize the key takeaways and decisions",
+      "exampleActions": "Who is doing what next?",
+      "exampleStatus": "Draft a follow-up email based on this",
       "you": "You",
       "thinking": "Thinking...",
       "warming": "Warming up the model...",
@@ -2011,7 +1979,9 @@
         "reading_other": "Reading {{count}} meetings…",
         "answering": "Writing the answer…",
         "researching_one": "Looking for the answer, round {{round}} of {{max}}…",
-        "researching_other": "Looking for: reason {{lead}} of {{leads}}, round {{round}} of {{max}}…"
+        "researching_other": "Looking for: reason {{lead}} of {{leads}}, round {{round}} of {{max}}…",
+        "thinking": "Thinking…",
+        "tool": "Checking meetings…"
       },
       "trailResearch": {
         "meetings_one": "Looked in {{count}} meeting",
@@ -2030,7 +2000,12 @@
           "error": "Stopped: an error."
         }
       },
-      "errModelMissing": "The model for Ask is not downloaded. Download it in Models."
+      "errModelMissing": "The model for Ask is not downloaded. Download it in Models.",
+      "stop": "Stop",
+      "copy": "Copy",
+      "copied": "Copied",
+      "sourcesCount_one": "{{count}} source",
+      "sourcesCount_other": "{{count}} sources"
     },
     "pause": "Pause",
     "resume": "Resume",

@@ -169,8 +169,7 @@ describe("GR2: where LangGraph is imported", () => {
     for (const f of offenders) {
       expect(
         f.startsWith("lib/meetings/workflow/") ||
-          f.startsWith("lib/llm/workflow/") ||
-          f.startsWith("lib/chat/research/"),
+          f.startsWith("lib/llm/workflow/"),
       ).toBe(true);
     }
   });

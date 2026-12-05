@@ -368,10 +368,10 @@ describe("status and worker lifecycle with a fake worker (3.2, 3.3)", () => {
     expect(posted[0]?.prefix_cache).toBe("on");
   });
 
-  it("sends the prefix cache header for cleanup only", async () => {
+  it("sends the prefix cache header for cleanup and meetingChat only", async () => {
     seedModel(GEMMA_E2B);
     const before = loggedRequests().length;
-    for (const task of ["meetingEnhance", "meetingSummarize"]) {
+    for (const task of ["meetingEnhance", "meetingSummarize", "meetingChat"]) {
       const model = await createChatModel(
         MLX_LLM_PROVIDER_ID,
         `${MLX_LLM_PROVIDER_ID}/${GEMMA_E2B}`,
@@ -382,7 +382,7 @@ describe("status and worker lifecycle with a fake worker (3.2, 3.3)", () => {
     const posted = loggedRequests()
       .slice(before)
       .filter((r) => r.method === "POST");
-    expect(posted.map((r) => r.prefix_cache)).toEqual([null, null]);
+    expect(posted.map((r) => r.prefix_cache)).toEqual([null, null, "on"]);
   });
 
   it("sends no prefix cache header for a cleanup model with prefixCache false (dictation polish and tone)", async () => {

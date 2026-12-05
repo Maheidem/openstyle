@@ -484,38 +484,9 @@
       "statusUnauthorized": "Token de acceso inválido o ausente"
     },
     "ask": {
-      "rounds": "Rondas de herramientas",
-      "roundsDesc": "Cuántas veces puede buscar Ask antes de responder. Predeterminado: {{value}}.",
-      "sourceBudget": "Presupuesto de fuentes de la respuesta",
-      "sourceBudgetDesc": "Cuánto texto de fuente da Ask al modelo para una respuesta. Predeterminado: {{value}}.",
-      "k": "k de recuperación",
-      "kDesc": "Cuántos fragmentos devuelve una búsqueda. Predeterminado: {{value}}.",
-      "deadline": "Límite por pregunta",
-      "deadlineDesc": "Ask se detiene tras este tiempo y lo indica. Predeterminado: {{value}} segundos.",
-      "searchWider": "Buscar más ampliamente",
-      "searchWiderDesc": "Si Ask no encuentra nada, puede ofrecer una búsqueda más amplia. Nunca lo hace solo.",
-      "searchWiderAsk": "Preguntarme",
-      "searchWiderOff": "No ofrecer",
-      "clarify": "Hacer preguntas aclaratorias",
-      "clarifyDesc": "Cuando una pregunta no es clara, Ask puede hacer primero una pregunta corta con chips de respuesta.",
-      "nativeTools": "Usar llamadas de herramientas nativas del modelo local",
-      "nativeToolsDesc": "Se aplica en el próximo inicio del modelo.",
-      "unmeasured": "sin medir",
-      "tokens": "tokens",
-      "seconds": "segundos",
-      "numberRange": "Permitido: {{min}}–{{max}}",
-      "numberInvalid": "Introduce {{min}}–{{max}}",
-      "numberSaveFailed": "No se pudo guardar. El servidor sigue con {{value}}.",
-      "numberStripped": "Solo dígitos. Se quitó {{dropped}}, el campo muestra {{value}}.",
       "hotkey": "Atajo global",
       "hotkeyDesc": "Abre una ventana pequeña de Preguntar desde cualquier app. Si empieza con las teclas de dictado, el dictado solo empieza si esta tecla no llega en 150 ms.",
-      "hotkeyConflict": "Elige una combinación con una tecla que no sea un atajo de dictado.",
-      "research": "Modo de investigación",
-      "researchDesc": "Para preguntas que piden investigar, Ask busca varias veces en varias reuniones antes de responder. Un dato simple sigue con respuesta rápida.",
-      "engine": "Método de respuesta",
-      "engineDesc": "En el bucle de herramientas, el modelo elige su siguiente paso: listar reuniones, buscar, leer o listar puntos. El clásico usa un enrutador fijo. El bucle de herramientas es el predeterminado.",
-      "engineLoop": "Bucle de herramientas",
-      "enginePipeline": "Clásico"
+      "hotkeyConflict": "Elige una combinación con una tecla que no sea un atajo de dictado."
     },
     "agents": {
       "intro": "Permite que un agente de IA en este Mac, como Claude Code o pi, trabaje con Openstyle. Puede leer reuniones y carpetas, corregir transcripciones y resúmenes, y cambiar ajustes y vocabulario.",
@@ -1547,11 +1518,8 @@
       "experimental": "Experimental",
       "warming": "Cargando el modelo de transcripción...",
       "unavailable": "La transcripción en vivo no está disponible.",
-
       "unavailableNoKey": "Añade la clave API del modelo de transcripción elegido en Ajustes > Modelos.",
-
       "unavailableNoModel": "Elige un modelo de transcripción para reuniones o para dictado en Ajustes > Modelos.",
-
       "unavailableNoProvider": "El modelo de transcripción elegido no se puede alcanzar. Revisa Ajustes > Modelos.",
       "unavailableModel": "El modelo de transcripción aún no está descargado. Descárgalo en la página Modelos.",
       "unavailableWorker": "El motor local de transcripción aún no está listo.",
@@ -1589,9 +1557,9 @@
       "threadUntitled": "Chat del {{date}}",
       "newChat": "Nuevo chat",
       "empty": "Haz una pregunta sobre esta reunión. Ask lee la transcripción y el resumen.",
-      "exampleDecisions": "¿Qué decidimos?",
-      "exampleActions": "¿Qué acciones siguen abiertas?",
-      "exampleStatus": "¿En qué punto estamos?",
+      "exampleDecisions": "Resume los puntos clave y las decisiones",
+      "exampleActions": "¿Quién hace qué a continuación?",
+      "exampleStatus": "Redacta un correo de seguimiento con base en esto",
       "you": "Tú",
       "thinking": "Pensando...",
       "warming": "Iniciando el modelo...",
@@ -1719,7 +1687,9 @@
         "reading_other": "Leyendo {{count}} reuniones…",
         "answering": "Escribiendo la respuesta…",
         "researching_one": "Buscando la respuesta, ronda {{round}} de {{max}}…",
-        "researching_other": "Buscando: motivo {{lead}} de {{leads}}, ronda {{round}} de {{max}}…"
+        "researching_other": "Buscando: motivo {{lead}} de {{leads}}, ronda {{round}} de {{max}}…",
+        "thinking": "Pensando…",
+        "tool": "Consultando reuniones…"
       },
       "trailResearch": {
         "meetings_one": "Busqué en {{count}} reunión",
@@ -1738,7 +1708,12 @@
           "error": "Se detuvo: un error."
         }
       },
-      "errModelMissing": "El modelo para Preguntar no está descargado. Descárgalo en Modelos."
+      "errModelMissing": "El modelo para Preguntar no está descargado. Descárgalo en Modelos.",
+      "stop": "Detener",
+      "copy": "Copiar",
+      "copied": "Copiado",
+      "sourcesCount_one": "{{count}} fuente",
+      "sourcesCount_other": "{{count}} fuentes"
     },
     "pause": "Pausar",
     "resume": "Reanudar",

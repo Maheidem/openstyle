@@ -484,38 +484,9 @@
       "statusUnauthorized": "Jeton d'accès invalide ou manquant"
     },
     "ask": {
-      "rounds": "Tours d'outils",
-      "roundsDesc": "Combien de fois Ask peut chercher avant de répondre. Par défaut : {{value}}.",
-      "sourceBudget": "Budget de sources de la réponse",
-      "sourceBudgetDesc": "Quantité de texte source qu'Ask donne au modèle pour une réponse. Par défaut : {{value}}.",
-      "k": "k de récupération",
-      "kDesc": "Nombre d'extraits qu'une recherche renvoie. Par défaut : {{value}}.",
-      "deadline": "Délai par question",
-      "deadlineDesc": "Ask s'arrête après ce délai et le dit. Par défaut : {{value}} secondes.",
-      "searchWider": "Élargir la recherche",
-      "searchWiderDesc": "Quand Ask ne trouve rien, il peut proposer une recherche plus large. Il ne le fait jamais seul.",
-      "searchWiderAsk": "Me demander",
-      "searchWiderOff": "Ne pas proposer",
-      "clarify": "Poser des questions de précision",
-      "clarifyDesc": "Quand une question n'est pas claire, Ask peut d'abord poser une courte question avec des puces de réponse.",
-      "nativeTools": "Utiliser les appels d'outils natifs du modèle local",
-      "nativeToolsDesc": "S'applique au prochain démarrage du modèle.",
-      "unmeasured": "non mesuré",
-      "tokens": "jetons",
-      "seconds": "secondes",
-      "numberRange": "Autorisé : {{min}}–{{max}}",
-      "numberInvalid": "Saisissez {{min}}–{{max}}",
-      "numberSaveFailed": "Enregistrement impossible. Le serveur a toujours {{value}}.",
-      "numberStripped": "Chiffres seulement. {{dropped}} retiré, le champ affiche {{value}}.",
       "hotkey": "Raccourci global",
       "hotkeyDesc": "Ouvre une petite fenêtre de question depuis n'importe quelle app. Si elle commence par les touches de dictée, la dictée ne démarre que si cette touche ne suit pas dans les 150 ms.",
-      "hotkeyConflict": "Choisissez une combinaison avec une touche qui n'est pas un raccourci de dictée.",
-      "research": "Mode recherche",
-      "researchDesc": "Pour les questions qui demandent d’enquêter, Ask cherche plusieurs fois dans plusieurs réunions avant de répondre. Un fait simple garde une réponse rapide.",
-      "engine": "Méthode de réponse",
-      "engineDesc": "Avec la boucle d’outils, le modèle choisit lui-même la prochaine étape : lister les réunions, chercher, lire ou lister les points. Le mode classique utilise un routeur fixe. La boucle d’outils est le choix par défaut.",
-      "engineLoop": "Boucle d’outils",
-      "enginePipeline": "Classique"
+      "hotkeyConflict": "Choisissez une combinaison avec une touche qui n'est pas un raccourci de dictée."
     },
     "agents": {
       "intro": "Permettez à un agent IA de ce Mac, comme Claude Code ou pi, de travailler avec Openstyle. Il peut lire les réunions et les dossiers, corriger les transcriptions et les résumés, et modifier les réglages et le vocabulaire.",
@@ -1547,11 +1518,8 @@
       "experimental": "Expérimental",
       "warming": "Chargement du modèle de transcription...",
       "unavailable": "La transcription en direct n'est pas disponible.",
-
       "unavailableNoKey": "Ajoute la clé API du modèle de transcription choisi dans Réglages > Modèles.",
-
       "unavailableNoModel": "Choisissez un modèle de transcription pour les réunions ou la dictée dans Réglages > Modèles.",
-
       "unavailableNoProvider": "Le modèle de transcription choisi ne peut pas être atteint. Vérifiez Réglages > Modèles.",
       "unavailableModel": "Le modèle de transcription n'est pas encore téléchargé. Télécharge-le sur la page Modèles.",
       "unavailableWorker": "Le moteur de transcription local n'est pas encore prêt.",
@@ -1589,9 +1557,9 @@
       "threadUntitled": "Discussion du {{date}}",
       "newChat": "Nouvelle discussion",
       "empty": "Posez une question sur cette réunion. Ask lit la transcription et le résumé.",
-      "exampleDecisions": "Qu'avons-nous décidé ?",
-      "exampleActions": "Quelles actions sont ouvertes ?",
-      "exampleStatus": "Où en sommes-nous ?",
+      "exampleDecisions": "Résume les points clés et les décisions",
+      "exampleActions": "Qui fait quoi ensuite ?",
+      "exampleStatus": "Rédige un e-mail de suivi à partir de ceci",
       "you": "Vous",
       "thinking": "Réflexion...",
       "warming": "Le modèle démarre...",
@@ -1719,7 +1687,9 @@
         "reading_other": "Lecture de {{count}} réunions…",
         "answering": "Rédaction de la réponse…",
         "researching_one": "Recherche de la réponse, tour {{round}} sur {{max}}…",
-        "researching_other": "Recherche : raison {{lead}} sur {{leads}}, tour {{round}} sur {{max}}…"
+        "researching_other": "Recherche : raison {{lead}} sur {{leads}}, tour {{round}} sur {{max}}…",
+        "thinking": "Réflexion…",
+        "tool": "Consultation des réunions…"
       },
       "trailResearch": {
         "meetings_one": "Cherché dans {{count}} réunion",
@@ -1738,7 +1708,12 @@
           "error": "Arrêt : une erreur."
         }
       },
-      "errModelMissing": "Le modèle pour Demander n’est pas téléchargé. Téléchargez-le dans Modèles."
+      "errModelMissing": "Le modèle pour Demander n’est pas téléchargé. Téléchargez-le dans Modèles.",
+      "stop": "Arrêter",
+      "copy": "Copier",
+      "copied": "Copié",
+      "sourcesCount_one": "{{count}} source",
+      "sourcesCount_other": "{{count}} sources"
     },
     "pause": "Pause",
     "resume": "Reprendre",

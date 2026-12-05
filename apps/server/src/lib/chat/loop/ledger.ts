@@ -11,15 +11,110 @@ import type { DatabaseSync } from "node:sqlite";
 import { createAppLogger, errorMessage } from "@openstyle/utils";
 import { z } from "zod";
 import { getDb } from "../../db.js";
+import type { ChatTurn } from "../../llm/call-record.js";
+import { callUnit } from "../../llm/call-unit.js";
+import { callStructured, type StepSchema } from "../../llm/gateway.js";
+import { resolveCallProfile } from "../../llm/model-profiles.js";
+import { createLlmRecorder } from "../../llm/recorder.js";
 import { isLocalProvider } from "../../llm/registry.js";
 import { resolveTaskModel } from "../../llm/task-profiles.js";
 import { actionItemKey, parseSummary } from "../../meetings/folder-overview.js";
 import { folderParentId } from "../../meetings/folders.js";
-import { normalizeText } from "../cites.js";
-import { type ChatLlm, createChatLlm } from "../llm.js";
+import { realSleep } from "../../meetings/workflow/context.js";
+import { normalizeForMatch } from "../citations.js";
+import { chatProfile } from "../profile.js";
 import { readChatSettings } from "../settings.js";
 import { speakerResolver } from "../tools.js";
-import { loopProfile } from "./profile.js";
+
+export interface LedgerLlm {
+  readonly modelId: string;
+  structured<T>(i: {
+    step: "chatDig";
+    unitKey: string;
+    schema: StepSchema<T>;
+    system: string;
+    messages: ChatTurn[];
+    maxOutputTokens: number;
+  }): Promise<{ object: T }>;
+  finish(
+    status: "succeeded" | "failed" | "cancelled",
+    detail?: { errorKind?: string; errorDetail?: string },
+  ): void;
+}
+
+async function createLedgerLlm(
+  db: DatabaseSync,
+  threadId: string,
+  signal: AbortSignal,
+): Promise<LedgerLlm> {
+  const target = await resolveTaskModel("meetingChat");
+  const profile = await resolveCallProfile({
+    taskId: "meetingChat",
+    step: "chatAnswer",
+    maxReasoningTokens: 0,
+    pin: target,
+  });
+  const recorder = createLlmRecorder(db);
+  const runId = randomUUID();
+  recorder.startRun({
+    id: runId,
+    scope: "chat",
+    scopeId: threadId,
+    kind: "meetingChat",
+    startedBy: "chat",
+    graphVersion: 1,
+    startedAt: Date.now(),
+  });
+  const ctx = { signal, isStopped: () => signal.aborted };
+  let finished = false;
+  return {
+    modelId: profile.modelId,
+    async structured(i) {
+      recorder.startStep(runId, { key: i.unitKey, node: i.step });
+      try {
+        const r = await callUnit(
+          {
+            step: i.step,
+            runId,
+            unitKey: i.unitKey,
+            chunkIndex: null,
+            schema: i.schema,
+            instructions: i.system,
+            messages: i.messages,
+            profile,
+            maxOutputTokens: i.maxOutputTokens,
+            signal,
+          },
+          ctx,
+          { recorder, callStructured, sleep: realSleep },
+        );
+        recorder.finishStep(runId, i.unitKey, "succeeded");
+        return { object: r.object };
+      } catch (err) {
+        const kind =
+          typeof (err as { kind?: unknown } | null)?.kind === "string"
+            ? (err as { kind: string }).kind
+            : "unknown";
+        recorder.finishStep(runId, i.unitKey, "failed", {
+          kind,
+          detail: String(err),
+        });
+        throw err;
+      }
+    },
+    finish(status, detail) {
+      if (finished) return;
+      finished = true;
+      recorder.finishRun(runId, status, {
+        errorKind: detail?.errorKind ?? null,
+        errorDetail: detail?.errorDetail ?? null,
+        result: null,
+        lostRecords: 0,
+        finishedAt: Date.now(),
+      });
+    },
+  };
+}
 
 const log = createAppLogger("chat-ledger");
 
@@ -147,7 +242,7 @@ export function pendingLedgerMeetings(db: DatabaseSync): string[] {
  */
 export async function writeLedgerForMeeting(
   db: DatabaseSync,
-  llm: ChatLlm,
+  llm: LedgerLlm,
   meetingId: string,
   stats?: LedgerStats,
 ): Promise<void> {
@@ -252,7 +347,7 @@ export async function writeLedgerForMeeting(
       // Code copies the quote from the line that the writer names.
       const line = it.line !== null ? lines[it.line - 1] : undefined;
       const quote = line ? line.text.slice(0, QUOTE_MAX) : "";
-      const ok = line !== undefined && normalizeText(quote).length >= 8;
+      const ok = line !== undefined && normalizeForMatch(quote).length >= 8;
       write.run(
         randomUUID(),
         itemId,
@@ -291,12 +386,12 @@ export async function writeLedgerForMeeting(
  */
 export async function backfillLedger(
   db: DatabaseSync,
-  makeLlm: (threadId: string) => Promise<ChatLlm>,
+  makeLlm: (threadId: string) => Promise<LedgerLlm>,
   opts: {
     log?: (s: string) => void;
     isStopped?: () => boolean;
     /** Called after each meeting, with the LLM of that pass. */
-    onPass?: (llm: ChatLlm) => void;
+    onPass?: (llm: LedgerLlm) => void;
   } = {},
 ): Promise<LedgerStats> {
   const started = Date.now();
@@ -343,22 +438,20 @@ export function kickLedgerBackfill(): void {
   running = (async () => {
     try {
       const s = readChatSettings();
-      if (!s.enabled || s.engine !== "loop") return;
+      if (!s.enabled) return;
       const db = getDb();
       if (pendingLedgerMeetings(db).length === 0) return;
       const target = await resolveTaskModel("meetingChat");
-      const profile = loopProfile({
+      const profile = chatProfile({
         modelId: target.modelId,
         isLocal: isLocalProvider(target.provider),
+        contextWindow: null,
       });
-      if (!profile.ledger) return;
+      if (profile.cls !== "cloud") return;
       const st = await backfillLedger(
         db,
         (threadId) =>
-          createChatLlm(db, {
-            threadId,
-            signal: AbortSignal.timeout(600_000),
-          }),
+          createLedgerLlm(db, threadId, AbortSignal.timeout(600_000)),
         { log: (m) => log.warn(m) },
       );
       log.info(
@@ -441,7 +534,7 @@ export function readLedger(
   const markStmt = db.prepare(
     "SELECT meeting_id, meeting_date, status, owner, reason, blocked_by, quote, quote_ok FROM ledger_marks WHERE item_id = ? ORDER BY meeting_date, written_at, id",
   );
-  const want = q.owner ? normalizeText(q.owner) : null;
+  const want = q.owner ? normalizeForMatch(q.owner) : null;
   const out: LedgerItemView[] = [];
   for (const it of items) {
     if (q.kind && it.kind !== q.kind) continue;
@@ -477,7 +570,7 @@ export function readLedger(
     if (from !== null && !marks.some((k) => k.date >= from)) continue;
     if (
       want &&
-      !marks.some((k) => k.owner && normalizeText(k.owner).includes(want))
+      !marks.some((k) => k.owner && normalizeForMatch(k.owner).includes(want))
     )
       continue;
     const closed = last.status === "done" || last.status === "dropped";
@@ -541,7 +634,7 @@ export function findQuote(
   meetingId: string,
   quote: string,
 ): { ok: boolean; startMs: number | null } {
-  const want = normalizeText(quote);
+  const want = normalizeForMatch(quote);
   if (want.length < 8) return { ok: false, startMs: null };
   const segs = db
     .prepare(
@@ -555,13 +648,13 @@ export function findQuote(
   }[];
   for (const s of segs) {
     for (const t of [s.text, s.enhanced_text]) {
-      if (t && normalizeText(t).includes(want)) {
+      if (t && normalizeForMatch(t).includes(want)) {
         return { ok: true, startMs: s.start_ms };
       }
     }
   }
   const whole = (field: "text" | "enhanced_text") =>
-    normalizeText(segs.map((s) => s[field] ?? s.text ?? "").join(" "));
+    normalizeForMatch(segs.map((s) => s[field] ?? s.text ?? "").join(" "));
   const ok =
     whole("text").includes(want) || whole("enhanced_text").includes(want);
   return { ok, startMs: null };

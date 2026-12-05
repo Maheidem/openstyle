@@ -9,12 +9,10 @@ import {
   settingValue,
 } from "./helpers/ask-app";
 import {
-  ACTION_TASK,
   DECISION_TEXT,
   FakeAskLlm,
   MEETINGS,
   NOT_FOUND_MARK,
-  readActionItems,
   seedAskMeetings,
 } from "./helpers/ask-fixture";
 import { closeApp } from "./helpers/e2e-app";
@@ -45,7 +43,6 @@ const SUBJECT_URL = `app://renderer/meetings?meeting=${SUBJECT.id}`;
 const Q_FACT = "What did we decide about the beta launch date?";
 const Q_NOT_FOUND = `What is the budget for the ${NOT_FOUND_MARK}?`;
 const Q_FOLLOW_UP = "And who owns the vendor contract draft task?";
-const Q_WRITE = "Mark the first task as done";
 const Q_BROAD = "I need more details about this meeting";
 
 const LONG = REAL ? 240_000 : 30_000;
@@ -188,7 +185,6 @@ function defineScenario(): void {
       await put(b, "mlx_llm_keep_alive_minutes", "-1");
     }
     await put(b, "meeting_enhance_prompt_seen", "true");
-    await put(b, "chat_engine", "pipeline");
     seedAskMeetings(b.userDataDir);
     if (REAL) {
       // The embedding model last: the index starts and reads the seeded rows.
@@ -289,65 +285,38 @@ function defineScenario(): void {
     await expect(page.getByTestId("meeting-ask-example").first()).toBeVisible();
   });
 
-  test("a fact question gives a text block with a cite chip", async () => {
+  test("a fact question gives a Markdown answer with inline cite chip, copy, and sources", async () => {
     test.setTimeout(REAL ? 300_000 : 90_000);
     const answer = await ask(page, Q_FACT);
-    // Print the stored turn first: a failure then shows what the model did.
-    const stored = await threadMessages(b, SUBJECT.id);
-    const turn = stored.at(-1);
-    console.log(
-      `FACT stored blocks=${JSON.stringify(turn?.blocks)} router=${turn?.trace?.router} steps=${turn?.trace?.steps.map((x) => `${x.stage}:${x.name}`).join(", ")}`,
-    );
-    // A real model may route a "decide" question to the decisions list, so
-    // it can answer with a list block. Both blocks carry cites.
-    const block = answer
-      .locator(
-        '[data-testid="meeting-ask-block-text"], [data-testid="meeting-ask-block-list"]',
-      )
-      .first();
+    const block = answer.getByTestId("meeting-ask-block-markdown").first();
     await expect(block).toBeVisible();
     const text = (await block.innerText()).trim();
-    console.log(`FACT answer: ${text}`);
     expect(text.length).toBeGreaterThan(10);
-    if (fake) {
-      await expect(answer.getByTestId("meeting-ask-block-text")).toBeVisible();
-    }
-    const chips = answer.getByTestId("meeting-ask-cite");
+    const chips = answer.getByTestId("meeting-ask-inline-cite");
     expect(await chips.count()).toBeGreaterThanOrEqual(1);
     const label = await chips.first().getAttribute("aria-label");
-    console.log(`FACT first chip: ${label}`);
-    // The chip title has the meeting date before it (auto title, YY-MM-DD).
     expect(label).toMatch(/^Open meeting \d{2}-\d{2}-\d{2} Weekly sync/);
+    await expect(answer.getByTestId("meeting-ask-copy")).toBeVisible();
+    await expect(answer.getByTestId("meeting-ask-sources")).toBeVisible();
     await expect(page.getByTestId("meeting-ask-user").first()).toContainText(
       Q_FACT,
-    );
-    // The trace shows how the turn was routed.
-    const messages = await threadMessages(b, SUBJECT.id);
-    const trace = messages.at(-1)?.trace;
-    console.log(
-      `FACT trace router=${trace?.router} intent=${trace?.intent} steps=${trace?.steps.map((s) => `${s.stage}:${s.name}`).join(", ")}`,
     );
     if (fake) {
       expect(text).toContain("Friday 14 November");
       expect(text).toContain(DECISION_TEXT.replace(/\.$/, ""));
-      expect(trace?.router).toBe("native");
-      expect(fake.ofKind("native").length).toBeGreaterThanOrEqual(1);
-      expect(fake.ofKind("native")[0]?.answered).toBe("search_chunks");
-      expect(fake.ofKind("chat_answer").length).toBe(1);
+      expect(fake.ofKind("conversational").length).toBe(1);
     }
   });
 
-  test("a cite chip opens the cited place and marks it", async () => {
+  test("an inline cite chip opens the cited place and marks it", async () => {
     test.setTimeout(60_000);
     const answer = page.getByTestId("meeting-ask-assistant").first();
-    await answer.getByTestId("meeting-ask-cite").first().click();
+    await answer.getByTestId("meeting-ask-inline-cite").first().click();
     const summaryTab = page.getByRole("tab", { name: "Summary", exact: true });
     const transcriptTab = page.getByRole("tab", {
       name: "Transcript",
       exact: true,
     });
-    // Retrieval off: the cite is a summary cite. With retrieval on, the model
-    // may cite a transcript chunk or the summary.
     await expect
       .poll(async () => {
         if ((await summaryTab.getAttribute("aria-selected")) === "true")
@@ -361,8 +330,6 @@ function defineScenario(): void {
       (await summaryTab.getAttribute("aria-selected")) === "true"
         ? "summary"
         : "transcript";
-    console.log(`CHIP opened the ${where} tab`);
-    if (fake) expect(where).toBe("summary");
     if (where === "summary") {
       await expect(page.getByText(DECISION_TEXT).first()).toBeVisible();
     } else {
@@ -370,130 +337,53 @@ function defineScenario(): void {
         '[data-testid="meetings-segment"][data-search-hit="true"]',
       );
       await expect(hit).toHaveCount(1, { timeout: 15_000 });
-      console.log(
-        `CHIP marked segment: ${(await hit.innerText()).slice(0, 80).replace(/\s+/g, " ")}`,
-      );
     }
-    // Back to the Ask tab: the chat is still there.
     await page.getByRole("tab", { name: /Ask/ }).click();
     await expect(page.getByTestId("meeting-ask-assistant")).toHaveCount(1);
   });
 
-  test("a question with no answer in the notes gives the not-found block", async () => {
+  test("a question with no answer in the notes replies conversationally", async () => {
     test.setTimeout(REAL ? 300_000 : 90_000);
     const answer = await ask(page, Q_NOT_FOUND);
-    const notFound = answer.getByTestId("meeting-ask-block-not-found");
+    const block = answer.getByTestId("meeting-ask-block-markdown").first();
+    await expect(block).toBeVisible();
     if (fake) {
-      await expect(notFound).toBeVisible();
-    } else if ((await notFound.count()) === 0) {
-      // A model may answer with a text that makes no claim about the topic.
-      const t = (await answer.innerText()).trim();
-      console.log(`NOT-FOUND (real) gave text instead: ${t}`);
-      await expect(answer.getByTestId("meeting-ask-block-text")).toBeVisible();
-    } else {
-      await expect(notFound).toBeVisible();
-    }
-    const messages = await threadMessages(b, SUBJECT.id);
-    console.log(`NOT-FOUND blocks=${JSON.stringify(messages.at(-1)?.blocks)}`);
-    if (fake) {
-      expect(messages.at(-1)?.blocks?.[0]?.kind).toBe("not_found");
-      // The block shows the nearest sources as chips (by design). It has no
-      // answer text.
-      await expect(answer.getByTestId("meeting-ask-block-text")).toHaveCount(0);
+      await expect(block).toContainText(NOT_FOUND_MARK);
     }
   });
 
-  test("a follow-up is answered, and the model saw the earlier questions", async () => {
+  test("a follow-up is answered with real multi-turn conversation history", async () => {
     test.setTimeout(REAL ? 300_000 : 90_000);
     const answer = await ask(page, Q_FOLLOW_UP);
-    const blockCount = await answer
-      .locator('[data-testid^="meeting-ask-block-"]')
-      .count();
-    expect(blockCount).toBeGreaterThanOrEqual(1);
-    const messages = await threadMessages(b, SUBJECT.id);
-    console.log(`FOLLOW-UP blocks=${JSON.stringify(messages.at(-1)?.blocks)}`);
+    const block = answer.getByTestId("meeting-ask-block-markdown").first();
+    await expect(block).toBeVisible();
     if (fake) {
-      await expect(answer.getByTestId("meeting-ask-block-text")).toContainText(
-        "Dana Reyes",
-      );
-      const answers = fake.ofKind("chat_answer");
-      const last = answers.at(-1);
-      expect(last?.user).toContain("EARLIER QUESTIONS");
-      expect(last?.user).toContain(Q_FACT);
-      // The first question had no earlier turn.
-      expect(answers[0]?.user).not.toContain("EARLIER QUESTIONS");
-      // A plain follow-up makes no native turn (P1.1): code makes the search
-      // call, and the earlier question is in the search query and in the answer
-      // call above.
-      const natives = fake.ofKind("native");
-      expect(natives.some((n) => n.user.includes(Q_FOLLOW_UP))).toBe(false);
+      await expect(block).toContainText("Dana Reyes");
+      const reqs = fake.ofKind("conversational");
+      const last = reqs.at(-1);
+      const msgs = (last?.body.messages ?? []) as {
+        role: string;
+        content: unknown;
+      }[];
+      expect(
+        msgs.some(
+          (m) => m.role === "user" && String(m.content).includes(Q_FACT),
+        ),
+      ).toBe(true);
+      expect(msgs.some((m) => m.role === "assistant")).toBe(true);
     }
   });
 
-  test("a write question gives the read-only block and changes no data", async () => {
-    test.setTimeout(REAL ? 300_000 : 90_000);
-    const before = readActionItems(b.userDataDir, SUBJECT.id);
-    const answer = await ask(page, Q_WRITE);
-    const readOnly = answer.getByTestId("meeting-ask-block-read-only");
-    if (fake) {
-      await expect(readOnly).toBeVisible();
-    } else {
-      console.log(
-        `WRITE (real) read-only block shown: ${(await readOnly.count()) > 0}`,
-      );
-      await expect(
-        answer.locator('[data-testid^="meeting-ask-block-"]').first(),
-      ).toBeVisible();
-    }
-    const after = readActionItems(b.userDataDir, SUBJECT.id);
-    expect(after.summaryJson).toBe(before.summaryJson);
-    expect(after.doneKeys).toEqual(before.doneKeys);
-    expect(after.doneKeys).toEqual([]);
-    // The action item is still open in the summary data.
-    expect(after.summaryJson).toContain(ACTION_TASK);
-    const messages = await threadMessages(b, SUBJECT.id);
-    console.log(
-      `WRITE blocks=${JSON.stringify(messages.at(-1)?.blocks)} router=${messages.at(-1)?.trace?.router}`,
-    );
-    if (fake) expect(messages.at(-1)?.blocks?.[0]?.kind).toBe("read_only");
-    // Four questions, four answers in one thread.
-    await expect(page.getByTestId("meeting-ask-assistant")).toHaveCount(4);
-    await expect(page.getByTestId("meeting-ask-user")).toHaveCount(4);
-  });
-
-  test("a broad question gives a lead paragraph and bullets, each with its own cite chip", async () => {
+  test("a broad question gives Markdown overview and cited bullets", async () => {
     test.setTimeout(REAL ? 300_000 : 90_000);
     const answer = await ask(page, Q_BROAD);
-    const stored = await threadMessages(b, SUBJECT.id);
-    const turn = stored.at(-1);
-    console.log(
-      `BROAD stored blocks=${turn?.blocks?.length} steps=${turn?.trace?.steps.map((x) => `${x.stage}:${x.name}`).join(", ")}`,
-    );
-    // Code decides: no native call; the summary and the search are read.
-    expect(turn?.trace?.steps.some((x) => x.name === "rules:synthesis")).toBe(
-      true,
-    );
-    const bullets = answer.getByTestId("meeting-ask-bullets");
-    await expect(bullets).toBeVisible();
-    const items = bullets.getByTestId("meeting-ask-block-text");
+    const md = answer.getByTestId("meeting-ask-block-markdown").first();
+    await expect(md).toBeVisible();
+    const items = md.locator("li");
     expect(await items.count()).toBeGreaterThanOrEqual(2);
-    // The lead paragraph comes before the list, and every block has a chip.
-    const lead = answer.locator("p").first();
-    await expect(lead).toBeVisible();
-    expect(((await lead.innerText()) ?? "").trim().length).toBeGreaterThan(10);
-    for (let i = 0; i < (await items.count()); i++) {
-      expect(
-        await items.nth(i).getByTestId("meeting-ask-cite").count(),
-      ).toBeGreaterThanOrEqual(1);
-    }
     expect(
-      await answer.getByTestId("meeting-ask-cite").count(),
+      await answer.getByTestId("meeting-ask-inline-cite").count(),
     ).toBeGreaterThanOrEqual(2);
-    if (fake) {
-      expect(fake.ofKind("chat_synthesis").length).toBe(1);
-      // The synthesis prompt carries the summary sections as numbered sources.
-      expect(fake.ofKind("chat_synthesis")[0]?.user).toContain("Key points:");
-    }
   });
 
   test("real mode: a transcript question can cite a transcript segment", async () => {
@@ -520,7 +410,7 @@ function defineScenario(): void {
         answer.locator('[data-testid^="meeting-ask-block-"]').first(),
       ).toBeVisible();
       const labels = await answer
-        .getByTestId("meeting-ask-cite")
+        .getByTestId("meeting-ask-inline-cite")
         .evaluateAll((els) =>
           els.map((e) => e.getAttribute("aria-label") ?? ""),
         );
@@ -532,7 +422,7 @@ function defineScenario(): void {
       console.log("TRANSCRIPT-Q no transcript cite in three questions");
       return;
     }
-    await answer.getByTestId("meeting-ask-cite").nth(timed).click();
+    await answer.getByTestId("meeting-ask-inline-cite").nth(timed).click();
     await expect(
       page.getByRole("tab", { name: "Transcript", exact: true }),
     ).toHaveAttribute("aria-selected", "true");
@@ -589,7 +479,7 @@ function defineScenario(): void {
         win?.setContentSize(w, 1100);
         return { w, h };
       });
-      const bulletsBox = page.getByTestId("meeting-ask-bullets").first();
+      const bulletsBox = page.getByTestId("meeting-ask-block-markdown").last();
       await bulletsBox.scrollIntoViewIfNeeded();
       await expect(bulletsBox).toBeVisible();
       await page.waitForTimeout(500);
@@ -602,27 +492,11 @@ function defineScenario(): void {
           ?.setContentSize(s.w, s.h);
       }, size);
 
-      // 2. The write question: the read-only reply is visible.
-      const readOnly = page.getByTestId("meeting-ask-block-read-only").first();
-      // Scroll the message list only, not the whole page.
-      await readOnly.evaluate((el) => {
-        const box = el.closest('[data-testid="meeting-ask-messages"]');
-        if (box)
-          box.scrollTop +=
-            el.getBoundingClientRect().top -
-            box.getBoundingClientRect().top -
-            160;
-      });
-      await expect(readOnly).toBeVisible();
-      await page.screenshot({
-        path: join(dir, `ask-readonly-${name}${suffix}.png`),
-      });
-
       // 3. A click on the first cite chip: the jump target is on the screen.
       await messages.evaluate((el) => {
         el.scrollTop = 0;
       });
-      await page.getByTestId("meeting-ask-cite").first().click();
+      await page.getByTestId("meeting-ask-inline-cite").first().click();
       if (REAL) {
         await expect(page.locator('[data-search-hit="true"]')).toHaveCount(1);
         await expect(
@@ -706,7 +580,7 @@ function defineScenario(): void {
       await expect(
         page
           .getByTestId("meeting-ask-assistant")
-          .getByTestId("meeting-ask-block-text"),
+          .getByTestId("meeting-ask-block-markdown"),
       ).toContainText("Friday 14 November");
       await expect(page.getByTestId("meeting-ask-status")).toBeEmpty();
       const stored = (await (
@@ -723,7 +597,7 @@ function defineScenario(): void {
     test.skip(!fake, "Needs the fake LLM to hold the answer.");
     test.setTimeout(90_000);
     const slow = fake as FakeAskLlm;
-    slow.answerDelayMs = 6000;
+    slow.answerDelayMs = 4000;
     const question =
       "What did we decide about the beta launch date after the reload?";
     try {
@@ -735,8 +609,6 @@ function defineScenario(): void {
       await expect(page.getByTestId("meeting-ask-user")).toContainText(
         question,
       );
-      // The turn is on the server. Then the page unloads: the request of the
-      // renderer is cut.
       await waitForRunningTurn(b, SUBJECT.id);
       await openSubject(page);
       await page.getByRole("tab", { name: /Ask/ }).click();
@@ -749,8 +621,35 @@ function defineScenario(): void {
       await expect(
         page
           .getByTestId("meeting-ask-assistant")
-          .getByTestId("meeting-ask-block-text"),
+          .getByTestId("meeting-ask-block-markdown"),
       ).toContainText("Friday 14 November");
+    } finally {
+      slow.answerDelayMs = 0;
+    }
+  });
+
+  test("Stop button ends a streaming turn and keeps partial streamed text", async () => {
+    test.skip(!fake, "Needs the fake LLM to hold the stream.");
+    test.setTimeout(60_000);
+    const slow = fake as FakeAskLlm;
+    slow.answerDelayMs = 6000;
+    const question = "What did we decide about the beta launch date cleanly?";
+    try {
+      await openSubject(page);
+      await page.getByRole("tab", { name: /Ask/ }).click();
+      await page.getByTestId("meeting-ask-new").click();
+      await page.getByTestId("meeting-ask-input").fill(question);
+      await page.getByTestId("meeting-ask-send").click();
+      const stopBtn = page.getByTestId("meeting-ask-stop");
+      await expect(stopBtn).toBeVisible({ timeout: 10_000 });
+      await expect(page.getByTestId("meeting-ask-streaming")).toBeVisible({
+        timeout: 10_000,
+      });
+      await stopBtn.click();
+      await expect(page.getByTestId("meeting-ask-assistant")).toHaveCount(1, {
+        timeout: 15_000,
+      });
+      await expect(page.getByTestId("meeting-ask-error")).toHaveCount(0);
     } finally {
       slow.answerDelayMs = 0;
     }

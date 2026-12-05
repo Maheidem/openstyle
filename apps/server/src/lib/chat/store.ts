@@ -13,6 +13,7 @@ import {
   chatTraceSchema,
 } from "@openstyle/validations";
 import { z } from "zod";
+import { folderScopeIds } from "../meetings/folders.js";
 
 // Access to chat_threads and chat_messages (specs/meeting-chat-agent.md 4.2).
 // A thread belongs to one meeting or one folder. A deleted meeting or folder
@@ -371,9 +372,12 @@ export function countScopeMeetings(
     return row.n;
   }
   if (scope.kind === "folder") {
+    const ids = folderScopeIds(db, scope.id ?? "");
     const row = db
-      .prepare("SELECT COUNT(*) AS n FROM meetings WHERE folder_id = ?")
-      .get(scope.id ?? "") as { n: number };
+      .prepare(
+        "SELECT COUNT(*) AS n FROM meetings WHERE folder_id IN (SELECT value FROM json_each(?))",
+      )
+      .get(JSON.stringify(ids)) as { n: number };
     return row.n;
   }
   return (

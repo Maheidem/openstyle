@@ -7,18 +7,9 @@ import { z } from "zod";
 /** Characters of a question, at most. */
 export const CHAT_QUESTION_MAX_CHARS = 1000;
 
-/** The Ask page settings (spec 2.9). Defaults are the values that the eval measured. */
-export const CHAT_SETTING_LIMITS = {
-  rounds: { min: 1, max: 5, default: 3 },
-  sourceBudget: { min: 2000, max: 30000, default: 6000 },
-  k: { min: 3, max: 20, default: 8 },
-  deadlineSeconds: { min: 20, max: 180, default: 60 },
-} as const;
-
 /**
- * What a turn searches (spec 3.1 rule 3): one meeting (M), one folder (F), or
- * every meeting (A). Scope A has no id. A thread of scope A has no meeting
- * and no folder (spec 4.2, 11.6).
+ * What a turn searches: one meeting (M), one folder (F), or every meeting (A).
+ * Scope A has no id. A thread of scope A has no meeting and no folder.
  */
 export const chatScopeSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("meeting"), id: z.string().min(1) }),
@@ -81,8 +72,14 @@ export const chatListItemSchema = z.object({
 });
 export type ChatListItem = z.infer<typeof chatListItemSchema>;
 
-/** An answer block. The renderer writes the fixed words with `t()`. */
+/** An answer block. New turns emit `markdown`; legacy variants remain readable for stored threads. */
 export const chatBlockSchema = z.discriminatedUnion("kind", [
+  z.object({
+    kind: z.literal("markdown"),
+    text: z.string(),
+    /** Labels (S1..) cited in the markdown. They match `message.cites`. */
+    cites: z.array(z.string()),
+  }),
   z.object({
     kind: z.literal("text"),
     text: z.string(),
@@ -257,17 +254,14 @@ export type ChatThread = z.infer<typeof chatThreadSchema>;
 
 export const chatCreateThreadSchema = z.object({ scope: chatScopeSchema });
 /**
- * One turn: a new question, or `widen: true` (spec 11.6.4). A widen turn asks
- * the last question of the thread again, at the wider scope that the last
- * `not_found` block offered. It saves no second user message.
+ * One turn: a new question (or legacy `widen: true` accepted by schema for
+ * backwards compatibility on older clients).
  */
 export const chatAskSchema = z
   .object({
     question: z.string().trim().min(1).max(CHAT_QUESTION_MAX_CHARS).optional(),
     widen: z.literal(true).optional(),
-    /** "Answer anyway": the turn does not ask a clarifying question (D20). */
     no_clarify: z.literal(true).optional(),
-    /** "Show all": the open-items list is not capped for this turn (11.9.16). */
     show_all: z.literal(true).optional(),
   })
   .refine((v) => (v.question === undefined) !== (v.widen === undefined), {
@@ -298,13 +292,21 @@ export const chatAskReplySchema = z.object({
 export type ChatAskReply = z.infer<typeof chatAskReplySchema>;
 
 /**
- * What a running turn does now (D20, spec 11.8). The client polls it while a
- * turn runs. `count` is the meetings that the stage covers, or null.
+ * What a running turn does now. The client reads it on `GET /threads/:id` or
+ * via SSE `status` events.
  */
 export const chatProgressSchema = z.object({
-  stage: z.enum(["searching", "reading", "answering", "researching"]),
+  stage: z.enum([
+    "searching",
+    "reading",
+    "answering",
+    "researching",
+    "thinking",
+    "tool",
+  ]),
   count: z.number().int().nullable(),
-  /** Research mode (D21): the loop turn, the most loop turns, the lead and the leads. */
+  detail: z.string().nullable().optional(),
+  /** Legacy research fields kept optional for backwards compatibility. */
   iteration: z.number().int().optional(),
   max_iter: z.number().int().optional(),
   lead_index: z.number().int().optional(),
@@ -312,14 +314,37 @@ export const chatProgressSchema = z.object({
 });
 export type ChatProgress = z.infer<typeof chatProgressSchema>;
 
+/** Server-Sent Events emitted by `POST/GET /api/chat/threads/:id/stream`. */
+export const chatStreamEventSchema = z.discriminatedUnion("type", [
+  z.object({ type: z.literal("user"), message: chatMessageSchema }),
+  z.object({
+    type: z.literal("status"),
+    stage: z.enum(["reading", "searching", "thinking", "tool"]),
+    detail: z.string().nullable().optional(),
+  }),
+  z.object({ type: z.literal("sources"), cites: z.array(chatCiteSchema) }),
+  z.object({ type: z.literal("delta"), text: z.string() }),
+  z.object({ type: z.literal("done"), assistant: chatMessageSchema }),
+  z.object({
+    type: z.literal("error"),
+    reason: z.string(),
+    message: z.string(),
+  }),
+]);
+export type ChatStreamEvent = z.infer<typeof chatStreamEventSchema>;
+
 /** The reply of `GET /api/chat/threads/:id`. */
 export const chatThreadDetailSchema = z.object({
   thread: chatThreadSchema,
   messages: z.array(chatMessageSchema),
-  /** True while a turn of this thread runs on the server (P1.2). */
+  /** True while a turn of this thread runs on the server. */
   pending: z.boolean(),
   /** The stage of the running turn, else null. */
   progress: chatProgressSchema.nullable().optional(),
+  /** Accumulated markdown text of the active streaming turn, if any. */
+  streaming_text: z.string().nullable().optional(),
+  /** Sources registered so far in the active streaming turn. */
+  streaming_cites: z.array(chatCiteSchema).optional(),
   /** The last turn failed and saved no answer (the client was gone). */
   failure: z.object({ reason: z.string() }).nullable(),
 });

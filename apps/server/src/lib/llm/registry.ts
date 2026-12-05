@@ -571,10 +571,11 @@ const PROVIDERS: LlmProvider[] = [
       return createOpenAI({
         apiKey: "local",
         baseURL,
-        // Dictation cleanup only: the worker keeps the KV of the system prompt
-        // (specs/llm-runtime-tuning.md 9 item 1). Enhance and Summarize keep
-        // the plain path.
-        ...(taskContext?.task === "cleanup" && taskContext.prefixCache !== false
+        // Cleanup and meetingChat keep the KV of the system prompt in the worker
+        // prefix cache. Enhance and Summarize keep the plain path.
+        ...((taskContext?.task === "cleanup" ||
+          taskContext?.task === "meetingChat") &&
+        taskContext.prefixCache !== false
           ? { headers: { [MLX_LLM_PREFIX_CACHE_HEADER]: "on" } }
           : {}),
         fetch: trackMlxLlmFetch(modelId, taskSamplingFetch(taskContext)),

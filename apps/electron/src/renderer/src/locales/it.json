@@ -484,38 +484,9 @@
       "statusUnauthorized": "Token di accesso non valido o mancante"
     },
     "ask": {
-      "rounds": "Giri di strumenti",
-      "roundsDesc": "Quante volte Ask può cercare prima di rispondere. Predefinito: {{value}}.",
-      "sourceBudget": "Budget delle fonti della risposta",
-      "sourceBudgetDesc": "Quanto testo di fonte Ask dà al modello per una risposta. Predefinito: {{value}}.",
-      "k": "k di recupero",
-      "kDesc": "Quanti brani restituisce una ricerca. Predefinito: {{value}}.",
-      "deadline": "Tempo massimo per domanda",
-      "deadlineDesc": "Ask si ferma dopo questo tempo e lo dice. Predefinito: {{value}} secondi.",
-      "searchWider": "Cerca più in largo",
-      "searchWiderDesc": "Se Ask non trova nulla, può offrire una ricerca più ampia. Non lo fa mai da solo.",
-      "searchWiderAsk": "Chiedimelo",
-      "searchWiderOff": "Non offrire",
-      "clarify": "Fai domande di chiarimento",
-      "clarifyDesc": "Quando una domanda non è chiara, Ask può prima fare una breve domanda con chip di risposta.",
-      "nativeTools": "Usa le chiamate di strumenti native del modello locale",
-      "nativeToolsDesc": "Si applica al prossimo avvio del modello.",
-      "unmeasured": "non misurato",
-      "tokens": "token",
-      "seconds": "secondi",
-      "numberRange": "Consentito: {{min}}–{{max}}",
-      "numberInvalid": "Inserisci {{min}}–{{max}}",
-      "numberSaveFailed": "Impossibile salvare. Il server ha ancora {{value}}.",
-      "numberStripped": "Solo cifre. {{dropped}} rimosso, il campo mostra {{value}}.",
       "hotkey": "Scorciatoia globale",
       "hotkeyDesc": "Apre una piccola finestra di Chiedi da qualsiasi app. Se inizia con i tasti di dettatura, la dettatura parte solo se questo tasto non segue entro 150 ms.",
-      "hotkeyConflict": "Scegli una combinazione con un tasto che non sia una scorciatoia di dettatura.",
-      "research": "Modalità ricerca",
-      "researchDesc": "Per le domande che richiedono approfondimento, Ask cerca più volte in più riunioni prima di rispondere. Un fatto semplice ottiene comunque una risposta rapida.",
-      "engine": "Metodo di risposta",
-      "engineDesc": "Con il ciclo di strumenti il modello sceglie il passo successivo: elencare le riunioni, cercare, leggere o elencare i punti. Quello classico usa un router fisso. Il ciclo di strumenti è quello predefinito.",
-      "engineLoop": "Ciclo di strumenti",
-      "enginePipeline": "Classico"
+      "hotkeyConflict": "Scegli una combinazione con un tasto che non sia una scorciatoia di dettatura."
     },
     "agents": {
       "intro": "Permetti a un agente IA su questo Mac, come Claude Code o pi, di lavorare con Openstyle. Può leggere riunioni e cartelle, correggere trascrizioni e riassunti, e cambiare impostazioni e vocabolario.",
@@ -1546,11 +1517,8 @@
       "experimental": "Sperimentale",
       "warming": "Caricamento del modello di trascrizione...",
       "unavailable": "La trascrizione dal vivo non è disponibile.",
-
       "unavailableNoKey": "Aggiungi la chiave API del modello di trascrizione scelto in Impostazioni > Modelli.",
-
       "unavailableNoModel": "Scegli un modello di trascrizione per le riunioni o per la dettatura in Impostazioni > Modelli.",
-
       "unavailableNoProvider": "Il modello di trascrizione scelto non è raggiungibile. Controlla Impostazioni > Modelli.",
       "unavailableModel": "Il modello di trascrizione non è ancora scaricato. Scaricalo nella pagina Modelli.",
       "unavailableWorker": "Il motore di trascrizione locale non è ancora pronto.",
@@ -1588,9 +1556,9 @@
       "threadUntitled": "Chat del {{date}}",
       "newChat": "Nuova chat",
       "empty": "Fai una domanda su questa riunione. Ask legge la trascrizione e il riepilogo.",
-      "exampleDecisions": "Cosa abbiamo deciso?",
-      "exampleActions": "Quali azioni sono aperte?",
-      "exampleStatus": "A che punto siamo?",
+      "exampleDecisions": "Riassumi i punti chiave e le decisioni",
+      "exampleActions": "Chi fa cosa adesso?",
+      "exampleStatus": "Scrivi una bozza di email di follow-up",
       "you": "Tu",
       "thinking": "Sto pensando...",
       "warming": "Avvio del modello...",
@@ -1718,7 +1686,9 @@
         "reading_other": "Leggo {{count}} riunioni…",
         "answering": "Scrivo la risposta…",
         "researching_one": "Cerco la risposta, giro {{round}} di {{max}}…",
-        "researching_other": "Cerco: motivo {{lead}} di {{leads}}, giro {{round}} di {{max}}…"
+        "researching_other": "Cerco: motivo {{lead}} di {{leads}}, giro {{round}} di {{max}}…",
+        "thinking": "Sto pensando…",
+        "tool": "Consulto le riunioni…"
       },
       "trailResearch": {
         "meetings_one": "Cercato in {{count}} riunione",
@@ -1737,7 +1707,12 @@
           "error": "Fermato: un errore."
         }
       },
-      "errModelMissing": "Il modello per Chiedi non è scaricato. Scaricalo in Modelli."
+      "errModelMissing": "Il modello per Chiedi non è scaricato. Scaricalo in Modelli.",
+      "stop": "Ferma",
+      "copy": "Copia",
+      "copied": "Copiato",
+      "sourcesCount_one": "{{count}} fonte",
+      "sourcesCount_other": "{{count}} fonti"
     },
     "pause": "Pausa",
     "resume": "Riprendi",

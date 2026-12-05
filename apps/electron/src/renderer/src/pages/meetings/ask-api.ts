@@ -1,15 +1,16 @@
 /**
  * The requests of the Ask surfaces (the meeting and folder tabs, the Ask page
- * and the bubble). They share one thread model (specs/meeting-chat-agent.md
- * 11.6): a scope gives a thread list, a thread gives messages.
+ * and the bubble). Supports both SSE streaming (`/stream`, `/stop`) and
+ * standard thread queries.
  */
 import type {
   ChatAskReply,
   ChatScope,
+  ChatStreamEvent,
   ChatThread,
   ChatThreadDetail,
 } from "@openstyle/validations";
-import { getClient } from "@renderer/lib/api";
+import { apiFetch, getClient } from "@renderer/lib/api";
 import type { AskTurn } from "./ask-model";
 
 export class AskRequestError extends Error {
@@ -45,7 +46,7 @@ export async function fetchThreads(scope: ChatScope): Promise<ChatThread[]> {
   return (body as { threads: ChatThread[] }).threads;
 }
 
-/** How many meetings the scope covers (the scope line, D20). */
+/** How many meetings the scope covers. */
 export async function fetchScopeSize(scope: ChatScope): Promise<number> {
   const query =
     scope.kind === "meeting"
@@ -75,10 +76,6 @@ export async function createThread(scope: ChatScope): Promise<ChatThread> {
   return (body as { thread: ChatThread }).thread;
 }
 
-/**
- * A new question, or `widen` to ask the last question again at the wider
- * scope. `no_clarify` is "Answer anyway": the turn asks no clarifying question.
- */
 export async function postQuestion(
   threadId: string,
   turn: AskTurn | { widen: true },
@@ -90,4 +87,98 @@ export async function postQuestion(
   if (!res.ok) throw await failureOf(res);
   const body: unknown = await res.json();
   return body as ChatAskReply;
+}
+
+async function consumeSse(
+  res: Response,
+  onEvent: (event: ChatStreamEvent) => void,
+): Promise<void> {
+  if (!res.body) return;
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let dataLines: string[] = [];
+
+  const flushEvent = () => {
+    if (dataLines.length === 0) return;
+    const raw = dataLines.join("\n").trim();
+    dataLines = [];
+    if (!raw || raw === "[DONE]") return;
+    try {
+      const parsed = JSON.parse(raw) as ChatStreamEvent;
+      onEvent(parsed);
+    } catch {
+      // Ignore malformed SSE frames.
+    }
+  };
+
+  while (true) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    let nl = buffer.indexOf("\n");
+    while (nl >= 0) {
+      const line = buffer.slice(0, nl).replace(/\r$/, "");
+      buffer = buffer.slice(nl + 1);
+      if (line === "") {
+        flushEvent();
+      } else if (line.startsWith("data:")) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+      nl = buffer.indexOf("\n");
+    }
+  }
+  if (buffer.trim()) {
+    const tail = buffer.replace(/\r$/, "");
+    if (tail.startsWith("data:")) dataLines.push(tail.slice(5).trimStart());
+  }
+  flushEvent();
+}
+
+export async function streamQuestion(
+  threadId: string,
+  question: string,
+  onEvent: (event: ChatStreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<void> {
+  const res = await apiFetch(
+    `/api/chat/threads/${encodeURIComponent(threadId)}/stream`,
+    {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        Accept: "text/event-stream",
+      },
+      body: JSON.stringify({ question }),
+      ...(signal ? { signal } : {}),
+    },
+  );
+  if (!res.ok) throw await failureOf(res);
+  await consumeSse(res, onEvent);
+}
+
+/** Reattach to an in-flight turn's SSE stream. Returns false if none is running (204). */
+export async function attachStream(
+  threadId: string,
+  onEvent: (event: ChatStreamEvent) => void,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  const res = await apiFetch(
+    `/api/chat/threads/${encodeURIComponent(threadId)}/stream`,
+    {
+      method: "GET",
+      headers: { Accept: "text/event-stream" },
+      ...(signal ? { signal } : {}),
+    },
+  );
+  if (res.status === 204) return false;
+  if (!res.ok) throw await failureOf(res);
+  await consumeSse(res, onEvent);
+  return true;
+}
+
+export async function stopTurn(threadId: string): Promise<void> {
+  await apiFetch(`/api/chat/threads/${encodeURIComponent(threadId)}/stop`, {
+    method: "POST",
+  });
 }

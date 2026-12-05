@@ -1,7 +1,4 @@
-// The Ask page settings (specs/meeting-chat-agent.md 2.9). Rule 1: each knob
-// is read by the code at the moment of use. The tests write a value to the
-// database and see the reader return it. Also the validators of the keys, and
-// the env flag of the native tool calls that the LLM worker gets at start.
+// Ask settings + native tools env flag on the MLX LLM worker.
 import {
   existsSync,
   mkdirSync,
@@ -12,7 +9,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { CHAT_SETTING_LIMITS, SETTINGS_KEYS } from "@openstyle/validations";
+import { SETTINGS_KEYS } from "@openstyle/validations";
 import {
   afterAll,
   afterEach,
@@ -45,138 +42,38 @@ import {
 
 const app = createApp();
 const K = SETTINGS_KEYS;
-const L = CHAT_SETTING_LIMITS;
-
-const ALL_KEYS = [
-  K.meetingChatEnabled,
-  K.chatRounds,
-  K.chatSourceBudget,
-  K.chatRetrievalK,
-  K.chatDeadlineSeconds,
-  K.chatSearchWider,
-  K.chatResearch,
-  K.chatEngine,
-  K.chatNativeTools,
-];
 
 afterEach(() => {
-  for (const key of ALL_KEYS) deleteSetting(key);
+  deleteSetting(K.meetingChatEnabled);
+  deleteSetting(K.chatHotkey);
 });
 
 describe("readChatSettings", () => {
-  it("returns the defaults when no row exists", () => {
-    expect(readChatSettings()).toEqual({
-      rounds: L.rounds.default,
-      sourceBudget: L.sourceBudget.default,
-      k: L.k.default,
-      deadlineMs: L.deadlineSeconds.default * 1000,
-      searchWider: true,
-      clarify: true,
-      research: true,
-      engine: "loop",
-      nativeTools: true,
-      enabled: false,
-    });
+  it("returns enabled=false by default", () => {
+    expect(readChatSettings()).toEqual({ enabled: false });
   });
 
-  it("reads each knob fresh: a value in the database changes the result", () => {
-    writeSetting(K.chatRounds, "5");
-    expect(readChatSettings().rounds).toBe(5);
-    writeSetting(K.chatRounds, "2");
-    expect(readChatSettings().rounds).toBe(2);
-    writeSetting(K.chatSourceBudget, "9000");
-    expect(readChatSettings().sourceBudget).toBe(9000);
-    writeSetting(K.chatRetrievalK, "12");
-    expect(readChatSettings().k).toBe(12);
-    writeSetting(K.chatDeadlineSeconds, "90");
-    expect(readChatSettings().deadlineMs).toBe(90_000);
-    writeSetting(K.chatSearchWider, "false");
-    expect(readChatSettings().searchWider).toBe(false);
-    writeSetting(K.chatNativeTools, "false");
-    expect(readChatSettings().nativeTools).toBe(false);
-    // Research mode is on until the row says "false" (D21).
-    writeSetting(K.chatResearch, "false");
-    expect(readChatSettings().research).toBe(false);
-    writeSetting(K.chatResearch, "true");
-    expect(readChatSettings().research).toBe(true);
+  it("reads meeting_chat_enabled fresh on each call", () => {
     writeSetting(K.meetingChatEnabled, "true");
-    expect(readChatSettings().enabled).toBe(true);
-    // A removed row gives the default again.
-    deleteSetting(K.chatRounds);
-    expect(readChatSettings().rounds).toBe(L.rounds.default);
-  });
-
-  it("clamps values outside the range", () => {
-    writeSetting(K.chatRounds, "99");
-    writeSetting(K.chatSourceBudget, "10");
-    writeSetting(K.chatRetrievalK, "-4");
-    writeSetting(K.chatDeadlineSeconds, "100000");
-    const s = readChatSettings();
-    expect(s.rounds).toBe(L.rounds.max);
-    expect(s.sourceBudget).toBe(L.sourceBudget.min);
-    expect(s.k).toBe(L.k.min);
-    expect(s.deadlineMs).toBe(L.deadlineSeconds.max * 1000);
-  });
-
-  it("falls back to the default for a bad string", () => {
-    writeSetting(K.chatRounds, "many");
-    writeSetting(K.chatSourceBudget, "");
-    writeSetting(K.chatRetrievalK, "NaN");
-    writeSetting(K.chatDeadlineSeconds, "Infinity");
-    const s = readChatSettings();
-    expect(s.rounds).toBe(L.rounds.default);
-    expect(s.sourceBudget).toBe(L.sourceBudget.default);
-    expect(s.k).toBe(L.k.default);
-    expect(s.deadlineMs).toBe(L.deadlineSeconds.default * 1000);
-  });
-
-  it("only the exact values turn a flag", () => {
-    writeSetting(K.meetingChatEnabled, "1");
-    expect(readChatSettings().enabled).toBe(false);
-    writeSetting(K.chatSearchWider, "no");
-    expect(readChatSettings().searchWider).toBe(true);
+    expect(readChatSettings()).toEqual({ enabled: true });
+    writeSetting(K.meetingChatEnabled, "false");
+    expect(readChatSettings()).toEqual({ enabled: false });
   });
 });
 
-describe("validators of the Ask keys (PUT /api/settings/:key)", () => {
+describe("PUT /api/settings for Ask keys", () => {
   const put = (key: string, value: string) =>
     jsonRequest(app, "PUT", `/api/settings/${key}`, { value });
 
-  it("accepts a value in the range and an empty value", async () => {
-    expect((await put(K.chatRounds, "4")).status).toBe(200);
-    expect((await put(K.chatDeadlineSeconds, "180")).status).toBe(200);
-    expect((await put(K.chatSourceBudget, "")).status).toBe(200);
-    expect((await put(K.chatSearchWider, "false")).status).toBe(200);
+  it("saves valid meeting_chat_enabled and chat_hotkey values", async () => {
     expect((await put(K.meetingChatEnabled, "true")).status).toBe(200);
+    expect((await put(K.meetingChatEnabled, "false")).status).toBe(200);
+    expect((await put(K.chatHotkey, "Control+Alt+J")).status).toBe(200);
+    expect((await put(K.chatHotkey, "")).status).toBe(200);
   });
 
-  it("rejects a value out of range with a message that names the range", async () => {
-    for (const [key, value] of [
-      [K.chatRounds, "6"],
-      [K.chatRounds, "0"],
-      [K.chatRetrievalK, "2"],
-      [K.chatRetrievalK, "21"],
-      [K.chatSourceBudget, "1999"],
-      [K.chatDeadlineSeconds, "19"],
-      [K.chatDeadlineSeconds, "181"],
-      [K.chatRounds, "2.5"],
-      [K.chatRounds, "abc"],
-    ] as const) {
-      const res = await put(key, value);
-      expect(res.status, `${key}=${value}`).toBe(400);
-      const body = (await res.json()) as { error: string };
-      expect(body.error).toMatch(/whole number from \d+ to \d+/);
-    }
-  });
-
-  it("rejects a flag that is not true or false", async () => {
-    for (const key of [
-      K.meetingChatEnabled,
-      K.chatSearchWider,
-      K.chatNativeTools,
-    ]) {
-      expect((await put(key, "yes")).status).toBe(400);
-    }
+  it("rejects non-boolean meeting_chat_enabled", async () => {
+    expect((await put(K.meetingChatEnabled, "yes")).status).toBe(400);
   });
 });
 
@@ -194,7 +91,6 @@ describe("native tools flag of the LLM worker", () => {
     scratch = mkdtempSync(join(tmpdir(), "openstyle-chat-env-"));
     log = join(scratch, "worker.log");
     process.env.HUGGINGFACE_HUB_CACHE = join(scratch, "hf");
-    // The fake worker of the other tests, plus the flag in its start line.
     const path = writeFakeLlmWorker(scratch);
     writeFileSync(
       path,
@@ -248,7 +144,7 @@ describe("native tools flag of the LLM worker", () => {
     return starts[0]?.native_tools ?? null;
   }
 
-  it("passes the flag when the Ask tab is on and native tools are not off", async () => {
+  it("passes the flag when the Ask tab is on", async () => {
     writeSetting(K.meetingChatEnabled, "true");
     expect(await startedFlag()).toBe("1");
   });
@@ -257,16 +153,10 @@ describe("native tools flag of the LLM worker", () => {
     expect(await startedFlag()).toBeNull();
   });
 
-  it("passes no flag when native tools are off", async () => {
-    writeSetting(K.meetingChatEnabled, "true");
-    writeSetting(K.chatNativeTools, "false");
-    expect(await startedFlag()).toBeNull();
-  });
-
   it("a change while the worker runs applies at the next start", async () => {
     writeSetting(K.meetingChatEnabled, "true");
     expect(await startedFlag()).toBe("1");
-    writeSetting(K.chatNativeTools, "false");
+    writeSetting(K.meetingChatEnabled, "false");
     await stopMlxLlmWorker();
     expect(await startedFlag()).toBeNull();
   });

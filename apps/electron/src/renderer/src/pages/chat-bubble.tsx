@@ -1,23 +1,28 @@
-import type { ChatMessage, ChatScope } from "@openstyle/validations";
+import type {
+  ChatCite,
+  ChatMessage,
+  ChatScope,
+  ChatStreamEvent,
+} from "@openstyle/validations";
 import { Button } from "@renderer/components/ui/button";
 import { Textarea } from "@renderer/components/ui/textarea";
-import { queryKeys } from "@renderer/lib/query";
 import { cn } from "@renderer/lib/utils";
 import type { ChatBubbleShown } from "@shared/chat-bubble";
-import { useQuery } from "@tanstack/react-query";
-import { MessageSquareText, X } from "lucide-react";
+import { MessageSquareText, Square, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AskRequestError,
   createThread,
-  fetchThread,
   postQuestion,
+  stopTurn,
+  streamQuestion,
 } from "./meetings/ask-api";
 import {
   AskAnswer,
   type CiteActions,
   type ClarifyActions,
+  StreamingAnswer,
 } from "./meetings/ask-blocks";
 import {
   ASK_WARMING_AFTER_MS,
@@ -25,7 +30,6 @@ import {
   checkQuestion,
   citeTarget,
   clarifyAnywayTurn,
-  clarifyPickTurn,
   progressKey,
   widenedScope,
   widerOffer,
@@ -34,12 +38,6 @@ import { useMeetingsList } from "./meetings/ask-scope";
 import { useMeetingFolders } from "./meetings/folders-data";
 import { widerScope } from "./meetings/folders-model";
 
-// The Ask bubble (specs/meeting-chat-agent.md 11.6, decision D19): a small
-// floating window that the global hotkey opens. It shows the scope in words,
-// one action to widen it, an input and a short answer with cite chips. "Open
-// in Ask" continues the thread on the Ask page. Escape closes it.
-
-/** The window is opened again by the hotkey: forget the last question. */
 const EMPTY = { thread: null, question: null, answer: null } as const;
 
 export default function ChatBubblePage(): React.JSX.Element {
@@ -47,12 +45,16 @@ export default function ChatBubblePage(): React.JSX.Element {
   const rootRef = useRef<HTMLElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
 
-  // The scope that the next question uses. Main gives it at each open.
   const [scope, setScope] = useState<ChatScope>({ kind: "all" });
   const [threadId, setThreadId] = useState<string | null>(EMPTY.thread);
   const [threadScope, setThreadScope] = useState<ChatScope>({ kind: "all" });
   const [question, setQuestion] = useState<string | null>(EMPTY.question);
   const [answer, setAnswer] = useState<ChatMessage | null>(EMPTY.answer);
+  const [streamText, setStreamText] = useState("");
+  const [streamCites, setStreamCites] = useState<ChatCite[]>([]);
+  const [streamStage, setStreamStage] = useState<
+    "reading" | "searching" | "thinking" | "tool"
+  >("reading");
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [slow, setSlow] = useState(false);
@@ -61,9 +63,6 @@ export default function ChatBubblePage(): React.JSX.Element {
   const { data: folders = [] } = useMeetingFolders(true);
   const { data: meetings = [] } = useMeetingsList();
 
-  // Main opens the bubble with the scope of the Meetings selection. The first
-  // open loads this page, and the message comes before React mounts, so the
-  // page also asks main for the last open. Each open counts once.
   const appliedOpen = useRef(0);
   useEffect(() => {
     const apply = (shown: ChatBubbleShown): void => {
@@ -74,6 +73,8 @@ export default function ChatBubblePage(): React.JSX.Element {
       setThreadId(EMPTY.thread);
       setQuestion(EMPTY.question);
       setAnswer(EMPTY.answer);
+      setStreamText("");
+      setStreamCites([]);
       setInput("");
       setBusy(false);
       setErrorKey(null);
@@ -86,7 +87,6 @@ export default function ChatBubblePage(): React.JSX.Element {
     return off;
   }, []);
 
-  // Escape closes the bubble (main gives the focus back).
   useEffect(() => {
     const onKey = (e: KeyboardEvent): void => {
       if (e.key === "Escape") {
@@ -98,7 +98,6 @@ export default function ChatBubblePage(): React.JSX.Element {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
-  // The window has no page scroll: main sizes it to the card.
   useEffect(() => {
     const { documentElement: html, body } = document;
     const before = [html.style.overflow, body.style.overflow];
@@ -110,7 +109,6 @@ export default function ChatBubblePage(): React.JSX.Element {
     };
   }, []);
 
-  // Main sizes the window to the content.
   useEffect(() => {
     const root = rootRef.current;
     if (!root) return;
@@ -122,7 +120,6 @@ export default function ChatBubblePage(): React.JSX.Element {
     return () => observer.disconnect();
   }, []);
 
-  // The "warming" text shows when a turn takes longer than 3 s.
   useEffect(() => {
     setSlow(false);
     if (!busy) return;
@@ -156,6 +153,10 @@ export default function ChatBubblePage(): React.JSX.Element {
     setErrorKey(null);
     setBusy(true);
     setQuestion(check.text);
+    setAnswer(null);
+    setStreamText("");
+    setStreamCites([]);
+    setStreamStage("reading");
     setInput("");
     try {
       let id = threadId;
@@ -165,11 +166,28 @@ export default function ChatBubblePage(): React.JSX.Element {
         setThreadId(id);
         setThreadScope(scope);
       }
-      const reply = await postQuestion(
-        id,
-        anyway ? clarifyAnywayTurn(check.text) : clarifyPickTurn(check.text),
-      );
-      setAnswer(reply.assistant);
+      if (anyway) {
+        const reply = await postQuestion(id, clarifyAnywayTurn(check.text));
+        setAnswer(reply.assistant);
+      } else {
+        await streamQuestion(id, check.text, (ev: ChatStreamEvent) => {
+          if (ev.type === "status") {
+            setStreamStage(ev.stage);
+          } else if (ev.type === "sources") {
+            setStreamCites(ev.cites);
+          } else if (ev.type === "delta") {
+            setStreamText((prev) => prev + ev.text);
+          } else if (ev.type === "done") {
+            setAnswer(ev.assistant);
+            setStreamText("");
+          } else if (ev.type === "error") {
+            setStreamText("");
+            if (ev.reason !== "stopped") {
+              setErrorKey(askErrorView(null, ev.reason).key);
+            }
+          }
+        });
+      }
     } catch (err) {
       fail(err);
     } finally {
@@ -177,7 +195,6 @@ export default function ChatBubblePage(): React.JSX.Element {
     }
   };
 
-  /** The user confirmed one step wider after a not-found answer (D16). */
   const widenAnswer = async (): Promise<void> => {
     if (threadId === null || busy) return;
     setErrorKey(null);
@@ -211,7 +228,6 @@ export default function ChatBubblePage(): React.JSX.Element {
       : t("meetings.ask.searchedFolder", { name: nameOf(used) });
   };
 
-  // "Answer anyway" asks the question of the clarify turn again.
   const clarifyActions: ClarifyActions = {
     pick: (ask) => void send(ask),
     anyway: () => {
@@ -219,14 +235,7 @@ export default function ChatBubblePage(): React.JSX.Element {
     },
   };
 
-  // While a turn runs the thread says which stage it is in (D20).
-  const { data: running } = useQuery({
-    queryKey: queryKeys.chat.thread(threadId ?? ""),
-    queryFn: () => fetchThread(threadId ?? ""),
-    enabled: busy && threadId !== null,
-    refetchInterval: 1000,
-  });
-  const step = progressKey(running?.progress);
+  const step = progressKey({ stage: streamStage, count: null });
   const statusText = step
     ? t(step.key, { count: step.count, ...step.vars })
     : slow
@@ -301,11 +310,13 @@ export default function ChatBubblePage(): React.JSX.Element {
         data-testid="chat-bubble-input"
       />
 
-      {/* A polite live region: a screen reader hears the state, not the answer twice. */}
       <div
         role="status"
         aria-live="polite"
-        className={cn("text-muted-foreground text-[12px]", !busy && "sr-only")}
+        className={cn(
+          "text-muted-foreground text-[12px]",
+          (!busy || streamText.length > 0) && "sr-only",
+        )}
         data-testid="chat-bubble-status"
       >
         {busy && statusText}
@@ -331,20 +342,31 @@ export default function ChatBubblePage(): React.JSX.Element {
         </p>
       )}
 
-      {answer && (
+      {(busy && streamText) || answer ? (
         <div
           className="max-h-64 overflow-y-auto pr-1 text-[12.5px] leading-snug"
           data-testid="chat-bubble-answer"
         >
-          <AskAnswer
-            message={answer}
-            actions={actions}
-            scopeNote={scopeNote()}
-            {...(canWiden ? { onWiden: () => void widenAnswer() } : {})}
-            {...(!busy ? { onClarify: clarifyActions } : {})}
-          />
+          {busy && streamText ? (
+            <StreamingAnswer
+              text={streamText}
+              cites={streamCites}
+              actions={actions}
+              statusText={statusText}
+            />
+          ) : (
+            answer && (
+              <AskAnswer
+                message={answer}
+                actions={actions}
+                scopeNote={scopeNote()}
+                {...(canWiden ? { onWiden: () => void widenAnswer() } : {})}
+                {...(!busy ? { onClarify: clarifyActions } : {})}
+              />
+            )
+          )}
         </div>
-      )}
+      ) : null}
 
       <footer className="flex items-center gap-2">
         <span className="text-muted-foreground min-w-0 flex-1 text-[11px]">
@@ -361,14 +383,27 @@ export default function ChatBubblePage(): React.JSX.Element {
         >
           {t("ask.bubble.openInAsk")}
         </Button>
-        <Button
-          size="sm"
-          disabled={!check.ok || busy}
-          onClick={() => void send(input)}
-          data-testid="chat-bubble-send"
-        >
-          {t("meetings.ask.send")}
-        </Button>
+        {busy ? (
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={!threadId}
+            onClick={() => threadId && void stopTurn(threadId)}
+            data-testid="chat-bubble-stop"
+          >
+            <Square className="size-3 fill-current" aria-hidden="true" />
+            {t("meetings.ask.stop")}
+          </Button>
+        ) : (
+          <Button
+            size="sm"
+            disabled={!check.ok}
+            onClick={() => void send(input)}
+            data-testid="chat-bubble-send"
+          >
+            {t("meetings.ask.send")}
+          </Button>
+        )}
       </footer>
     </main>
   );
