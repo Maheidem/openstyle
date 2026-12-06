@@ -292,6 +292,7 @@ export async function runAskTurn(input: AskTurnInput): Promise<TurnResult> {
       scopeHeading: ctx.scopeHeading,
       staticContext: ctx.staticContext,
       agentic: profile.mode === "agentic",
+      hasActions: ctx.actionRegistry !== null,
     });
 
     const { messages: historyMsgs, droppedTurns } = buildHistoryMessages(

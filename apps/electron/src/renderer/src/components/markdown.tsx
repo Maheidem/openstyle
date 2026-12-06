@@ -1,4 +1,5 @@
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 /**
  * Render markdown with the app's editorial styling. Uses
@@ -9,6 +10,7 @@ export function Markdown({ source }: { source: string }): React.JSX.Element {
   return (
     <div className="text-foreground max-w-[680px] text-[14px] leading-[1.65]">
       <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
         components={{
           h1: ({ children }) => (
             <h1 className="display text-foreground mb-3 mt-7 text-[24px] leading-tight first:mt-0">
@@ -69,6 +71,32 @@ export function Markdown({ source }: { source: string }): React.JSX.Element {
               alt={alt}
               className="my-4 max-w-full rounded-[8px]"
             />
+          ),
+          table: ({ children }) => (
+            <div className="border-border my-4 overflow-x-auto rounded-[10px] border">
+              <table className="w-full border-collapse text-left text-[13px]">
+                {children}
+              </table>
+            </div>
+          ),
+          thead: ({ children }) => (
+            <thead className="bg-secondary/50 text-muted-foreground">
+              {children}
+            </thead>
+          ),
+          tbody: ({ children }) => (
+            <tbody className="divide-border divide-y">{children}</tbody>
+          ),
+          tr: ({ children }) => (
+            <tr className="border-border border-b last:border-b-0">
+              {children}
+            </tr>
+          ),
+          th: ({ children }) => (
+            <th className="px-3 py-2 font-medium">{children}</th>
+          ),
+          td: ({ children }) => (
+            <td className="px-3 py-2 align-top">{children}</td>
           ),
         }}
       >

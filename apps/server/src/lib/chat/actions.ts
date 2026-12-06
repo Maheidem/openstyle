@@ -4,6 +4,7 @@ import { errorMessage } from "@openstyle/utils";
 import {
   type ChatActionPayload,
   type ChatActionProposalBlock,
+  type ChatMessage,
   MAX_MEETING_TAGS,
   normalizeTagNames,
   SETTINGS_KEYS,
@@ -24,7 +25,12 @@ import { getMeetingTags, setMeetingTags } from "../meetings/tags.js";
 import { moveMeetingIndex } from "../search/indexer.js";
 import { notifyMeetingChanged } from "../search/notify.js";
 import { normalizeForMatch } from "./citations.js";
-import { doneActionKeys, formatIsoDay, scopeMeetingIds } from "./tools.js";
+import {
+  doneActionKeys,
+  formatIsoDay,
+  formatRawSpeakerLabel,
+  scopeMeetingIds,
+} from "./tools.js";
 import type { TurnScope } from "./types.js";
 
 const MAX_MEETINGS_IN_REGISTRY = 15;
@@ -34,7 +40,16 @@ const MAX_SPEAKERS_IN_REGISTRY = 12;
 const MAX_PROPOSALS_PER_TURN = 5;
 
 const ACTION_INTENT_RE =
-  /\b(mark(?:ar)?|marca(?:r|da|do)?|conclu[ií](?:r|da|do)?|reabr(?:a|e|i|ir)?|finaliz(?:a|ar|e)|desmarc(?:a|ar|e)|check\s*off|uncheck|reopen|complete(?:d)?|set\s+.+\s+(?:as\s+)?(?:done|open)|tag(?:s|ged)?|untag|etiquet(?:a|ar|e)|rotul(?:a|ar|e)|mov(?:a|e|er)|arquiv(?:a|ar|e)|nova\s+pasta|new\s+folder|criar\s+pasta|create\s+folder|renome(?:a|ar|e|ia|ie)|rename|retitle|mud(?:a|e|ar)\s+(?:o\s+)?t[ií]tulo|alter(?:a|ar|e)\s+(?:o\s+)?t[ií]tulo|troc(?:a|ar|que)\s+(?:o\s+)?t[ií]tulo|change\s+(?:the\s+)?title|mescl(?:a|ar|e)|unir\s+.*(?:falante|speaker\w*)|merge\s+.*(?:speaker\w*|them\s*\d+|sp\d+)|speaker(?:_\d+|\s*\d+)?|falante\s*\d+|them\s*\d+)\b/iu;
+  /\b(mark(?:ar)?|marca(?:r|da|do)?|conclu[ií](?:r|da|do)?|reabr(?:a|e|i|ir)?|finaliz(?:a|ar|e)|desmarc(?:a|ar|e)|check\s*off|uncheck|reopen|complete(?:d)?|set\s+.+\s+(?:as\s+)?(?:done|open)|tag(?:s|ged)?|untag|etiquet(?:a|ar|e)|rotul(?:a|ar|e)|mov(?:a|e|er)|arquiv(?:a|ar|e)|nova\s+pasta|new\s+folder|criar\s+pasta|create\s+folder|renome(?:a|ar|e|ia|ie)|rename|retitle|mud(?:a|e|ar)\s+(?:o\s+)?t[ií]tulo|alter(?:a|ar|e)\s+(?:o\s+)?t[ií]tulo|troc(?:a|ar|que)\s+(?:o\s+)?t[ií]tulo|change\s+(?:the\s+)?title|mescl(?:a|ar|e)|unir\s+.*(?:falantes?|speakers?)|merge\s+.*(?:speakers?|them\s*\d+|sp\d+)|speakers?(?:_\d+|\s*\d+)?|falantes?\s*\d+|them\s*\d+)\b/iu;
+
+const COLLABORATIVE_ACTION_RE =
+  /\b(defin(?:a|e|ir)|nome(?:ar|ia|ie)|identific(?:a|ar|que)|atribu(?:a|ir)|organiz(?:a|ar|e)|classific(?:a|ar|que)|categoriz(?:a|ar|e)|suger(?:e|ir)|sugir(?:a)|define|identify|name|assign|organize|classify|suggest)\b.*\b(speakers?|falantes?|participantes?|tags?|etiquetas?|pastas?|folders?|t[ií]tulos?|titles?|tarefas?|action\s+items?)\b/iu;
+
+const FOLLOWUP_CONFIRM_RE =
+  /\b(sim|pode|aplica(?:r|e)?|atualiz(?:a|e|ar)|faz|fa[cç]a|confirma(?:r|e)?|executa(?:r|e)?|yes|apply|update|do\s+it|go\s+ahead|confirm)\b/iu;
+
+const HISTORY_ACTION_TOPIC_RE =
+  /\b(speakers?|falantes?|participantes?|tags?|etiquetas?|pastas?|folders?|t[ií]tulos?|titles?|renome|rename|merge|mescl|marcar|them\s+\d+|speaker_\d+|openstyle-action)\b/iu;
 
 const WRITE_CUE_STOP_RE =
   /^(a|an|the|of|for|in|on|at|to|and|or|o|a|os|as|de|da|do|em|no|na|e|para|com|que|um|uma)$/i;
@@ -88,15 +103,34 @@ export interface ActionRegistry {
   hasUnfiledActionItems: boolean;
 }
 
-/** Detect whether the user's message asks to perform one of the supported reversible mutations. */
-export function detectActionIntent(question: string): boolean {
+/** Detect whether the user's message asks to perform or identify/prepare one of the supported reversible mutations. */
+export function detectActionIntent(
+  question: string,
+  history: readonly ChatMessage[] = [],
+): boolean {
   const q = question.trim();
   if (!q) return false;
-  if (ACTION_INTENT_RE.test(q)) return true;
-  // Also allow explicit tag/folder/title verbs like "colocar tag", "tirar tag", "adicionar tag", "remover tag".
-  return /\b(adicion|remov|coloc|tira|tirar|tir[ae]|add|apply|update)\b.*\b(tags?|etiquet|pasta|folder|t[ií]tulo|title|nome|name|falante|speaker|item|tarefa)\b/iu.test(
-    q,
-  );
+  if (ACTION_INTENT_RE.test(q) || COLLABORATIVE_ACTION_RE.test(q)) return true;
+  if (
+    /\b(adicion|remov|coloc|tira|tirar|tir[ae]|add|apply|update)\b.*\b(tags?|etiquet|pasta|folder|t[ií]tulo|title|nome|name|falantes?|speakers?|item|tarefa)\b/iu.test(
+      q,
+    )
+  ) {
+    return true;
+  }
+  if (FOLLOWUP_CONFIRM_RE.test(q) && history.length > 0) {
+    const recent = history.slice(-2);
+    if (
+      recent.some(
+        (m) =>
+          HISTORY_ACTION_TOPIC_RE.test(m.content) ||
+          m.blocks.some((b) => b.kind === "action_proposal"),
+      )
+    ) {
+      return true;
+    }
+  }
+  return false;
 }
 
 function questionTokens(question: string): string[] {
@@ -346,7 +380,10 @@ export function buildActionRegistry(
 }
 
 /** Compact dynamic prompt appendix listing available short aliases and exact fence syntax. */
-export function formatActionContext(registry: ActionRegistry): string {
+export function formatActionContext(
+  registry: ActionRegistry,
+  opts: { agentic?: boolean } = {},
+): string {
   const lines: string[] = ["AVAILABLE WRITE TARGETS (use exact short IDs):"];
 
   if (registry.meetings.length > 0) {
@@ -385,25 +422,35 @@ export function formatActionContext(registry: ActionRegistry): string {
   if (registry.speakers.length > 0) {
     lines.push("Speakers:");
     for (const s of registry.speakers) {
+      const displayRaw = formatRawSpeakerLabel(s.label);
+      const labelText =
+        displayRaw !== s.label ? `${displayRaw} (label: ${s.label})` : s.label;
       const named = s.displayName ? ` -> "${s.displayName}"` : " (unnamed)";
       const merged = s.mergedInto ? ` [merged into ${s.mergedInto}]` : "";
       const sample = !s.displayName && s.quote ? ` — quote: "${s.quote}"` : "";
       lines.push(
-        `- ${s.alias}: ${s.label}${named}${merged}${sample} [in ${s.meetingAlias}]`,
+        `- ${s.alias}: ${labelText}${named}${merged}${sample} [in ${s.meetingAlias}]`,
       );
     }
   }
 
   lines.push(
     "",
-    "ACTION PROPOSALS (strict format — optional, only when user explicitly asks to make one of these 5 changes):",
-    "Write 1 brief sentence in the user's language explaining what you propose, then append one fenced block per change using ONLY these exact JSON schemas and short IDs (M#, A#, F#, SP#). Copy exact tag names, titles, folder names, and person names from the user's message verbatim:",
+    "ACTION PROPOSALS (safe — user must confirm Apply unless project auto-allow is on):",
+    "When the user asks to perform OR help define/identify/organize any of these 5 changes (for example identifying/naming speakers, tagging, moving to folders, renaming, or completing action items), explain concisely in the user's language AND emit one confirmation proposal per confident change so the UI shows 1-click Apply cards.",
+    ...(opts.agentic
+      ? [
+          "You may call `propose_action` OR append fenced `openstyle-action` blocks using ONLY these exact JSON schemas and short IDs (M#, A#, F#, SP#). Copy exact tag names, titles, folder names, and person names verbatim:",
+        ]
+      : [
+          "Append one fenced block per change using ONLY these exact JSON schemas and short IDs (M#, A#, F#, SP#). Copy exact tag names, titles, folder names, and person names verbatim:",
+        ]),
     '- Mark/reopen action item (set "done":true to complete, or "done":false to reopen): ```openstyle-action\n{"type":"set_action_item_done","item":"A1","done":true}\n``` OR ```openstyle-action\n{"type":"set_action_item_done","item":"A2","done":false}\n```',
     '- Add/remove tags on a meeting: ```openstyle-action\n{"type":"set_meeting_tags","meeting":"M1","add":["tag_to_add"],"remove":[]}\n```',
     '- Move meeting(s) to folder F1 (or create new folder, or folder: null to unfile): ```openstyle-action\n{"type":"move_meeting","meetings":["M1"],"folder":"F1"}\n``` OR ```openstyle-action\n{"type":"move_meeting","meetings":["M1"],"create_folder":"Folder Name"}\n```',
     '- Rename meeting: ```openstyle-action\n{"type":"rename_meeting","meeting":"M1","title":"New Title"}\n```',
     '- Rename or merge speaker: ```openstyle-action\n{"type":"rename_speaker","speaker":"SP1","name":"Full Name"}\n``` OR ```openstyle-action\n{"type":"rename_speaker","speaker":"SP2","merge_into":"SP1"}\n```',
-    "Rules: Never delete meetings or folders (say clearly that deletion is not supported in Ask). Never invent IDs not listed above; if the requested target is missing, explain clearly without emitting an action block.",
+    "Rules: Never delete meetings or folders (say clearly that deletion is not supported in Ask). Never invent IDs not listed above; if you are genuinely unsure which speaker or target a change applies to, explain what is ambiguous without guessing an ID.",
   );
 
   return lines.join("\n");
@@ -586,6 +633,10 @@ function resolveSpeakerRef(
   );
   if (byAlias) return byAlias;
   const norm = normalizeForMatch(trimmed);
+  const strippedUiPrefix = trimmed
+    .replace(/^(?:them|speaker|falante)\s+/i, "")
+    .trim()
+    .toLowerCase();
   const pool = meetingHintId
     ? registry.speakers.filter((s) => s.meetingId === meetingHintId)
     : registry.speakers;
@@ -593,6 +644,9 @@ function resolveSpeakerRef(
     pool.find(
       (s) =>
         s.label.toLowerCase() === trimmed.toLowerCase() ||
+        formatRawSpeakerLabel(s.label).toLowerCase() ===
+          trimmed.toLowerCase() ||
+        s.label.toLowerCase() === strippedUiPrefix ||
         (s.displayName !== null && normalizeForMatch(s.displayName) === norm),
     ) ?? null
   );

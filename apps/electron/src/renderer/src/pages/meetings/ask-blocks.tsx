@@ -22,6 +22,7 @@ import {
 import { Children, Fragment, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   answerBlocks,
   type CiteTarget,
@@ -276,6 +277,7 @@ export function AskMarkdown({
       data-testid="meeting-ask-block-markdown"
     >
       <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
         components={{
           h1: ({ children }) => (
             <h1 className="text-foreground mt-3 mb-1.5 text-[15px] font-semibold first:mt-0">
@@ -343,6 +345,35 @@ export function AskMarkdown({
             </pre>
           ),
           hr: () => <hr className="border-border my-3" />,
+          table: ({ children }) => (
+            <div className="border-border my-2 overflow-x-auto rounded-lg border">
+              <table className="w-full border-collapse text-left text-[12px]">
+                {children}
+              </table>
+            </div>
+          ),
+          thead: ({ children }) => (
+            <thead className="bg-muted/60 text-muted-foreground">
+              {children}
+            </thead>
+          ),
+          tbody: ({ children }) => (
+            <tbody className="divide-border divide-y">{children}</tbody>
+          ),
+          tr: ({ children }) => (
+            <tr className="border-border border-b last:border-b-0">
+              {children}
+            </tr>
+          ),
+          th: ({ children }) => (
+            <th className="px-2.5 py-1.5 font-medium">{withCites(children)}</th>
+          ),
+          td: ({ children }) => (
+            <td className="px-2.5 py-1.5 align-top">{withCites(children)}</td>
+          ),
+          del: ({ children }) => (
+            <del className="opacity-70">{withCites(children)}</del>
+          ),
         }}
       >
         {source}
