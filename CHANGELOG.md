@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.2.0-alpha.1
+
+### New Features ✨
+
+#### Ask
+
+- Rebuilt Ask chat with conversational Markdown responses, live SSE streaming, clickable inline `[S#]` citations, real multi-turn conversation history, a Stop button that preserves partial replies, and MLX KV prefix caching for faster responses on Gemma 4 E2B/E4B. by @Maheidem in [#466](https://github.com/Maheidem/openstyle/pull/466)
+- Added 5 reversible write actions in Ask (mark/reopen action items, add/remove meeting tags, move meetings / create folders, rename meetings, rename/merge speakers) with 1-click Apply, Dismiss, and "Always allow for this project" controls (manageable in Settings > Ask). by @Maheidem in [#466](https://github.com/Maheidem/openstyle/pull/466)
+
 ## 3.1.0
 
 ### New Features ✨
