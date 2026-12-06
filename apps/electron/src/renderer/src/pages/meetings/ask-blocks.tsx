@@ -1,4 +1,5 @@
 import type {
+  ChatActionProposalBlock,
   ChatBlock,
   ChatCite,
   ChatListItem,
@@ -8,9 +9,19 @@ import type {
 import { Button } from "@renderer/components/ui/button";
 import { datedTitle } from "@renderer/lib/format";
 import { cn } from "@renderer/lib/utils";
-import { Check, Circle } from "lucide-react";
-import { Fragment } from "react";
+import {
+  Check,
+  CheckSquare,
+  Circle,
+  Copy,
+  FolderInput,
+  Pencil,
+  Tag,
+  UserRoundPen,
+} from "lucide-react";
+import { Children, Fragment, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
+import ReactMarkdown from "react-markdown";
 import {
   answerBlocks,
   type CiteTarget,
@@ -18,6 +29,7 @@ import {
   citeView,
   notFoundLeads,
   researchTrail,
+  stripCiteMarkersForCopy,
   summarizeTrace,
 } from "./ask-model";
 
@@ -40,6 +52,12 @@ export interface ClarifyActions {
   anyway: () => void;
   /** "Show all" sends the question of a capped list again with `show_all` (11.9.16). */
   showAll?: () => void;
+}
+
+export interface ActionCardHandlers {
+  apply: (actionId: string, opts?: { alwaysAllowFolder?: boolean }) => void;
+  dismiss: (actionId: string) => void;
+  busyActionId?: string | null;
 }
 
 /** A cite chip: a real button. Its name has the title and the time. */
@@ -161,21 +179,414 @@ function ListItemRow({
   );
 }
 
+const INLINE_CITE_SPLIT_RE = /(\[S\d+\])/gi;
+
+function InlineCiteChip({
+  cite,
+  actions,
+}: {
+  cite: ChatCite;
+  actions: CiteActions;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const view = citeView(cite);
+  const target = actions.resolve(cite);
+  const removed = target.kind === "removed";
+  const title = datedTitle(
+    view.title ?? t("meetings.ask.untitled"),
+    cite.started_at,
+  );
+  const ariaLabel = removed
+    ? t("meetings.ask.citeRemovedName", { label: view.label })
+    : view.time
+      ? t("meetings.ask.citeOpen", { title, time: view.time })
+      : t("meetings.ask.citeOpenNoTime", { title });
+  const shortTime = removed
+    ? t("meetings.ask.citeRemoved")
+    : (view.time ?? t("meetings.ask.citeSummary"));
+  const tooltip = cite.text ? `${ariaLabel} — ${cite.text}` : ariaLabel;
+  return (
+    <button
+      type="button"
+      disabled={removed}
+      aria-label={ariaLabel}
+      title={tooltip}
+      onClick={() => actions.open(target)}
+      data-testid="meeting-ask-inline-cite"
+      className={cn(
+        "border-border bg-muted/80 text-muted-foreground mono mx-0.5 inline-flex items-center gap-1 rounded border px-1 py-0 align-baseline text-[10px] leading-tight",
+        "hover:text-foreground hover:border-foreground/30 focus-visible:ring-ring/50 focus-visible:ring-[2px] focus-visible:outline-none",
+        "disabled:cursor-not-allowed disabled:opacity-60",
+      )}
+    >
+      {actions.showTitle && !removed && (
+        <span className="max-w-[8rem] truncate">
+          {view.title ?? t("meetings.ask.untitled")}
+        </span>
+      )}
+      <span>{shortTime}</span>
+    </button>
+  );
+}
+
+function renderInlineCites(
+  node: ReactNode,
+  byLabel: ReadonlyMap<string, ChatCite>,
+  actions: CiteActions,
+): ReactNode {
+  return Children.map(node, (child, idx) => {
+    if (typeof child !== "string") return child;
+    const parts = child.split(INLINE_CITE_SPLIT_RE);
+    if (parts.length === 1) return child;
+    return parts.map((part, i) => {
+      const m = /^\[(S\d+)\]$/i.exec(part);
+      if (!m) return part;
+      const cite = byLabel.get(m[1].toUpperCase());
+      if (!cite) return null;
+      return (
+        <InlineCiteChip
+          key={`${idx}-${i}-${cite.label}`}
+          cite={cite}
+          actions={actions}
+        />
+      );
+    });
+  });
+}
+
+/** Conversational Markdown renderer with inline clickable `[S#]` citation chips. */
+export function AskMarkdown({
+  source,
+  cites,
+  actions,
+  streaming = false,
+}: {
+  source: string;
+  cites: readonly ChatCite[];
+  actions: CiteActions;
+  streaming?: boolean;
+}): React.JSX.Element {
+  const byLabel = new Map(cites.map((c) => [c.label.toUpperCase(), c]));
+  const withCites = (children: ReactNode) =>
+    renderInlineCites(children, byLabel, actions);
+
+  return (
+    <div
+      className="text-foreground text-[13px] leading-[1.6] break-words"
+      data-testid="meeting-ask-block-markdown"
+    >
+      <ReactMarkdown
+        components={{
+          h1: ({ children }) => (
+            <h1 className="text-foreground mt-3 mb-1.5 text-[15px] font-semibold first:mt-0">
+              {withCites(children)}
+            </h1>
+          ),
+          h2: ({ children }) => (
+            <h2 className="text-foreground mt-3 mb-1.5 text-[14px] font-semibold first:mt-0">
+              {withCites(children)}
+            </h2>
+          ),
+          h3: ({ children }) => (
+            <h3 className="text-foreground mt-2.5 mb-1 text-[13px] font-semibold first:mt-0">
+              {withCites(children)}
+            </h3>
+          ),
+          p: ({ children }) => (
+            <p className="my-1.5 first:mt-0 last:mb-0">{withCites(children)}</p>
+          ),
+          ul: ({ children }) => (
+            <ul className="my-1.5 list-disc space-y-1 pl-5 first:mt-0 last:mb-0">
+              {children}
+            </ul>
+          ),
+          ol: ({ children }) => (
+            <ol className="my-1.5 list-decimal space-y-1 pl-5 first:mt-0 last:mb-0">
+              {children}
+            </ol>
+          ),
+          li: ({ children }) => (
+            <li className="leading-[1.55]">{withCites(children)}</li>
+          ),
+          strong: ({ children }) => (
+            <strong className="font-semibold">{withCites(children)}</strong>
+          ),
+          em: ({ children }) => <em>{withCites(children)}</em>,
+          blockquote: ({ children }) => (
+            <blockquote className="border-border text-muted-foreground my-2 border-l-2 pl-3">
+              {children}
+            </blockquote>
+          ),
+          a: ({ href, children }) => (
+            <a
+              href={href}
+              target="_blank"
+              rel="noreferrer"
+              className="text-primary underline underline-offset-2"
+            >
+              {children}
+            </a>
+          ),
+          code: ({ className, children }) => {
+            const block = className?.includes("language-");
+            return block ? (
+              <code className="mono text-[12px]">{children}</code>
+            ) : (
+              <code className="bg-muted mono rounded px-1 py-0.5 text-[12px]">
+                {children}
+              </code>
+            );
+          },
+          pre: ({ children }) => (
+            <pre className="border-border bg-muted/50 my-2 overflow-auto rounded-lg border p-2.5">
+              {children}
+            </pre>
+          ),
+          hr: () => <hr className="border-border my-3" />,
+        }}
+      >
+        {source}
+      </ReactMarkdown>
+      {streaming && (
+        <span
+          aria-hidden="true"
+          className="bg-foreground/70 ml-0.5 inline-block h-3.5 w-1.5 animate-pulse align-middle"
+        />
+      )}
+    </div>
+  );
+}
+
+/** Live streaming assistant bubble before the final message is saved. */
+export function StreamingAnswer({
+  text,
+  cites,
+  actions,
+  statusText,
+}: {
+  text: string;
+  cites: readonly ChatCite[];
+  actions: CiteActions;
+  statusText: string;
+}): React.JSX.Element {
+  return (
+    <div className="flex flex-col gap-1.5" data-testid="meeting-ask-streaming">
+      {text ? (
+        <AskMarkdown source={text} cites={cites} actions={actions} streaming />
+      ) : (
+        <p className="text-muted-foreground m-0 text-[12.5px]">{statusText}</p>
+      )}
+    </div>
+  );
+}
+
+function ActionProposalCard({
+  block,
+  onAction,
+}: {
+  block: ChatActionProposalBlock;
+  onAction?: ActionCardHandlers;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const act = block.action;
+  const busy = onAction?.busyActionId === block.id;
+
+  let icon = (
+    <CheckSquare
+      className="text-muted-foreground size-4 shrink-0"
+      aria-hidden="true"
+    />
+  );
+  let label = "";
+  let detail = "";
+
+  switch (act.type) {
+    case "set_action_item_done":
+      icon = (
+        <CheckSquare
+          className="text-muted-foreground size-4 shrink-0"
+          aria-hidden="true"
+        />
+      );
+      label = act.done
+        ? t("meetings.ask.action.markDone")
+        : t("meetings.ask.action.reopenItem");
+      detail = act.task;
+      break;
+    case "set_meeting_tags": {
+      icon = (
+        <Tag
+          className="text-muted-foreground size-4 shrink-0"
+          aria-hidden="true"
+        />
+      );
+      label = t("meetings.ask.action.updateTags");
+      const parts: string[] = [];
+      if (act.add.length > 0) parts.push(`+${act.add.join(", +")}`);
+      if (act.remove.length > 0) parts.push(`-${act.remove.join(", -")}`);
+      const title = act.meeting_title ?? t("meetings.ask.untitled");
+      detail = `${title} · ${parts.join(" ")}`;
+      break;
+    }
+    case "move_meeting": {
+      icon = (
+        <FolderInput
+          className="text-muted-foreground size-4 shrink-0"
+          aria-hidden="true"
+        />
+      );
+      label = t("meetings.ask.action.moveMeeting", {
+        count: act.meeting_ids.length,
+      });
+      const target =
+        act.create_folder_name ??
+        act.folder_name ??
+        t("meetings.ask.action.unfiled");
+      detail = `${act.meeting_titles.join(", ")} -> ${target}`;
+      break;
+    }
+    case "rename_meeting":
+      icon = (
+        <Pencil
+          className="text-muted-foreground size-4 shrink-0"
+          aria-hidden="true"
+        />
+      );
+      label = t("meetings.ask.action.renameMeeting");
+      detail = `${act.current_title ?? t("meetings.ask.untitled")} -> ${act.new_title}`;
+      break;
+    case "rename_speaker": {
+      icon = (
+        <UserRoundPen
+          className="text-muted-foreground size-4 shrink-0"
+          aria-hidden="true"
+        />
+      );
+      const from = act.current_name ?? act.speaker_label;
+      if (act.merged_into) {
+        label = t("meetings.ask.action.mergeSpeaker");
+        detail = `${from} -> ${act.merged_into_name ?? act.merged_into}`;
+      } else {
+        label = t("meetings.ask.action.renameSpeaker");
+        detail = `${from} -> ${act.display_name ?? ""}`;
+      }
+      break;
+    }
+  }
+
+  const showControls =
+    (block.status === "pending" || block.status === "failed") && onAction;
+
+  return (
+    <div
+      className="border-border bg-muted/35 flex flex-col gap-2 rounded-lg border p-2.5 text-[12.5px]"
+      data-testid="meeting-ask-action-card"
+      data-status={block.status}
+    >
+      <div className="flex items-start gap-2">
+        <div className="mt-0.5">{icon}</div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-foreground font-medium">{label}</span>
+            {block.status === "applied" && (
+              <span
+                className="border-border bg-background text-foreground inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10.5px] font-medium"
+                data-testid={
+                  block.auto_applied
+                    ? "meeting-ask-action-auto-applied"
+                    : "meeting-ask-action-applied"
+                }
+              >
+                <Check className="size-3" aria-hidden="true" />
+                {block.auto_applied
+                  ? t("meetings.ask.action.autoApplied")
+                  : t("meetings.ask.action.applied")}
+              </span>
+            )}
+            {block.status === "dismissed" && (
+              <span
+                className="text-muted-foreground text-[11px]"
+                data-testid="meeting-ask-action-dismissed"
+              >
+                {t("meetings.ask.action.dismissed")}
+              </span>
+            )}
+          </div>
+          <p className="text-muted-foreground m-0 mt-0.5 break-words text-[12px]">
+            {detail}
+          </p>
+        </div>
+      </div>
+
+      {block.status === "failed" && block.error && (
+        <p className="text-destructive m-0 text-[11.5px]" role="alert">
+          {block.error}
+        </p>
+      )}
+
+      {showControls && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            size="xs"
+            disabled={busy}
+            onClick={() => onAction.apply(block.id)}
+            data-testid="meeting-ask-action-apply"
+          >
+            {block.status === "failed"
+              ? t("meetings.ask.action.retry")
+              : t("meetings.ask.action.apply")}
+          </Button>
+          {block.project_folder_id && block.project_folder_name && (
+            <Button
+              variant="outline"
+              size="xs"
+              disabled={busy}
+              onClick={() =>
+                onAction.apply(block.id, { alwaysAllowFolder: true })
+              }
+              data-testid="meeting-ask-action-always"
+            >
+              {t("meetings.ask.action.alwaysAllow", {
+                project: block.project_folder_name,
+              })}
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={busy}
+            onClick={() => onAction.dismiss(block.id)}
+            data-testid="meeting-ask-action-dismiss"
+          >
+            {t("meetings.ask.action.dismiss")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Block({
   block,
   cites,
   actions,
   onWiden,
   clarify,
+  onAction,
 }: {
   block: ChatBlock;
   cites: ChatCite[];
   actions: CiteActions;
   onWiden?: (wider: ChatWider) => void;
   clarify?: ClarifyActions;
+  onAction?: ActionCardHandlers;
 }): React.JSX.Element | null {
   const { t } = useTranslation();
   switch (block.kind) {
+    case "markdown":
+      return (
+        <AskMarkdown source={block.text} cites={cites} actions={actions} />
+      );
     case "text":
       return (
         <div data-testid="meeting-ask-block-text">
@@ -395,6 +806,10 @@ function Block({
         </div>
       );
     }
+    case "action_proposal":
+      return (
+        <ActionProposalCard block={block} {...(onAction ? { onAction } : {})} />
+      );
     default:
       return null;
   }
@@ -451,12 +866,13 @@ function BulletList({
   );
 }
 
-/** The answer of the assistant: its blocks, then the step trail. */
+/** The answer of the assistant: its blocks, copy & sources footer. */
 export function AskAnswer({
   message,
   actions,
   onWiden,
   onClarify,
+  onAction,
   scopeNote,
 }: {
   message: ChatMessage;
@@ -465,14 +881,33 @@ export function AskAnswer({
   onClarify?: ClarifyActions;
   /** Set on the last answer only: the user may ask one step wider. */
   onWiden?: (wider: ChatWider) => void;
+  /** Action proposal card handlers (apply, always allow, dismiss). */
+  onAction?: ActionCardHandlers;
   /** "Searched in: ..." when the answer came from a wider scope. */
   scopeNote?: string | null;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const [copied, setCopied] = useState(false);
   const blocks = answerBlocks(message);
   const parts = summarizeTrace(message.trace);
   const research = researchTrail(message.trace);
   const dropped = message.trace?.sources_dropped.length ?? 0;
+  const isMarkdown = blocks.some((b) => b.kind === "markdown");
+  const copySource = stripCiteMarkersForCopy(
+    message.content ||
+      blocks
+        .flatMap((b) =>
+          b.kind === "markdown" || b.kind === "text" ? [b.text] : [],
+        )
+        .join("\n"),
+  );
+  const copy = (): void => {
+    if (!copySource) return;
+    void navigator.clipboard?.writeText(copySource).then(() => {
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1500);
+    });
+  };
   return (
     <div className="flex flex-col gap-2" data-testid="meeting-ask-answer">
       {groupBlocks(blocks).map((g, i) =>
@@ -492,6 +927,7 @@ export function AskAnswer({
             actions={actions}
             {...(onWiden ? { onWiden } : {})}
             {...(onClarify ? { clarify: onClarify } : {})}
+            {...(onAction ? { onAction } : {})}
           />
         ),
       )}
@@ -503,7 +939,38 @@ export function AskAnswer({
           {scopeNote}
         </p>
       )}
-      {research && (
+      {isMarkdown && (copySource || message.cites.length > 0) && (
+        <div className="text-muted-foreground flex flex-wrap items-center gap-3 text-[11px]">
+          {copySource && (
+            <button
+              type="button"
+              onClick={copy}
+              data-testid="meeting-ask-copy"
+              className="hover:text-foreground inline-flex items-center gap-1 transition-colors"
+            >
+              {copied ? (
+                <Check className="size-3" aria-hidden="true" />
+              ) : (
+                <Copy className="size-3" aria-hidden="true" />
+              )}
+              <span>
+                {copied ? t("meetings.ask.copied") : t("meetings.ask.copy")}
+              </span>
+            </button>
+          )}
+          {message.cites.length > 0 && (
+            <details className="group" data-testid="meeting-ask-sources">
+              <summary className="hover:text-foreground cursor-pointer select-none">
+                {t("meetings.ask.sourcesCount", {
+                  count: message.cites.length,
+                })}
+              </summary>
+              <CiteRow cites={message.cites} actions={actions} />
+            </details>
+          )}
+        </div>
+      )}
+      {!isMarkdown && research && (
         <p
           className="text-muted-foreground m-0 text-[12.5px]"
           data-testid="meeting-ask-research-trail"
@@ -525,7 +992,7 @@ export function AskAnswer({
           ].join(" · ")}
         </p>
       )}
-      {message.trace && (
+      {!isMarkdown && message.trace && (
         <details
           className="text-muted-foreground text-[11.5px]"
           data-testid="meeting-ask-trail"

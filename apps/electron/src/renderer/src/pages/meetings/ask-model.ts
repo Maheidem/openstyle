@@ -238,12 +238,12 @@ export function citesForLabels(
 
 /**
  * The blocks to draw for an answer. An answer with no block but with text
- * shows the text as one text block.
+ * shows the text as one markdown block.
  */
 export function answerBlocks(message: ChatMessage): ChatBlock[] {
   if (message.blocks.length > 0) return message.blocks;
   if (message.content.trim() === "") return [];
-  return [{ kind: "text", text: message.content, cites: [] }];
+  return [{ kind: "markdown", text: message.content, cites: [] }];
 }
 
 /** The body of a turn. "Answer anyway" adds `no_clarify` (D20). */
@@ -421,6 +421,12 @@ export function progressKey(
   if (progress.stage === "answering") {
     return { key: "meetings.ask.step.answering", count, vars: {} };
   }
+  if (progress.stage === "thinking") {
+    return { key: "meetings.ask.step.thinking", count, vars: {} };
+  }
+  if (progress.stage === "tool") {
+    return { key: "meetings.ask.step.tool", count, vars: {} };
+  }
   if (progress.stage === "researching") {
     // The key is plural on the number of leads: one lead has no "reason 1 of 1".
     const leads = progress.leads ?? 1;
@@ -436,4 +442,12 @@ export function progressKey(
     };
   }
   return { key: `meetings.ask.step.${progress.stage}`, count, vars: {} };
+}
+
+/** Remove `[S1]` inline markers cleanly when copying an answer to the clipboard. */
+export function stripCiteMarkersForCopy(markdown: string): string {
+  return markdown
+    .replace(/[ \t]*\[S\d+\](?!\()/giu, "")
+    .replace(/[ \t]+([.,;:!?])/g, "$1")
+    .trim();
 }

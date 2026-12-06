@@ -1,7 +1,9 @@
 import {
   CHAT_QUESTION_MAX_CHARS,
+  type ChatCite,
   type ChatMessage,
   type ChatScope,
+  type ChatStreamEvent,
   type ChatThread,
   type ChatThreadDetail,
   type ChatWider,
@@ -19,26 +21,36 @@ import { Textarea } from "@renderer/components/ui/textarea";
 import { queryKeys } from "@renderer/lib/query";
 import { cn } from "@renderer/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Plus } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { Plus, Square } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import {
   AskRequestError,
+  applyChatAction,
+  attachStream,
   createThread,
+  dismissChatAction,
   fetchScopeSize,
   fetchThread,
   fetchThreads,
   postQuestion,
+  stopTurn,
+  streamQuestion,
 } from "./ask-api";
-import { AskAnswer, type CiteActions, type ClarifyActions } from "./ask-blocks";
+import {
+  type ActionCardHandlers,
+  AskAnswer,
+  type CiteActions,
+  type ClarifyActions,
+  StreamingAnswer,
+} from "./ask-blocks";
 import {
   ASK_WARMING_AFTER_MS,
   type AskErrorView,
   askErrorView,
   checkQuestion,
   clarifyAnywayTurn,
-  clarifyPickTurn,
   danglingQuestion,
   mergeMessages,
   progressKey,
@@ -52,17 +64,13 @@ import {
   widerOffer,
 } from "./ask-model";
 
-/** The three example questions. Each one fills the composer. */
 const EXAMPLE_KEYS = ["exampleDecisions", "exampleActions", "exampleStatus"];
 
-/** A failed turn. The question stays on screen. */
 interface AskFailure {
-  /** The question to send again. Null for a failed widen turn. */
   question: string | null;
   view: AskErrorView;
 }
 
-/** The words that depend on the scope. */
 export interface AskPanelStrings {
   title: string;
   empty: string;
@@ -72,25 +80,22 @@ export interface AskPanelStrings {
 
 export interface AskPanelProps {
   scope: ChatScope;
-  /** The scope in words, for the line above the conversation. */
   scopeText: string;
   strings: AskPanelStrings;
   actions: CiteActions;
-  /** How the thread list shows: a dropdown (tabs) or a column (Ask page). */
   threads: "select" | "list";
-  /** A thread to open first (the Ask page gets it from the URL). */
   initialThreadId?: string | null;
-  /** The name of a folder, for the line "Searched in: ...". */
   folderName?: (id: string) => string | null;
 }
 
-/**
- * The Ask conversation of one scope (specs/meeting-chat-agent.md 11.6). The
- * meeting tab, the folder tab and the Ask page all show it. The scope is
- * fixed by the page that shows it; a new scope is a new panel (`key`).
- * One question gives one answer. The server does not stream, so the panel
- * shows a status text while it waits.
- */
+interface LiveStreamState {
+  threadId: string;
+  text: string;
+  cites: ChatCite[];
+  stage: "reading" | "searching" | "thinking" | "tool";
+  detail: string | null;
+}
+
 export function AskPanel({
   scope,
   scopeText,
@@ -104,16 +109,13 @@ export function AskPanel({
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const listRef = useRef<HTMLDivElement>(null);
-  const lastAnswerRef = useRef<HTMLDivElement>(null);
+  const attachedThreadRef = useRef<string | null>(null);
   const key = scopeKey(scope);
-  // Folder and Everything: a cite chip names its meeting (D20, design gap G1).
   const actions: CiteActions = {
     ...baseActions,
     showTitle: scope.kind !== "meeting",
   };
 
-  // null: the newest thread. "new": an empty chat. Else: a thread id. The
-  // choice outlives the panel: the user can leave and come back.
   const [selected, setSelectedState] = useState<string | null>(
     () => initialThreadId ?? readSelectedThread(key),
   );
@@ -124,6 +126,7 @@ export function AskPanel({
   const [input, setInput] = useState("");
   const [pending, setPending] = useState<string | null>(null);
   const [widening, setWidening] = useState(false);
+  const [stream, setStream] = useState<LiveStreamState | null>(null);
   const [failure, setFailure] = useState<AskFailure | null>(null);
   const [slow, setSlow] = useState(false);
 
@@ -141,33 +144,126 @@ export function AskPanel({
     selected === "new" ? null : (selected ?? threads[0]?.id ?? null);
   const activeThread = threads.find((th) => th.id === activeId) ?? null;
 
-  // A turn runs on the server and goes on when the panel is away. While the
-  // server says `pending`, the panel reloads the thread until the answer is in.
   const { data: detail } = useQuery({
     queryKey: queryKeys.chat.thread(activeId ?? ""),
     queryFn: () => fetchThread(activeId ?? ""),
     enabled: activeId !== null,
-    // While a turn runs, the thread says which stage it is in (D20).
     refetchInterval: (query) =>
-      query.state.data?.pending || pending !== null || widening ? 1000 : false,
+      query.state.data?.pending && stream?.threadId !== activeId ? 1500 : false,
   });
   const messages: ChatMessage[] = activeId ? (detail?.messages ?? []) : [];
   const serverPending = activeId !== null && detail?.pending === true;
 
-  // A turn that ended while the panel ran: the thread list has a new title.
-  const wasPending = useRef(false);
+  const mergeThreadMessages = useCallback(
+    (threadId: string, add: ChatMessage[], stillPending: boolean): void => {
+      queryClient.setQueryData<ChatThreadDetail | undefined>(
+        queryKeys.chat.thread(threadId),
+        (prev) =>
+          prev && {
+            ...prev,
+            messages: mergeMessages(prev.messages, add),
+            pending: stillPending,
+            failure: null,
+          },
+      );
+    },
+    [queryClient],
+  );
+
+  const handleStreamEvent = useCallback(
+    (threadId: string, questionFallback: string | null) =>
+      (ev: ChatStreamEvent): void => {
+        switch (ev.type) {
+          case "user":
+            mergeThreadMessages(threadId, [ev.message], true);
+            break;
+          case "status":
+            setStream((prev) => ({
+              threadId,
+              text: prev?.threadId === threadId ? prev.text : "",
+              cites: prev?.threadId === threadId ? prev.cites : [],
+              stage: ev.stage,
+              detail: ev.detail ?? null,
+            }));
+            break;
+          case "sources":
+            setStream((prev) => ({
+              threadId,
+              text: prev?.threadId === threadId ? prev.text : "",
+              cites: ev.cites,
+              stage: prev?.threadId === threadId ? prev.stage : "thinking",
+              detail: prev?.threadId === threadId ? prev.detail : null,
+            }));
+            break;
+          case "delta":
+            setStream((prev) => ({
+              threadId,
+              text: (prev?.threadId === threadId ? prev.text : "") + ev.text,
+              cites: prev?.threadId === threadId ? prev.cites : [],
+              stage: "thinking",
+              detail: null,
+            }));
+            break;
+          case "done":
+            mergeThreadMessages(threadId, [ev.assistant], false);
+            setStream((prev) => (prev?.threadId === threadId ? null : prev));
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.chat.threads(key),
+            });
+            if (
+              ev.assistant.blocks.some(
+                (b) => b.kind === "action_proposal" && b.auto_applied,
+              )
+            ) {
+              void queryClient.invalidateQueries({
+                queryKey: queryKeys.meetings.all,
+              });
+            }
+            break;
+          case "error":
+            setStream((prev) => (prev?.threadId === threadId ? null : prev));
+            if (ev.reason !== "stopped") {
+              setFailure({
+                question: questionFallback,
+                view: askErrorView(null, ev.reason),
+              });
+            }
+            void queryClient.invalidateQueries({
+              queryKey: queryKeys.chat.thread(threadId),
+            });
+            break;
+        }
+      },
+    [key, mergeThreadMessages, queryClient],
+  );
+
+  // Reattach to an in-flight turn when opening or returning to a thread.
   useEffect(() => {
-    if (wasPending.current && !serverPending) {
-      void queryClient.invalidateQueries({
-        queryKey: queryKeys.chat.threads(key),
+    if (!activeId || !serverPending || pending !== null) return;
+    if (attachedThreadRef.current === activeId) return;
+    attachedThreadRef.current = activeId;
+    const controller = new AbortController();
+    void attachStream(
+      activeId,
+      handleStreamEvent(activeId, null),
+      controller.signal,
+    )
+      .catch(() => {})
+      .finally(() => {
+        if (attachedThreadRef.current === activeId) {
+          attachedThreadRef.current = null;
+        }
       });
-    }
-    wasPending.current = serverPending;
-  }, [serverPending, queryClient, key]);
+    return () => {
+      controller.abort();
+      if (attachedThreadRef.current === activeId) {
+        attachedThreadRef.current = null;
+      }
+    };
+  }, [activeId, serverPending, pending, handleStreamEvent]);
 
-  const working = pending !== null || widening;
+  const working = pending !== null || widening || stream?.threadId === activeId;
 
-  // The "warming" text shows when a turn takes longer than 3 s.
   useEffect(() => {
     setSlow(false);
     if (!working) return;
@@ -175,38 +271,18 @@ export function AskPanel({
     return () => clearTimeout(timer);
   }, [working]);
 
-  const lastKey = `${messages.length}:${pending ?? ""}:${widening ? 1 : 0}:${failure ? 1 : 0}:${serverPending ? 1 : 0}`;
-  // A new answer scrolls to its first line, so a long list reads from the top.
-  // While a turn runs, the list shows its end. The page itself does not scroll.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll on a new message
+  // Smart auto-scroll: stay pinned to the bottom while streaming unless the user scrolled up.
+  const activeStreamText = stream?.threadId === activeId ? stream.text : "";
+  // biome-ignore lint/correctness/useExhaustiveDependencies: scroll on stream growth and new messages
   useEffect(() => {
     const list = listRef.current;
-    const answer = lastAnswerRef.current;
-    const lastIsAnswer = messages.at(-1)?.role === "assistant";
-    if (list && answer && lastIsAnswer && !working) {
-      list.scrollTop +=
-        answer.getBoundingClientRect().top - list.getBoundingClientRect().top;
-    } else if (list) {
+    if (!list) return;
+    const nearBottom =
+      list.scrollHeight - list.scrollTop - list.clientHeight < 96;
+    if (nearBottom || messages.length <= 2) {
       list.scrollTop = list.scrollHeight;
     }
-  }, [lastKey]);
-
-  /** Put a reply into the thread cache, once each message. */
-  const storeReply = (
-    threadId: string,
-    reply: { user: ChatMessage; assistant: ChatMessage },
-  ): void => {
-    queryClient.setQueryData<ChatThreadDetail | undefined>(
-      queryKeys.chat.thread(threadId),
-      (prev) =>
-        prev && {
-          ...prev,
-          messages: mergeMessages(prev.messages, [reply.user, reply.assistant]),
-          pending: false,
-          failure: null,
-        },
-    );
-  };
+  }, [messages.length, pending, activeStreamText, failure]);
 
   const failureView = (err: unknown): AskErrorView =>
     askErrorView(
@@ -228,41 +304,56 @@ export function AskPanel({
       if (threadId === null) {
         const thread = await createThread(scope);
         threadId = thread.id;
-        // Keep the thread, so a Retry after an error uses the same thread.
         queryClient.setQueryData<ChatThreadDetail>(
           queryKeys.chat.thread(thread.id),
           { thread, messages: [], pending: true, failure: null },
         );
         setSelected(thread.id);
       }
-      storeReply(
-        threadId,
-        await postQuestion(
+      if (mode === "anyway" || mode === "all") {
+        const reply = await postQuestion(
           threadId,
           mode === "anyway"
             ? clarifyAnywayTurn(check.text)
-            : mode === "all"
-              ? showAllTurn(check.text)
-              : clarifyPickTurn(check.text),
-        ),
-      );
+            : showAllTurn(check.text),
+        );
+        mergeThreadMessages(threadId, [reply.user, reply.assistant], false);
+      } else {
+        attachedThreadRef.current = threadId;
+        setStream({
+          threadId,
+          text: "",
+          cites: [],
+          stage: "reading",
+          detail: null,
+        });
+        await streamQuestion(
+          threadId,
+          check.text,
+          handleStreamEvent(threadId, check.text),
+        );
+      }
       await queryClient.invalidateQueries({
         queryKey: queryKeys.chat.threads(key),
       });
     } catch (err) {
+      setStream((prev) => (prev?.threadId === threadId ? null : prev));
       setFailure({ question: check.text, view: failureView(err) });
     } finally {
+      if (threadId && attachedThreadRef.current === threadId) {
+        attachedThreadRef.current = null;
+      }
       setPending(null);
     }
   };
 
-  /** The user confirmed one step wider (D16). The server checks the offer. */
   const widen = async (): Promise<void> => {
     if (activeId === null || working || serverPending) return;
     setFailure(null);
     setWidening(true);
     try {
-      storeReply(activeId, await postQuestion(activeId, { widen: true }));
+      const reply = await postQuestion(activeId, { widen: true });
+      mergeThreadMessages(activeId, [reply.user, reply.assistant], false);
       await queryClient.invalidateQueries({
         queryKey: queryKeys.chat.threads(key),
       });
@@ -275,7 +366,11 @@ export function AskPanel({
 
   const check = checkQuestion(input);
   const busy = working || serverPending;
-  const step = progressKey(detail?.progress);
+  const activeStage =
+    stream?.threadId === activeId
+      ? { stage: stream.stage, count: null, detail: stream.detail }
+      : detail?.progress;
+  const step = progressKey(activeStage);
   const statusText = step
     ? t(step.key, { count: step.count, ...step.vars })
     : slow
@@ -295,7 +390,6 @@ export function AskPanel({
       }).format(new Date(thread.created_at)),
     });
 
-  /** "Searched in: ..." under an answer from a wider scope. */
   const scopeNote = (message: ChatMessage): string | null => {
     const used = widenedScope(message, scope);
     if (!used) return null;
@@ -307,7 +401,6 @@ export function AskPanel({
   };
 
   const onWiden = (_wider: ChatWider): void => void widen();
-  /** "Answer anyway": the last question of the user, without a clarify turn. */
   const lastQuestion = messages.findLast((m) => m.role === "user")?.content;
   const clarifyActions: ClarifyActions = {
     pick: (ask) => void send(ask),
@@ -319,6 +412,61 @@ export function AskPanel({
     },
   };
 
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const actionHandlers: ActionCardHandlers | undefined = activeId
+    ? {
+        busyActionId,
+        apply: (actionId, opts) => {
+          const targetThreadId = activeId;
+          setBusyActionId(actionId);
+          void applyChatAction(targetThreadId, actionId, opts)
+            .then((res) => {
+              mergeThreadMessages(targetThreadId, [res.message], false);
+              if (res.ok) {
+                void queryClient.invalidateQueries({
+                  queryKey: queryKeys.meetings.all,
+                });
+              }
+              if (opts?.alwaysAllowFolder) {
+                void queryClient.invalidateQueries({
+                  queryKey: queryKeys.settings,
+                });
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              setBusyActionId((prev) => (prev === actionId ? null : prev));
+            });
+        },
+        dismiss: (actionId) => {
+          const targetThreadId = activeId;
+          setBusyActionId(actionId);
+          void dismissChatAction(targetThreadId, actionId)
+            .then((updated) => {
+              mergeThreadMessages(targetThreadId, [updated], false);
+            })
+            .catch(() => {})
+            .finally(() => {
+              setBusyActionId((prev) => (prev === actionId ? null : prev));
+            });
+        },
+      }
+    : undefined;
+
+  const liveStream =
+    stream?.threadId === activeId
+      ? stream
+      : serverPending &&
+          (detail?.streaming_text || (detail?.streaming_cites?.length ?? 0) > 0)
+        ? {
+            threadId: activeId ?? "",
+            text: detail?.streaming_text ?? "",
+            cites: detail?.streaming_cites ?? [],
+            stage: "thinking" as const,
+            detail: null,
+          }
+        : null;
+
   const newChat = (
     <Button
       variant="outline"
@@ -326,6 +474,7 @@ export function AskPanel({
       disabled={busy || (activeId === null && !failure)}
       onClick={() => {
         setFailure(null);
+        setStream(null);
         setSelected("new");
       }}
       data-testid="meeting-ask-new"
@@ -342,7 +491,6 @@ export function AskPanel({
         ref={listRef}
         className={cn(
           "flex min-h-24 flex-col gap-3 overflow-y-auto pr-1 text-[12.5px] leading-snug",
-          // The Ask page keeps the composer in the window: the height follows it.
           threadsMode === "list"
             ? "max-h-[max(10rem,calc(100vh-27rem))]"
             : "max-h-[min(60vh,34rem)]",
@@ -369,11 +517,7 @@ export function AskPanel({
           </div>
         )}
         {messages.map((m) => (
-          <div
-            key={m.id}
-            ref={m.id === lastAssistantId ? lastAnswerRef : undefined}
-            data-testid={`meeting-ask-${m.role}`}
-          >
+          <div key={m.id} data-testid={`meeting-ask-${m.role}`}>
             {m.role === "user" ? (
               <UserBubble text={m.content} />
             ) : (
@@ -381,6 +525,7 @@ export function AskPanel({
                 message={m}
                 actions={actions}
                 scopeNote={scopeNote(m)}
+                {...(actionHandlers ? { onAction: actionHandlers } : {})}
                 {...(m.id === lastAssistantId && !busy && widerOffer(m)
                   ? { onWiden }
                   : {})}
@@ -395,6 +540,14 @@ export function AskPanel({
           <div data-testid="meeting-ask-user">
             <UserBubble text={pending} />
           </div>
+        )}
+        {liveStream && (
+          <StreamingAnswer
+            text={liveStream.text}
+            cites={liveStream.cites}
+            actions={actions}
+            statusText={statusText}
+          />
         )}
         {dangling !== null && (
           <AskError
@@ -426,15 +579,13 @@ export function AskPanel({
         )}
       </div>
 
-      {/* The status text is a polite live region. It is always in the page, so
-          a screen reader hears each change. The answer is not repeated here. */}
       <div
         role="status"
         aria-live="polite"
         className="text-muted-foreground min-h-4 text-[12px]"
         data-testid="meeting-ask-status"
       >
-        {busy && statusText}
+        {busy && !liveStream?.text && statusText}
       </div>
 
       <div className="flex shrink-0 flex-col gap-1">
@@ -460,14 +611,27 @@ export function AskPanel({
             }}
             data-testid="meeting-ask-input"
           />
-          <Button
-            size="sm"
-            disabled={!check.ok || busy}
-            onClick={() => void send(input)}
-            data-testid="meeting-ask-send"
-          >
-            {t("meetings.ask.send")}
-          </Button>
+          {busy ? (
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={!activeId}
+              onClick={() => activeId && void stopTurn(activeId)}
+              data-testid="meeting-ask-stop"
+            >
+              <Square className="size-3 fill-current" aria-hidden="true" />
+              {t("meetings.ask.stop")}
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              disabled={!check.ok}
+              onClick={() => void send(input)}
+              data-testid="meeting-ask-send"
+            >
+              {t("meetings.ask.send")}
+            </Button>
+          )}
         </div>
         <span className="text-muted-foreground text-[11px]">
           {t("meetings.ask.hint", { max: CHAT_QUESTION_MAX_CHARS })}
@@ -498,9 +662,6 @@ export function AskPanel({
             {t("meetings.ask.scopeSize", { count: scopeSize })}
           </span>
         )}
-        <span className="mono text-muted-foreground text-[9px] uppercase tracking-[0.14em]">
-          {t("meetings.ask.experimental")}
-        </span>
         <div className="flex-1" />
         {threadsMode === "select" && threads.length > 0 && (
           <Select
@@ -585,10 +746,6 @@ export function AskPanel({
   );
 }
 
-/**
- * The selected value of a select, cut with an ellipsis when it is too long. The
- * shared SelectValue is a flex box, so its own line clamp shows no ellipsis.
- */
 export function AskSelectValue({
   placeholder,
   label,

@@ -134,17 +134,15 @@ export const LLM_TASK_PROFILES: Record<LlmTaskId, LlmTaskProfile> = {
     maxOutputTokens: 300,
     timeoutMs: 30_000,
   },
-  // The Ask tab (specs/meeting-chat-agent.md 2.3 stage 0, 2.7). Every stage
-  // sets its own output cap per call, so the task value is only a ceiling for
-  // a caller that sets none. 30 s is the warm timeout. The chat adds 120 s for
-  // the first call after a load (`lib/chat/llm.ts`). The default model is the
-  // app default LLM, as for liveChat, so chat shares the cleanup worker (D6).
+  // The Ask tab: conversational Markdown chat. Temperature 0.35 keeps answers
+  // natural without hurting factual grounding; 90s warm timeout covers streamed
+  // answers on local engines.
   meetingChat: {
     id: "meetingChat",
     reasoningEnabled: false,
-    temperature: 0,
-    maxOutputTokens: 400,
-    timeoutMs: 30_000,
+    temperature: 0.35,
+    maxOutputTokens: 2048,
+    timeoutMs: 90_000,
   },
 };
 
@@ -313,16 +311,16 @@ function resolveProfileParams(
   const builtin = builtinProfileFor(provider, modelId);
   if (builtin) {
     // The Auto path (no link): the Instruct profile of the model with the
-    // validated vendor values, except the temperature, which is 0 for every
-    // stage (owner decision 2026-10-30, specs/llm-runtime-tuning.md section 13).
-    // The stored profile keeps the vendor temperature: a profile that the
-    // user links is used as stored (the branch above). mergeSamplingIntoBody
-    // lets these values win. The output limit stays task-derived.
+    // validated vendor values. Factual/structured tasks pin temperature 0,
+    // while conversational meetingChat keeps its task temperature (0.35).
     return {
       params: {
         ...builtin.params,
         ...builtin.taskParams?.[taskId],
-        temperature: AUTO_TEMPERATURE,
+        temperature:
+          taskId === "meetingChat"
+            ? LLM_TASK_PROFILES.meetingChat.temperature
+            : AUTO_TEMPERATURE,
       },
       source: { mode: "preset", presetId: builtin.id },
       soft: true,

@@ -843,8 +843,14 @@ def _parse_chat_request(body: Any) -> dict[str, Any]:
     """Validate a /v1/chat/completions body. Unknown fields are ignored."""
     if not isinstance(body, dict):
         raise _BadRequest("request body must be a JSON object")
-    if body.get("stream"):
-        raise _BadRequest("stream is not supported; send stream: false")
+    stream_val = body.get("stream")
+    if stream_val is not None and not isinstance(stream_val, bool):
+        raise _BadRequest("stream must be a boolean")
+    stream = bool(stream_val)
+    stream_options = body.get("stream_options")
+    if stream_options is not None and not isinstance(stream_options, dict):
+        raise _BadRequest("stream_options must be an object")
+    include_usage = bool((stream_options or {}).get("include_usage", False))
 
     native_tools = _native_tools_enabled()
     messages = body.get("messages")
@@ -902,6 +908,8 @@ def _parse_chat_request(body: Any) -> dict[str, Any]:
     tools, tool_choice = _parse_tools(body) if native_tools else (None, None)
     if tools and schema is not None:
         raise _BadRequest("tools and response_format cannot be used in the same request")
+    if stream and schema is not None:
+        raise _BadRequest("stream and response_format cannot be used in the same request")
 
     req = {
         "messages": parsed_messages,
@@ -918,6 +926,8 @@ def _parse_chat_request(body: Any) -> dict[str, Any]:
         "stop": [s for s in stop if s],
         "schema": schema,
         "enable_thinking": enable_thinking,
+        "stream": stream,
+        "include_usage": include_usage,
     }
     if tools:
         # tool_choice "none": the model gets no tools and no call is parsed.
@@ -1084,14 +1094,26 @@ def _cache_nbytes(cache: list[Any]) -> int | None:
         return None
 
 
+# Keep up to two prefix caches (e.g. dictation cleanup + Ask chat) so they
+# do not evict each other, while still bounding total memory by _PREFIX_CACHE_MAX_BYTES.
+_PREFIX_CACHE_SLOTS = 2
+
+
 class _PrefixCache:
-    """One entry: the token ids of the last system prefix and its KV cache."""
+    """Two-slot LRU cache: token ids of a system prefix and its KV cache."""
 
     def __init__(self, make_cache: Any, forward: Any) -> None:
         self._make_cache = make_cache
         self._forward = forward
-        self.ids: list[int] | None = None
-        self.cache: Any = None
+        self._entries: list[tuple[list[int], Any, int]] = []
+
+    @property
+    def ids(self) -> list[int] | None:
+        return self._entries[-1][0] if self._entries else None
+
+    @property
+    def cache(self) -> Any:
+        return self._entries[-1][1] if self._entries else None
 
     def _prefill(self, ids: list[int]) -> Any:
         cache = self._make_cache()
@@ -1104,8 +1126,13 @@ class _PrefixCache:
         came from the stored entry (0 on a miss or when ``keep`` is False)."""
         import copy
 
-        if keep and self.ids == ids:
-            return copy.deepcopy(self.cache), len(ids)
+        if keep:
+            for idx, (entry_ids, entry_cache, entry_size) in enumerate(self._entries):
+                if entry_ids == ids:
+                    if idx != len(self._entries) - 1:
+                        self._entries.pop(idx)
+                        self._entries.append((entry_ids, entry_cache, entry_size))
+                    return copy.deepcopy(entry_cache), len(ids)
         cache = self._prefill(ids)
         if not keep:
             return cache, 0
@@ -1113,7 +1140,13 @@ class _PrefixCache:
         if size is not None and size > _PREFIX_CACHE_MAX_BYTES:
             _log(f"prefix cache: {size} bytes is over the limit; not kept")
             return cache, 0
-        self.ids, self.cache = list(ids), cache
+        entry_bytes = size if size is not None else 0
+        while self._entries and (
+            len(self._entries) >= _PREFIX_CACHE_SLOTS
+            or sum(e[2] for e in self._entries) + entry_bytes > _PREFIX_CACHE_MAX_BYTES
+        ):
+            self._entries.pop(0)
+        self._entries.append((list(ids), cache, entry_bytes))
         return copy.deepcopy(cache), 0
 
 
@@ -1260,7 +1293,7 @@ class _LlmEngine:
         # Keep at least one token for stream_generate.
         return min(_common_prefix_len(head_ids, ids), len(ids) - 1)
 
-    def complete(self, req: dict[str, Any]) -> dict[str, Any]:
+    def _prepare_generation(self, req: dict[str, Any]) -> tuple[list[int], list[int], dict[str, Any], int, Any, list[Any], float]:
         started = time.perf_counter()
         if self._reset_peak_memory is not None:
             self._reset_peak_memory()
@@ -1298,7 +1331,6 @@ class _LlmEngine:
             penalties["presence_context_size"] = _PRESENCE_CONTEXT_TOKENS
         if penalties:
             procs += self._make_logits_processors(**penalties)
-        grammar = None
         if req["schema"] is not None:
             # A thinking block may open only when thinking is on. With thinking
             # off, Gemma 4 has no block in the prompt but still opens one when
@@ -1306,6 +1338,10 @@ class _LlmEngine:
             think = self.think if req["enable_thinking"] else None
             grammar = self._grammar_factory(json.dumps(req["schema"]), think)
             procs.append(grammar)
+        return ids, feed, gen_kwargs, cached, self._make_sampler(**sampler_kwargs), procs, started
+
+    def complete(self, req: dict[str, Any]) -> dict[str, Any]:
+        ids, feed, gen_kwargs, cached, sampler, procs, started = self._prepare_generation(req)
 
         text, last, finish, first_at = "", None, None, None
         # Keep the mlx-lm defaults: prefill step 2048, no KV quantization, no
@@ -1316,7 +1352,7 @@ class _LlmEngine:
             self.tok,
             feed,
             max_tokens=req["max_tokens"],
-            sampler=self._make_sampler(**sampler_kwargs),
+            sampler=sampler,
             logits_processors=procs,
             **gen_kwargs,
         ):
@@ -1365,6 +1401,235 @@ class _LlmEngine:
                 **_generation_stats(last, started, first_at, time.perf_counter()),
             },
         }
+
+    def start_stream(self, req: dict[str, Any]) -> Any:
+        """Validate/prefill synchronously, then return an iterator of OpenAI SSE chunks."""
+        ids, feed, gen_kwargs, cached, sampler, procs, started = self._prepare_generation(req)
+        self._seq += 1
+        cmpl_id = f"chatcmpl-{os.getpid()}-{self._seq}"
+        created = int(time.time())
+        stops: list[str] = req["stop"]
+        max_stop_hold = max((len(s) for s in stops), default=0) - 1
+        tools = req.get("tools")
+        tool_start = getattr(self.tok, "tool_call_start", None) if tools else None
+        tool_hold = (len(tool_start) - 1) if tool_start else 0
+
+        def _iter() -> Any:
+            last, finish, first_at = None, None, None
+            sent_role = False
+            think_mode = "check"
+            think_buf = ""
+            think_close = ""
+            pending = ""
+            in_tool = False
+            tool_buf = ""
+
+            def make_chunk(delta: dict[str, Any], finish_reason: str | None = None) -> dict[str, Any]:
+                return {
+                    "id": cmpl_id,
+                    "object": "chat.completion.chunk",
+                    "created": created,
+                    "model": self.model_id,
+                    "choices": [{"index": 0, "delta": delta, "finish_reason": finish_reason}],
+                }
+
+            def emit_text(piece: str) -> list[dict[str, Any]]:
+                nonlocal sent_role
+                if not piece:
+                    return []
+                delta: dict[str, Any] = {"content": piece}
+                if not sent_role:
+                    delta["role"] = "assistant"
+                    sent_role = True
+                return [make_chunk(delta, None)]
+
+            def route_visible(piece: str, *, flush: bool = False) -> tuple[list[dict[str, Any]], bool]:
+                nonlocal pending, in_tool, tool_buf
+                if not piece and not flush:
+                    return [], False
+                if in_tool:
+                    tool_buf += piece
+                    return [], False
+                pending += piece
+                if stops:
+                    cut = _cut_at_stop(pending, stops)
+                    if cut is not None:
+                        pending = ""
+                        if tool_start and tool_start in cut:
+                            idx = cut.find(tool_start)
+                            before = cut[:idx]
+                            tool_buf += cut[idx:]
+                            in_tool = True
+                            return emit_text(before), True
+                        return emit_text(cut), True
+                if tool_start and tool_start in pending:
+                    idx = pending.find(tool_start)
+                    before = pending[:idx]
+                    tool_buf += pending[idx:]
+                    pending = ""
+                    in_tool = True
+                    return emit_text(before), False
+                if flush:
+                    out = pending
+                    pending = ""
+                    return emit_text(out), False
+                hold = max(max_stop_hold, tool_hold)
+                if hold <= 0 or len(pending) <= hold:
+                    if hold <= 0 and pending:
+                        out = pending
+                        pending = ""
+                        return emit_text(out), False
+                    return [], False
+                out = pending[:-hold]
+                pending = pending[-hold:]
+                return emit_text(out), False
+
+            for response in self._stream_generate(
+                self.model,
+                self.tok,
+                feed,
+                max_tokens=req["max_tokens"],
+                sampler=sampler,
+                logits_processors=procs,
+                **gen_kwargs,
+            ):
+                if first_at is None:
+                    first_at = time.perf_counter()
+                last = response
+                tok_text = response.text
+                if not tok_text:
+                    continue
+                if think_mode == "check":
+                    think_buf += tok_text
+                    stripped = think_buf.lstrip()
+                    if not stripped:
+                        continue
+                    matched_open = False
+                    partial_open = False
+                    for open_s, close_s in _THINK_PAIRS:
+                        if stripped.startswith(open_s):
+                            matched_open = True
+                            think_close = close_s
+                            after_open = stripped[len(open_s) :]
+                            if close_s in after_open:
+                                rest = after_open.split(close_s, 1)[1].lstrip()
+                                think_mode = "stream"
+                                think_buf = ""
+                                chunks, stopped = route_visible(rest)
+                                for c in chunks:
+                                    yield c
+                                if stopped:
+                                    finish = "stop"
+                                    break
+                            else:
+                                think_mode = "inside"
+                                think_buf = after_open
+                            break
+                        if open_s.startswith(stripped):
+                            partial_open = True
+                    if finish == "stop":
+                        break
+                    if matched_open or partial_open:
+                        continue
+                    # Not a thinking block: flush buffered start as normal text.
+                    out_buf = think_buf
+                    think_buf = ""
+                    think_mode = "stream"
+                    chunks, stopped = route_visible(out_buf)
+                    for c in chunks:
+                        yield c
+                    if stopped:
+                        finish = "stop"
+                        break
+                elif think_mode == "inside":
+                    think_buf += tok_text
+                    if think_close in think_buf:
+                        rest = think_buf.split(think_close, 1)[1].lstrip()
+                        think_buf = ""
+                        think_mode = "stream"
+                        chunks, stopped = route_visible(rest)
+                        for c in chunks:
+                            yield c
+                        if stopped:
+                            finish = "stop"
+                            break
+                else:
+                    chunks, stopped = route_visible(tok_text)
+                    for c in chunks:
+                        yield c
+                    if stopped:
+                        finish = "stop"
+                        break
+
+            # Flush any remaining buffered text (unless cut by stop).
+            if finish != "stop":
+                if think_mode == "check" and think_buf:
+                    chunks, stopped = route_visible(think_buf, flush=True)
+                    for c in chunks:
+                        yield c
+                    if stopped:
+                        finish = "stop"
+                elif think_mode == "stream":
+                    chunks, stopped = route_visible("", flush=True)
+                    for c in chunks:
+                        yield c
+                    if stopped:
+                        finish = "stop"
+                elif think_mode == "inside" and think_buf:
+                    # Unclosed think block at end: keep consistent with _strip_thinking(text)
+                    # only if enable_thinking was true; otherwise emit nothing inside <think>.
+                    if req["enable_thinking"]:
+                        chunks, _ = route_visible(think_buf, flush=True)
+                        for c in chunks:
+                            yield c
+
+            if finish is None:
+                finish = "length" if last is not None and last.finish_reason == "length" else "stop"
+
+            if in_tool and tools:
+                extra_content, tool_calls = self._split_tool_calls(tool_buf, tools)
+                if extra_content.strip():
+                    for c in emit_text(extra_content):
+                        yield c
+                if tool_calls:
+                    delta_calls = [
+                        {
+                            "index": idx,
+                            "id": tc["id"],
+                            "type": "function",
+                            "function": tc["function"],
+                        }
+                        for idx, tc in enumerate(tool_calls)
+                    ]
+                    delta: dict[str, Any] = {"tool_calls": delta_calls}
+                    if not sent_role:
+                        delta["role"] = "assistant"
+                        sent_role = True
+                    yield make_chunk(delta, None)
+                    if finish == "stop":
+                        finish = "tool_calls"
+
+            yield make_chunk({}, finish)
+
+            if req.get("include_usage"):
+                completion_tokens = int(getattr(last, "generation_tokens", 0) or 0)
+                yield {
+                    "id": cmpl_id,
+                    "object": "chat.completion.chunk",
+                    "created": created,
+                    "model": self.model_id,
+                    "choices": [],
+                    "usage": {
+                        "prompt_tokens": len(ids),
+                        "completion_tokens": completion_tokens,
+                        "total_tokens": len(ids) + completion_tokens,
+                        "cached_tokens": cached,
+                        "prompt_tokens_details": {"cached_tokens": cached},
+                        **_generation_stats(last, started, first_at, time.perf_counter()),
+                    },
+                }
+
+        return _iter()
 
 
 def _generation_stats(last: Any, started: float, first_at: float | None, ended: float) -> dict[str, Any]:
@@ -1505,7 +1770,23 @@ def _http_handler_base(model_id: str) -> Any:
         def _error(self, status: int, message: str, kind: str) -> None:
             self._json(status, {"error": {"message": message, "type": kind}})
 
-        def handle_body(self, body: Any) -> dict[str, Any]:
+        def _sse_stream(self, chunks: Any) -> None:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache")
+            self.send_header("Connection", "close")
+            self.end_headers()
+            try:
+                for chunk in chunks:
+                    line = f"data: {json.dumps(chunk, ensure_ascii=False)}\n\n".encode("utf-8")
+                    self.wfile.write(line)
+                    self.wfile.flush()
+                self.wfile.write(b"data: [DONE]\n\n")
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                _log("sse client disconnected")
+
+        def handle_body(self, body: Any) -> Any:
             raise NotImplementedError
 
         def do_GET(self) -> None:  # noqa: N802
@@ -1532,7 +1813,10 @@ def _http_handler_base(model_id: str) -> Any:
                 _log(f"request error: {exc}")
                 self._error(500, str(exc), "server_error")
             else:
-                self._json(200, result)
+                if isinstance(result, dict):
+                    self._json(200, result)
+                else:
+                    self._sse_stream(result)
 
     return Handler
 
@@ -1541,9 +1825,11 @@ def _make_llm_handler(engine: _LlmEngine) -> Any:
     class Handler(_http_handler_base(engine.model_id)):
         route = "/v1/chat/completions"
 
-        def handle_body(self, body: Any) -> dict[str, Any]:
+        def handle_body(self, body: Any) -> Any:
             req = _parse_chat_request(body)
             req["prefix_cache"] = _prefix_cache_mode(self.headers.get(_PREFIX_CACHE_HEADER))
+            if req.get("stream"):
+                return engine.start_stream(req)
             return engine.complete(req)
 
     return Handler

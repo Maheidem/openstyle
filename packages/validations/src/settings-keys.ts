@@ -77,40 +77,21 @@ export const SETTINGS_KEYS = {
    */
   liveChatEnabled: "live_chat_enabled",
   /**
-   * The meeting chat agent, Ask tab (specs/meeting-chat-agent.md 2.3 stage 0).
-   * Experimental. OFF by default: only the value `"true"` turns it on.
+   * The meeting chat agent, Ask tab. OFF by default: only the value `"true"`
+   * turns it on.
    */
   meetingChatEnabled: "meeting_chat_enabled",
-  /** Ask page (spec 2.9): tool rounds, 1 to 5. A missing row means 3. */
-  chatRounds: "chat_rounds",
-  /** Ask page: answer source budget in estimated tokens. A missing row means 6000. */
-  chatSourceBudget: "chat_source_budget",
-  /** Ask page: retrieval k, 3 to 20. A missing row means 8. */
-  chatRetrievalK: "chat_retrieval_k",
-  /** Ask page: turn deadline in seconds, 20 to 180. A missing row means 60. */
-  chatDeadlineSeconds: "chat_deadline_seconds",
-  /** Ask page: `"false"` turns the "search wider" offer off. */
-  chatSearchWider: "chat_search_wider",
-  chatClarify: "chat_clarify",
-  /** Ask page: `"false"` turns the research mode off (spec 11.9.9, D21). A missing row means on. */
-  chatResearch: "chat_research",
-  /**
-   * Ask page: the engine of an Ask turn (spec 11.10, D22). `"pipeline"` is the router
-   * and the research graph of D21. A missing row or any other value means
-   * `"loop"`, the tool loop (default since 2026-11-04).
-   */
-  chatEngine: "chat_engine",
-  /**
-   * Ask page: the router uses the native tool calls of the local worker
-   * (spec 2.1 point 6). A missing row means on; only `"false"` turns it off.
-   */
-  chatNativeTools: "chat_native_tools",
   /**
    * The global hotkey of the Ask bubble (spec 11.6.2). An accelerator such as
    * `Control+Alt+K`. A missing or empty row means the default of the platform.
    * It is registered only while `meeting_chat_enabled` is `"true"`.
    */
   chatHotkey: "chat_hotkey",
+  /**
+   * JSON array of folder IDs where Ask write actions execute automatically
+   * without waiting for confirmation ("Always allow for this project").
+   */
+  chatAutoAllowFolders: "chat_auto_allow_folders",
   /**
    * Show the last live lines as captions in the recording pill (issue #375).
    * OFF by default: only the value `"true"` turns it on. It has an effect

@@ -3,9 +3,9 @@
 
 import { beforeAll, beforeEach, describe, expect, it } from "vitest";
 import type { z } from "zod";
-import type { ChatLlm } from "../src/lib/chat/llm.js";
 import {
   backfillLedger,
+  type LedgerLlm,
   ledgerCovers,
   pendingLedgerMeetings,
   readLedger,
@@ -49,7 +49,7 @@ function writer(script: Record<string, Item[]>) {
     },
     calls: () => 0,
     finish() {},
-  } as unknown as ChatLlm;
+  } as unknown as LedgerLlm;
   return { llm, prompts };
 }
 
@@ -194,7 +194,7 @@ describe("ledger", () => {
       },
       calls: () => 0,
       finish() {},
-    } as unknown as ChatLlm;
+    } as unknown as LedgerLlm;
     const st = await backfillLedger(db, async () => bad);
     expect(st.failed).toBe(1);
     expect(pendingLedgerMeetings(db)).toEqual(["m1", "m2"]);

@@ -136,43 +136,6 @@ export const SETTINGS_CATALOG: Readonly<Record<string, SettingEntry>> = {
     type: "boolean",
     description: "Show the Ask tab (questions about your meetings).",
   },
-  [K.chatRounds]: {
-    type: "integer",
-    description: "Ask: tool rounds per answer, 1 to 5. Empty means 3.",
-  },
-  [K.chatSourceBudget]: {
-    type: "integer",
-    description: "Ask: source budget in tokens. Empty means 6000.",
-  },
-  [K.chatRetrievalK]: {
-    type: "integer",
-    description: "Ask: search results per query, 3 to 20. Empty means 8.",
-  },
-  [K.chatDeadlineSeconds]: {
-    type: "integer",
-    description: "Ask: answer deadline in seconds, 20 to 180. Empty means 60.",
-  },
-  [K.chatSearchWider]: {
-    type: "boolean",
-    description: "Ask: offer a wider search when the answer is weak.",
-  },
-  [K.chatClarify]: {
-    type: "boolean",
-    description: "Ask: ask a question back when the question is not clear.",
-  },
-  [K.chatResearch]: {
-    type: "boolean",
-    description: "Ask: use the research mode for broad questions.",
-  },
-  [K.chatEngine]: {
-    type: "enum",
-    values: ["loop", "pipeline"],
-    description: "Ask: the answer engine. loop is the default.",
-  },
-  [K.chatNativeTools]: {
-    type: "boolean",
-    description: "Ask: use the native tool calls of the local model.",
-  },
   [K.chatHotkey]: {
     type: "string",
     description:
@@ -273,6 +236,8 @@ export const SETTINGS_EXCLUDED: Readonly<Record<string, string>> = {
   [K.networkProxyUrl]: "Can hold proxy credentials. Change it in the app only.",
   [K.searchEmbeddingModel]: "Set through the search model in the app.",
   [K.mcpEnabled]: "Agent access. Only the user changes it, in the app.",
+  [K.chatAutoAllowFolders]:
+    "Permission setting for Ask write actions. Only the user changes it, in the app.",
 };
 
 /** Check a value against the catalog type. Returns an error or null. */

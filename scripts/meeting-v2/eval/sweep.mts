@@ -49,8 +49,8 @@ import { join, resolve } from "node:path";
 import process from "node:process";
 import { DatabaseSync } from "node:sqlite";
 import { MLX_LLM_MODELS } from "../../../apps/server/src/lib/mlx-llm/constants.ts";
-import { logRun } from "../../chat-eval/mlflow.mts";
 import { DEFAULT_GOLD_DIR, type Gold, loadGold } from "./gold.mts";
+import { logRun } from "./mlflow.mts";
 import {
   EVAL_HOME,
   HF_CACHE_DEFAULT,

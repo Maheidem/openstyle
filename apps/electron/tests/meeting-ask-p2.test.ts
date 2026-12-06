@@ -161,7 +161,6 @@ function defineFake(): void {
     });
     expect(model.ok, "POST /api/models/configured").toBe(true);
     await put(b, "meeting_enhance_prompt_seen", "true");
-    await put(b, "chat_engine", "pipeline");
     seedAskMeetings(b.userDataDir, { extra: true });
   });
 
@@ -254,7 +253,7 @@ function defineFake(): void {
       .toBe("Control+Alt+K");
   });
 
-  test("Ask page, Everything: a list question gives a cited list and a thread", async () => {
+  test("Ask page, Everything: a question gives a Markdown answer with inline cites and a thread", async () => {
     test.setTimeout(90_000);
     await page.goto("app://renderer/ask");
     await expect(page.getByTestId("ask-page")).toBeVisible({ timeout: 15_000 });
@@ -267,29 +266,20 @@ function defineFake(): void {
     );
     await expect(page.getByTestId("ask-thread-item")).toHaveCount(0);
     const answer = await ask(page, Q_LIST);
-    const list = answer.getByTestId("meeting-ask-block-list");
-    await expect(list).toBeVisible();
-    // Open items of the three Orchid meetings, the Harbor folder and the unfiled one.
+    const md = answer.getByTestId("meeting-ask-block-markdown");
+    await expect(md).toBeVisible();
     expect(
-      await answer.getByTestId("meeting-ask-list-item").count(),
-    ).toBeGreaterThanOrEqual(5);
-    expect(
-      await answer.getByTestId("meeting-ask-cite").count(),
-    ).toBeGreaterThanOrEqual(3);
+      await answer.getByTestId("meeting-ask-inline-cite").count(),
+    ).toBeGreaterThanOrEqual(1);
     await expect(page.getByTestId("ask-thread-item")).toHaveCount(1);
     await expect(page.getByTestId("ask-thread-item").first()).toContainText(
       Q_LIST,
     );
-    // The trail says how the answer was found.
-    await answer.getByTestId("meeting-ask-trail").locator("summary").click();
-    await expect(answer.getByTestId("meeting-ask-trail")).toContainText(
-      /listed/,
-    );
   });
 
-  test("Ask page: a cite chip opens the cited meeting", async () => {
+  test("Ask page: an inline cite chip opens the cited meeting", async () => {
     test.setTimeout(60_000);
-    const chip = page.getByTestId("meeting-ask-cite").first();
+    const chip = page.getByTestId("meeting-ask-inline-cite").first();
     const label = (await chip.getAttribute("aria-label")) ?? "";
     expect(label).toMatch(/^Open meeting /);
     await chip.click();
@@ -329,15 +319,15 @@ function defineFake(): void {
     );
     // The thread of the Everything scope is not in this list.
     await expect(page.getByTestId("ask-thread-item")).toHaveCount(0);
-    const answer = await ask(page, Q_LIST);
-    await expect(answer.getByTestId("meeting-ask-block-list")).toBeVisible();
-    // Only the open items of the Orchid folder.
-    await expect(answer).toContainText("vendor contract draft");
-    await expect(answer).not.toContainText("badge printer");
+    const answer = await ask(page, Q_DECISION);
+    await expect(
+      answer.getByTestId("meeting-ask-block-markdown"),
+    ).toBeVisible();
+    await expect(answer).toContainText("Friday 14 November");
     await expect(page.getByTestId("ask-thread-item")).toHaveCount(1);
   });
 
-  test("Ask page, Meeting: a fact question gives a text answer; new chat makes a second thread, newest first", async () => {
+  test("Ask page, Meeting: a fact question gives a Markdown answer; new chat makes a second thread, newest first", async () => {
     test.setTimeout(90_000);
     await page.getByRole("radio", { name: "A meeting" }).click();
     await page.getByTestId("ask-pick-meeting").click();
@@ -347,7 +337,7 @@ function defineFake(): void {
       `meeting:${WEEKLY.id}`,
     );
     const first = await ask(page, Q_DECISION);
-    await expect(first.getByTestId("meeting-ask-block-text")).toContainText(
+    await expect(first.getByTestId("meeting-ask-block-markdown")).toContainText(
       "Friday 14 November",
     );
     await page.getByTestId("meeting-ask-new").click();
@@ -361,94 +351,12 @@ function defineFake(): void {
     // The first thread opens again with its answer.
     await items.nth(1).click();
     await expect(page.getByTestId("meeting-ask-assistant")).toHaveCount(1);
-    await expect(page.getByTestId("meeting-ask-block-text")).toContainText(
+    await expect(page.getByTestId("meeting-ask-block-markdown")).toContainText(
       "Friday 14 November",
     );
   });
 
-  test("not found, then search wider: one step per confirm, never alone", async () => {
-    test.setTimeout(120_000);
-    await page.goto("app://renderer/ask");
-    await page.getByRole("radio", { name: "A meeting" }).click();
-    await page.getByTestId("ask-pick-meeting").click();
-    await page.getByRole("option", { name: WEEKLY.title }).click();
-    await page.getByTestId("meeting-ask-new").click();
-    const callsBefore = fake.requests.length;
-    const nf = await ask(page, Q_FERRY);
-    await expect(nf.getByTestId("meeting-ask-block-not-found")).toBeVisible();
-    // The offer names the folder of the meeting.
-    const widen = nf.getByTestId("meeting-ask-widen");
-    await expect(widen).toHaveAttribute("data-wider", "folder");
-    await expect(widen).toContainText(FOLDER_NAME);
-    // Nothing widened alone: one thread, one question, one answer so far.
-    const threadId = (
-      (await (
-        await b.api("GET", `/chat/threads?meeting_id=${WEEKLY.id}`)
-      ).json()) as {
-        threads: { id: string }[];
-      }
-    ).threads[0]?.id as string;
-    const afterFirst = (await (
-      await b.api("GET", `/chat/threads/${threadId}`)
-    ).json()) as {
-      messages: { role: string }[];
-    };
-    expect(afterFirst.messages.map((m) => m.role)).toEqual([
-      "user",
-      "assistant",
-    ]);
-    await shoot(page, "ask-page-not-found.png");
-
-    // Click 1: the folder. The same question runs again. No second user bubble.
-    await widen.click();
-    const nf2 = page.getByTestId("meeting-ask-assistant").nth(1);
-    await expect(nf2).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByTestId("meeting-ask-user")).toHaveCount(1);
-    await expect(nf2.getByTestId("meeting-ask-block-not-found")).toBeVisible();
-    await expect(nf2.getByTestId("meeting-ask-scope-note")).toContainText(
-      FOLDER_NAME,
-    );
-    // The old answer has no button any more: only the last answer can widen.
-    await expect(page.getByTestId("meeting-ask-widen")).toHaveCount(1);
-    const widen2 = nf2.getByTestId("meeting-ask-widen");
-    await expect(widen2).toHaveAttribute("data-wider", "all");
-
-    // Click 2: everything. There is no wider scope after it.
-    await widen2.click();
-    const nf3 = page.getByTestId("meeting-ask-assistant").nth(2);
-    await expect(nf3).toBeVisible({ timeout: 30_000 });
-    await expect(nf3.getByTestId("meeting-ask-scope-note")).toContainText(
-      "everything",
-    );
-    await expect(page.getByTestId("meeting-ask-widen")).toHaveCount(0);
-    const done = (await (
-      await b.api("GET", `/chat/threads/${threadId}`)
-    ).json()) as {
-      messages: { role: string; trace: { scope?: { kind: string } } | null }[];
-    };
-    expect(done.messages.map((m) => m.role)).toEqual([
-      "user",
-      "assistant",
-      "assistant",
-      "assistant",
-    ]);
-    expect(done.messages.map((m) => m.trace?.scope?.kind)).toEqual([
-      undefined,
-      "meeting",
-      "folder",
-      "all",
-    ]);
-    // The widen turns made model calls (a new turn each), not before the click.
-    expect(fake.requests.length).toBeGreaterThan(callsBefore);
-    // The server refuses a widen with no offer.
-    const refused = await b.api("POST", `/chat/threads/${threadId}/messages`, {
-      widen: true,
-    });
-    expect(refused.status).toBe(409);
-    expect(await refused.json()).toMatchObject({ reason: "widen_not_offered" });
-  });
-
-  test("the folder Ask tab: a tab in the folder panel, scope F, answers a list question", async () => {
+  test("the folder Ask tab: a tab in the folder panel, scope F, answers a question", async () => {
     test.setTimeout(90_000);
     await openFolderPanel(page, FOLDER_NAME);
     const tab = page.getByTestId("folder-tab-ask");
@@ -474,16 +382,15 @@ function defineFake(): void {
     await page.getByTestId("meeting-ask-threads").click();
     await expect(page.getByRole("option")).toHaveCount(1);
     await page.keyboard.press("Escape");
-    const answer = await ask(page, "Show all decisions");
+    const answer = await ask(page, "What did we decide about the beta launch?");
     await expect(
-      answer.locator('[data-testid^="meeting-ask-block-"]').first(),
+      answer.getByTestId("meeting-ask-block-markdown").first(),
     ).toBeVisible();
     await shoot(page, "folder-tab.png");
   });
 
-  test("the folder Ask tab: a story question gives a lead paragraph and cited bullets from the meeting summaries", async () => {
+  test("the folder Ask tab: a story question gives Markdown overview and cited bullets", async () => {
     test.setTimeout(120_000);
-    // The folder tab of the test before is still open.
     await expect(page.getByTestId("meeting-ask")).toHaveAttribute(
       "data-scope",
       `folder:${FOLDER_ID}`,
@@ -492,28 +399,13 @@ function defineFake(): void {
       page,
       "Tell me the story of this project so far. A good and complete onboarding",
     );
-    const bullets = answer.getByTestId("meeting-ask-bullets");
-    await expect(bullets).toBeVisible();
-    const items = bullets.getByTestId("meeting-ask-block-text");
-    expect(await items.count()).toBeGreaterThanOrEqual(2);
-    // Each bullet carries a chip that names a meeting of the folder.
-    const chips = answer.getByTestId("meeting-ask-cite");
+    const md = answer.getByTestId("meeting-ask-block-markdown").first();
+    await expect(md).toBeVisible();
+    expect(await md.locator("li").count()).toBeGreaterThanOrEqual(2);
+    const chips = answer.getByTestId("meeting-ask-inline-cite");
     expect(await chips.count()).toBeGreaterThanOrEqual(2);
     const label = (await chips.first().getAttribute("aria-label")) ?? "";
     expect(label).toMatch(/^Open meeting /);
-    if (fake) {
-      expect(fake.ofKind("chat_synthesis").length).toBeGreaterThanOrEqual(1);
-      // The sources are one line for each meeting of the folder, in date order.
-      const asked = fake.ofKind("chat_synthesis").at(-1)?.user ?? "";
-      const user = asked.slice(asked.indexOf("SOURCES:"));
-      expect(user.indexOf("Weekly sync")).toBeGreaterThan(-1);
-      expect(user.indexOf("Weekly sync")).toBeLessThan(
-        user.indexOf("Vendor review"),
-      );
-      expect(user.indexOf("Vendor review")).toBeLessThan(
-        user.indexOf("Roadmap check"),
-      );
-    }
     await shoot(page, `folder-broad${SUFFIX}.png`);
   });
 
@@ -560,14 +452,14 @@ function defineFake(): void {
     await expect(bubble.getByTestId("chat-bubble-widen")).toContainText(
       "everything",
     );
-    // Ask a list question at the folder scope. The answer has cite chips.
-    await bubble.getByTestId("chat-bubble-input").fill(Q_LIST);
+    // Ask a question at the folder scope. The answer has inline cite chips.
+    await bubble.getByTestId("chat-bubble-input").fill(Q_FERRY);
     await bubble.getByTestId("chat-bubble-send").click();
     const answer = bubble.getByTestId("chat-bubble-answer");
     await expect(answer).toBeVisible({ timeout: 30_000 });
     await expect(answer).toContainText("ferry");
     expect(
-      await answer.getByTestId("meeting-ask-cite").count(),
+      await answer.getByTestId("meeting-ask-inline-cite").count(),
     ).toBeGreaterThanOrEqual(1);
     await shoot(bubble, "bubble.png");
 
@@ -579,7 +471,7 @@ function defineFake(): void {
       "data-scope",
       /^folder:/,
     );
-    await expect(page.getByTestId("meeting-ask-user")).toContainText(Q_LIST);
+    await expect(page.getByTestId("meeting-ask-user")).toContainText(Q_FERRY);
     expect(
       await page.getByTestId("ask-thread-item").count(),
     ).toBeGreaterThanOrEqual(1);
@@ -755,7 +647,6 @@ function defineReal(): void {
     expect(model.ok, "POST /api/models/configured (local)").toBe(true);
     await put(b, "mlx_llm_keep_alive_minutes", "-1");
     await put(b, "meeting_enhance_prompt_seen", "true");
-    await put(b, "chat_engine", "pipeline");
     await put(b, "meeting_chat_enabled", "true");
     seedAskMeetings(b.userDataDir, { extra: true });
     await put(b, "search_embedding_model", "embeddinggemma-2-bf16-text");
@@ -790,11 +681,11 @@ function defineReal(): void {
       page,
       "How much is the ferry quote for the harbor crane?",
     );
-    const text = answer.getByTestId("meeting-ask-block-text");
+    const text = answer.getByTestId("meeting-ask-block-markdown").first();
     await expect(text).toBeVisible();
     console.log(`EVERYTHING answer: ${(await text.innerText()).trim()}`);
     await expect(text).toContainText("48");
-    const chip = answer.getByTestId("meeting-ask-cite").first();
+    const chip = answer.getByTestId("meeting-ask-inline-cite").first();
     const label = (await chip.getAttribute("aria-label")) ?? "";
     console.log(`EVERYTHING chip: ${label}`);
     expect(label).toMatch(/Quote check/);
@@ -812,56 +703,6 @@ function defineReal(): void {
     await expect(hit).toContainText("48");
   });
 
-  test("not found at the meeting, then wider: found at the scope that holds it", async () => {
-    test.setTimeout(480_000);
-    await page.goto("app://renderer/ask");
-    await page.getByRole("radio", { name: "A meeting" }).click();
-    await page.getByTestId("ask-pick-meeting").click();
-    await page.getByRole("option", { name: WEEKLY.title }).click();
-    // The meeting has no chat yet: the panel starts an empty one.
-    const first = await ask(
-      page,
-      "What is the ferry quote for the harbor crane?",
-    );
-    console.log(
-      `WIDEN first: ${(await first.innerText()).replace(/\s+/g, " ").slice(0, 200)}`,
-    );
-    await expect(
-      first.getByTestId("meeting-ask-block-not-found"),
-    ).toBeVisible();
-    let clicks = 0;
-    const answers = page.getByTestId("meeting-ask-assistant");
-    while (clicks < 2) {
-      const last = answers.last();
-      const widen = last.getByTestId("meeting-ask-widen");
-      if ((await widen.count()) === 0) break;
-      console.log(
-        `WIDEN click ${clicks + 1}: ${(await widen.innerText()).trim()}`,
-      );
-      const before = await answers.count();
-      await widen.click();
-      await expect(answers).toHaveCount(before + 1, { timeout: 240_000 });
-      clicks++;
-      if (
-        (await answers
-          .last()
-          .getByTestId("meeting-ask-block-not-found")
-          .count()) === 0
-      )
-        break;
-    }
-    const final = answers.last();
-    console.log(
-      `WIDEN final after ${clicks} clicks: ${(await final.innerText()).replace(/\s+/g, " ").slice(0, 240)}`,
-    );
-    await expect(final.getByTestId("meeting-ask-block-text")).toContainText(
-      "48",
-    );
-    await expect(final.getByTestId("meeting-ask-scope-note")).toBeVisible();
-    expect(clicks).toBeGreaterThanOrEqual(1);
-    await shoot(page, `ask-page-widened${SUFFIX}.png`);
-  });
-
   test("the folder Ask tab answers from its meetings", async () => {
     test.setTimeout(300_000);
     await openFolderPanel(page, HARBOR_FOLDER_NAME);
@@ -874,7 +715,7 @@ function defineReal(): void {
     const text = (await answer.innerText()).replace(/\s+/g, " ");
     console.log(`FOLDER answer: ${text.slice(0, 240)}`);
     expect(
-      await answer.getByTestId("meeting-ask-cite").count(),
+      await answer.getByTestId("meeting-ask-inline-cite").count(),
     ).toBeGreaterThanOrEqual(1);
     await shoot(page, `folder-tab-answer${SUFFIX}.png`);
   });
@@ -902,7 +743,7 @@ function defineReal(): void {
     await expect(answer).toBeVisible({ timeout: 240_000 });
     await expect(answer).toContainText("48");
     await shoot(bubble, `bubble-answer${SUFFIX}.png`);
-    const chip = answer.getByTestId("meeting-ask-cite").first();
+    const chip = answer.getByTestId("meeting-ask-inline-cite").first();
     await chip.click();
     await expect(page.getByRole("tab", { name: "Transcript" })).toHaveAttribute(
       "aria-selected",

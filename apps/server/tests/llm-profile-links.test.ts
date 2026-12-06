@@ -91,21 +91,22 @@ describe("built-in model profiles", () => {
   });
 });
 
-describe("Auto path: temperature 0 for every stage (owner decision 2026-10-30)", () => {
+describe("Auto path: task default temperature per stage", () => {
   it.each([
     ...LLM_TASK_IDS,
-  ])("%s on a built-in model sends temperature 0, the other Instruct values stay", async (task) => {
+  ])("%s on a built-in model sends the task temperature while keeping other Instruct values", async (task) => {
     seedDefault(E2B);
     const resolved = await resolveTaskCall(task, {
       autoMaxOutputTokens: 500,
     });
     const vendor = builtinProfile("gemma-4-e2b-qat-4bit")!;
+    const expectedTemp = task === "meetingChat" ? 0.35 : 0;
     expect(vendor.params.temperature).toBe(1.0); // the stored record stays true
     expect(resolved.source.presetId).toBe(vendor.id);
-    expect(resolved.temperature).toBe(0);
+    expect(resolved.temperature).toBe(expectedTemp);
     expect(resolved.samplingParams).toEqual({
       ...vendor.params,
-      temperature: 0,
+      temperature: expectedTemp,
     });
     expect(resolved.presetKeys).toEqual({
       topLevel: [],

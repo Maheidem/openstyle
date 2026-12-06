@@ -481,38 +481,12 @@
       "statusUnauthorized": "アクセストークンが無効または未入力"
     },
     "ask": {
-      "rounds": "ツールの回数",
-      "roundsDesc": "回答前に Ask が検索できる回数。既定値: {{value}}。",
-      "sourceBudget": "回答のソース上限",
-      "sourceBudgetDesc": "1回の回答でモデルに渡すソースの量。既定値: {{value}}。",
-      "k": "検索件数 k",
-      "kDesc": "1回の検索で返すテキストの数。既定値: {{value}}。",
-      "deadline": "1回の制限時間",
-      "deadlineDesc": "この時間を過ぎると Ask は中止して知らせます。既定値: {{value}}秒。",
-      "searchWider": "検索範囲を広げる",
-      "searchWiderDesc": "Ask が何も見つけられないとき、広い範囲での検索を提案できます。自動では行いません。",
-      "searchWiderAsk": "確認する",
-      "searchWiderOff": "提案しない",
-      "clarify": "確認の質問をする",
-      "clarifyDesc": "質問があいまいなとき、Ask は先に回答チップ付きの短い質問をすることがあります。",
-      "nativeTools": "ローカルモデルのネイティブなツール呼び出しを使う",
-      "nativeToolsDesc": "次回のモデル起動時に反映されます。",
-      "unmeasured": "未計測",
-      "tokens": "トークン",
-      "seconds": "秒",
-      "numberRange": "設定可能: {{min}}〜{{max}}",
-      "numberInvalid": "{{min}}〜{{max}}で入力してください",
-      "numberSaveFailed": "保存できませんでした。サーバーは現在 {{value}} です。",
-      "numberStripped": "数字のみ。{{dropped}} を除外し、{{value}} と表示しています。",
       "hotkey": "グローバルショートカット",
       "hotkeyDesc": "どのアプリからでも小さな質問ウィンドウを開きます。音声入力のキーで始まる場合、150 ミリ秒以内にこのキーが続かないときだけ音声入力が始まります。",
       "hotkeyConflict": "音声入力のショートカットではない、キー付きの組み合わせを選んでください。",
-      "research": "リサーチモード",
-      "researchDesc": "掘り下げが必要な質問では、Ask は答える前に複数の会議を何度も検索します。単純な事実はこれまでどおり速く答えます。",
-      "engine": "回答の方式",
-      "engineDesc": "ツールループでは、モデルが次の手順（会議の一覧、検索、読み取り、項目の一覧）を自分で選びます。クラシックは固定のルーターを使います。既定はツールループです。",
-      "engineLoop": "ツールループ",
-      "enginePipeline": "クラシック"
+      "autoAllow": "自動許可されたプロジェクト",
+      "autoAllowDesc": "これらのフォルダでは、Ask が確認なしで可逆的な変更を自動適用します。",
+      "autoAllowRemove": "{{name}} の自動許可を解除"
     },
     "agents": {
       "intro": "この Mac の AI エージェント（Claude Code や pi など）が Openstyle と連携できます。会議やフォルダーの読み取り、文字起こしや要約の修正、設定や語彙の変更ができます。",
@@ -1544,11 +1518,8 @@
       "experimental": "試験的",
       "warming": "文字起こしモデルを読み込んでいます...",
       "unavailable": "ライブ文字起こしは使えません。",
-
       "unavailableNoKey": "設定 > モデルで選んだ文字起こしモデルのAPIキーを追加してください。",
-
       "unavailableNoModel": "設定 > モデルで、会議用または音声入力用の文字起こしモデルを選んでください。",
-
       "unavailableNoProvider": "選んだ文字起こしモデルに接続できません。設定 > モデルを確認してください。",
       "unavailableModel": "文字起こしモデルはまだダウンロードされていません。モデルページでダウンロードしてください。",
       "unavailableWorker": "ローカル文字起こしエンジンの準備がまだできていません。",
@@ -1586,9 +1557,9 @@
       "threadUntitled": "{{date}} のチャット",
       "newChat": "新しいチャット",
       "empty": "この会議について質問してください。Ask は文字起こしと要約を読みます。",
-      "exampleDecisions": "何を決めましたか?",
-      "exampleActions": "未完了のアクションは?",
-      "exampleStatus": "現在の状況は?",
+      "exampleDecisions": "要点と決定事項をまとめて",
+      "exampleActions": "次の担当とタスクを教えて",
+      "exampleStatus": "この内容でフォローアップメールを下書きして",
       "you": "あなた",
       "thinking": "考え中...",
       "warming": "モデルを準備中...",
@@ -1695,7 +1666,9 @@
         "reading_other": "{{count}} 件の会議を読み込み中…",
         "answering": "回答を作成中…",
         "researching_one": "答えを探しています（{{round}}/{{max}} ラウンド）…",
-        "researching_other": "探しています：理由 {{lead}}/{{leads}}、{{round}}/{{max}} ラウンド…"
+        "researching_other": "探しています：理由 {{lead}}/{{leads}}、{{round}}/{{max}} ラウンド…",
+        "thinking": "考え中…",
+        "tool": "会議を確認中…"
       },
       "trailResearch": {
         "meetings_other": "{{count}} 件の会議を調べました",
@@ -1712,7 +1685,28 @@
           "error": "停止：エラーです。"
         }
       },
-      "errModelMissing": "質問用のモデルがダウンロードされていません。モデルでダウンロードしてください。"
+      "errModelMissing": "質問用のモデルがダウンロードされていません。モデルでダウンロードしてください。",
+      "stop": "停止",
+      "copy": "コピー",
+      "copied": "コピーしました",
+      "sourcesCount_other": "{{count}}件のソース",
+      "action": {
+        "markDone": "アクション項目を完了にする",
+        "reopenItem": "アクション項目を再開する",
+        "updateTags": "会議タグを更新",
+        "moveMeeting_other": "{{count}}件の会議を移動",
+        "unfiled": "未分類",
+        "renameMeeting": "会議名を変更",
+        "renameSpeaker": "話者名を変更",
+        "mergeSpeaker": "話者を統合",
+        "apply": "適用",
+        "retry": "再試行",
+        "alwaysAllow": "{{project}} で常に許可",
+        "dismiss": "却下",
+        "applied": "適用済み",
+        "autoApplied": "自動適用済み",
+        "dismissed": "却下済み"
+      }
     },
     "pause": "一時停止",
     "resume": "再開",

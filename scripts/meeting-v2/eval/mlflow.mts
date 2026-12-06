@@ -4,8 +4,8 @@
 // counts only after the read back.
 
 import { spawnSync } from "node:child_process";
-import { diffRun, Mlflow } from "../meeting-v2/eval/lab/ledger.mts";
-import { repoRoot } from "../meeting-v2/eval/runtime.mts";
+import { diffRun, Mlflow } from "./lab/ledger.mts";
+import { repoRoot } from "./runtime.mts";
 
 /** The spec names no experiment for the chat eval; this follows `openstyle-lab-<stage>`. */
 export const EXPERIMENT = "openstyle-lab-chat-agent-p0";

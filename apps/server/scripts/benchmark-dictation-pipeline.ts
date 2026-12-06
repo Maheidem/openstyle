@@ -287,7 +287,9 @@ function summary(rows: Row[], passes: number): void {
 async function logMlflow(rows: Row[], modelId: string, passes: number) {
   const exp = arg("mlflow-experiment");
   if (!exp) return;
-  const { logRun } = await import("../../../scripts/chat-eval/mlflow.mts");
+  const { logRun } = await import(
+    "../../../scripts/meeting-v2/eval/mlflow.mts"
+  );
   const tags = Object.fromEntries(
     (arg("tag") ?? "")
       .split(",")

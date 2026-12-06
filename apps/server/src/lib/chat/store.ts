@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import {
+  type ChatActionProposalBlock,
   type ChatBlock,
   type ChatCite,
   type ChatMessage,
@@ -13,6 +14,7 @@ import {
   chatTraceSchema,
 } from "@openstyle/validations";
 import { z } from "zod";
+import { folderScopeIds } from "../meetings/folders.js";
 
 // Access to chat_threads and chat_messages (specs/meeting-chat-agent.md 4.2).
 // A thread belongs to one meeting or one folder. A deleted meeting or folder
@@ -359,6 +361,61 @@ export function loadHistoryForPrompt(
     .slice(-CHAT_HISTORY_MAX_MESSAGES);
 }
 
+/** Find an `action_proposal` block inside a thread's stored assistant messages. */
+export function findActionProposal(
+  db: DatabaseSync,
+  threadId: string,
+  actionId: string,
+): {
+  message: ChatMessage;
+  blockIndex: number;
+  proposal: ChatActionProposalBlock;
+} | null {
+  const messages = listMessages(db, threadId);
+  for (let mi = messages.length - 1; mi >= 0; mi--) {
+    const message = messages[mi];
+    if (!message || message.role !== "assistant") continue;
+    const blockIndex = message.blocks.findIndex(
+      (b) => b.kind === "action_proposal" && b.id === actionId,
+    );
+    if (blockIndex >= 0) {
+      const proposal = message.blocks[blockIndex] as ChatActionProposalBlock;
+      return { message, blockIndex, proposal };
+    }
+  }
+  return null;
+}
+
+/** Persist a status/error update onto an `action_proposal` block in `chat_messages`. */
+export function updateActionProposalBlock(
+  db: DatabaseSync,
+  threadId: string,
+  actionId: string,
+  patch: Partial<
+    Pick<ChatActionProposalBlock, "status" | "auto_applied" | "error">
+  >,
+): ChatMessage | null {
+  const found = findActionProposal(db, threadId, actionId);
+  if (!found) return null;
+  const nextProposal: ChatActionProposalBlock = {
+    ...found.proposal,
+    ...patch,
+  };
+  const nextBlocks = blocksSchema.parse(
+    found.message.blocks.map((b, i) =>
+      i === found.blockIndex ? nextProposal : b,
+    ),
+  );
+  db.prepare("UPDATE chat_messages SET blocks_json = ? WHERE id = ?").run(
+    JSON.stringify(nextBlocks),
+    found.message.id,
+  );
+  const row = db
+    .prepare("SELECT * FROM chat_messages WHERE id = ?")
+    .get(found.message.id) as unknown as MessageRow | undefined;
+  return row ? readMessage(row) : null;
+}
+
 /** How many meetings a scope covers ("Searched N meetings", the scope line). */
 export function countScopeMeetings(
   db: DatabaseSync,
@@ -371,9 +428,12 @@ export function countScopeMeetings(
     return row.n;
   }
   if (scope.kind === "folder") {
+    const ids = folderScopeIds(db, scope.id ?? "");
     const row = db
-      .prepare("SELECT COUNT(*) AS n FROM meetings WHERE folder_id = ?")
-      .get(scope.id ?? "") as { n: number };
+      .prepare(
+        "SELECT COUNT(*) AS n FROM meetings WHERE folder_id IN (SELECT value FROM json_each(?))",
+      )
+      .get(JSON.stringify(ids)) as { n: number };
     return row.n;
   }
   return (

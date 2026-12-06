@@ -27,6 +27,7 @@ import {
   scopeKey,
   scopeOfThread,
   showAllTurn,
+  stripCiteMarkersForCopy,
   summarizeTrace,
   threadTitle,
   unsavedQuestion,
@@ -203,9 +204,9 @@ describe("answerBlocks", () => {
     const blocks = [{ kind: "read_only" as const }];
     expect(answerBlocks({ ...base, blocks })).toBe(blocks);
   });
-  it("turns plain content into one text block", () => {
+  it("turns plain content into one markdown block", () => {
     expect(answerBlocks({ ...base, content: "Hello" })).toEqual([
-      { kind: "text", text: "Hello", cites: [] },
+      { kind: "markdown", text: "Hello", cites: [] },
     ]);
   });
   it("returns nothing for an empty answer", () => {
@@ -559,6 +560,28 @@ describe("research mode (D21)", () => {
       count: 5,
       vars: {},
     });
+    expect(progressKey({ stage: "thinking", count: null })).toEqual({
+      key: "meetings.ask.step.thinking",
+      count: 0,
+      vars: {},
+    });
+    expect(
+      progressKey({ stage: "tool", count: null, detail: "search" }),
+    ).toEqual({
+      key: "meetings.ask.step.tool",
+      count: 0,
+      vars: {},
+    });
     expect(progressKey(null)).toBeNull();
+  });
+});
+
+describe("stripCiteMarkersForCopy", () => {
+  it("strips inline [S#] markers while preserving markdown links", () => {
+    expect(
+      stripCiteMarkersForCopy(
+        "We launch on Friday [S1]. See [docs](https://example.com) [S2].",
+      ),
+    ).toBe("We launch on Friday. See [docs](https://example.com).");
   });
 });

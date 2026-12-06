@@ -557,7 +557,8 @@ class ParseChatRequestTests(unittest.TestCase):
     def test_bad_requests(self) -> None:
         msgs = [{"role": "user", "content": "x"}]
         for body in (
-            {"messages": msgs, "stream": True},
+            {"messages": msgs, "stream": "yes"},
+            {"messages": msgs, "stream": True, "response_format": {"type": "json_object"}},
             {"messages": []},
             {"messages": msgs, "max_tokens": 0},
             {"messages": msgs, "temperature": "hot"},
@@ -928,12 +929,19 @@ class PrefixCacheTests(unittest.TestCase):
         self.assertEqual(self.calls["stream"]["ids"], off_feed)
         self.assertEqual(self.calls["stream"]["prompt_cache"][0].chunks, off_chunks)
 
-    def test_new_system_prompt_replaces_the_entry(self) -> None:
+    def test_two_slots_keep_both_and_third_evicts_lru(self) -> None:
         self.engine.complete(self._req("on", system="short system"))
-        out = self.engine.complete(self._req("on", system="other system"))
-        self.assertEqual(out["usage"]["cached_tokens"], 0)
+        self.engine.complete(self._req("on", system="other system"))
+        # Both fit in the 2-slot cache: hitting the first again needs no prefill.
+        hit1 = self.engine.complete(self._req("on", system="short system"))
+        self.assertGreater(hit1["usage"]["cached_tokens"], 0)
         self.assertEqual(len(self.made), 2)
-        self.assertEqual(len(self.engine._prefix_cache.ids), 4)
+        # Adding a 3rd evicts "other system" (the LRU entry).
+        self.engine.complete(self._req("on", system="third system"))
+        self.assertEqual(len(self.made), 3)
+        miss2 = self.engine.complete(self._req("on", system="other system"))
+        self.assertEqual(miss2["usage"]["cached_tokens"], 0)
+        self.assertEqual(len(self.made), 4)
 
     def test_big_prefix_is_not_kept(self) -> None:
         with mock.patch.object(mlx_asr_server, "_PREFIX_CACHE_MAX_BYTES", -1):
@@ -1191,11 +1199,80 @@ class LlmHttpTests(unittest.TestCase):
         self.assertEqual(out["choices"][0]["message"]["content"], '{"corrections": []}')
         self.assertIn("usage", out)
 
-    def test_stream_true_is_400(self) -> None:
-        status, out = self._call("POST", "/v1/chat/completions", {"messages": [{"role": "user", "content": "x"}], "stream": True})
+    def test_stream_with_response_format_is_400(self) -> None:
+        status, out = self._call(
+            "POST",
+            "/v1/chat/completions",
+            {"messages": [{"role": "user", "content": "x"}], "stream": True, "response_format": {"type": "json_object"}},
+        )
         self.assertEqual(status, 400)
         self.assertEqual(out["error"]["type"], "invalid_request_error")
         self.assertIn("stream", out["error"]["message"])
+
+    def test_stream_sse_tokens_and_done(self) -> None:
+        import urllib.request
+
+        engine, _, _ = _engine([("Hello ", None), ("world!", "stop")])
+        from http.server import HTTPServer
+
+        httpd = HTTPServer(("127.0.0.1", 0), mlx_asr_server._make_llm_handler(engine))
+        port = httpd.server_address[1]
+        th = threading.Thread(target=httpd.serve_forever, daemon=True)
+        th.start()
+        try:
+            data = json.dumps({
+                "messages": [{"role": "user", "content": "hi"}],
+                "stream": True,
+                "stream_options": {"include_usage": True},
+            }).encode()
+            req = urllib.request.Request(f"http://127.0.0.1:{port}/v1/chat/completions", data=data, method="POST")
+            req.add_header("Content-Type", "application/json")
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                self.assertEqual(resp.status, 200)
+                self.assertIn("text/event-stream", resp.headers.get("Content-Type", ""))
+                lines = [ln.decode("utf-8") for ln in resp.read().splitlines() if ln]
+            self.assertEqual(lines[-1], "data: [DONE]")
+            events = [json.loads(ln.removeprefix("data: ")) for ln in lines[:-1]]
+            text = "".join(
+                ev["choices"][0]["delta"].get("content", "")
+                for ev in events
+                if ev["choices"]
+            )
+            self.assertEqual(text, "Hello world!")
+            self.assertEqual(events[-2]["choices"][0]["finish_reason"], "stop")
+            self.assertIn("usage", events[-1])
+        finally:
+            httpd.shutdown()
+            httpd.server_close()
+
+    def test_stream_strips_think_and_respects_stop(self) -> None:
+        engine, _, _ = _engine([("<think>sec", None), ("ret</think>\n", None), ("Answer", None), ("STOP", None), ("tail", "stop")])
+        req = mlx_asr_server._parse_chat_request({
+            "messages": [{"role": "user", "content": "hi"}],
+            "stream": True,
+            "stop": ["STOP"],
+        })
+        chunks = list(engine.start_stream(req))
+        text = "".join(c["choices"][0]["delta"].get("content", "") for c in chunks if c["choices"])
+        self.assertEqual(text, "Answer")
+        self.assertEqual(chunks[-1]["choices"][0]["finish_reason"], "stop")
+
+    def test_stream_tool_calls(self) -> None:
+        with mock.patch.dict(os.environ, {mlx_asr_server._NATIVE_TOOLS_ENV: "1"}):
+            engine, tok, _ = _engine([("<|tool_call>call:search_", None), ('chunks{query:<|"|>q1<|"|>}<tool_call|>', "stop")])
+            tok.tool_call_start, tok.tool_call_end = "<|tool_call>", "<tool_call|>"
+            tok.tool_parser = _fake_gemma_parser
+            req = mlx_asr_server._parse_chat_request({
+                "messages": [{"role": "user", "content": "find"}],
+                "tools": TOOLS,
+                "stream": True,
+            })
+            chunks = list(engine.start_stream(req))
+        tool_deltas = [c["choices"][0]["delta"]["tool_calls"] for c in chunks if c["choices"] and "tool_calls" in c["choices"][0]["delta"]]
+        self.assertEqual(len(tool_deltas), 1)
+        self.assertEqual(tool_deltas[0][0]["index"], 0)
+        self.assertEqual(tool_deltas[0][0]["function"]["name"], "search_chunks")
+        self.assertEqual(chunks[-1]["choices"][0]["finish_reason"], "tool_calls")
 
     def test_generation_error_is_500(self) -> None:
         with mock.patch.object(self.engine, "complete", side_effect=RuntimeError("boom")):

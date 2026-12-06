@@ -1153,8 +1153,7 @@ describe("settings and model tools", () => {
       ["groq_api_key", "x"],
       [SETTINGS_KEYS.theme, "purple"],
       [SETTINGS_KEYS.liveChatEnabled, "yes"],
-      // The route validator also runs: 9 tool rounds is out of range.
-      [SETTINGS_KEYS.chatRounds, "9"],
+      [SETTINGS_KEYS.meetingSummaryTimeoutSeconds, "9"],
     ]) {
       const refused = await call("set_setting", { key, value });
       expect(refused.isError, key).toBe(true);
