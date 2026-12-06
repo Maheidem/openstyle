@@ -49,6 +49,14 @@ export interface AskContext {
 const FOLLOWUP_REF_RE =
   /\b(that|this|it|they|them|those|these|isso|isto|esse|essa|disso|dele|dela|eso|esto|cela|ca|dies|das|questo|quello)\b|それ|これ/iu;
 
+const FIRST_TURN_REF_RE =
+  /\b(first|earlier|initial|original|back to|primeira|anterior|inicial|voltando)\b/iu;
+
+const ITEMS_QUESTION_RE =
+  /\b(actions?|tasks?|todos?|open|pending|decis[iío]|decid|taref|pend[eê]nc|abert|pergunt|questions?|status|stand|p[eé])/iu;
+
+const DECISIONS_QUESTION_RE = /\b(decis[iío]|decid)/iu;
+
 const STOP_WORDS = new Set(
   (
     "a an the of for in on at to is are was were be been do does did can could would should will " +
@@ -57,25 +65,50 @@ const STOP_WORDS = new Set(
   ).split(" "),
 );
 
-/** Enrich short or referential follow-ups with keywords from the prior user question for retrieval only. */
+function extractKeywords(text: string): string[] {
+  return text
+    .split(/[^\p{L}\p{N}-]+/u)
+    .filter((w) => w.length > 2 && !STOP_WORDS.has(normalizeForMatch(w)));
+}
+
+/** Enrich short or referential follow-ups with keywords from prior user questions for retrieval only. */
 export function enrichSearchQuery(
   question: string,
   history: readonly ChatMessage[],
 ): string {
   const trimmed = question.trim();
   const words = trimmed.split(/\s+/).filter(Boolean);
-  const needsContext = words.length <= 6 || FOLLOWUP_REF_RE.test(trimmed);
+  const referencesFirst = FIRST_TURN_REF_RE.test(trimmed);
+  const needsContext =
+    words.length <= 10 || FOLLOWUP_REF_RE.test(trimmed) || referencesFirst;
   if (!needsContext) return trimmed;
-  const prevUser = [...history]
-    .reverse()
-    .find((m) => m.role === "user" && m.content.trim() !== trimmed);
-  if (!prevUser) return trimmed;
-  const keywords = prevUser.content
-    .split(/[^\p{L}\p{N}-]+/u)
-    .filter((w) => w.length > 2 && !STOP_WORDS.has(normalizeForMatch(w)))
-    .slice(0, 8);
-  if (keywords.length === 0) return trimmed;
-  return `${trimmed} ${keywords.join(" ")}`.slice(0, 300);
+
+  const priorUsers = history.filter(
+    (m) => m.role === "user" && m.content.trim() !== trimmed,
+  );
+  if (priorUsers.length === 0) return trimmed;
+
+  const collected: string[] = [];
+  const seen = new Set<string>();
+  const addFrom = (msg: ChatMessage | undefined, max: number) => {
+    if (!msg) return;
+    let added = 0;
+    for (const kw of extractKeywords(msg.content)) {
+      const k = normalizeForMatch(kw);
+      if (!k || seen.has(k)) continue;
+      seen.add(k);
+      collected.push(kw);
+      if (++added >= max) break;
+    }
+  };
+
+  if (referencesFirst || priorUsers.length >= 2) {
+    addFrom(priorUsers[0], 6);
+  }
+  addFrom(priorUsers.at(-1), 6);
+
+  if (collected.length === 0) return trimmed;
+  return `${trimmed} ${collected.slice(0, 12).join(" ")}`.slice(0, 320);
 }
 
 function cutChars(text: string, max: number): string {
@@ -277,6 +310,158 @@ async function retrievePassages(args: {
     });
   }
   return { hits: out, mode: out.length > 0 ? "fts_fallback" : "none" };
+}
+
+function findMatchedPerson(
+  question: string,
+  people: readonly { name: string }[],
+): string | null {
+  const qNorm = normalizeForMatch(question);
+  if (!qNorm) return null;
+  const qTokens = new Set(qNorm.split(" "));
+  for (const p of people) {
+    const pNorm = normalizeForMatch(p.name);
+    if (!pNorm) continue;
+    if (qNorm.includes(pNorm)) return p.name;
+    const parts = pNorm.split(" ").filter((t) => t.length >= 4);
+    if (parts.some((t) => qTokens.has(t))) return p.name;
+  }
+  return null;
+}
+
+function appendScopeItemsBlocks(args: {
+  db: DatabaseSync;
+  scope: TurnScope;
+  meetingIds: readonly string[];
+  question: string;
+  sources: SourceMap;
+  pushDynamic: (block: string) => boolean;
+}): void {
+  const { db, scope, meetingIds, question, sources, pushDynamic } = args;
+  if (meetingIds.length === 0) return;
+  const matchedPerson = findMatchedPerson(
+    question,
+    listPeopleInScope(db, scope),
+  );
+  const asksDecisions = DECISIONS_QUESTION_RE.test(question);
+  const isAll = scope.kind === "all";
+  if (isAll && !matchedPerson && !ITEMS_QUESTION_RE.test(question)) return;
+
+  const formatItemLine = (it: ReturnType<typeof loadScopeItems>[number]) => {
+    const owner = it.owner ? ` (owner: ${it.owner})` : "";
+    const due = it.due ? ` (due: ${it.due})` : "";
+    const mtg = it.meetingTitle ? ` — ${it.meetingTitle}` : "";
+    const body = `[${it.kind}] ${it.text}${owner}${due}${mtg}`;
+    const src = sources.add({
+      kind: "item",
+      meetingId: it.meetingId,
+      title: it.meetingTitle,
+      startedAt: it.startedAt,
+      startMs: null,
+      endMs: null,
+      itemId: null,
+      text: body,
+    });
+    return `- [${src.label}] ${body}`;
+  };
+
+  if (asksDecisions) {
+    const decisions = loadScopeItems(db, meetingIds, {
+      kind: "decision",
+      status: "all",
+      limit: 30,
+    });
+    if (decisions.length > 0) {
+      pushDynamic(
+        `DECISIONS IN SCOPE:\n${decisions.map(formatItemLine).join("\n")}`,
+      );
+    }
+  }
+
+  const items = loadScopeItems(db, meetingIds, {
+    status: "open",
+    ...(matchedPerson ? { owner: matchedPerson } : {}),
+    limit: 25,
+  });
+  if (items.length > 0) {
+    const heading = matchedPerson
+      ? `OPEN ITEMS FOR ${matchedPerson.toUpperCase()}:`
+      : scope.kind === "folder"
+        ? "OPEN ITEMS IN FOLDER:"
+        : "OPEN ITEMS:";
+    pushDynamic(`${heading}\n${items.map(formatItemLine).join("\n")}`);
+  }
+}
+
+function appendDateRangeBlock(args: {
+  db: DatabaseSync;
+  meetingIds: readonly string[];
+  question: string;
+  now: number;
+  sources: SourceMap;
+  excludedIds?: ReadonlySet<string>;
+  pushDynamic: (block: string) => boolean;
+}): void {
+  const { db, meetingIds, question, now, sources, excludedIds, pushDynamic } =
+    args;
+  if (meetingIds.length === 0) return;
+  const parsed = parseDates(question, now);
+  if (!parsed.dateFrom && !parsed.dateTo) return;
+  const r = isoToRange(parsed.dateFrom, parsed.dateTo);
+  if (!r) return;
+
+  const rows = db
+    .prepare(
+      `SELECT id, title, COALESCE(started_at, created_at) AS at
+         FROM meetings
+        WHERE id IN (SELECT value FROM json_each(?))
+          AND COALESCE(started_at, created_at) >= ?
+          AND COALESCE(started_at, created_at) < ?
+        ORDER BY COALESCE(started_at, created_at) DESC`,
+    )
+    .all(JSON.stringify(meetingIds), r.fromMs, r.toMs) as {
+    id: string;
+    title: string | null;
+    at: number | null;
+  }[];
+
+  const rangeLabel = `${parsed.dateFrom ?? "..."} to ${parsed.dateTo ?? "..."}`;
+  if (rows.length === 0) {
+    pushDynamic(`MEETINGS IN DATE RANGE (${rangeLabel}): none (total 0).`);
+    return;
+  }
+
+  const lines = rows.map((row) => {
+    const existing = sources
+      .all()
+      .find((s) => s.kind === "summary" && s.meetingId === row.id);
+    const src =
+      existing ??
+      sources.add({
+        kind: "summary",
+        meetingId: row.id,
+        title: row.title,
+        startedAt: row.at,
+        startMs: null,
+        endMs: null,
+        itemId: null,
+        text: `${formatIsoDay(row.at)} "${row.title ?? "Untitled"}"`,
+      });
+    return `- [${src.label}] ${formatIsoDay(row.at)} "${row.title ?? "Untitled"}"`;
+  });
+  pushDynamic(
+    `MEETINGS IN DATE RANGE (${rangeLabel}, total ${rows.length}):\n${lines.join("\n")}`,
+  );
+
+  let summariesAdded = 0;
+  for (const row of rows) {
+    if (summariesAdded >= 4) break;
+    if (excludedIds?.has(row.id)) continue;
+    const added = addSummaryToSources(db, sources, row.id);
+    if (!added) continue;
+    if (!pushDynamic(added.block)) break;
+    summariesAdded++;
+  }
 }
 
 function appendHitBlock(
@@ -511,7 +696,7 @@ export async function buildAskContext(input: {
 
     // Small folder: include full summaries directly in static context for instant prefix-cached answers.
     const includedSummaryIds = new Set<string>();
-    if (newestIds.length > 0 && newestIds.length <= 6) {
+    if (newestIds.length > 0 && newestIds.length <= 10) {
       let sumTok = 0;
       const sumBlocks: string[] = [];
       for (const id of newestIds) {
@@ -556,24 +741,23 @@ export async function buildAskContext(input: {
     }
 
     // Boost summaries matching a date range or named meeting/speaker in the question.
-    const qNorm = normalizeForMatch(question);
-    const namedRange = parseDates(question, now);
-    const rangeMs =
-      namedRange.dateFrom || namedRange.dateTo
-        ? isoToRange(namedRange.dateFrom, namedRange.dateTo)
-        : null;
+    appendDateRangeBlock({
+      db,
+      meetingIds,
+      question,
+      now,
+      sources,
+      excludedIds: includedSummaryIds,
+      pushDynamic,
+    });
 
+    const qNorm = normalizeForMatch(question);
     const boostedIds: string[] = [];
     for (const entry of titleEntries) {
       if (includedSummaryIds.has(entry.id)) continue;
-      const inRange =
-        rangeMs !== null &&
-        entry.at !== null &&
-        entry.at >= rangeMs.fromMs &&
-        entry.at < rangeMs.toMs;
       const titleMatch =
         entry.normTitle.length >= 4 && qNorm.includes(entry.normTitle);
-      if (inRange || titleMatch) boostedIds.push(entry.id);
+      if (titleMatch) boostedIds.push(entry.id);
     }
 
     // If neither search nor boosts added anything (e.g. search disabled), fall back to newest summaries.
@@ -588,14 +772,14 @@ export async function buildAskContext(input: {
       if (added && !pushDynamic(added.block)) break;
     }
 
-    const items = loadScopeItems(db, meetingIds, { status: "open", limit: 12 });
-    if (items.length > 0) {
-      const itemLines = items.map(
-        (it) =>
-          `- [${it.kind}] ${it.text}${it.owner ? ` (owner: ${it.owner})` : ""}${it.meetingTitle ? ` — ${it.meetingTitle}` : ""}`,
-      );
-      pushDynamic(`OPEN ITEMS IN FOLDER:\n${itemLines.join("\n")}`);
-    }
+    appendScopeItemsBlocks({
+      db,
+      scope,
+      meetingIds,
+      question,
+      sources,
+      pushDynamic,
+    });
 
     steps.push({
       stage: "tool",
@@ -633,7 +817,7 @@ export async function buildAskContext(input: {
     n: number;
   }[];
 
-  const staticParts: string[] = [];
+  const staticParts: string[] = [`Total meetings: ${allMeetingIds.length}`];
   if (folders.length > 0) {
     staticParts.push(
       `FOLDERS:\n${folders
@@ -645,7 +829,8 @@ export async function buildAskContext(input: {
     );
   }
 
-  const newestAll = [...allMeetingIds].reverse().slice(0, 15);
+  const newestDesc = [...allMeetingIds].reverse();
+  const newestAll = newestDesc.slice(0, 15);
   const recentLines: string[] = [];
   for (const id of newestAll) {
     const meta = loadMeetingMeta(db, id);
@@ -658,6 +843,19 @@ export async function buildAskContext(input: {
   }
   if (recentLines.length > 0) {
     staticParts.push(`RECENT MEETINGS:\n${recentLines.join("\n")}`);
+  }
+  if (newestDesc.length > 15) {
+    const olderLines: string[] = [];
+    for (const id of newestDesc.slice(15, 100)) {
+      const meta = loadMeetingMeta(db, id);
+      if (!meta) continue;
+      olderLines.push(
+        `- ${formatIsoDay(meta.at)} "${meta.title ?? "Untitled"}"`,
+      );
+    }
+    if (olderLines.length > 0) {
+      staticParts.push(`OLDER MEETINGS INDEX:\n${olderLines.join("\n")}`);
+    }
   }
 
   onStatus?.("searching");
@@ -687,7 +885,7 @@ export async function buildAskContext(input: {
     if (rendered && !pushDynamic(rendered)) break;
   }
 
-  // Folder/date/people boosts on global scope.
+  // Folder/date/items boosts on global scope.
   const qNorm = normalizeForMatch(question);
   const matchedFolder = folders.find(
     (f) =>
@@ -703,24 +901,23 @@ export async function buildAskContext(input: {
     }
   }
 
-  const namedRange = parseDates(question, now);
-  if (namedRange.dateFrom || namedRange.dateTo) {
-    const r = isoToRange(namedRange.dateFrom, namedRange.dateTo);
-    if (r) {
-      const inRange = db
-        .prepare(
-          `SELECT id FROM meetings
-            WHERE COALESCE(started_at, created_at) >= ?
-              AND COALESCE(started_at, created_at) < ?
-            ORDER BY COALESCE(started_at, created_at) DESC LIMIT 4`,
-        )
-        .all(r.fromMs, r.toMs) as { id: string }[];
-      for (const row of inRange) {
-        const added = addSummaryToSources(db, sources, row.id);
-        if (added && !pushDynamic(added.block)) break;
-      }
-    }
-  }
+  appendDateRangeBlock({
+    db,
+    meetingIds: allMeetingIds,
+    question,
+    now,
+    sources,
+    pushDynamic,
+  });
+
+  appendScopeItemsBlocks({
+    db,
+    scope,
+    meetingIds: allMeetingIds,
+    question,
+    sources,
+    pushDynamic,
+  });
 
   if (dynParts.length === 0) {
     for (const id of newestAll.slice(0, 4)) {

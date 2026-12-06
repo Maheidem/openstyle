@@ -92,6 +92,37 @@ describe("enrichSearchQuery", () => {
     expect(out).toContain("Apollo");
     expect(out).toContain("billing");
   });
+
+  it("includes first-turn keywords when a long thread refers back to the opening question", () => {
+    const mkMsg = (
+      id: number,
+      role: "user" | "assistant",
+      content: string,
+    ) => ({
+      id,
+      thread_id: "t1",
+      role,
+      content,
+      blocks: [],
+      cites: [],
+      trace: null,
+      model_id: null,
+      provider: null,
+      ms: null,
+      created_at: id,
+    });
+    const out = enrichSearchQuery(
+      "Back to my first question: when is that task due?",
+      [
+        mkMsg(1, "user", "Who will write the rollback plan?"),
+        mkMsg(2, "assistant", "Ana Silvestre"),
+        mkMsg(3, "user", "How much was the monitoring quote?"),
+        mkMsg(4, "assistant", "$60,800"),
+      ],
+    );
+    expect(out).toContain("rollback");
+    expect(out).toContain("plan");
+  });
 });
 
 describe("buildAskContext", () => {
@@ -219,7 +250,63 @@ describe("buildAskContext", () => {
     expect(ctx.staticContext).toContain("Cluster upgrade planned.");
     expect(ctx.staticContext).toContain("Stripe webhook retry fix discussed.");
     expect(ctx.dynamicContext).toContain("Ship v2 docs");
-    expect(ctx.dynamicContext).toContain("Ship v2 docs");
+    expect(ctx.dynamicContext).toContain("(due: Friday)");
+    expect(ctx.dynamicContext).toMatch(/\[S\d+\] \[action\] Ship v2 docs/);
+  });
+
+  it("includes decisions block, date-range listing, and older-meetings index in all scope", async () => {
+    db()
+      .prepare(
+        "INSERT INTO meeting_folders (id, name, description, parent_id, created_at, updated_at) VALUES ('f1','Product',NULL,NULL,1,1)",
+      )
+      .run();
+    for (let i = 1; i <= 18; i++) {
+      seedMeeting({
+        id: `m-${i}`,
+        title: `Sync ${i}`,
+        folderId: "f1",
+        startedAt: Date.UTC(2026, 7, i, 10, 0),
+        summaryOverview: `Overview ${i}`,
+      });
+    }
+    db()
+      .prepare(
+        `UPDATE meeting_summaries
+            SET summary_json = ?
+          WHERE meeting_id = 'm-1'`,
+      )
+      .run(
+        JSON.stringify({
+          overview: "Overview 1",
+          keyPoints: [],
+          decisions: ["Adopt Postgres"],
+          actionItems: [],
+          openQuestions: [],
+        }),
+      );
+
+    const ctx = await buildAskContext({
+      db: db(),
+      scope: { kind: "all", id: null },
+      question: "What decisions did we make in August?",
+      history: [],
+      profile: smallProfile,
+      now: Date.UTC(2026, 9, 26, 12, 0),
+      signal: new AbortController().signal,
+      deps: {
+        retrieve: vi.fn().mockResolvedValue({ status: "unavailable" }),
+        hitText: () => "",
+      },
+    });
+
+    expect(ctx.staticContext).toContain("Total meetings: 18");
+    expect(ctx.staticContext).toContain("OLDER MEETINGS INDEX:");
+    expect(ctx.staticContext).toContain('"Sync 1"');
+    expect(ctx.dynamicContext).toContain(
+      "MEETINGS IN DATE RANGE (2026-08-01 to 2026-08-31, total 18):",
+    );
+    expect(ctx.dynamicContext).toContain("DECISIONS IN SCOPE:");
+    expect(ctx.dynamicContext).toContain("Adopt Postgres");
   });
 
   it("handles scope all with folder/meeting index and open items", async () => {
@@ -232,7 +319,7 @@ describe("buildAskContext", () => {
     const ctx = await buildAskContext({
       db: db(),
       scope: { kind: "all", id: null },
-      question: "Any updates on navigation drawer?",
+      question: "Any updates or open tasks on navigation drawer?",
       history: [],
       profile: smallProfile,
       signal: new AbortController().signal,

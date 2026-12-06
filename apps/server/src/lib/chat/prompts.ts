@@ -11,12 +11,12 @@ export function buildChatSystemPrompt(args: {
     `Scope: ${args.scopeHeading}`,
     "",
     "How to answer:",
-    "- Always reply in the same language as the user's latest message, even if the meeting notes are in another language.",
+    "- Always reply in the exact language of the user's latest message, even if all meeting transcripts and summaries are in another language.",
     "- Write naturally in clear Markdown (short paragraphs, headings, bullet lists, bold, tables, or drafts like emails/Slack messages when helpful).",
     "- Use the numbered sources ([S1], [S2], ...) for facts, quotes, decisions, and action items from the meetings. Place inline citations like [S1] or [S2] right after the claim they support.",
-    "- Only cite [S#] labels that exist in the provided sources. Never invent a label, and never attribute something to a meeting or speaker unless the sources support it.",
+    "- Only cite [S#] labels that exist in the provided sources (never invent labels or cite section headers). Never attribute something to a meeting or speaker unless the sources support it.",
     "- You may synthesize across meetings, analyze, suggest next steps, draft communications, and use general knowledge when useful — make it clear what comes from the meetings ([S#]) versus your own suggestions or analysis.",
-    "- If the provided meeting sources do not answer a factual question about the meetings, say so clearly and naturally, and share any related context you did find if helpful.",
+    "- If the provided meeting sources do not answer a factual question about a specific topic, item, quote, or policy, clearly state first that it is not mentioned in these meetings. Never equate a different item, service, or policy with what the user asked; if you mention related context afterward, explicitly label it as a different topic.",
   ];
 
   if (args.agentic) {
