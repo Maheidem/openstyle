@@ -1,5 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ChatCite, ChatTraceStep } from "@openstyle/validations";
+import type {
+  ChatActionProposalBlock,
+  ChatCite,
+  ChatTraceStep,
+} from "@openstyle/validations";
 import { type ToolSet, tool } from "ai";
 import { z } from "zod";
 import { folderScopeIds } from "../meetings/folders.js";
@@ -9,6 +13,7 @@ import {
   retrieve as defaultRetrieve,
   type RetrievalScope,
 } from "../search/retrieve.js";
+import { type ActionRegistry, resolveRawActionProposal } from "./actions.js";
 import { normalizeForMatch } from "./citations.js";
 import { isoToRange } from "./dates.js";
 import { loadScopeItems } from "./items.js";
@@ -40,9 +45,21 @@ export function createAskTools(args: {
   steps: ChatTraceStep[];
   onStatus?: (stage: "tool", detail: string) => void;
   onSources?: (cites: ChatCite[]) => void;
+  actionRegistry?: ActionRegistry | null;
+  collectedProposals?: ChatActionProposalBlock[];
   deps?: AskToolsDeps;
 }): ToolSet {
-  const { db, scope, sources, signal, steps, onStatus, onSources } = args;
+  const {
+    db,
+    scope,
+    sources,
+    signal,
+    steps,
+    onStatus,
+    onSources,
+    actionRegistry,
+    collectedProposals,
+  } = args;
   const doRetrieve = args.deps?.retrieve ?? defaultRetrieve;
   const doHitText = args.deps?.hitText ?? defaultHitText;
 
@@ -450,5 +467,55 @@ export function createAskTools(args: {
           : "No items matched those filters.";
       },
     }),
+
+    ...(actionRegistry && collectedProposals
+      ? {
+          propose_action: tool({
+            description:
+              "Propose a reversible write action for the user to confirm (or auto-apply when the project is auto-allowed). Use short aliases (A#, M#, F#, SP#) from AVAILABLE WRITE TARGETS.",
+            inputSchema: z.object({
+              type: z.enum([
+                "set_action_item_done",
+                "set_meeting_tags",
+                "move_meeting",
+                "rename_meeting",
+                "rename_speaker",
+              ]),
+              item: z.string().optional(),
+              done: z.boolean().optional(),
+              meeting: z.string().optional(),
+              meetings: z.array(z.string()).optional(),
+              add: z.array(z.string()).optional(),
+              remove: z.array(z.string()).optional(),
+              folder: z.string().nullable().optional(),
+              create_folder: z.string().optional(),
+              title: z.string().optional(),
+              speaker: z.string().optional(),
+              name: z.string().optional(),
+              merge_into: z.string().optional(),
+            }),
+            execute: async (input) => {
+              const t0 = Date.now();
+              onStatus?.("tool", `propose_action:${input.type}`);
+              const res = resolveRawActionProposal(
+                input,
+                actionRegistry,
+                db,
+                scope,
+              );
+              steps.push({
+                stage: "tool",
+                name: "propose_action",
+                rows: res.ok ? 1 : 0,
+                ms: Date.now() - t0,
+                note: res.ok ? input.type : res.error,
+              });
+              if (!res.ok) return `Error: ${res.error}`;
+              collectedProposals.push(res.proposal);
+              return `Proposed: ${res.proposal.summary}`;
+            },
+          }),
+        }
+      : {}),
   };
 }

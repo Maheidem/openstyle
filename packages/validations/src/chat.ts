@@ -72,6 +72,73 @@ export const chatListItemSchema = z.object({
 });
 export type ChatListItem = z.infer<typeof chatListItemSchema>;
 
+/** JSON array of folder IDs auto-allowed for Ask write actions. */
+export const chatAutoAllowFoldersSchema = z.array(z.string().min(1)).max(200);
+
+/** Reversible write actions proposed by Ask (user must apply unless project is auto-allowed). */
+export const chatActionPayloadSchema = z.discriminatedUnion("type", [
+  z.object({
+    type: z.literal("set_action_item_done"),
+    folder_id: z.string().min(1),
+    item_key: z.string().min(1),
+    task: z.string().min(1),
+    done: z.boolean(),
+    meeting_id: z.string().min(1),
+    meeting_title: z.string().nullable(),
+  }),
+  z.object({
+    type: z.literal("set_meeting_tags"),
+    meeting_id: z.string().min(1),
+    meeting_title: z.string().nullable(),
+    add: z.array(z.string().min(1)),
+    remove: z.array(z.string().min(1)),
+  }),
+  z.object({
+    type: z.literal("move_meeting"),
+    meeting_ids: z.array(z.string().min(1)).min(1),
+    meeting_titles: z.array(z.string()),
+    folder_id: z.string().min(1).nullable(),
+    folder_name: z.string().nullable(),
+    create_folder_name: z.string().min(1).nullable().optional(),
+  }),
+  z.object({
+    type: z.literal("rename_meeting"),
+    meeting_id: z.string().min(1),
+    current_title: z.string().nullable(),
+    new_title: z.string().min(1).max(512),
+  }),
+  z.object({
+    type: z.literal("rename_speaker"),
+    meeting_id: z.string().min(1),
+    meeting_title: z.string().nullable(),
+    speaker_label: z.string().min(1),
+    current_name: z.string().nullable(),
+    display_name: z.string().min(1).max(120).nullable().optional(),
+    merged_into: z.string().min(1).nullable().optional(),
+    merged_into_name: z.string().nullable().optional(),
+  }),
+]);
+export type ChatActionPayload = z.infer<typeof chatActionPayloadSchema>;
+
+export const chatActionProposalBlockSchema = z.object({
+  kind: z.literal("action_proposal"),
+  id: z.string().min(1),
+  action: chatActionPayloadSchema,
+  summary: z.string(),
+  status: z.enum(["pending", "applied", "dismissed", "failed"]),
+  auto_applied: z.boolean().optional(),
+  error: z.string().nullable().optional(),
+  project_folder_id: z.string().nullable().optional(),
+  project_folder_name: z.string().nullable().optional(),
+});
+export type ChatActionProposalBlock = z.infer<
+  typeof chatActionProposalBlockSchema
+>;
+
+export const chatApplyActionSchema = z.object({
+  always_allow_folder: z.boolean().optional(),
+});
+
 /** An answer block. New turns emit `markdown`; legacy variants remain readable for stored threads. */
 export const chatBlockSchema = z.discriminatedUnion("kind", [
   z.object({
@@ -136,6 +203,7 @@ export const chatBlockSchema = z.discriminatedUnion("kind", [
       .min(2)
       .max(6),
   }),
+  chatActionProposalBlockSchema,
   z.object({
     kind: z.literal("not_found"),
     scope: chatScopeSchema,

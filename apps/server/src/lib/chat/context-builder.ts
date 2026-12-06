@@ -9,6 +9,12 @@ import {
   type RetrievalHit,
   type RetrievalScope,
 } from "../search/retrieve.js";
+import {
+  type ActionRegistry,
+  buildActionRegistry,
+  detectActionIntent,
+  formatActionContext,
+} from "./actions.js";
 import { normalizeForMatch } from "./citations.js";
 import { isoToRange, parseDates } from "./dates.js";
 import { loadScopeItems } from "./items.js";
@@ -44,6 +50,8 @@ export interface AskContext {
   dynamicContext: string;
   sources: SourceMap;
   steps: ChatTraceStep[];
+  /** Present when the question asks for a reversible write action. */
+  actionRegistry: ActionRegistry | null;
 }
 
 const FOLLOWUP_REF_RE =
@@ -496,6 +504,8 @@ function appendHitBlock(
   return `[${src.label}] "${meta.title ?? "Untitled"}"${date ? ` (${date}${when})` : ""}:\n${hit.text}`;
 }
 
+type ScopeContextResult = Omit<AskContext, "actionRegistry">;
+
 export async function buildAskContext(input: {
   db: DatabaseSync;
   scope: TurnScope;
@@ -507,6 +517,37 @@ export async function buildAskContext(input: {
   onStatus?: (stage: "reading" | "searching", detail?: string) => void;
   deps?: AskContextDeps;
 }): Promise<AskContext> {
+  const base = await buildScopeContext(input);
+  if (!detectActionIntent(input.question)) {
+    return { ...base, actionRegistry: null };
+  }
+  const actionRegistry = buildActionRegistry(
+    input.db,
+    input.scope,
+    input.question,
+  );
+  const actionAppendix = formatActionContext(actionRegistry);
+  const dynamicContext = base.dynamicContext.trim()
+    ? `${base.dynamicContext.trim()}\n\n${actionAppendix}`
+    : actionAppendix;
+  return {
+    ...base,
+    dynamicContext,
+    actionRegistry,
+  };
+}
+
+async function buildScopeContext(input: {
+  db: DatabaseSync;
+  scope: TurnScope;
+  question: string;
+  history: readonly ChatMessage[];
+  profile: ChatProfile;
+  now?: number;
+  signal: AbortSignal;
+  onStatus?: (stage: "reading" | "searching", detail?: string) => void;
+  deps?: AskContextDeps;
+}): Promise<ScopeContextResult> {
   const { db, scope, question, history, profile, signal, onStatus } = input;
   const deps = input.deps ?? defaultDeps;
   const now = input.now ?? Date.now();

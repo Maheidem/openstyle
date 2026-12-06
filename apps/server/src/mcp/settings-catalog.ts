@@ -236,6 +236,8 @@ export const SETTINGS_EXCLUDED: Readonly<Record<string, string>> = {
   [K.networkProxyUrl]: "Can hold proxy credentials. Change it in the app only.",
   [K.searchEmbeddingModel]: "Set through the search model in the app.",
   [K.mcpEnabled]: "Agent access. Only the user changes it, in the app.",
+  [K.chatAutoAllowFolders]:
+    "Permission setting for Ask write actions. Only the user changes it, in the app.",
 };
 
 /** Check a value against the catalog type. Returns an error or null. */

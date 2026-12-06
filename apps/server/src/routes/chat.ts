@@ -18,6 +18,7 @@ import {
   type ChatProgress,
   type ChatScope,
   type ChatStreamEvent,
+  chatApplyActionSchema,
   chatAskSchema,
   chatCreateThreadSchema,
   chatScopeSchema,
@@ -25,6 +26,7 @@ import {
 import { Hono } from "hono";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
+import { addAutoAllowFolder, executeChatAction } from "../lib/chat/actions.js";
 import {
   ChatGateError,
   checkChatGate,
@@ -36,6 +38,7 @@ import {
   countScopeMeetings,
   createThread,
   deleteThread,
+  findActionProposal,
   getThread,
   lastWidenOffer,
   listMessages,
@@ -43,6 +46,7 @@ import {
   loadHistoryForPrompt,
   renameThread,
   threadScope,
+  updateActionProposalBlock,
 } from "../lib/chat/store.js";
 import { getDb } from "../lib/db.js";
 
@@ -468,6 +472,75 @@ const chat = new Hono()
         return c.json({ error: errorMessage(err), reason: "failed" }, 502);
       }
     },
-  );
+  )
+  .post(
+    "/threads/:id/actions/:actionId/apply",
+    zValidator("json", chatApplyActionSchema),
+    (c) => {
+      const db = getDb();
+      const thread = getThread(db, c.req.param("id"));
+      if (!thread) return c.json({ error: "Not found" }, 404);
+      const actionId = c.req.param("actionId");
+      const found = findActionProposal(db, thread.id, actionId);
+      if (!found) return c.json({ error: "Action proposal not found" }, 404);
+
+      const { always_allow_folder } = c.req.valid("json");
+      if (found.proposal.status === "dismissed") {
+        return c.json(
+          { error: "This proposal was dismissed", reason: "already_dismissed" },
+          409,
+        );
+      }
+      if (always_allow_folder && found.proposal.project_folder_id) {
+        addAutoAllowFolder(db, found.proposal.project_folder_id);
+      }
+      if (found.proposal.status === "applied") {
+        return c.json({ ok: true, message: found.message });
+      }
+
+      try {
+        executeChatAction(db, found.proposal);
+        const updated =
+          updateActionProposalBlock(db, thread.id, actionId, {
+            status: "applied",
+            error: null,
+          }) ?? found.message;
+        return c.json({ ok: true, message: updated });
+      } catch (err) {
+        const msg = errorMessage(err);
+        const updated =
+          updateActionProposalBlock(db, thread.id, actionId, {
+            status: "failed",
+            error: msg,
+          }) ?? found.message;
+        return c.json(
+          { error: msg, reason: "action_failed", message: updated },
+          409,
+        );
+      }
+    },
+  )
+  .post("/threads/:id/actions/:actionId/dismiss", (c) => {
+    const db = getDb();
+    const thread = getThread(db, c.req.param("id"));
+    if (!thread) return c.json({ error: "Not found" }, 404);
+    const actionId = c.req.param("actionId");
+    const found = findActionProposal(db, thread.id, actionId);
+    if (!found) return c.json({ error: "Action proposal not found" }, 404);
+    if (found.proposal.status === "applied") {
+      return c.json(
+        {
+          error: "This proposal has already been applied",
+          reason: "already_applied",
+        },
+        409,
+      );
+    }
+    const updated =
+      updateActionProposalBlock(db, thread.id, actionId, {
+        status: "dismissed",
+      }) ?? found.message;
+    return c.json({ ok: true, message: updated });
+  });
 
 export default chat;

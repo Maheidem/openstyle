@@ -2,6 +2,8 @@ import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import { createAppLogger, errorMessage } from "@openstyle/utils";
 import type {
+  ChatActionProposalBlock,
+  ChatBlock,
   ChatCite,
   ChatMessage,
   ChatScope,
@@ -31,6 +33,13 @@ import { isMlxLlmModelDownloaded } from "../mlx-llm/models.js";
 import { stripModelPrefix } from "../model-id.js";
 import { getOwnServer } from "../own-servers.js";
 import { createChatModel } from "../providers.js";
+import {
+  createActionFenceFilter,
+  dedupeProposals,
+  executeChatAction,
+  extractActionProposals,
+  isFolderAutoAllowed,
+} from "./actions.js";
 import { createAskTools } from "./chat-tools.js";
 import { extractAndSanitizeCitations } from "./citations.js";
 import { type AskContextDeps, buildAskContext } from "./context-builder.js";
@@ -299,6 +308,7 @@ export async function runAskTurn(input: AskTurnInput): Promise<TurnResult> {
     ];
 
     const steps: ChatTraceStep[] = [...ctx.steps];
+    const toolProposals: ChatActionProposalBlock[] = [];
     const tools =
       profile.mode === "agentic"
         ? createAskTools({
@@ -311,6 +321,8 @@ export async function runAskTurn(input: AskTurnInput): Promise<TurnResult> {
               input.onEvent?.({ type: "status", stage, detail }),
             onSources: (cites: ChatCite[]) =>
               input.onEvent?.({ type: "sources", cites }),
+            actionRegistry: ctx.actionRegistry,
+            collectedProposals: toolProposals,
             ...(deps.contextDeps ? { deps: deps.contextDeps } : {}),
           })
         : undefined;
@@ -380,11 +392,16 @@ export async function runAskTurn(input: AskTurnInput): Promise<TurnResult> {
         res.usage?.inputTokenDetails?.cacheReadTokens ??
         null;
       if (rawText) {
-        input.onEvent?.({ type: "delta", text: rawText });
+        const filter = createActionFenceFilter();
+        const visible = filter.push(rawText) + filter.flush();
+        if (visible) {
+          input.onEvent?.({ type: "delta", text: visible });
+        }
       }
     };
 
     const runStreaming = async (): Promise<void> => {
+      const actionFilter = createActionFenceFilter();
       const result = doStream({
         model,
         system,
@@ -399,7 +416,10 @@ export async function runAskTurn(input: AskTurnInput): Promise<TurnResult> {
       for await (const part of result.fullStream) {
         if (part.type === "text-delta" && part.text) {
           rawText += part.text;
-          input.onEvent?.({ type: "delta", text: part.text });
+          const visible = actionFilter.push(part.text);
+          if (visible) {
+            input.onEvent?.({ type: "delta", text: visible });
+          }
         } else if (part.type === "tool-call") {
           input.onEvent?.({
             type: "status",
@@ -415,6 +435,10 @@ export async function runAskTurn(input: AskTurnInput): Promise<TurnResult> {
           cachedTokens =
             part.totalUsage?.inputTokenDetails?.cacheReadTokens ?? null;
         }
+      }
+      const tail = actionFilter.flush();
+      if (tail) {
+        input.onEvent?.({ type: "delta", text: tail });
       }
       if (streamErr && rawText.length === 0) {
         throw streamErr;
@@ -536,9 +560,37 @@ export async function runAskTurn(input: AskTurnInput): Promise<TurnResult> {
     }
 
     const latencyMs = Date.now() - callStart;
-    const sanitized = extractAndSanitizeCitations(rawText, ctx.sources);
-    const content = sanitized.markdown;
     const abortedPartial = input.signal.aborted;
+    const extracted = extractActionProposals(
+      rawText,
+      ctx.actionRegistry,
+      input.db,
+      turnScope,
+    );
+    const proposals = abortedPartial
+      ? []
+      : dedupeProposals([...extracted.proposals, ...toolProposals]);
+
+    for (const p of proposals) {
+      if (!isFolderAutoAllowed(input.db, p.project_folder_id)) continue;
+      try {
+        executeChatAction(input.db, p, Date.now());
+        p.status = "applied";
+        p.auto_applied = true;
+        p.error = null;
+      } catch (err) {
+        p.status = "failed";
+        p.error = errorMessage(err);
+      }
+    }
+
+    const sanitized = extractAndSanitizeCitations(
+      extracted.cleanedText,
+      ctx.sources,
+    );
+    const markdownText = sanitized.markdown.trim();
+    const content =
+      markdownText || proposals.map((p) => p.summary).join("\n") || "";
 
     steps.push({
       stage: "answer",
@@ -608,14 +660,18 @@ export async function runAskTurn(input: AskTurnInput): Promise<TurnResult> {
       estimatePromptTokens(ctx.staticContext) +
       estimatePromptTokens(ctx.dynamicContext);
 
+    const blocks: ChatBlock[] = [];
+    if (markdownText.length > 0 || proposals.length === 0) {
+      blocks.push({
+        kind: "markdown",
+        text: sanitized.markdown,
+        cites: sanitized.labels,
+      });
+    }
+    blocks.push(...proposals);
+
     return {
-      blocks: [
-        {
-          kind: "markdown",
-          text: content,
-          cites: sanitized.labels,
-        },
-      ],
+      blocks,
       content,
       cites: sanitized.cites,
       trace: {

@@ -1,5 +1,6 @@
 import {
   caCertPathSettingSchema,
+  chatAutoAllowFoldersSchema,
   cleanupAppAssignmentsSchema,
   cleanupCustomPromptSchema,
   cleanupEmailToneSchema,
@@ -250,6 +251,10 @@ const SETTING_VALIDATORS: ReadonlyMap<string, SettingCheck> = new Map([
   ["live_captions_pill", checkBooleanFlag],
   // Agent access through MCP (specs/mcp.md): on by default, same contract.
   [SETTINGS_KEYS.mcpEnabled, checkBooleanFlag],
+  [
+    SETTINGS_KEYS.chatAutoAllowFolders,
+    jsonCheck(chatAutoAllowFoldersSchema, "Invalid auto-allow folders setting"),
+  ],
 ]);
 
 /**

@@ -483,7 +483,10 @@
     "ask": {
       "hotkey": "グローバルショートカット",
       "hotkeyDesc": "どのアプリからでも小さな質問ウィンドウを開きます。音声入力のキーで始まる場合、150 ミリ秒以内にこのキーが続かないときだけ音声入力が始まります。",
-      "hotkeyConflict": "音声入力のショートカットではない、キー付きの組み合わせを選んでください。"
+      "hotkeyConflict": "音声入力のショートカットではない、キー付きの組み合わせを選んでください。",
+      "autoAllow": "自動許可されたプロジェクト",
+      "autoAllowDesc": "これらのフォルダでは、Ask が確認なしで可逆的な変更を自動適用します。",
+      "autoAllowRemove": "{{name}} の自動許可を解除"
     },
     "agents": {
       "intro": "この Mac の AI エージェント（Claude Code や pi など）が Openstyle と連携できます。会議やフォルダーの読み取り、文字起こしや要約の修正、設定や語彙の変更ができます。",
@@ -1686,7 +1689,24 @@
       "stop": "停止",
       "copy": "コピー",
       "copied": "コピーしました",
-      "sourcesCount_other": "{{count}}件のソース"
+      "sourcesCount_other": "{{count}}件のソース",
+      "action": {
+        "markDone": "アクション項目を完了にする",
+        "reopenItem": "アクション項目を再開する",
+        "updateTags": "会議タグを更新",
+        "moveMeeting_other": "{{count}}件の会議を移動",
+        "unfiled": "未分類",
+        "renameMeeting": "会議名を変更",
+        "renameSpeaker": "話者名を変更",
+        "mergeSpeaker": "話者を統合",
+        "apply": "適用",
+        "retry": "再試行",
+        "alwaysAllow": "{{project}} で常に許可",
+        "dismiss": "却下",
+        "applied": "適用済み",
+        "autoApplied": "自動適用済み",
+        "dismissed": "却下済み"
+      }
     },
     "pause": "一時停止",
     "resume": "再開",

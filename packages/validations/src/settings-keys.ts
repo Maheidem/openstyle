@@ -88,6 +88,11 @@ export const SETTINGS_KEYS = {
    */
   chatHotkey: "chat_hotkey",
   /**
+   * JSON array of folder IDs where Ask write actions execute automatically
+   * without waiting for confirmation ("Always allow for this project").
+   */
+  chatAutoAllowFolders: "chat_auto_allow_folders",
+  /**
    * Show the last live lines as captions in the recording pill (issue #375).
    * OFF by default: only the value `"true"` turns it on. It has an effect
    * only while `live_chat_enabled` is on.

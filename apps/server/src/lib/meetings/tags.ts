@@ -71,8 +71,11 @@ function linkTag(
  * normalized, unique and at most MAX_MEETING_TAGS. A tag that stays keeps
  * its row and its source. A new tag gets source 'user'.
  */
-export function setMeetingTags(meetingId: string, names: string[]): string[] {
-  const db = getDb();
+export function setMeetingTags(
+  meetingId: string,
+  names: string[],
+  db: DatabaseSync = getDb(),
+): string[] {
   // The tags are in the meta chunk of the search index (spec 4.6).
   notifyMeetingChanged(meetingId);
   return withTransaction(db, () => {

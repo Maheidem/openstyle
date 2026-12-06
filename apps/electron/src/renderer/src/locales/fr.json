@@ -486,7 +486,10 @@
     "ask": {
       "hotkey": "Raccourci global",
       "hotkeyDesc": "Ouvre une petite fenêtre de question depuis n'importe quelle app. Si elle commence par les touches de dictée, la dictée ne démarre que si cette touche ne suit pas dans les 150 ms.",
-      "hotkeyConflict": "Choisissez une combinaison avec une touche qui n'est pas un raccourci de dictée."
+      "hotkeyConflict": "Choisissez une combinaison avec une touche qui n'est pas un raccourci de dictée.",
+      "autoAllow": "Projets autorisés automatiquement",
+      "autoAllowDesc": "Ask applique automatiquement les modifications réversibles dans ces dossiers sans demander confirmation.",
+      "autoAllowRemove": "Retirer l’autorisation automatique pour {{name}}"
     },
     "agents": {
       "intro": "Permettez à un agent IA de ce Mac, comme Claude Code ou pi, de travailler avec Openstyle. Il peut lire les réunions et les dossiers, corriger les transcriptions et les résumés, et modifier les réglages et le vocabulaire.",
@@ -1713,7 +1716,25 @@
       "copy": "Copier",
       "copied": "Copié",
       "sourcesCount_one": "{{count}} source",
-      "sourcesCount_other": "{{count}} sources"
+      "sourcesCount_other": "{{count}} sources",
+      "action": {
+        "markDone": "Marquer la tâche comme terminée",
+        "reopenItem": "Rouvrir la tâche",
+        "updateTags": "Mettre à jour les tags de la réunion",
+        "moveMeeting_one": "Déplacer la réunion",
+        "moveMeeting_other": "Déplacer {{count}} réunions",
+        "unfiled": "Sans dossier",
+        "renameMeeting": "Renommer la réunion",
+        "renameSpeaker": "Renommer l’intervenant",
+        "mergeSpeaker": "Fusionner l’intervenant",
+        "apply": "Appliquer",
+        "retry": "Réessayer",
+        "alwaysAllow": "Toujours autoriser pour {{project}}",
+        "dismiss": "Ignorer",
+        "applied": "Appliqué",
+        "autoApplied": "Appliqué automatiquement",
+        "dismissed": "Ignoré"
+      }
     },
     "pause": "Pause",
     "resume": "Reprendre",

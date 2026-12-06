@@ -486,7 +486,10 @@
     "ask": {
       "hotkey": "Atalho global",
       "hotkeyDesc": "Abre uma pequena janela de Perguntar a partir de qualquer app. Se começar com as teclas de ditado, o ditado só começa se esta tecla não vier em 150 ms.",
-      "hotkeyConflict": "Escolha uma combinação com uma tecla que não seja um atalho de ditado."
+      "hotkeyConflict": "Escolha uma combinação com uma tecla que não seja um atalho de ditado.",
+      "autoAllow": "Projetos com permissão automática",
+      "autoAllowDesc": "O Ask aplica alterações reversíveis automaticamente sem pedir confirmação nestas pastas.",
+      "autoAllowRemove": "Remover permissão automática de {{name}}"
     },
     "agents": {
       "intro": "Permita que um agente de IA neste Mac, como o Claude Code ou o pi, trabalhe com o Openstyle. Ele pode ler reuniões e pastas, corrigir transcrições e resumos, e mudar configurações e vocabulário.",
@@ -1712,7 +1715,25 @@
       "copy": "Copiar",
       "copied": "Copiado",
       "sourcesCount_one": "{{count}} fonte",
-      "sourcesCount_other": "{{count}} fontes"
+      "sourcesCount_other": "{{count}} fontes",
+      "action": {
+        "markDone": "Concluir item de ação",
+        "reopenItem": "Reabrir item de ação",
+        "updateTags": "Atualizar tags da reunião",
+        "moveMeeting_one": "Mover reunião",
+        "moveMeeting_other": "Mover {{count}} reuniões",
+        "unfiled": "Sem pasta",
+        "renameMeeting": "Renomear reunião",
+        "renameSpeaker": "Renomear falante",
+        "mergeSpeaker": "Mesclar falante",
+        "apply": "Aplicar",
+        "retry": "Tentar novamente",
+        "alwaysAllow": "Permitir sempre para {{project}}",
+        "dismiss": "Descartar",
+        "applied": "Aplicado",
+        "autoApplied": "Aplicado automaticamente",
+        "dismissed": "Descartado"
+      }
     },
     "pause": "Pausar",
     "resume": "Retomar",

@@ -108,6 +108,7 @@ import {
   matchSpeakerLabels,
   type SpeakerRow,
 } from "../lib/meetings/speaker-carry.js";
+import { patchMeetingSpeaker } from "../lib/meetings/speaker-names.js";
 import {
   folderMeetingsNeeding,
   needsStage,
@@ -2437,107 +2438,13 @@ const meetings = new Hono()
       const label = c.req.param("label");
       const { displayName, mergedInto } = c.req.valid("json");
       const db = getDb();
-
-      const meeting = db
-        .prepare("SELECT id FROM meetings WHERE id = ?")
-        .get(id);
-      if (!meeting) return c.json({ error: "Not found" }, 404);
-
-      const realLabels = new Set(
-        (
-          db
-            .prepare(
-              `SELECT DISTINCT speaker_label FROM meeting_segments
-               WHERE meeting_id = ? AND source = 'system' AND speaker_label IS NOT NULL`,
-            )
-            .all(id) as unknown as { speaker_label: string }[]
-        ).map((r) => r.speaker_label),
-      );
-      if (!realLabels.has(label)) {
-        return c.json({ error: "Unknown speaker label" }, 404);
-      }
-
-      const existing = db
-        .prepare(
-          "SELECT display_name, merged_into FROM meeting_speakers WHERE meeting_id = ? AND speaker_label = ?",
-        )
-        .get(id, label) as
-        | { display_name: string | null; merged_into: string | null }
-        | undefined;
-
-      let newDisplayName = existing?.display_name ?? null;
-      if (displayName !== undefined) newDisplayName = displayName;
-
-      let newMergedInto = existing?.merged_into ?? null;
-      let cascadeTarget: string | null = null;
-      if (mergedInto !== undefined) {
-        if (mergedInto === null) {
-          // Explicit unmerge: clear this row's own outgoing edge. No
-          // cascade needed — nothing pointed at this row changes.
-          newMergedInto = null;
-        } else {
-          if (mergedInto === label) {
-            return c.json({ error: "A speaker cannot merge into itself" }, 400);
-          }
-          if (!realLabels.has(mergedInto)) {
-            return c.json({ error: "Unknown merge target" }, 404);
-          }
-          // Merge depth is always <= 1 hop (§3.2): resolve through the
-          // target's own root when it's already merged, rather than
-          // rejecting a deeper request — the end state ("this label's
-          // segments render under the root's identity") is what the user
-          // meant either way.
-          const targetRow = db
-            .prepare(
-              "SELECT merged_into FROM meeting_speakers WHERE meeting_id = ? AND speaker_label = ?",
-            )
-            .get(id, mergedInto) as { merged_into: string | null } | undefined;
-          const resolved = targetRow?.merged_into ?? mergedInto;
-          // The target can already point back at this label (2 into 1, then
-          // 1 into 2). That resolves to a self-merge, so reject it.
-          if (resolved === label) {
-            return c.json({ error: "A speaker cannot merge into itself" }, 400);
-          }
-          newMergedInto = resolved;
-          cascadeTarget = resolved;
-        }
-      }
-
-      const now = Date.now();
-      withTransaction(db, () => {
-        if (cascadeTarget) {
-          // Any row currently pointing merged_into = label (this label had
-          // other labels already merged into it) cascades to point at the
-          // new resolved target directly, in the same transaction — keeps
-          // "no chain longer than one hop" true for the whole table. This
-          // is a user-driven state change (the cascaded rows' effective
-          // identity just moved), so it counts toward `confirmed_at` too.
-          db.prepare(
-            "UPDATE meeting_speakers SET merged_into = ?, updated_at = ?, confirmed_at = ? WHERE meeting_id = ? AND merged_into = ?",
-          ).run(cascadeTarget, now, now, id, label);
-        }
-        // `confirmed_at` is set unconditionally here: reaching this line
-        // means the request supplied `displayName` and/or `mergedInto` (the
-        // 400-on-empty-body check above already rejected a body with
-        // neither), i.e. a human explicitly confirmed a name or a merge —
-        // exactly the "confirmed change" `latestSpeakerUpdate` (§9.2) must
-        // track, as opposed to Enhance's suggestion-only upsert
-        // (the Enhance workflow), which never touches this column.
-        db.prepare(
-          `INSERT INTO meeting_speakers (meeting_id, speaker_label, display_name, merged_into, updated_at, confirmed_at)
-           VALUES (?, ?, ?, ?, ?, ?)
-           ON CONFLICT(meeting_id, speaker_label) DO UPDATE SET
-             display_name = excluded.display_name,
-             merged_into = excluded.merged_into,
-             updated_at = excluded.updated_at,
-             confirmed_at = excluded.confirmed_at`,
-        ).run(id, label, newDisplayName, newMergedInto, now, now);
-        // The user names the speakers again: the "names not kept" note of
-        // the last re-transcribe has done its job.
-        db.prepare(
-          "UPDATE meetings SET speaker_names_lost = NULL WHERE id = ?",
-        ).run(id);
+      const result = patchMeetingSpeaker(db, id, label, {
+        ...(displayName !== undefined ? { displayName } : {}),
+        ...(mergedInto !== undefined ? { mergedInto } : {}),
       });
+      if (!result.ok) {
+        return c.json({ error: result.error }, result.status);
+      }
 
       const row = db
         .prepare("SELECT audio_dir FROM meetings WHERE id = ?")

@@ -1,4 +1,5 @@
 import type {
+  ChatActionProposalBlock,
   ChatBlock,
   ChatCite,
   ChatListItem,
@@ -8,7 +9,16 @@ import type {
 import { Button } from "@renderer/components/ui/button";
 import { datedTitle } from "@renderer/lib/format";
 import { cn } from "@renderer/lib/utils";
-import { Check, Circle, Copy } from "lucide-react";
+import {
+  Check,
+  CheckSquare,
+  Circle,
+  Copy,
+  FolderInput,
+  Pencil,
+  Tag,
+  UserRoundPen,
+} from "lucide-react";
 import { Children, Fragment, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
 import ReactMarkdown from "react-markdown";
@@ -42,6 +52,12 @@ export interface ClarifyActions {
   anyway: () => void;
   /** "Show all" sends the question of a capped list again with `show_all` (11.9.16). */
   showAll?: () => void;
+}
+
+export interface ActionCardHandlers {
+  apply: (actionId: string, opts?: { alwaysAllowFolder?: boolean }) => void;
+  dismiss: (actionId: string) => void;
+  busyActionId?: string | null;
 }
 
 /** A cite chip: a real button. Its name has the title and the time. */
@@ -364,18 +380,206 @@ export function StreamingAnswer({
   );
 }
 
+function ActionProposalCard({
+  block,
+  onAction,
+}: {
+  block: ChatActionProposalBlock;
+  onAction?: ActionCardHandlers;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const act = block.action;
+  const busy = onAction?.busyActionId === block.id;
+
+  let icon = (
+    <CheckSquare
+      className="text-muted-foreground size-4 shrink-0"
+      aria-hidden="true"
+    />
+  );
+  let label = "";
+  let detail = "";
+
+  switch (act.type) {
+    case "set_action_item_done":
+      icon = (
+        <CheckSquare
+          className="text-muted-foreground size-4 shrink-0"
+          aria-hidden="true"
+        />
+      );
+      label = act.done
+        ? t("meetings.ask.action.markDone")
+        : t("meetings.ask.action.reopenItem");
+      detail = act.task;
+      break;
+    case "set_meeting_tags": {
+      icon = (
+        <Tag
+          className="text-muted-foreground size-4 shrink-0"
+          aria-hidden="true"
+        />
+      );
+      label = t("meetings.ask.action.updateTags");
+      const parts: string[] = [];
+      if (act.add.length > 0) parts.push(`+${act.add.join(", +")}`);
+      if (act.remove.length > 0) parts.push(`-${act.remove.join(", -")}`);
+      const title = act.meeting_title ?? t("meetings.ask.untitled");
+      detail = `${title} · ${parts.join(" ")}`;
+      break;
+    }
+    case "move_meeting": {
+      icon = (
+        <FolderInput
+          className="text-muted-foreground size-4 shrink-0"
+          aria-hidden="true"
+        />
+      );
+      label = t("meetings.ask.action.moveMeeting", {
+        count: act.meeting_ids.length,
+      });
+      const target =
+        act.create_folder_name ??
+        act.folder_name ??
+        t("meetings.ask.action.unfiled");
+      detail = `${act.meeting_titles.join(", ")} -> ${target}`;
+      break;
+    }
+    case "rename_meeting":
+      icon = (
+        <Pencil
+          className="text-muted-foreground size-4 shrink-0"
+          aria-hidden="true"
+        />
+      );
+      label = t("meetings.ask.action.renameMeeting");
+      detail = `${act.current_title ?? t("meetings.ask.untitled")} -> ${act.new_title}`;
+      break;
+    case "rename_speaker": {
+      icon = (
+        <UserRoundPen
+          className="text-muted-foreground size-4 shrink-0"
+          aria-hidden="true"
+        />
+      );
+      const from = act.current_name ?? act.speaker_label;
+      if (act.merged_into) {
+        label = t("meetings.ask.action.mergeSpeaker");
+        detail = `${from} -> ${act.merged_into_name ?? act.merged_into}`;
+      } else {
+        label = t("meetings.ask.action.renameSpeaker");
+        detail = `${from} -> ${act.display_name ?? ""}`;
+      }
+      break;
+    }
+  }
+
+  const showControls =
+    (block.status === "pending" || block.status === "failed") && onAction;
+
+  return (
+    <div
+      className="border-border bg-muted/35 flex flex-col gap-2 rounded-lg border p-2.5 text-[12.5px]"
+      data-testid="meeting-ask-action-card"
+      data-status={block.status}
+    >
+      <div className="flex items-start gap-2">
+        <div className="mt-0.5">{icon}</div>
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-foreground font-medium">{label}</span>
+            {block.status === "applied" && (
+              <span
+                className="border-border bg-background text-foreground inline-flex items-center gap-1 rounded border px-1.5 py-0.5 text-[10.5px] font-medium"
+                data-testid={
+                  block.auto_applied
+                    ? "meeting-ask-action-auto-applied"
+                    : "meeting-ask-action-applied"
+                }
+              >
+                <Check className="size-3" aria-hidden="true" />
+                {block.auto_applied
+                  ? t("meetings.ask.action.autoApplied")
+                  : t("meetings.ask.action.applied")}
+              </span>
+            )}
+            {block.status === "dismissed" && (
+              <span
+                className="text-muted-foreground text-[11px]"
+                data-testid="meeting-ask-action-dismissed"
+              >
+                {t("meetings.ask.action.dismissed")}
+              </span>
+            )}
+          </div>
+          <p className="text-muted-foreground m-0 mt-0.5 break-words text-[12px]">
+            {detail}
+          </p>
+        </div>
+      </div>
+
+      {block.status === "failed" && block.error && (
+        <p className="text-destructive m-0 text-[11.5px]" role="alert">
+          {block.error}
+        </p>
+      )}
+
+      {showControls && (
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            size="xs"
+            disabled={busy}
+            onClick={() => onAction.apply(block.id)}
+            data-testid="meeting-ask-action-apply"
+          >
+            {block.status === "failed"
+              ? t("meetings.ask.action.retry")
+              : t("meetings.ask.action.apply")}
+          </Button>
+          {block.project_folder_id && block.project_folder_name && (
+            <Button
+              variant="outline"
+              size="xs"
+              disabled={busy}
+              onClick={() =>
+                onAction.apply(block.id, { alwaysAllowFolder: true })
+              }
+              data-testid="meeting-ask-action-always"
+            >
+              {t("meetings.ask.action.alwaysAllow", {
+                project: block.project_folder_name,
+              })}
+            </Button>
+          )}
+          <Button
+            variant="ghost"
+            size="xs"
+            disabled={busy}
+            onClick={() => onAction.dismiss(block.id)}
+            data-testid="meeting-ask-action-dismiss"
+          >
+            {t("meetings.ask.action.dismiss")}
+          </Button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 function Block({
   block,
   cites,
   actions,
   onWiden,
   clarify,
+  onAction,
 }: {
   block: ChatBlock;
   cites: ChatCite[];
   actions: CiteActions;
   onWiden?: (wider: ChatWider) => void;
   clarify?: ClarifyActions;
+  onAction?: ActionCardHandlers;
 }): React.JSX.Element | null {
   const { t } = useTranslation();
   switch (block.kind) {
@@ -602,6 +806,10 @@ function Block({
         </div>
       );
     }
+    case "action_proposal":
+      return (
+        <ActionProposalCard block={block} {...(onAction ? { onAction } : {})} />
+      );
     default:
       return null;
   }
@@ -664,6 +872,7 @@ export function AskAnswer({
   actions,
   onWiden,
   onClarify,
+  onAction,
   scopeNote,
 }: {
   message: ChatMessage;
@@ -672,6 +881,8 @@ export function AskAnswer({
   onClarify?: ClarifyActions;
   /** Set on the last answer only: the user may ask one step wider. */
   onWiden?: (wider: ChatWider) => void;
+  /** Action proposal card handlers (apply, always allow, dismiss). */
+  onAction?: ActionCardHandlers;
   /** "Searched in: ..." when the answer came from a wider scope. */
   scopeNote?: string | null;
 }): React.JSX.Element {
@@ -716,6 +927,7 @@ export function AskAnswer({
             actions={actions}
             {...(onWiden ? { onWiden } : {})}
             {...(onClarify ? { clarify: onClarify } : {})}
+            {...(onAction ? { onAction } : {})}
           />
         ),
       )}

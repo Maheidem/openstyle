@@ -13,12 +13,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
   AskRequestError,
+  applyChatAction,
   createThread,
+  dismissChatAction,
   postQuestion,
   stopTurn,
   streamQuestion,
 } from "./meetings/ask-api";
 import {
+  type ActionCardHandlers,
   AskAnswer,
   type CiteActions,
   type ClarifyActions,
@@ -235,6 +238,37 @@ export default function ChatBubblePage(): React.JSX.Element {
     },
   };
 
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const actionHandlers: ActionCardHandlers | undefined = threadId
+    ? {
+        busyActionId,
+        apply: (actionId, opts) => {
+          const targetThreadId = threadId;
+          setBusyActionId(actionId);
+          void applyChatAction(targetThreadId, actionId, opts)
+            .then((res) => {
+              setAnswer(res.message);
+            })
+            .catch(() => {})
+            .finally(() => {
+              setBusyActionId((prev) => (prev === actionId ? null : prev));
+            });
+        },
+        dismiss: (actionId) => {
+          const targetThreadId = threadId;
+          setBusyActionId(actionId);
+          void dismissChatAction(targetThreadId, actionId)
+            .then((updated) => {
+              setAnswer(updated);
+            })
+            .catch(() => {})
+            .finally(() => {
+              setBusyActionId((prev) => (prev === actionId ? null : prev));
+            });
+        },
+      }
+    : undefined;
+
   const step = progressKey({ stage: streamStage, count: null });
   const statusText = step
     ? t(step.key, { count: step.count, ...step.vars })
@@ -360,6 +394,7 @@ export default function ChatBubblePage(): React.JSX.Element {
                 message={answer}
                 actions={actions}
                 scopeNote={scopeNote()}
+                {...(actionHandlers ? { onAction: actionHandlers } : {})}
                 {...(canWiden ? { onWiden: () => void widenAnswer() } : {})}
                 {...(!busy ? { onClarify: clarifyActions } : {})}
               />

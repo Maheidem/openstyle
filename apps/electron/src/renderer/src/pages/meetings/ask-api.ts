@@ -5,6 +5,7 @@
  */
 import type {
   ChatAskReply,
+  ChatMessage,
   ChatScope,
   ChatStreamEvent,
   ChatThread,
@@ -181,4 +182,58 @@ export async function stopTurn(threadId: string): Promise<void> {
   await apiFetch(`/api/chat/threads/${encodeURIComponent(threadId)}/stop`, {
     method: "POST",
   });
+}
+
+export async function applyChatAction(
+  threadId: string,
+  actionId: string,
+  opts?: { alwaysAllowFolder?: boolean },
+): Promise<{ ok: boolean; message: ChatMessage; error?: string }> {
+  const res = await apiFetch(
+    `/api/chat/threads/${encodeURIComponent(threadId)}/actions/${encodeURIComponent(actionId)}/apply`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        always_allow_folder: Boolean(opts?.alwaysAllowFolder),
+      }),
+    },
+  );
+  if (res.status === 409) {
+    try {
+      const body = (await res.json()) as {
+        message?: ChatMessage;
+        error?: string;
+        reason?: string;
+      };
+      if (body.message) {
+        return {
+          ok: false,
+          message: body.message,
+          ...(body.error ? { error: body.error } : {}),
+        };
+      }
+      throw new AskRequestError(res.status, body.reason ?? null);
+    } catch (err) {
+      if (err instanceof AskRequestError) throw err;
+    }
+  }
+  if (!res.ok) throw await failureOf(res);
+  const body = (await res.json()) as { ok: boolean; message: ChatMessage };
+  return { ok: body.ok, message: body.message };
+}
+
+export async function dismissChatAction(
+  threadId: string,
+  actionId: string,
+): Promise<ChatMessage> {
+  const res = await apiFetch(
+    `/api/chat/threads/${encodeURIComponent(threadId)}/actions/${encodeURIComponent(actionId)}/dismiss`,
+    {
+      method: "POST",
+    },
+  );
+  if (!res.ok) throw await failureOf(res);
+  const body = (await res.json()) as { ok: boolean; message: ChatMessage };
+  return body.message;
 }

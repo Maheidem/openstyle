@@ -514,7 +514,10 @@
     "ask": {
       "hotkey": "Global shortcut",
       "hotkeyDesc": "Opens a small Ask window from any app. When it starts with the dictation keys, dictation starts only if this key does not follow within 150 ms.",
-      "hotkeyConflict": "Pick a combination with a key that is not a dictation shortcut."
+      "hotkeyConflict": "Pick a combination with a key that is not a dictation shortcut.",
+      "autoAllow": "Auto-allowed projects",
+      "autoAllowDesc": "Ask applies reversible changes automatically without asking in these folders.",
+      "autoAllowRemove": "Remove auto-allow for {{name}}"
     },
     "agents": {
       "intro": "Let an AI agent on this Mac, such as Claude Code or pi, work with Openstyle. It can read meetings and folders, fix transcripts and summaries, and change settings and vocabulary.",
@@ -2005,7 +2008,25 @@
       "copy": "Copy",
       "copied": "Copied",
       "sourcesCount_one": "{{count}} source",
-      "sourcesCount_other": "{{count}} sources"
+      "sourcesCount_other": "{{count}} sources",
+      "action": {
+        "markDone": "Mark action item done",
+        "reopenItem": "Reopen action item",
+        "updateTags": "Update meeting tags",
+        "moveMeeting_one": "Move meeting",
+        "moveMeeting_other": "Move {{count}} meetings",
+        "unfiled": "Unfiled",
+        "renameMeeting": "Rename meeting",
+        "renameSpeaker": "Rename speaker",
+        "mergeSpeaker": "Merge speaker",
+        "apply": "Apply",
+        "retry": "Retry",
+        "alwaysAllow": "Always allow for {{project}}",
+        "dismiss": "Dismiss",
+        "applied": "Applied",
+        "autoApplied": "Applied automatically",
+        "dismissed": "Dismissed"
+      }
     },
     "pause": "Pause",
     "resume": "Resume",

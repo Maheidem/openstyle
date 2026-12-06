@@ -27,8 +27,10 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import {
   AskRequestError,
+  applyChatAction,
   attachStream,
   createThread,
+  dismissChatAction,
   fetchScopeSize,
   fetchThread,
   fetchThreads,
@@ -37,6 +39,7 @@ import {
   streamQuestion,
 } from "./ask-api";
 import {
+  type ActionCardHandlers,
   AskAnswer,
   type CiteActions,
   type ClarifyActions,
@@ -207,6 +210,15 @@ export function AskPanel({
             void queryClient.invalidateQueries({
               queryKey: queryKeys.chat.threads(key),
             });
+            if (
+              ev.assistant.blocks.some(
+                (b) => b.kind === "action_proposal" && b.auto_applied,
+              )
+            ) {
+              void queryClient.invalidateQueries({
+                queryKey: queryKeys.meetings.all,
+              });
+            }
             break;
           case "error":
             setStream((prev) => (prev?.threadId === threadId ? null : prev));
@@ -400,6 +412,47 @@ export function AskPanel({
     },
   };
 
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
+  const actionHandlers: ActionCardHandlers | undefined = activeId
+    ? {
+        busyActionId,
+        apply: (actionId, opts) => {
+          const targetThreadId = activeId;
+          setBusyActionId(actionId);
+          void applyChatAction(targetThreadId, actionId, opts)
+            .then((res) => {
+              mergeThreadMessages(targetThreadId, [res.message], false);
+              if (res.ok) {
+                void queryClient.invalidateQueries({
+                  queryKey: queryKeys.meetings.all,
+                });
+              }
+              if (opts?.alwaysAllowFolder) {
+                void queryClient.invalidateQueries({
+                  queryKey: queryKeys.settings,
+                });
+              }
+            })
+            .catch(() => {})
+            .finally(() => {
+              setBusyActionId((prev) => (prev === actionId ? null : prev));
+            });
+        },
+        dismiss: (actionId) => {
+          const targetThreadId = activeId;
+          setBusyActionId(actionId);
+          void dismissChatAction(targetThreadId, actionId)
+            .then((updated) => {
+              mergeThreadMessages(targetThreadId, [updated], false);
+            })
+            .catch(() => {})
+            .finally(() => {
+              setBusyActionId((prev) => (prev === actionId ? null : prev));
+            });
+        },
+      }
+    : undefined;
+
   const liveStream =
     stream?.threadId === activeId
       ? stream
@@ -472,6 +525,7 @@ export function AskPanel({
                 message={m}
                 actions={actions}
                 scopeNote={scopeNote(m)}
+                {...(actionHandlers ? { onAction: actionHandlers } : {})}
                 {...(m.id === lastAssistantId && !busy && widerOffer(m)
                   ? { onWiden }
                   : {})}
