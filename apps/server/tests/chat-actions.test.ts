@@ -166,6 +166,32 @@ describe("detectActionIntent", () => {
       detectActionIntent("Mescle o falante SPEAKER_01 em SPEAKER_00"),
     ).toBe(true);
     expect(detectActionIntent("Merge SPEAKER_01 into SPEAKER_00.")).toBe(true);
+    expect(detectActionIntent("me ajuda a definir quem são os speakers")).toBe(
+      true,
+    );
+    expect(
+      detectActionIntent("pode atualizar", [
+        {
+          id: 1,
+          thread_id: "t1",
+          role: "assistant",
+          content: "Acredito que Them 1 seja o Luca.",
+          blocks: [
+            {
+              kind: "markdown",
+              text: "Acredito que Them 1 seja o Luca.",
+              cites: [],
+            },
+          ],
+          cites: [],
+          trace: null,
+          model_id: null,
+          provider: null,
+          ms: null,
+          created_at: 1,
+        },
+      ]),
+    ).toBe(true);
 
     expect(
       detectActionIntent("What were the key decisions in this meeting?"),
@@ -173,6 +199,39 @@ describe("detectActionIntent", () => {
     expect(detectActionIntent("Quais tarefas ainda estão abertas?")).toBe(
       false,
     );
+  });
+
+  it("resolves UI label aliases like Them 2 back to numeric speaker_label", () => {
+    insertSegment({
+      id: "seg-num-2",
+      meetingId: "m1",
+      idx: 4,
+      startMs: 20_000,
+      endMs: 25_000,
+      speakerLabel: "2",
+      text: "Here are the numbers for Q4.",
+    });
+    const scope = { kind: "meeting", id: "m1" } as const;
+    const reg = buildActionRegistry(db(), scope, "definir os speakers");
+    const { proposals } = extractActionProposals(
+      '```openstyle-action\n{"type":"rename_speaker","speaker":"Them 2","name":"Luca"}\n```',
+      reg,
+      db(),
+      scope,
+    );
+    expect(proposals).toHaveLength(1);
+    expect(proposals[0]?.action).toMatchObject({
+      type: "rename_speaker",
+      speaker_label: "2",
+      display_name: "Luca",
+    });
+    executeChatAction(db(), proposals[0]!);
+    const row = db()
+      .prepare(
+        "SELECT display_name FROM meeting_speakers WHERE meeting_id = 'm1' AND speaker_label = '2'",
+      )
+      .get() as { display_name: string } | undefined;
+    expect(row?.display_name).toBe("Luca");
   });
 });
 

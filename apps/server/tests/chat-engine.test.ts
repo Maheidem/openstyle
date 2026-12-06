@@ -1,14 +1,16 @@
 import type { ChatMessage, ChatStreamEvent } from "@openstyle/validations";
+import { SETTINGS_KEYS } from "@openstyle/validations";
 import type { LanguageModel, ModelMessage } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { buildAskContext } from "../src/lib/chat/context-builder.js";
 import {
   buildHistoryMessages,
   resetMlxStreamFallbackForTest,
   runAskTurn,
 } from "../src/lib/chat/engine.js";
 import { chatProfile } from "../src/lib/chat/profile.js";
-import { getDb } from "../src/lib/db.js";
+import { deleteSetting, getDb, writeSetting } from "../src/lib/db.js";
 import { __resetLlmLanesForTests } from "../src/lib/llm/lane.js";
 import { MLX_LLM_PROVIDER_ID } from "../src/lib/mlx-llm/constants.js";
 import { insertSegment, resetMeetingTables } from "./helpers/meetings-db.js";
@@ -374,5 +376,71 @@ describe("runAskTurn", () => {
 
     expect(res.content).toBe("Partial streamed text");
     expect(res.trace.steps.at(-1)?.note).toBe("stopped");
+  });
+
+  it("includes owner_name, calendar attendees, and skips duplicate summary retrieval in long meetings", async () => {
+    writeSetting(SETTINGS_KEYS.ownerName, "Marcos");
+    db()
+      .prepare("UPDATE meetings SET calendar_attendees = ? WHERE id = 'm1'")
+      .run(JSON.stringify([{ name: "Luca", email: "luca@example.com" }]));
+    // Force retrieval path (beyond tiny direct transcript budget).
+    for (let i = 1; i <= 12; i++) {
+      insertSegment({
+        id: `seg-long-${i}`,
+        meetingId: "m1",
+        idx: i,
+        startMs: i * 30_000,
+        endMs: i * 30_000 + 20_000,
+        speakerLabel: i % 2 === 0 ? "2" : "1",
+        text: `Segment ${i} `.repeat(30),
+      });
+    }
+
+    const tightProfile = {
+      ...chatProfile({
+        modelId: "gemma-4-e2b-qat-4bit",
+        isLocal: true,
+        contextWindow: 8192,
+      }),
+      staticTranscriptBudget: 100,
+    };
+
+    const ctx = await buildAskContext({
+      db: db(),
+      scope: { kind: "meeting", id: "m1" },
+      question: "Quem são os speakers?",
+      history: [],
+      profile: tightProfile,
+      signal: new AbortController().signal,
+      deps: {
+        retrieve: async () => ({
+          status: "ok" as const,
+          modelId: "embed-test",
+          rerank: "off" as const,
+          hits: [
+            {
+              chunkId: 1,
+              meetingId: "m1",
+              score: 0.99,
+              ordinal: 0,
+              kind: "summary" as const,
+              startMs: null,
+              endMs: null,
+            },
+          ],
+        }),
+        hitText: () => "Duplicate summary hit",
+      },
+    });
+
+    expect(ctx.staticContext).toContain('Recording owner ("Me"): Marcos');
+    expect(ctx.staticContext).toContain("Calendar attendees: Luca");
+    expect(ctx.staticContext).toContain("Participants: Them 1, Them 2");
+    const summaryCites = ctx.sources
+      .allCites()
+      .filter((c) => c.kind === "summary");
+    expect(summaryCites).toHaveLength(1);
+
+    deleteSetting(SETTINGS_KEYS.ownerName);
   });
 });

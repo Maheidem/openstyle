@@ -5,6 +5,7 @@ export function buildChatSystemPrompt(args: {
   scopeHeading: string;
   staticContext: string;
   agentic: boolean;
+  hasActions?: boolean;
 }): string {
   const lines = [
     `You are Openstyle Ask, a helpful, thoughtful assistant for the user's meetings. Today is ${args.todayIso}.`,
@@ -25,6 +26,11 @@ export function buildChatSystemPrompt(args: {
       "Tools:",
       "- You already have initial meeting context below. Answer directly when it is enough.",
       "- Call `search`, `read_meeting`, `list_meetings`, or `list_items` only when you need additional passages, full transcripts, date filtering, or structured items not yet in context.",
+      ...(args.hasActions
+        ? [
+            "- Call `propose_action` (with short aliases from AVAILABLE WRITE TARGETS) whenever the user asks to define, identify/rename speakers, update tags, move meetings, rename meetings, or mark/reopen action items so the UI displays 1-click confirmation cards.",
+          ]
+        : []),
     );
   }
 

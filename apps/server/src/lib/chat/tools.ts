@@ -56,6 +56,11 @@ export function scopeMeetingIds(db: DatabaseSync, scope: TurnScope): string[] {
   ).map((r) => r.id);
 }
 
+/** Format a raw diarizer label (e.g. `"2"` -> `"Them 2"`). */
+export function formatRawSpeakerLabel(label: string): string {
+  return /^\d+$/.test(label) ? `Them ${label}` : label;
+}
+
 /** Display name resolver for speaker labels in a meeting, following `merged_into`. */
 export function speakerResolver(db: DatabaseSync, meetingId: string) {
   const rows = db
@@ -69,13 +74,15 @@ export function speakerResolver(db: DatabaseSync, meetingId: string) {
   }[];
   const byLabel = new Map(rows.map((r) => [r.speaker_label, r]));
   return (label: string): string => {
+    let effective = label;
     let row = byLabel.get(label);
     for (let hop = 0; row && hop < 5; hop++) {
-      if (row.merged_into && byLabel.has(row.merged_into)) {
+      if (row.merged_into) {
+        effective = row.merged_into;
         row = byLabel.get(row.merged_into);
       } else break;
     }
-    return row?.display_name?.trim() || label;
+    return row?.display_name?.trim() || formatRawSpeakerLabel(effective);
   };
 }
 
@@ -85,6 +92,31 @@ export interface MeetingMeta {
   at: number | null;
   durationMs: number | null;
   folderId: string | null;
+  calendarTitle: string | null;
+  calendarAttendees: string[];
+}
+
+function parseCalendarAttendeeNames(rawJson: string | null): string[] {
+  if (!rawJson) return [];
+  try {
+    const parsed: unknown = JSON.parse(rawJson);
+    if (!Array.isArray(parsed)) return [];
+    const names: string[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const r = item as Record<string, unknown>;
+      const name =
+        typeof r.name === "string" && r.name.trim()
+          ? r.name.trim()
+          : typeof r.email === "string" && r.email.trim()
+            ? r.email.trim()
+            : null;
+      if (name && !names.includes(name)) names.push(name);
+    }
+    return names;
+  } catch {
+    return [];
+  }
 }
 
 export function loadMeetingMeta(
@@ -93,7 +125,8 @@ export function loadMeetingMeta(
 ): MeetingMeta | null {
   const row = db
     .prepare(
-      `SELECT id, title, COALESCE(started_at, created_at) AS at, duration_ms, folder_id
+      `SELECT id, title, COALESCE(started_at, created_at) AS at, duration_ms, folder_id,
+              calendar_title, calendar_attendees
          FROM meetings WHERE id = ?`,
     )
     .get(meetingId) as
@@ -103,6 +136,8 @@ export function loadMeetingMeta(
         at: number | null;
         duration_ms: number | null;
         folder_id: string | null;
+        calendar_title: string | null;
+        calendar_attendees: string | null;
       }
     | undefined;
   if (!row) return null;
@@ -112,6 +147,8 @@ export function loadMeetingMeta(
     at: row.at,
     durationMs: row.duration_ms,
     folderId: row.folder_id,
+    calendarTitle: row.calendar_title,
+    calendarAttendees: parseCalendarAttendeeNames(row.calendar_attendees),
   };
 }
 
@@ -128,6 +165,29 @@ export function meetingSpeakersList(
     )
     .all(meetingId) as { display_name: string }[];
   return rows.map((r) => r.display_name.trim());
+}
+
+/** Distinct speakers for one meeting (segments' system labels resolved with confirmed names, else `meetingSpeakersList`). */
+export function listMeetingSpeakerNames(
+  db: DatabaseSync,
+  meetingId: string,
+): string[] {
+  const segRows = db
+    .prepare(
+      `SELECT speaker_label FROM meeting_segments
+        WHERE meeting_id = ? AND source = 'system' AND speaker_label IS NOT NULL
+        GROUP BY speaker_label
+        ORDER BY MIN(start_ms), speaker_label`,
+    )
+    .all(meetingId) as { speaker_label: string }[];
+  if (segRows.length === 0) return meetingSpeakersList(db, meetingId);
+  const nameOf = speakerResolver(db, meetingId);
+  const out: string[] = [];
+  for (const r of segRows) {
+    const resolved = nameOf(r.speaker_label);
+    if (!out.includes(resolved)) out.push(resolved);
+  }
+  return out;
 }
 
 /** Distinct people (speakers + action-item owners) across a scope. */
