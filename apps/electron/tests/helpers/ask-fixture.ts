@@ -496,7 +496,7 @@ export function parseAllSources(text: string): ParsedSource[] {
     cur = null;
   };
   for (const line of text.split("\n")) {
-    const start = /^\[(S\d+)\]\s*(.*)$/.exec(line);
+    const start = /^(?:-\s+)?\[(S\d+)\]\s*(.*)$/.exec(line);
     if (start) {
       flush();
       const header = start[2] ?? "";
@@ -513,7 +513,7 @@ export function parseAllSources(text: string): ParsedSource[] {
       continue;
     }
     if (
-      /^(FULL TRANSCRIPT|RELEVANT|USER QUESTION|OPEN ITEMS|MEETINGS IN THIS|FOLDERS:|RECENT MEETINGS|FREQUENT PARTICIPANTS|How to answer|Tools|MEETING CONTEXT):?/.test(
+      /^(FULL TRANSCRIPT|RELEVANT|USER QUESTION|OPEN ITEMS|DECISIONS IN SCOPE|MEETINGS IN |FOLDERS:|RECENT MEETINGS|FREQUENT PARTICIPANTS|AVAILABLE WRITE|How to answer|Tools|MEETING CONTEXT):?/.test(
         line.trim(),
       )
     ) {
