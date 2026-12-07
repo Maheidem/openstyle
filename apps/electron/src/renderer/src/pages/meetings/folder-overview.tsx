@@ -60,16 +60,25 @@ function SourceLinks({
 
 function Section({
   title,
+  description,
   testId,
   children,
 }: {
   title: string;
+  description?: string;
   testId: string;
   children: React.ReactNode;
 }) {
   return (
     <section data-testid={testId} aria-label={title} className="mb-6">
-      <h3 className="eyebrow mb-2">{title}</h3>
+      <h3 className={cn("eyebrow", description ? "mb-0.5" : "mb-2")}>
+        {title}
+      </h3>
+      {description && (
+        <p className="text-muted-foreground mb-2 text-[11.5px]">
+          {description}
+        </p>
+      )}
       {children}
     </section>
   );
@@ -189,6 +198,7 @@ function ActionItems({
   return (
     <Section
       title={t("meetings.folderOverview.actionsTitle")}
+      description={t("meetings.folderOverview.actionsHint")}
       testId="overview-actions"
     >
       {rows.length ? (
@@ -288,9 +298,11 @@ function Chips({
 export function FolderOverviewView({
   folderId,
   onOpen,
+  showActionItems = true,
 }: {
   folderId: string;
   onOpen: (id: string) => void;
+  showActionItems?: boolean;
 }) {
   const { t, i18n } = useTranslation();
   const { data, isError, isPending } = useQuery({
@@ -336,7 +348,13 @@ export function FolderOverviewView({
         </p>
       )}
       <FolderStandingCard folderId={folderId} />
-      <ActionItems folderId={folderId} items={o.action_items} onOpen={onOpen} />
+      {showActionItems && (
+        <ActionItems
+          folderId={folderId}
+          items={o.action_items}
+          onOpen={onOpen}
+        />
+      )}
       {o.open_questions.length > 0 && (
         <Section
           title={t("meetings.folderOverview.questionsTitle")}

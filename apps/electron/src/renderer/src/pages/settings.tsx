@@ -216,6 +216,7 @@ export default function SettingsPage(): React.JSX.Element {
   // Project memory (#234) is on unless the row says "false".
   const [projectMemory, setProjectMemory] = useState(true);
   const [autoTitle, setAutoTitle] = useState(true);
+  const [showFolderActionItems, setShowFolderActionItems] = useState(true);
   const [liveChat, setLiveChat] = useState(false);
   // The Ask tab, meeting chat agent (experimental, off by default).
   const [meetingChat, setMeetingChat] = useState(false);
@@ -518,6 +519,9 @@ export default function SettingsPage(): React.JSX.Element {
       setProjectMemory(false);
     }
     if (s[SETTINGS_KEYS.meetingAutoTitle] === "false") setAutoTitle(false);
+    if (s[SETTINGS_KEYS.meetingFolderShowActionItems] === "false") {
+      setShowFolderActionItems(false);
+    }
     if (s[SETTINGS_KEYS.liveChatEnabled] === "true") setLiveChat(true);
     if (s[SETTINGS_KEYS.meetingChatEnabled] === "true") setMeetingChat(true);
     if (s[SETTINGS_KEYS.liveCaptionsPill] === "true") setLiveCaptions(true);
@@ -810,6 +814,19 @@ export default function SettingsPage(): React.JSX.Element {
       // The Enhance popover shows the same switch: refresh its query.
       void putSetting(SETTINGS_KEYS.meetingAutoTitle, String(enabled)).then(
         () => queryClient.invalidateQueries({ queryKey: queryKeys.settings }),
+      );
+    },
+    [queryClient],
+  );
+
+  const handleShowFolderActionItemsToggle = useCallback(
+    (enabled: boolean) => {
+      setShowFolderActionItems(enabled);
+      void putSetting(
+        SETTINGS_KEYS.meetingFolderShowActionItems,
+        String(enabled),
+      ).then(() =>
+        queryClient.invalidateQueries({ queryKey: queryKeys.settings }),
       );
     },
     [queryClient],
@@ -1487,6 +1504,18 @@ export default function SettingsPage(): React.JSX.Element {
                   checked={autoTitle}
                   onCheckedChange={handleAutoTitleToggle}
                   aria-label={t("settings.meetings.autoTitle")}
+                />
+              </Row>
+              <Row
+                label={t("settings.meetings.folderActionItems")}
+                desc={t("settings.meetings.folderActionItemsDesc")}
+              >
+                <Switch
+                  id="settings-folder-action-items"
+                  data-testid="settings-folder-action-items"
+                  checked={showFolderActionItems}
+                  onCheckedChange={handleShowFolderActionItemsToggle}
+                  aria-label={t("settings.meetings.folderActionItems")}
                 />
               </Row>
               <Row

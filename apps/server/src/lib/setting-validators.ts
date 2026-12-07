@@ -234,6 +234,8 @@ const SETTING_VALIDATORS: ReadonlyMap<string, SettingCheck> = new Map([
   ["meeting_project_memory", checkBooleanFlag],
   // Auto title: on by default, same contract.
   [SETTINGS_KEYS.meetingAutoTitle, checkBooleanFlag],
+  // Folder overview "Open action items": on by default, same contract.
+  [SETTINGS_KEYS.meetingFolderShowActionItems, checkBooleanFlag],
   // Live transcript and chat (issue #375): experimental, off by default.
   ["live_chat_enabled", checkBooleanFlag],
   // The Ask tab: off by default.
