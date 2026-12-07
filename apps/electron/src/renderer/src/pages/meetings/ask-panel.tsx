@@ -647,51 +647,54 @@ export function AskPanel({
       data-scope={key}
       aria-label={strings.title}
     >
-      <div className="flex min-w-0 flex-wrap items-center gap-2">
-        <span
-          className="text-foreground text-[12.5px] font-medium"
-          data-testid="meeting-ask-scope"
-        >
-          {scopeText}
-        </span>
-        {scopeSize !== undefined && (
+      <div className="flex min-w-0 items-center justify-between gap-2">
+        <div className="flex min-w-0 flex-1 items-baseline gap-2 overflow-hidden">
           <span
-            className="text-muted-foreground text-[11.5px]"
-            data-testid="meeting-ask-scope-size"
+            className="text-foreground shrink-0 text-[12.5px] font-medium"
+            data-testid="meeting-ask-scope"
           >
-            {t("meetings.ask.scopeSize", { count: scopeSize })}
+            {scopeText}
           </span>
-        )}
-        <div className="flex-1" />
-        {threadsMode === "select" && threads.length > 0 && (
-          <Select
-            value={activeId ?? ""}
-            onValueChange={(v) => {
-              setFailure(null);
-              setSelected(v);
-            }}
-            disabled={busy}
-          >
-            <SelectTrigger
-              className="w-56 max-w-full"
-              aria-label={strings.threads}
-              data-testid="meeting-ask-threads"
+          {scopeSize !== undefined && (
+            <span
+              className="text-muted-foreground truncate text-[11.5px]"
+              data-testid="meeting-ask-scope-size"
             >
-              <AskSelectValue
-                placeholder={t("meetings.ask.threadNew")}
-                label={activeThread ? threadLabel(activeThread) : null}
-              />
-            </SelectTrigger>
-            <SelectContent>
-              {threads.map((th) => (
-                <SelectItem key={th.id} value={th.id}>
-                  {threadLabel(th)}
-                </SelectItem>
-              ))}
-            </SelectContent>
-          </Select>
-        )}
-        {newChat}
+              {t("meetings.ask.scopeSize", { count: scopeSize })}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-1.5">
+          {threadsMode === "select" && threads.length > 0 && (
+            <Select
+              value={activeId ?? ""}
+              onValueChange={(v) => {
+                setFailure(null);
+                setSelected(v);
+              }}
+              disabled={busy}
+            >
+              <SelectTrigger
+                className="w-44 max-w-[11rem]"
+                aria-label={strings.threads}
+                data-testid="meeting-ask-threads"
+              >
+                <AskSelectValue
+                  placeholder={t("meetings.ask.threadNew")}
+                  label={activeThread ? threadLabel(activeThread) : null}
+                />
+              </SelectTrigger>
+              <SelectContent>
+                {threads.map((th) => (
+                  <SelectItem key={th.id} value={th.id}>
+                    {threadLabel(th)}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+          {newChat}
+        </div>
       </div>
 
       {threadsMode === "list" ? (

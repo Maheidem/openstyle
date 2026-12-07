@@ -1,5 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
-import type { ChatMessage, ChatTraceStep } from "@openstyle/validations";
+import {
+  type ChatMessage,
+  type ChatTraceStep,
+  SETTINGS_KEYS,
+} from "@openstyle/validations";
 import { estimatePromptTokens } from "../llm/token-budget.js";
 import { folderScopeIds } from "../meetings/folders.js";
 import { ftsSearch } from "../search/fts.js";
@@ -22,6 +26,7 @@ import type { ChatProfile } from "./profile.js";
 import {
   formatClock,
   formatIsoDay,
+  listMeetingSpeakerNames,
   listPeopleInScope,
   loadMeetingMeta,
   loadMeetingSummaryText,
@@ -518,7 +523,7 @@ export async function buildAskContext(input: {
   deps?: AskContextDeps;
 }): Promise<AskContext> {
   const base = await buildScopeContext(input);
-  if (!detectActionIntent(input.question)) {
+  if (!detectActionIntent(input.question, input.history)) {
     return { ...base, actionRegistry: null };
   }
   const actionRegistry = buildActionRegistry(
@@ -526,7 +531,9 @@ export async function buildAskContext(input: {
     input.scope,
     input.question,
   );
-  const actionAppendix = formatActionContext(actionRegistry);
+  const actionAppendix = formatActionContext(actionRegistry, {
+    agentic: input.profile.mode === "agentic",
+  });
   const dynamicContext = base.dynamicContext.trim()
     ? `${base.dynamicContext.trim()}\n\n${actionAppendix}`
     : actionAppendix;
@@ -569,7 +576,12 @@ async function buildScopeContext(input: {
           | { name: string; description: string | null }
           | undefined)
       : undefined;
-    const speakers = meetingSpeakersList(db, scope.id);
+    const speakers = listMeetingSpeakerNames(db, scope.id);
+    const ownerRow = db
+      .prepare("SELECT value FROM settings WHERE key = ?")
+      .get(SETTINGS_KEYS.ownerName) as { value: string } | undefined;
+    const ownerName = ownerRow?.value?.trim() || "";
+    const attendees = meta?.calendarAttendees ?? [];
     const headerLines = [
       `Meeting: "${title}"${date ? ` (${date})` : ""}`,
       ...(meta?.durationMs
@@ -579,6 +591,10 @@ async function buildScopeContext(input: {
         ? [
             `Folder: "${folder.name}"${folder.description ? ` — ${cutChars(folder.description, 240)}` : ""}`,
           ]
+        : []),
+      ...(ownerName ? [`Recording owner ("Me"): ${ownerName}`] : []),
+      ...(attendees.length > 0
+        ? [`Calendar attendees: ${attendees.join(", ")}`]
         : []),
       ...(speakers.length > 0 ? [`Participants: ${speakers.join(", ")}`] : []),
     ];
@@ -641,6 +657,7 @@ async function buildScopeContext(input: {
       const dynBlocks: string[] = [];
       let dynTok = 0;
       for (const h of hits) {
+        if (sumAdded && h.kind === "summary") continue;
         const rendered = appendHitBlock(db, sources, h);
         if (!rendered) continue;
         const cost = estimatePromptTokens(rendered);
