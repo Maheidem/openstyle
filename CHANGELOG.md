@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.0-alpha.3
+
+### Bug Fixes 🐛
+
+- (meetings) Toggle folder open action items in settings and add neutral default folder color swatch by @Maheidem in [#468](https://github.com/Maheidem/openstyle/pull/468)
+
 ## 3.2.0-alpha.2
 
 ### Bug Fixes 🐛
