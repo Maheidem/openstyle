@@ -64,8 +64,14 @@ export function FolderStandingCard({ folderId }: { folderId: string }) {
       );
       const body: unknown = await res.json();
       if (abort.signal.aborted) return;
-      if (res.ok) await queryClient.invalidateQueries({ queryKey });
-      else setError(t(standingErrorKey(body)));
+      if (res.ok) {
+        await Promise.all([
+          queryClient.invalidateQueries({ queryKey }),
+          queryClient.invalidateQueries({
+            queryKey: queryKeys.meetings.folderOverview(folderId),
+          }),
+        ]);
+      } else setError(t(standingErrorKey(body)));
     } catch {
       if (!abort.signal.aborted) setError(t("meetings.folderStanding.failed"));
     } finally {

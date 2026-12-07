@@ -220,10 +220,14 @@ const QUOTE_FIELD =
 
 /** The job of each extraction stage: what to list, and how. */
 const STAGE_JOB: Record<SummaryExtractStage, string> = {
-  decisions: `List the decisions of the meeting. A decision is something that the group agreed to do, or a choice that the group made. A proposal, an idea, an opinion, an open option or a task for one person is not a decision. Fill each item like this:
+  decisions: `List the decisions of the meeting. A decision is a firm project, product, business, or technical commitment that the group agreed on or chose.
+- Exclude proposals, ideas, opinions, open options, and meeting facilitation remarks (e.g. agreeing to focus the conversation on a topic or include someone later).
+- Exclude future deliverables or individual follow-up tasks (e.g. "share documentation", "prepare a presentation", "send an overview by Friday") — those belong in action items, not decisions.
+- Combine overlapping parts of the same decision into one concise sentence.
+Fill each item like this:
 - ${QUOTE_FIELD}
 - text: the decision in one short sentence.
-Use an empty list when no decision was made.`,
+Use an empty list when no substantive decision was made.`,
   actionItems: `List the action items of the meeting. An action item is a task that a person will do after the meeting: a concrete task, or a follow-up such as sending something, checking something, asking someone, or setting up the next meeting. Fill each item like this:
 - task: what to do, in one short sentence.
 - owner: the person who will do the task, or null when the text names no person. ${SUMMARY_OWNER_RULE}
@@ -231,10 +235,13 @@ Use an empty list when no decision was made.`,
 Use an empty list when there are no action items.`,
   keyPoints:
     "List the key points of the meeting: the substantive points that were discussed, one short sentence each. Name a speaker only when it matters.",
-  openQuestions: `List the open questions of the meeting: questions that a speaker asked and that nobody answered before the end of the meeting. A question that is answered later in the transcript is not open. Fill each item like this:
+  openQuestions: `List the open questions of the meeting: substantive project, product, business, or technical questions that matter for the work, were asked by a speaker, and remained unanswered before the end of the meeting.
+- Exclude any question answered or clarified later in the transcript.
+- Exclude small talk, personal/location chatter, greetings, rhetorical or conversational prompts (e.g. "any thoughts?", "does that make sense?"), and call logistics (e.g. audio, screen share, confirming availability).
+Fill each item like this:
 - ${QUOTE_FIELD}
 - text: the question in one short sentence.
-Use an empty list when every question was answered.`,
+Use an empty list when no real open question remains.`,
 };
 
 export interface SummaryPromptInput {

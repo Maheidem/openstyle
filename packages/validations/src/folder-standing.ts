@@ -9,6 +9,12 @@ import { z } from "zod";
 export const FOLDER_STANDING_MAX_BULLETS = 6;
 /** Characters of one bullet, at most. Code cuts a longer one. */
 export const FOLDER_STANDING_BULLET_MAX_CHARS = 240;
+/** Curated decisions in a folder, at most. */
+export const FOLDER_STANDING_MAX_DECISIONS = 10;
+/** Curated open questions in a folder, at most. */
+export const FOLDER_STANDING_MAX_QUESTIONS = 8;
+/** Characters of one curated decision or open question, at most. */
+export const FOLDER_STANDING_ITEM_MAX_CHARS = 240;
 
 export const folderStandingSchema = z.object({
   bullets: z

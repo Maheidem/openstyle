@@ -14,6 +14,7 @@ export const overviewSourceSchema = z.object({
 export type OverviewSource = z.infer<typeof overviewSourceSchema>;
 
 export const overviewDecisionSchema = z.object({
+  key: z.string(),
   text: z.string(),
   sources: z.array(overviewSourceSchema).min(1),
 });
@@ -65,8 +66,33 @@ export const folderOverviewSchema = z.object({
   ),
   /** The newest of: a meeting start and a summary save. */
   last_activity: z.number().nullable(),
+  /** Folder-level AI curation state for decisions and open questions. */
+  curated: z
+    .object({
+      active: z.boolean(),
+      generated_at: z.number().int().nullable(),
+      stale: z.boolean(),
+      raw_counts: z.object({
+        decisions: z.number().int().nonnegative(),
+        open_questions: z.number().int().nonnegative(),
+      }),
+    })
+    .optional(),
 });
 export type FolderOverview = z.infer<typeof folderOverviewSchema>;
+
+export const overviewItemKindSchema = z.enum(["decision", "question"]);
+export type OverviewItemKind = z.infer<typeof overviewItemKindSchema>;
+
+export const setOverviewItemDismissedSchema = z.object({
+  dismissed: z.boolean(),
+});
+
+export const setOverviewItemDismissedResponseSchema = z.object({
+  kind: overviewItemKindSchema,
+  key: z.string(),
+  dismissed: z.boolean(),
+});
 
 export const setActionItemDoneSchema = z.object({ done: z.boolean() });
 

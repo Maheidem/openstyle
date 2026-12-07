@@ -69,6 +69,7 @@ import {
   type SpeakerWinner,
   speakerWinnerFor,
 } from "../lib/meetings/diarize.js";
+import { scheduleFolderCuration } from "../lib/meetings/folder-standing.js";
 import {
   folderScopeIds,
   meetingFolderExists,
@@ -1934,6 +1935,7 @@ const meetings = new Hono()
     // The same follow-ups as the workflow save node (SW3).
     notifyMeetingChanged(id);
     kickLedgerBackfill();
+    scheduleFolderCuration(row.folder_id);
     return c.json({ ok: true, created_at: createdAt });
   })
   // Rename a meeting and/or set its transcription language (Phase A2's

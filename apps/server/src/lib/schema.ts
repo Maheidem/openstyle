@@ -11,7 +11,7 @@ const DEFAULT_CLOUD_URL = "https://service.freestylevoice.com";
 // reports 26). Migrations only run while currentVersion < SCHEMA_VERSION, so a
 // fork migration numbered below that is silently skipped for anyone arriving
 // from upstream. Keep this above the highest upstream version we have seen.
-const SCHEMA_VERSION = 60;
+const SCHEMA_VERSION = 61;
 
 // Legacy default format-rule patterns (used only by pre-v12 migrations below):
 // domain/phrase entries match as substrings of url+title+app; bare words match
@@ -1607,6 +1607,29 @@ function applyMigrations(db: DatabaseSync, currentVersion: number): void {
       CREATE INDEX IF NOT EXISTS idx_transcription_history_language_todo
         ON transcription_history(id)
         WHERE language IS NULL OR language = '?'
+    `);
+  }
+
+  if (currentVersion < 61 && tableExists(db, "meeting_folders")) {
+    // Folder curation: store reconciled decisions & open questions alongside
+    // folder_standing bullets, plus user dismissals per folder/kind/item_key.
+    if (tableExists(db, "folder_standing")) {
+      if (!hasColumn(db, "folder_standing", "decisions_json")) {
+        db.exec("ALTER TABLE folder_standing ADD COLUMN decisions_json TEXT");
+      }
+      if (!hasColumn(db, "folder_standing", "questions_json")) {
+        db.exec("ALTER TABLE folder_standing ADD COLUMN questions_json TEXT");
+      }
+    }
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS folder_item_dismissals (
+        folder_id TEXT NOT NULL REFERENCES meeting_folders(id) ON DELETE CASCADE,
+        kind TEXT NOT NULL CHECK(kind IN ('decision', 'question')),
+        item_key TEXT NOT NULL,
+        dismissed INTEGER NOT NULL DEFAULT 1,
+        updated_at INTEGER NOT NULL,
+        PRIMARY KEY (folder_id, kind, item_key)
+      )
     `);
   }
 
