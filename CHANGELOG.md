@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.0-alpha.2
+
+### Bug Fixes 🐛
+
+- Ask now renders Markdown tables cleanly, includes your owner name and calendar attendees when identifying speakers, avoids duplicate summary source chips in long meetings, and proposes speaker update confirmation cards automatically. by @Maheidem in [#467](https://github.com/Maheidem/openstyle/pull/467)
+
 ## 3.2.0-alpha.1
 
 ### New Features ✨
