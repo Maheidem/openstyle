@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.0-alpha.4
+
+### New Features ✨
+
+- (meetings) Add folder curation, item dismissal, tightened summary prompts, and compact overview UI by @Maheidem in [#469](https://github.com/Maheidem/openstyle/pull/469)
+
 ## 3.2.0-alpha.3
 
 ### Bug Fixes 🐛
