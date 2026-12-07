@@ -13,6 +13,7 @@ import { getDb } from "../lib/db.js";
 import { callStructured } from "../lib/llm/gateway.js";
 import { ModelUnavailableError } from "../lib/llm/gateway-errors.js";
 import {
+  cancelScheduledFolderCuration,
   readStanding,
   saveManualStanding,
   writeFolderStanding,
@@ -74,6 +75,7 @@ export const meetingFolderStanding = new Hono()
     if (!folder) {
       return c.json(failure("Folder not found", "folder_not_found"), 404);
     }
+    cancelScheduledFolderCuration(folder.id);
     try {
       const result = await writeFolderStanding(
         folder,

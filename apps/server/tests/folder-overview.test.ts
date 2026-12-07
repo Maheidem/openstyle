@@ -6,6 +6,7 @@ import createApp from "../src/index.js";
 import { getDb } from "../src/lib/db.js";
 import {
   actionItemKey,
+  curatedItemKey,
   gistOf,
   groupItems,
   normalizeItemText,
@@ -23,6 +24,8 @@ const T0 = Date.UTC(2026, 8, 1);
 beforeEach(() => {
   resetMeetingTables();
   getDb().exec("DELETE FROM folder_action_item_state");
+  getDb().exec("DELETE FROM folder_standing");
+  getDb().exec("DELETE FROM folder_item_dismissals");
 });
 
 function addFolder(id: string, name = id, parent: string | null = null) {
@@ -639,5 +642,125 @@ describe("sub-folders: a parent Overview includes its children", () => {
     // A child does not know the items of its parent or of a sibling.
     expect((await put(own, true, "c1")).status).toBe(404);
     expect((await put(key, true, "c2")).status).toBe(404);
+  });
+});
+
+describe("decisions and open questions: dismissals, curation, and v61 migration", () => {
+  const dismiss = (
+    kind: "decision" | "question",
+    key: string,
+    dismissed: boolean,
+    folder = "f1",
+  ) =>
+    jsonRequest(app, "PUT", `${base}/${folder}/items/${kind}/${key}`, {
+      dismissed,
+    });
+
+  it("dismisses and restores raw decisions and open questions via PUT /:id/items/:kind/:key", async () => {
+    addFolder("f1");
+    addMeeting({
+      id: "m1",
+      folder: "f1",
+      day: 1,
+      summary: {
+        decisions: ["Ship v1 in May", "Use PostgreSQL"],
+        openQuestions: ["Which region?", "What is your favorite food?"],
+      },
+    });
+
+    const initial = await overview("f1");
+    expect(initial.curated?.active).toBe(false);
+    expect(initial.decisions).toHaveLength(2);
+    expect(initial.open_questions).toHaveLength(2);
+
+    const qJunk = initial.open_questions.find((q) =>
+      q.text.includes("favorite food"),
+    );
+    expect(qJunk?.key).toMatch(/^[0-9a-f]{16}$/);
+    const res = await dismiss("question", qJunk!.key, true);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      kind: "question",
+      key: qJunk!.key,
+      dismissed: true,
+    });
+
+    const afterDismiss = await overview("f1");
+    expect(afterDismiss.open_questions.map((q) => q.text)).toEqual([
+      "Which region?",
+    ]);
+
+    // Undo dismissal
+    expect((await dismiss("question", qJunk!.key, false)).status).toBe(200);
+    expect((await overview("f1")).open_questions).toHaveLength(2);
+
+    // 400 / 404 guards
+    expect((await dismiss("decision", "not-hex", true)).status).toBe(400);
+    expect((await dismiss("decision", "0123456789abcdef", true)).status).toBe(
+      404,
+    );
+    expect(
+      (await dismiss("decision", initial.decisions[0]!.key, true, "missing"))
+        .status,
+    ).toBe(404);
+  });
+
+  it("serves curated decisions & questions from folder_standing and respects dismissals", async () => {
+    addFolder("f1");
+    addMeeting({
+      id: "m1",
+      folder: "f1",
+      day: 1,
+      summary: {
+        decisions: ["Raw noisy decision"],
+        openQuestions: ["Raw noisy question?"],
+      },
+    });
+    addMeeting({
+      id: "m2",
+      folder: "f1",
+      day: 2,
+      summary: {
+        decisions: ["Second meeting decision"],
+        openQuestions: [],
+      },
+    });
+    getDb()
+      .prepare(
+        `INSERT INTO folder_standing (folder_id, input_hash, bullets_json, decisions_json, questions_json, generated_at)
+         VALUES ('f1', 'stale-or-old', ?, ?, ?, 12345)`,
+      )
+      .run(
+        JSON.stringify(["Bullet 1"]),
+        JSON.stringify([
+          { text: "Consolidated decision", source_ids: ["m1", "m2"] },
+          { text: "Orphan deleted meeting item", source_ids: ["deleted"] },
+        ]),
+        JSON.stringify([{ text: "Real open question?", source_ids: ["m1"] }]),
+      );
+
+    const curated = await overview("f1");
+    expect(curated.curated).toEqual({
+      active: true,
+      generated_at: 12345,
+      stale: true,
+      raw_counts: { decisions: 2, open_questions: 1 },
+    });
+    expect(curated.decisions.map((d) => d.text)).toEqual([
+      "Consolidated decision",
+    ]);
+    expect(curated.decisions[0]?.sources.map((s) => s.meeting_id)).toEqual([
+      "m2",
+      "m1",
+    ]);
+    expect(curated.open_questions.map((q) => q.text)).toEqual([
+      "Real open question?",
+    ]);
+
+    // Dismiss the curated decision by its curated key.
+    const dKey = curatedItemKey("decision", "Consolidated decision");
+    expect(curated.decisions[0]?.key).toBe(dKey);
+    expect((await dismiss("decision", dKey, true)).status).toBe(200);
+    expect((await overview("f1")).decisions).toEqual([]);
   });
 });

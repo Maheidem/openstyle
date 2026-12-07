@@ -15,7 +15,7 @@ describe("schema 41: meeting folders", () => {
   it("adds the folder table, nullable key, and index on a new DB", () => {
     initSchema(db);
     expect(db.prepare("SELECT version FROM schema_version").get()).toEqual({
-      version: 60,
+      version: 61,
     });
     expect(
       db
@@ -71,7 +71,7 @@ describe("schema 41: meeting folders", () => {
     initSchema(db);
 
     expect(db.prepare("SELECT version FROM schema_version").get()).toEqual({
-      version: 60,
+      version: 61,
     });
     expect(db.prepare("SELECT * FROM meetings").all()).toEqual(
       // Schema 59 fills title_source: an old title is the user's.
@@ -205,14 +205,21 @@ describe("schema 58: sub-folders", () => {
     initSchema(db);
 
     expect(db.prepare("SELECT version FROM schema_version").get()).toEqual({
-      version: 60,
+      version: 61,
     });
     for (const t of keep) {
-      // Schema 59 (auto title) also runs: an old title is the user's.
+      // Schema 59 (auto title) adds title_source and schema 61 adds
+      // decisions_json / questions_json to folder_standing.
       const want =
         t === "meetings"
           ? before[t]?.map((row) => ({ ...row, title_source: "user" }))
-          : before[t];
+          : t === "folder_standing"
+            ? before[t]?.map((row) => ({
+                ...row,
+                decisions_json: null,
+                questions_json: null,
+              }))
+            : before[t];
       expect(db.prepare(`SELECT * FROM ${t}`).all()).toEqual(want);
     }
     expect(
@@ -266,5 +273,23 @@ describe("schema 58: sub-folders", () => {
     expect(
       db.prepare("SELECT COUNT(*) AS n FROM folder_standing").get(),
     ).toEqual({ n: 0 });
+  });
+
+  it("schema 61: adds folder_item_dismissals and folder_standing curation columns", () => {
+    const db = new DatabaseSync(":memory:");
+    initSchema(db);
+    const cols = (
+      db.prepare("PRAGMA table_info(folder_standing)").all() as {
+        name: string;
+      }[]
+    ).map((c) => c.name);
+    expect(cols).toContain("decisions_json");
+    expect(cols).toContain("questions_json");
+    const tables = (
+      db
+        .prepare("SELECT name FROM sqlite_master WHERE type = 'table'")
+        .all() as { name: string }[]
+    ).map((r) => r.name);
+    expect(tables).toContain("folder_item_dismissals");
   });
 });

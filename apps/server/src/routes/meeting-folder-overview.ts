@@ -3,14 +3,18 @@ import {
   actionItemKeySchema,
   folderOverviewErrorSchema,
   folderOverviewSchema,
+  overviewItemKindSchema,
   setActionItemDoneResponseSchema,
   setActionItemDoneSchema,
+  setOverviewItemDismissedResponseSchema,
+  setOverviewItemDismissedSchema,
 } from "@openstyle/validations";
 import { Hono } from "hono";
 import { getDb } from "../lib/db.js";
 import {
   buildFolderOverview,
   setActionItemDone,
+  setOverviewItemDismissed,
 } from "../lib/meetings/folder-overview.js";
 
 // GET /api/meetings/folders/:id/overview and
@@ -56,6 +60,48 @@ export const meetingFolderOverview = new Hono()
       }
       return c.json(
         setActionItemDoneResponseSchema.parse({ key: key.data, done }),
+      );
+    },
+  )
+  .put(
+    "/:id/items/:kind/:key",
+    zValidator("json", setOverviewItemDismissedSchema, (result, c) =>
+      result.success
+        ? undefined
+        : c.json(failure("Invalid request", "invalid_request"), 400),
+    ),
+    (c) => {
+      const kind = overviewItemKindSchema.safeParse(c.req.param("kind"));
+      const key = actionItemKeySchema.safeParse(c.req.param("key"));
+      if (!kind.success || !key.success) {
+        return c.json(failure("Invalid request", "invalid_request"), 400);
+      }
+      const db = getDb();
+      const folderId = c.req.param("id");
+      if (
+        !db.prepare("SELECT 1 FROM meeting_folders WHERE id = ?").get(folderId)
+      ) {
+        return c.json(failure("Folder not found", "folder_not_found"), 404);
+      }
+      const { dismissed } = c.req.valid("json");
+      if (
+        !setOverviewItemDismissed(
+          db,
+          folderId,
+          kind.data,
+          key.data,
+          dismissed,
+          Date.now(),
+        )
+      ) {
+        return c.json(failure("Item not found", "item_not_found"), 404);
+      }
+      return c.json(
+        setOverviewItemDismissedResponseSchema.parse({
+          kind: kind.data,
+          key: key.data,
+          dismissed,
+        }),
       );
     },
   );

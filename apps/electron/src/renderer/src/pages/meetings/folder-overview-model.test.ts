@@ -4,8 +4,12 @@ import type {
 } from "@openstyle/validations";
 import { describe, expect, it } from "vitest";
 import {
+  defaultItemsTab,
+  ITEMS_PREVIEW_LIMIT,
   SOURCES_SHOWN,
   splitActionItems,
+  TIMELINE_PREVIEW_LIMIT,
+  visibleItems,
   visibleSources,
 } from "./folder-overview-model";
 
@@ -39,7 +43,7 @@ describe("splitActionItems", () => {
   });
 });
 
-describe("visibleSources", () => {
+describe("visibleSources & visibleItems", () => {
   const all = ["a", "b", "c", "d"].map(source);
   it("shows the first sources and counts the rest", () => {
     const { shown, hidden } = visibleSources(all, false);
@@ -53,5 +57,36 @@ describe("visibleSources", () => {
 
   it("hides none for a short list", () => {
     expect(visibleSources(all.slice(0, 1), false).hidden).toBe(0);
+  });
+
+  it("limits timeline and item previews cleanly", () => {
+    expect(TIMELINE_PREVIEW_LIMIT).toBe(5);
+    expect(ITEMS_PREVIEW_LIMIT).toBe(5);
+    const list = [1, 2, 3, 4, 5, 6, 7];
+    expect(visibleItems(list, false, ITEMS_PREVIEW_LIMIT)).toEqual({
+      shown: [1, 2, 3, 4, 5],
+      hidden: 2,
+    });
+    expect(visibleItems(list, true, ITEMS_PREVIEW_LIMIT)).toEqual({
+      shown: list,
+      hidden: 0,
+    });
+  });
+});
+
+describe("defaultItemsTab", () => {
+  it("picks the first non-empty tab respecting showActions", () => {
+    expect(
+      defaultItemsTab({ decisions: 2, questions: 3, actions: 4 }, true),
+    ).toBe("decisions");
+    expect(
+      defaultItemsTab({ decisions: 0, questions: 3, actions: 4 }, true),
+    ).toBe("questions");
+    expect(
+      defaultItemsTab({ decisions: 0, questions: 0, actions: 4 }, true),
+    ).toBe("actions");
+    expect(
+      defaultItemsTab({ decisions: 0, questions: 0, actions: 4 }, false),
+    ).toBe("decisions");
   });
 });

@@ -1,210 +1,62 @@
-import { createHash } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type {
   FolderOverview,
   OverviewActionItem,
+  OverviewItemKind,
   OverviewSource,
 } from "@openstyle/validations";
-import { cutText, markdownParts } from "./folder-description.js";
+import {
+  buildStandingInput,
+  dismissedKeys,
+  doneKeys,
+  loadScopeMeetings,
+  type ScopeMeetingRow,
+} from "./folder-curation-input.js";
+import { cutText } from "./folder-description.js";
+import {
+  actionItemKey,
+  collectSummaryItems,
+  curatedItemKey,
+  gistOf,
+  groupItems,
+  type ItemGroup,
+  normalizeItemText,
+  OVERVIEW_GIST_CHARS,
+  type ParsedSummary,
+  parseSummary,
+  type RawItem,
+  type StoredCuratedItem,
+  sameOverviewItem,
+} from "./folder-overview-pure.js";
 import { folderScopeIds, IN_SCOPE_OF_F } from "./folders.js";
 import { stageCountColumns, stageCountsOf } from "./stage-needs.js";
-import { sameItem } from "./workflow/schemas.js";
 
 // The Overview of a folder (issue #374, specs/folder-project-page.md). Code
-// computes it from stored data on every read. No LLM call.
+// computes it from stored data on every read, combining raw summary extracts
+// with saved folder-level curation when present. No LLM call during GET.
 
 /** Timeline entries, at most. `counts.meetings` holds the full number. */
 export const OVERVIEW_TIMELINE_LIMIT = 100;
 /** People in the answer, at most. */
 export const OVERVIEW_PEOPLE_LIMIT = 30;
-/** Characters of the gist of one meeting, at most. */
-export const OVERVIEW_GIST_CHARS = 160;
 
-// ---------------------------------------------------------------------------
-// Items (code)
-// ---------------------------------------------------------------------------
-
-/** One list entry of one summary, before grouping. */
-export interface RawItem {
-  text: string;
-  owner: string | null;
-  due: string | null;
-  source: OverviewSource;
-}
-
-/** Lower case, single spaces. The key and the same-text test use it. */
-export function normalizeItemText(text: string): string {
-  return text.replace(/\s+/g, " ").trim().toLowerCase();
-}
-
-/**
- * The key of one action item: 16 hex characters of SHA-256 over the meeting
- * id and the normalized task. A changed task text gives a new key.
- */
-export function actionItemKey(meetingId: string, task: string): string {
-  return createHash("sha256")
-    .update(`${meetingId}\n${normalizeItemText(task)}`)
-    .digest("hex")
-    .slice(0, 16);
-}
-
-/** The numbers of a text, sorted. `sameItem` drops short words, so "force 6"
- * and "force 7" look the same to it. */
-function numbersOf(text: string): string {
-  return (text.match(/\d+(?:[.,]\d+)?/g) ?? []).sort().join(" ");
-}
-
-/** `sameItem`, and the two texts hold the same numbers. */
-export function sameOverviewItem(a: string, b: string): boolean {
-  return sameItem(a, b) && numbersOf(a) === numbersOf(b);
-}
-
-/** Two owners or two dues agree when one is absent or both are the same text. */
-const agree = (a: string | null, b: string | null) =>
-  a === null || b === null || normalizeItemText(a) === normalizeItemText(b);
-
-export interface ItemGroup {
-  /** The oldest wording. */
-  text: string;
-  /** The owner and due of the newest member that has one. */
-  owner: string | null;
-  due: string | null;
-  /** Newest first. */
-  sources: OverviewSource[];
-  /** The keys of the members, oldest first. */
-  keys: string[];
-}
-
-const startOf = (s: OverviewSource) => s.started_at ?? 0;
-
-/**
- * Group the entries that say the same thing (`sameItem`). `items` must be
- * ordered from the oldest meeting to the newest. An entry joins the first
- * group whose oldest text it matches. With `byOwner`, the owner and the due
- * must also agree. Groups come back newest first, by their newest source (a tie: the group that started later).
- */
-export function groupItems(
-  items: readonly RawItem[],
-  byOwner: boolean,
-): ItemGroup[] {
-  const groups: ItemGroup[] = [];
-  for (const item of items) {
-    const key = actionItemKey(item.source.meeting_id, item.text);
-    const group = groups.find(
-      (g) =>
-        sameOverviewItem(g.text, item.text) &&
-        (!byOwner || (agree(g.owner, item.owner) && agree(g.due, item.due))),
-    );
-    if (!group) {
-      groups.push({
-        text: item.text,
-        owner: item.owner,
-        due: item.due,
-        sources: [item.source],
-        keys: [key],
-      });
-      continue;
-    }
-    // Later items are newer, so their owner and due win.
-    group.owner = item.owner ?? group.owner;
-    group.due = item.due ?? group.due;
-    if (!group.sources.some((s) => s.meeting_id === item.source.meeting_id)) {
-      group.sources.push(item.source);
-    }
-    if (!group.keys.includes(key)) group.keys.push(key);
-  }
-  for (const g of groups) g.sources.sort((a, b) => startOf(b) - startOf(a));
-  // A tie goes to the group that started later.
-  return groups
-    .reverse()
-    .sort(
-      (a, b) =>
-        startOf(b.sources[0] as OverviewSource) -
-        startOf(a.sources[0] as OverviewSource),
-    );
-}
-
-// ---------------------------------------------------------------------------
-// Reading the stored summaries
-// ---------------------------------------------------------------------------
-
-interface MeetingRow {
-  id: string;
-  folder_id: string;
-  title: string | null;
-  started_at: number | null;
-  duration_ms: number | null;
-  calendar_attendees: string | null;
-  summary_json: string | null;
-  markdown: string | null;
-  summary_created_at: number | null;
-}
-
-interface ParsedSummary {
-  overview: string;
-  keyPoints: string[];
-  decisions: string[];
-  actionItems: { task: string; owner: string | null; due: string | null }[];
-  openQuestions: string[];
-}
-
-const strings = (v: unknown): string[] =>
-  Array.isArray(v)
-    ? v.filter((x): x is string => typeof x === "string" && x.trim() !== "")
-    : [];
+export {
+  actionItemKey,
+  curatedItemKey,
+  gistOf,
+  groupItems,
+  type ItemGroup,
+  normalizeItemText,
+  OVERVIEW_GIST_CHARS,
+  type ParsedSummary,
+  parseSummary,
+  type RawItem,
+  type StoredCuratedItem,
+  sameOverviewItem,
+};
 
 const textOrNull = (v: unknown): string | null =>
   typeof v === "string" && v.trim() !== "" ? v.trim() : null;
-
-/** The lists of a stored summary object, or null when the JSON is not one. */
-export function parseSummary(json: string | null): ParsedSummary | null {
-  if (!json) return null;
-  try {
-    const s: unknown = JSON.parse(json);
-    if (typeof s !== "object" || s === null) return null;
-    const o = s as Record<string, unknown>;
-    const items = Array.isArray(o.actionItems) ? o.actionItems : [];
-    return {
-      overview: typeof o.overview === "string" ? o.overview.trim() : "",
-      keyPoints: strings(o.keyPoints),
-      decisions: strings(o.decisions),
-      actionItems: items.flatMap((a) => {
-        const r = (a ?? {}) as Record<string, unknown>;
-        const task = textOrNull(r.task);
-        return task
-          ? [{ task, owner: textOrNull(r.owner), due: textOrNull(r.due) }]
-          : [];
-      }),
-      openQuestions: strings(o.openQuestions),
-    };
-  } catch {
-    return null;
-  }
-}
-
-/** The first sentence of a text. */
-function firstSentence(text: string): string {
-  const m = text.match(/^.*?[.!?。](?=\s|$)/su);
-  return (m ? m[0] : text).trim();
-}
-
-/**
- * One line for the timeline: the first sentence of the overview, else the
- * first key point, else the first text line of a markdown-only summary.
- */
-export function gistOf(
-  summary: ParsedSummary | null,
-  markdown: string | null,
-): string | null {
-  const fromMarkdown = !summary && markdown ? markdownParts(markdown)[0] : "";
-  const text =
-    (summary?.overview ? firstSentence(summary.overview) : "") ||
-    summary?.keyPoints[0] ||
-    fromMarkdown ||
-    "";
-  const line = text.replace(/\s+/g, " ").trim();
-  return line ? cutText(line, OVERVIEW_GIST_CHARS) : null;
-}
 
 const attendeeNames = (json: string | null): string[] => {
   if (!json) return [];
@@ -241,66 +93,52 @@ interface FolderRow {
   need_title: number;
 }
 
-/**
- * The marked-done keys of the folders in a scope. A mark lives on the folder
- * of its meeting, so a parent reads the marks of its children too.
- */
-function doneKeys(db: DatabaseSync, scope: readonly string[]): Set<string> {
-  const rows = db
-    .prepare(
-      "SELECT item_key FROM folder_action_item_state WHERE folder_id IN (SELECT value FROM json_each(?)) AND done = 1",
-    )
-    .all(JSON.stringify(scope)) as { item_key: string }[];
-  return new Set(rows.map((r) => r.item_key));
-}
+const startOf = (s: OverviewSource) => s.started_at ?? 0;
 
-/** The meetings of the folders in a scope (a parent and its children). */
-function loadMeetings(
-  db: DatabaseSync,
-  scope: readonly string[],
-): MeetingRow[] {
-  return db
-    .prepare(
-      `SELECT m.id, m.folder_id, m.title, m.started_at, m.duration_ms,
-              m.calendar_attendees, s.summary_json, s.markdown,
-              s.created_at AS summary_created_at
-         FROM meetings m LEFT JOIN meeting_summaries s ON s.meeting_id = m.id
-        WHERE m.folder_id IN (SELECT value FROM json_each(?))
-        ORDER BY COALESCE(m.started_at, m.created_at), m.id`,
-    )
-    .all(JSON.stringify(scope)) as unknown as MeetingRow[];
-}
-
-function collect(meetings: readonly MeetingRow[]) {
-  const decisions: RawItem[] = [];
-  const actions: RawItem[] = [];
-  const questions: RawItem[] = [];
-  for (const m of meetings) {
-    const summary = parseSummary(m.summary_json);
-    if (!summary) continue;
-    const source: OverviewSource = {
-      meeting_id: m.id,
-      title: m.title,
-      started_at: m.started_at,
-    };
-    for (const text of summary.decisions) {
-      decisions.push({ text, owner: null, due: null, source });
+function parseCuratedList(
+  json: string | null,
+  kind: OverviewItemKind,
+  meetingById: Map<string, OverviewSource>,
+  dismissed: ReadonlySet<string>,
+): { key: string; text: string; sources: OverviewSource[] }[] | null {
+  if (json === null) return null;
+  try {
+    const parsed: unknown = JSON.parse(json);
+    if (!Array.isArray(parsed)) return null;
+    const out: { key: string; text: string; sources: OverviewSource[] }[] = [];
+    const seen = new Set<string>();
+    for (const entry of parsed) {
+      const rec = (entry ?? {}) as Record<string, unknown>;
+      const text = textOrNull(rec.text);
+      if (!text) continue;
+      const sourceIds = Array.isArray(rec.source_ids) ? rec.source_ids : [];
+      const sources: OverviewSource[] = [];
+      const seenSources = new Set<string>();
+      for (const sid of sourceIds) {
+        if (typeof sid !== "string" || seenSources.has(sid)) continue;
+        const src = meetingById.get(sid);
+        if (!src) continue;
+        seenSources.add(sid);
+        sources.push(src);
+      }
+      if (sources.length === 0) continue;
+      sources.sort((a, b) => startOf(b) - startOf(a));
+      const key = curatedItemKey(kind, text);
+      if (seen.has(key) || dismissed.has(key)) continue;
+      seen.add(key);
+      out.push({ key, text, sources });
     }
-    for (const a of summary.actionItems) {
-      actions.push({ text: a.task, owner: a.owner, due: a.due, source });
-    }
-    for (const text of summary.openQuestions) {
-      questions.push({ text, owner: null, due: null, source });
-    }
+    return out;
+  } catch {
+    return null;
   }
-  return { decisions, actions, questions };
 }
 
 /** Count the names per meeting. Names compare in lower case. */
 function countPeople(
   db: DatabaseSync,
   scope: readonly string[],
-  meetings: readonly MeetingRow[],
+  meetings: readonly ScopeMeetingRow[],
 ): { name: string; meeting_count: number }[] {
   const perMeeting = new Map<string, Map<string, string>>();
   const add = (meetingId: string, name: string) => {
@@ -362,9 +200,76 @@ export function buildFolderOverview(
 
   // A parent folder includes the meetings of its children.
   const scope = folderScopeIds(db, folderId);
-  const meetings = loadMeetings(db, scope);
-  const { decisions, actions, questions } = collect(meetings);
+  const meetings = loadScopeMeetings(db, scope);
+  const { decisions, actions, questions } = collectSummaryItems(meetings);
   const done = doneKeys(db, scope);
+  const dismissedDecisions = dismissedKeys(db, scope, "decision");
+  const dismissedQuestions = dismissedKeys(db, scope, "question");
+
+  const rawDecisions = groupItems(decisions, false)
+    .filter(
+      (g) =>
+        !g.keys.some((k) => dismissedDecisions.has(k)) &&
+        !dismissedDecisions.has(curatedItemKey("decision", g.text)),
+    )
+    .map((g) => ({
+      key: g.keys[0] as string,
+      text: g.text,
+      sources: g.sources,
+    }));
+
+  const rawQuestions = groupItems(questions, false)
+    .filter(
+      (g) =>
+        !g.keys.some((k) => dismissedQuestions.has(k)) &&
+        !dismissedQuestions.has(curatedItemKey("question", g.text)),
+    )
+    .map((g) => ({
+      key: g.keys[0] as string,
+      text: g.text,
+      sources: g.sources,
+    }));
+
+  const meetingById = new Map<string, OverviewSource>(
+    meetings.map((m) => [
+      m.id,
+      { meeting_id: m.id, title: m.title, started_at: m.started_at },
+    ]),
+  );
+
+  const standingRow = db
+    .prepare(
+      "SELECT input_hash, decisions_json, questions_json, generated_at FROM folder_standing WHERE folder_id = ?",
+    )
+    .get(folderId) as
+    | {
+        input_hash: string;
+        decisions_json: string | null;
+        questions_json: string | null;
+        generated_at: number;
+      }
+    | undefined;
+
+  const curatedDecisions = standingRow
+    ? parseCuratedList(
+        standingRow.decisions_json,
+        "decision",
+        meetingById,
+        dismissedDecisions,
+      )
+    : null;
+  const curatedQuestions = standingRow
+    ? parseCuratedList(
+        standingRow.questions_json,
+        "question",
+        meetingById,
+        dismissedQuestions,
+      )
+    : null;
+  const hasCurated = curatedDecisions !== null && curatedQuestions !== null;
+  const stale = standingRow
+    ? buildStandingInput(db, folderId)?.hash !== standingRow.input_hash
+    : false;
 
   const tags = db
     .prepare(
@@ -402,12 +307,13 @@ export function buildFolderOverview(
       title: m.title,
       started_at: m.started_at,
       duration_ms: m.duration_ms,
-      gist: gistOf(parseSummary(m.summary_json), m.markdown),
+      gist:
+        cutText(
+          gistOf(parseSummary(m.summary_json), m.markdown) ?? "",
+          OVERVIEW_GIST_CHARS,
+        ) || null,
     })),
-    decisions: groupItems(decisions, false).map((g) => ({
-      text: g.text,
-      sources: g.sources,
-    })),
+    decisions: hasCurated ? curatedDecisions : rawDecisions,
     action_items: groupItems(actions, true).map(
       (g): OverviewActionItem => ({
         key: g.keys[0] as string,
@@ -418,13 +324,19 @@ export function buildFolderOverview(
         sources: g.sources,
       }),
     ),
-    open_questions: groupItems(questions, false).map((g) => ({
-      text: g.text,
-      sources: g.sources,
-    })),
+    open_questions: hasCurated ? curatedQuestions : rawQuestions,
     people: countPeople(db, scope, meetings),
     tags,
     last_activity: lastActivity,
+    curated: {
+      active: hasCurated,
+      generated_at: standingRow?.generated_at ?? null,
+      stale,
+      raw_counts: {
+        decisions: rawDecisions.length,
+        open_questions: rawQuestions.length,
+      },
+    },
   };
 }
 
@@ -442,8 +354,8 @@ export function setActionItemDone(
   isDone: boolean,
   now: number,
 ): boolean {
-  const meetings = loadMeetings(db, folderScopeIds(db, folderId));
-  const actions = collect(meetings).actions;
+  const meetings = loadScopeMeetings(db, folderScopeIds(db, folderId));
+  const actions = collectSummaryItems(meetings).actions;
   const group = groupItems(actions, true).find((g) => g.keys.includes(key));
   if (!group) return false;
   const folderOf = new Map(meetings.map((m) => [m.id, m.folder_id]));
@@ -463,4 +375,92 @@ export function setActionItemDone(
     upsert.run(keyFolder.get(k) ?? folderId, k, isDone ? 1 : 0, now);
   }
   return true;
+}
+
+/**
+ * Dismiss or restore a decision or open question in a folder Overview. Matches
+ * both raw summary items (saving every member key on its meeting's folder)
+ * and curated items stored on `folder_standing` for `folderId`. Returns false
+ * when no matching item exists.
+ */
+export function setOverviewItemDismissed(
+  db: DatabaseSync,
+  folderId: string,
+  kind: OverviewItemKind,
+  key: string,
+  dismissed: boolean,
+  now: number,
+): boolean {
+  const scope = folderScopeIds(db, folderId);
+  const meetings = loadScopeMeetings(db, scope);
+  const collected = collectSummaryItems(meetings);
+  const rawList =
+    kind === "decision" ? collected.decisions : collected.questions;
+  const rawGroup = groupItems(rawList, false).find(
+    (g) => g.keys.includes(key) || curatedItemKey(kind, g.text) === key,
+  );
+
+  const upsert = db.prepare(
+    `INSERT INTO folder_item_dismissals (folder_id, kind, item_key, dismissed, updated_at)
+     VALUES (?, ?, ?, ?, ?)
+     ON CONFLICT(folder_id, kind, item_key) DO UPDATE SET dismissed = excluded.dismissed,
+       updated_at = excluded.updated_at`,
+  );
+
+  if (rawGroup) {
+    const folderOf = new Map(meetings.map((m) => [m.id, m.folder_id]));
+    const keyFolder = new Map(
+      rawList.map((item) => [
+        actionItemKey(item.source.meeting_id, item.text),
+        folderOf.get(item.source.meeting_id) ?? folderId,
+      ]),
+    );
+    for (const k of rawGroup.keys) {
+      upsert.run(keyFolder.get(k) ?? folderId, kind, k, dismissed ? 1 : 0, now);
+    }
+    return true;
+  }
+
+  // Check curated items on folder_standing.
+  const standingRow = db
+    .prepare(
+      "SELECT decisions_json, questions_json FROM folder_standing WHERE folder_id = ?",
+    )
+    .get(folderId) as
+    | { decisions_json: string | null; questions_json: string | null }
+    | undefined;
+  const json =
+    kind === "decision"
+      ? standingRow?.decisions_json
+      : standingRow?.questions_json;
+  if (json) {
+    try {
+      const parsed: unknown = JSON.parse(json);
+      if (Array.isArray(parsed)) {
+        const hit = parsed.some((entry) => {
+          const text = textOrNull((entry as Record<string, unknown>)?.text);
+          return text !== null && curatedItemKey(kind, text) === key;
+        });
+        if (hit) {
+          upsert.run(folderId, kind, key, dismissed ? 1 : 0, now);
+          return true;
+        }
+      }
+    } catch {
+      // Fall through to existing row check.
+    }
+  }
+
+  // Allow restoring an already dismissed item directly by its stored key.
+  const existing = db
+    .prepare(
+      "SELECT 1 FROM folder_item_dismissals WHERE folder_id = ? AND kind = ? AND item_key = ?",
+    )
+    .get(folderId, kind, key);
+  if (existing) {
+    upsert.run(folderId, kind, key, dismissed ? 1 : 0, now);
+    return true;
+  }
+
+  return false;
 }

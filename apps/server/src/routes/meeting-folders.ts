@@ -12,6 +12,7 @@ import {
 } from "@openstyle/validations";
 import { type Context, Hono } from "hono";
 import { getDb, withTransaction } from "../lib/db.js";
+import { scheduleFolderCuration } from "../lib/meetings/folder-standing.js";
 import {
   folderParentId,
   IN_SCOPE_OF_F,
@@ -267,6 +268,14 @@ export const meetingMoves = new Hono().post(
       // stored vectors to the new partition in the same transaction. No
       // embedding call. Does nothing when search is off.
       for (const id of ids) moveMeetingIndex(db, id, input.folder_id ?? "");
+      if (input.folder_id) {
+        const hasSummary = db
+          .prepare(
+            `SELECT 1 FROM meeting_summaries WHERE meeting_id IN (${slots}) LIMIT 1`,
+          )
+          .get(...ids);
+        if (hasSummary) scheduleFolderCuration(input.folder_id);
+      }
       return c.json(
         moveMeetingsResponseSchema.parse({
           ok: true,

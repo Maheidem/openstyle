@@ -17,6 +17,7 @@ import {
   buildStandingInput,
   buildStandingSystemPrompt,
   cleanBullets,
+  cleanCuratedItems,
   STANDING_LINE_MAX_CHARS,
   STANDING_MAX_ACTIONS,
 } from "../src/lib/meetings/folder-standing.js";
@@ -110,10 +111,22 @@ const t = (
   due,
 });
 
-function script(answer: (req: RecordedRequest) => string[]) {
-  const made = responderModel(TEST_MODEL, (req) =>
-    okReply(JSON.stringify({ bullets: answer(req) })),
-  );
+function script(
+  answer: (req: RecordedRequest) =>
+    | string[]
+    | {
+        bullets: string[];
+        decisions?: { text: string; sources: string[] }[];
+        open_questions?: { text: string; sources: string[] }[];
+      },
+) {
+  const made = responderModel(TEST_MODEL, (req) => {
+    const out = answer(req);
+    const payload = Array.isArray(out)
+      ? { bullets: out, decisions: [], open_questions: [] }
+      : { decisions: [], open_questions: [], ...out };
+    return okReply(JSON.stringify(payload));
+  });
   model.current = async () => made.model;
   return made.requests;
 }
@@ -150,10 +163,10 @@ describe("input (code)", () => {
       .run(key);
     const input = buildStandingInput(getDb(), "f1");
     expect(input?.lines).toEqual([
-      "- Open task: Send the pricing sheet to the harbor office (owner Ana) (due Friday)",
-      "- Decision: Close the beta to 50 boat owners",
-      "- Decision: Use React Native",
-      "- Open question: Who pays for the buoy data feed?",
+      "- [M1] Open task: Send the pricing sheet to the harbor office (owner Ana) (due Friday)",
+      "- [M2] Decision: Close the beta to 50 boat owners",
+      "- [M1] Decision: Use React Native",
+      "- [M1] Open question: Who pays for the buoy data feed?",
     ]);
     expect(input?.language).toBe("en");
     expect(input?.description).toBe("A mobile app for tide alerts.");
@@ -171,8 +184,8 @@ describe("input (code)", () => {
       )
       .run(actionItemKey("c2", "Check the dock lights"));
     const parent = buildStandingInput(getDb(), "f1");
-    expect(parent?.lines).toContain("- Open task: Order the buoys");
-    expect(parent?.lines).toContain("- Decision: Secret other folder");
+    expect(parent?.lines).toContain("- [M4] Open task: Order the buoys");
+    expect(parent?.lines).toContain("- [M3] Decision: Secret other folder");
     expect(parent?.lines.join("\n")).not.toContain("dock lights");
     // A child reads only its own meetings.
     const child = buildStandingInput(getDb(), "f2");
@@ -378,24 +391,108 @@ describe("GET and POST /folders/:id/standing", () => {
       Array.from({ length: 30 }, (_, j) => `${prefix}${i}x${j}`).join(" ");
     addMeeting("m1", 1, {
       actionItems: Array.from({ length: 20 }, (_, i) => t(words("task", i))),
-      decisions: Array.from({ length: 15 }, (_, i) => words("dec", i)),
+      decisions: Array.from({ length: 25 }, (_, i) => words("dec", i)),
     });
     let map = 0;
     const requests = script((req) =>
-      req.user.includes("- Group bullet")
-        ? ["The project is on track."]
-        : [`Group bullet ${++map}.`],
+      req.user.includes("- Summary point:")
+        ? {
+            bullets: ["The project is on track."],
+            decisions: [{ text: "Keep weekly milestones.", sources: ["M1"] }],
+            open_questions: [],
+          }
+        : {
+            bullets: [`Group bullet ${++map}.`],
+            decisions: [{ text: `Map decision ${map}`, sources: ["M1"] }],
+            open_questions: [],
+          },
     );
     const res = await post("f1");
     expect(res.status).toBe(200);
     expect(map).toBeGreaterThan(1);
     expect(requests).toHaveLength(map + 1);
     const reduce = requests[requests.length - 1]?.user ?? "";
-    for (let i = 1; i <= map; i++)
-      expect(reduce).toContain(`Group bullet ${i}.`);
+    for (let i = 1; i <= map; i++) {
+      expect(reduce).toContain(`- Summary point: Group bullet ${i}.`);
+      expect(reduce).toContain(`- [M1] Decision: Map decision ${i}`);
+    }
     expect(folderStandingSchema.parse(await res.json()).bullets).toEqual([
       "The project is on track.",
     ]);
+  });
+
+  it("cleanCuratedItems resolves aliases, dedups, and drops ungrounded entries when multiple meetings exist", () => {
+    const map = new Map([
+      ["M1", "meeting-1"],
+      ["M2", "meeting-2"],
+    ]);
+    const out = cleanCuratedItems(
+      [
+        { text: "- Use Postgres", sources: ["[M1]", "m2", "M99"] },
+        { text: "use postgres", sources: ["M1"] },
+        { text: "Made-up decision", sources: [] },
+        { text: "Also ungrounded", sources: ["M99"] },
+      ],
+      map,
+      10,
+    );
+    expect(out).toEqual([
+      {
+        text: "Use Postgres",
+        source_ids: ["meeting-1", "meeting-2"],
+        aliases: ["M1", "M2"],
+      },
+    ]);
+  });
+
+  it("POST saves curated decisions and open_questions, and PUT standing preserves them", async () => {
+    seedFolder();
+    script(() => ({
+      bullets: ["Team uses React Native."],
+      decisions: [
+        {
+          text: "Ship React Native beta to 50 boat owners.",
+          sources: ["M1", "M2"],
+        },
+      ],
+      open_questions: [
+        { text: "Who pays for the buoy data feed?", sources: ["M1"] },
+      ],
+    }));
+    const res = await post("f1");
+    expect(res.status).toBe(200);
+    const storedRow = getDb()
+      .prepare(
+        "SELECT decisions_json, questions_json FROM folder_standing WHERE folder_id = 'f1'",
+      )
+      .get() as { decisions_json: string; questions_json: string };
+    expect(JSON.parse(storedRow.decisions_json)).toEqual([
+      {
+        text: "Ship React Native beta to 50 boat owners.",
+        source_ids: ["m1", "m2"],
+      },
+    ]);
+    expect(JSON.parse(storedRow.questions_json)).toEqual([
+      { text: "Who pays for the buoy data feed?", source_ids: ["m1"] },
+    ]);
+
+    // Manual PUT bullets via MCP must keep curated decisions and questions.
+    const putRes = await jsonRequest(app, "PUT", `${base}/f1/standing`, {
+      bullets: ["Manual summary line."],
+    });
+    expect(putRes.status).toBe(200);
+    const afterPut = getDb()
+      .prepare(
+        "SELECT bullets_json, decisions_json, questions_json FROM folder_standing WHERE folder_id = 'f1'",
+      )
+      .get() as {
+      bullets_json: string;
+      decisions_json: string;
+      questions_json: string;
+    };
+    expect(JSON.parse(afterPut.bullets_json)).toEqual(["Manual summary line."]);
+    expect(afterPut.decisions_json).toBe(storedRow.decisions_json);
+    expect(afterPut.questions_json).toBe(storedRow.questions_json);
   });
 
   it("POST answers 502 llm_failed when the model fails twice; nothing is saved", async () => {
