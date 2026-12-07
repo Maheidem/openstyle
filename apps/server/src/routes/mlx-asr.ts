@@ -20,7 +20,7 @@ import {
   validateCustomModel,
 } from "../lib/mlx-asr/custom-validate.js";
 import { CustomModelError } from "../lib/mlx-asr/hf-http.js";
-import { qwen3LanguageCodes } from "../lib/mlx-asr/language.js";
+import { mlxFamilyLanguageCodes } from "../lib/mlx-asr/language.js";
 import {
   cancelMlxDownload,
   clearMlxDownloadError,
@@ -89,24 +89,25 @@ const mlxAsr = new Hono()
         ? (getMlxModelStatus(MLX_ALIGNER_MODEL_ID) ?? null)
         : null,
       modelDefinitions: platformSupported
-        ? getMlxCatalogModels().map((m) => ({
-            id: m.id,
-            hfId: m.hfId,
-            family: m.family,
-            displayName: m.displayName,
-            sizeBytes: m.sizeBytes,
-            ramRequired: m.ramRequired,
-            speed: m.speed,
-            quality: m.quality,
-            quantized: m.quantized,
-            custom: m.custom,
-            // The ISO codes that the model covers. Only Qwen3 ASR has a
-            // short list. Other models have no list: the client reads
-            // "all languages" (specs/onboarding.md).
-            ...(m.family === "qwen3-asr"
-              ? { languages: qwen3LanguageCodes() }
-              : {}),
-          }))
+        ? getMlxCatalogModels().map((m) => {
+            const languages = mlxFamilyLanguageCodes(m.family);
+            return {
+              id: m.id,
+              hfId: m.hfId,
+              family: m.family,
+              displayName: m.displayName,
+              sizeBytes: m.sizeBytes,
+              ramRequired: m.ramRequired,
+              speed: m.speed,
+              quality: m.quality,
+              quantized: m.quantized,
+              custom: m.custom,
+              // The ISO codes that the model covers. Fixed-language families
+              // return their supported list; other models leave this out so the
+              // client reads "all languages" (specs/onboarding.md).
+              ...(languages ? { languages } : {}),
+            };
+          })
         : [],
       setupHint: platformSupported
         ? (blockedReason ??

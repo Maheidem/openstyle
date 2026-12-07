@@ -29,6 +29,7 @@ describe("SUPPORTED_STT_FAMILIES", () => {
       sensevoice: "sensevoice",
       parakeet: "parakeet",
       whisper: "whisper",
+      cohere_asr_v2: "cohere-asr-v2",
     });
   });
 });
@@ -103,8 +104,22 @@ describe("missingFamilyFiles", () => {
         "vocab.json",
       ],
     ],
+    [
+      "cohere_asr_v2",
+      "mlx-community/cohere-transcribe-2.0-8bit",
+      ["README.md", "config.json", "model.safetensors", "tokenizer.json"],
+    ],
   ])("finds nothing missing in %s repo %s", (key, _repo, files) => {
     expect(missingFamilyFiles(family(key), files)).toEqual([]);
+  });
+
+  it("requires tokenizer.json for cohere_asr_v2", () => {
+    expect(
+      missingFamilyFiles(family("cohere_asr_v2"), [
+        "config.json",
+        "model.safetensors",
+      ]),
+    ).toEqual(["tokenizer.json"]);
   });
 
   it.each([
@@ -148,6 +163,12 @@ describe("resolveSttFamily", () => {
     expect(
       resolveSttFamily({ model_type: "qwen3_asr" }, "Qwen3-ASR-0.6B-8bit"),
     ).toBe("qwen3_asr");
+    expect(
+      resolveSttFamily(
+        { model_type: "cohere_asr_v2" },
+        "cohere-transcribe-2.0-8bit",
+      ),
+    ).toBe("cohere_asr_v2");
   });
 
   it("maps the parakeet_tdt alias to parakeet", () => {

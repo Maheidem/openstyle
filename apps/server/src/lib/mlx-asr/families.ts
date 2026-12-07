@@ -21,7 +21,7 @@
  * change.
  */
 export const FAMILIES_FOR_WORKER_SPEC =
-  "pyinstaller=6.22.3;mlx-audio=0.5.7;mlx=0.32.3;mlx-metal=0.32.3;huggingface_hub=1.33.0;transformers>=5.18;mlx-lm=0.32.2;llguidance=1.9.1;mlx-vlm=0.7.8;bundle=onedir";
+  "pyinstaller=6.22.3;mlx-audio=0.6.10;mlx=0.32.5;mlx-metal=0.32.5;huggingface_hub=1.33.0;transformers>=5.18;mlx-lm=0.32.2;llguidance=1.9.1;mlx-vlm=0.8.4;bundle=onedir";
 
 /**
  * A file that a family needs next to its weights. A plain name must be in the
@@ -78,6 +78,12 @@ export const SUPPORTED_STT_FAMILIES: Record<string, SttFamilyDef> = {
     displayName: "Whisper",
     requiredFiles: ["preprocessor_config.json", "tokenizer.json"],
   },
+  // SentencePiece / BPE fast tokenizer required by CohereAsrTokenizer (`tokenizer.json`).
+  cohere_asr_v2: {
+    family: "cohere-asr-v2",
+    displayName: "Cohere Transcribe 2",
+    requiredFiles: ["tokenizer.json"],
+  },
 };
 
 /**
@@ -115,14 +121,16 @@ export function isNotTranscriber(
   );
 }
 
-// Snapshot of mlx-audio 0.5.7. `STT_MODEL_DIRS` holds the dir names in
+// Snapshot of mlx-audio 0.6.10. `STT_MODEL_DIRS` holds the dir names in
 // `stt/models`. `STT_MODEL_REMAPPING` is `MODEL_REMAPPING` in `stt/utils.py`.
 // The name scan needs both, because a name part that is a remapping key ends
 // the scan. They only route the scan. `SUPPORTED_STT_FAMILIES` stays the gate.
 const STT_MODEL_DIRS = new Set([
   "canary",
   "cohere_asr",
+  "cohere_asr_v2",
   "fireredasr2",
+  "fluid_speech",
   "fun_asr_nano",
   "glmasr",
   "granite_speech",
@@ -131,18 +139,23 @@ const STT_MODEL_DIRS = new Set([
   "higgs_audio_3",
   "lasr_ctc",
   "mega_asr",
+  "mimo_v2_asr",
+  "ming_v3_asr",
   "mms",
   "moonshine",
   "moss_music",
   "moss_transcribe_diarize",
   "nemo",
   "nemotron_asr",
+  "nemotron_transcribe",
   "parakeet",
   "phonon",
+  "phonon2",
   "qwen2_audio",
   "qwen3_asr",
   "qwen3_forced_aligner",
   "sensevoice",
+  "sovereignai_transcribe",
   "vibevoice_asr",
   "voxtral",
   "voxtral_realtime",
@@ -151,17 +164,25 @@ const STT_MODEL_DIRS = new Set([
 ]);
 
 const STT_MODEL_REMAPPING = new Map([
+  ["fluid_speech", "fluid_speech"],
+  ["sovereignai_transcribe", "sovereignai_transcribe"],
+  ["nemo_speechlm", "nemotron_transcribe"],
+  ["ming_v3_asr", "ming_v3_asr"],
   ["parakeet", "parakeet"],
   ["parakeet_tdt", "parakeet"],
   ["cohere_asr", "cohere_asr"],
+  ["cohere_asr_v2", "cohere_asr_v2"],
   ["fireredasr2", "fireredasr2"],
   ["glm", "glmasr"],
+  ["mimo", "mimo_v2_asr"],
   ["sensevoice", "sensevoice"],
   ["voxtral", "voxtral"],
   ["voxtral_realtime", "voxtral_realtime"],
   ["vibevoice", "vibevoice_asr"],
   ["qwen3_asr", "qwen3_asr"],
   ["phonon", "phonon"],
+  ["phonon2", "phonon2"],
+  ["parakeet_tdt_five_value", "phonon2"],
   ["moss_transcribe_diarize", "moss_transcribe_diarize"],
   ["fun_asr_nano", "fun_asr_nano"],
   ["canary", "canary"],
@@ -169,6 +190,7 @@ const STT_MODEL_REMAPPING = new Map([
   ["mms", "mms"],
   ["granite_speech", "granite_speech"],
   ["granite_speech5_ctc", "granite_speech5_ctc"],
+  ["granite_speech_plus", "granite_speech"],
   ["granite_speech_nar", "granite_speech_nar"],
   ["qwen2_audio", "qwen2_audio"],
   ["mega_asr", "mega_asr"],

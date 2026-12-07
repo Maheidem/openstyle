@@ -66,6 +66,12 @@ export interface ChunkResult {
   text: string;
   status: "ok" | "failed" | "empty";
   /**
+   * Native word timestamps produced directly by ASR when supported and
+   * requested for the system channel (`start`/`end` in seconds relative to
+   * chunk start). Used by `runAlignPass` to skip Qwen3-ForcedAligner.
+   */
+  words?: Array<{ text: string; start: number; end: number }>;
+  /**
    * I1 (phase 3b): the previous-chunk context sent in this chunk's bias
    * prompt, when one was sent. Persist widens the leak check to
    * terms+context for exactly this chunk, so a full-prompt echo (label +
@@ -185,6 +191,11 @@ export interface MeetingChannels {
   meetingDir: string;
   micSegments: Segment[];
   systemSegments: Segment[];
+  /**
+   * Request native word-level timestamps on system-channel chunks when the
+   * configured model produces them (e.g. Cohere Transcribe 2).
+   */
+  requestWordTimestamps?: boolean;
   /**
    * I1 (specs/meeting-transcription-v2.md §3.1, phase 3a): one lane per
    * channel. A lane runs its chunks in order, one at a time; the two
@@ -396,6 +407,7 @@ export class MeetingTranscriber {
           t.seg,
           lane,
           contextEnabled,
+          Boolean(input.requestWordTimestamps) && t.source === "system",
           counters,
         );
         results[i] = result;
@@ -517,6 +529,7 @@ export class MeetingTranscriber {
     seg: Segment,
     lane: LaneState | null,
     contextEnabled: boolean,
+    requestWordTimestamps: boolean,
     counters: ContextCounters,
   ): Promise<ChunkResult> {
     // VAD gate: a chunk with VAD data and no speech span is silence or
@@ -627,8 +640,10 @@ export class MeetingTranscriber {
           apiKey: config.apiKey,
           ...(config.language ? { language: config.language } : {}),
           bias,
+          ...(requestWordTimestamps ? { wordTimestamps: true } : {}),
         });
         let text = result.text.trim();
+        let words = result.words;
         if (
           context &&
           echoReference !== null &&
@@ -649,8 +664,10 @@ export class MeetingTranscriber {
             apiKey: config.apiKey,
             ...(config.language ? { language: config.language } : {}),
             bias: baseBias,
+            ...(requestWordTimestamps ? { wordTimestamps: true } : {}),
           });
           text = retry.text.trim();
+          words = retry.words;
         }
         const chunk: ChunkResult = {
           source,
@@ -658,6 +675,7 @@ export class MeetingTranscriber {
           startMs: seg.startMs,
           endMs: seg.endMs,
           text,
+          ...(words?.length ? { words } : {}),
           // The context travels with the result: persist widens this
           // chunk's leak check to terms+context (see ChunkResult).
           ...(context ? { context } : {}),

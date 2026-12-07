@@ -38,7 +38,8 @@ function detectedLanguage(
   modelId: string,
   language: string | undefined,
 ): string | undefined {
-  if (getMlxAsrModel(modelId)?.family === "parakeet") return undefined;
+  const family = getMlxAsrModel(modelId)?.family;
+  if (family === "parakeet" || family === "cohere-asr-v2") return undefined;
   return toIsoLanguage(language);
 }
 const STREAM_SAMPLE_RATE = 16_000;
@@ -68,11 +69,12 @@ export class MlxLocalTranscriptionProvider implements TranscriptionProvider {
     }
 
     const t0 = Date.now();
-    const { text, language } = await transcribeWithMlxAsr({
+    const { text, language, words } = await transcribeWithMlxAsr({
       modelId,
       audio: opts.audio,
       language: resolveMlxLanguage(modelId, opts.language),
       context: opts.bias?.kind === "prompt" ? opts.bias.text : undefined,
+      wordTimestamps: opts.wordTimestamps,
     });
 
     log.debug(`inference took ${Date.now() - t0}ms`);
@@ -81,6 +83,7 @@ export class MlxLocalTranscriptionProvider implements TranscriptionProvider {
     return {
       text: collapseAsrLineBreaks(text).trim(),
       ...(detected ? { language: detected } : {}),
+      ...(words?.length ? { words } : {}),
     };
   }
 

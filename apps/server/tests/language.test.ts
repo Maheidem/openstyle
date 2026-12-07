@@ -2,7 +2,10 @@ import { normalizeLanguageList } from "@openstyle/validations";
 import { describe, expect, it } from "vitest";
 import { getDb } from "../src/lib/db.js";
 import { insertCustomModel } from "../src/lib/mlx-asr/custom-models.js";
-import { resolveMlxLanguage } from "../src/lib/mlx-asr/language.js";
+import {
+  cohereAsrV2LanguageCodes,
+  resolveMlxLanguage,
+} from "../src/lib/mlx-asr/language.js";
 import { aiSdkProviderOptions } from "../src/lib/streaming/utils.js";
 
 describe("normalizeLanguageList", () => {
@@ -96,6 +99,29 @@ describe("resolveMlxLanguage", () => {
   it("passes ISO codes through for non-qwen3 models", () => {
     expect(resolveMlxLanguage("parakeet-tdt-0.6b-v3", "fr")).toBe("fr");
     expect(resolveMlxLanguage("parakeet-tdt-0.6b-v3", "auto")).toBeUndefined();
+  });
+
+  it("normalizes and filters languages for Cohere Transcribe 2 models", () => {
+    expect(cohereAsrV2LanguageCodes()).toHaveLength(14);
+    expect(resolveMlxLanguage("cohere-transcribe-2.0-8bit", "pt")).toBe("pt");
+    expect(resolveMlxLanguage("cohere-transcribe-2.0-nano-8bit", "pt-BR")).toBe(
+      "pt",
+    );
+    expect(resolveMlxLanguage("cohere-transcribe-2.0-8bit", "Portuguese")).toBe(
+      "pt",
+    );
+    expect(resolveMlxLanguage("cohere-transcribe-2.0-8bit", "zh-CN")).toBe(
+      "zh",
+    );
+    expect(
+      resolveMlxLanguage("cohere-transcribe-2.0-8bit", "uk"),
+    ).toBeUndefined();
+    expect(
+      resolveMlxLanguage("cohere-transcribe-2.0-8bit", "ru"),
+    ).toBeUndefined();
+    expect(
+      resolveMlxLanguage("cohere-transcribe-2.0-8bit", "auto"),
+    ).toBeUndefined();
   });
 
   it("treats a custom model by its stored family", () => {

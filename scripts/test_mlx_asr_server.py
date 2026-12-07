@@ -104,6 +104,34 @@ class TranscribeKwargsTests(unittest.TestCase):
             {},
         )
 
+    def test_cohere_defaults_and_options(self) -> None:
+        def generate(
+            audio: str,
+            *,
+            language: str = "en",
+            transcript_mode: str = "verbatim",
+            max_tokens: int = 1024,
+            word_timestamps: bool = False,
+        ) -> object:
+            return None
+
+        self.assertEqual(
+            mlx_asr_server._transcribe_kwargs(
+                generate, language=None, context=None, word_timestamps=True
+            ),
+            {
+                "language": "auto",
+                "transcript_mode": "clean",
+                "word_timestamps": True,
+            },
+        )
+        self.assertEqual(
+            mlx_asr_server._transcribe_kwargs(
+                generate, language="pt", context=None, word_timestamps=False
+            ),
+            {"language": "pt", "transcript_mode": "clean"},
+        )
+
 
 class PcmToWavTests(unittest.TestCase):
     def test_writes_16k_mono_wav(self) -> None:
@@ -412,6 +440,104 @@ class LoopGuardTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = _write_wav(Path(tmp) / "a.wav", 3.0)
             self.assertEqual(mlx_asr_server._transcribe(path, language=None, context=None), "ok yes")
+
+
+class CohereAsrV2Tests(unittest.TestCase):
+    def test_ignores_synthetic_auto_and_unklang_languages(self) -> None:
+        self.assertIsNone(mlx_asr_server._language_value("auto"))
+        self.assertIsNone(mlx_asr_server._language_value("unklang"))
+        self.assertIsNone(mlx_asr_server._language_value(" AUTO "))
+        self.assertEqual(mlx_asr_server._language_value("pt"), "pt")
+
+    def test_cohere_caps_tokens_extracts_words_and_retries_on_value_error(self) -> None:
+        class CohereFakeModel:
+            def __init__(self, fail_timestamps: bool = False) -> None:
+                self.calls: list[dict[str, object]] = []
+                self.fail_timestamps = fail_timestamps
+
+            def generate(
+                self,
+                audio: str,
+                *,
+                language: str = "en",
+                transcript_mode: str = "verbatim",
+                max_tokens: int = 1024,
+                word_timestamps: bool = False,
+            ) -> dict[str, object]:
+                self.calls.append(
+                    {
+                        "language": language,
+                        "transcript_mode": transcript_mode,
+                        "max_tokens": max_tokens,
+                        "word_timestamps": word_timestamps,
+                    }
+                )
+                if word_timestamps and self.fail_timestamps:
+                    raise ValueError("No feasible word boundary alignment")
+                words = [{"word": "Olá", "start": 0.1, "end": 0.4}] if word_timestamps else None
+                return {
+                    "text": "Olá.",
+                    "language": "auto",
+                    "segments": [{"text": "Olá.", "words": words}] if words else [],
+                }
+
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _write_wav(Path(tmp) / "long.wav", 180.0)
+            ok_model = CohereFakeModel(fail_timestamps=False)
+            mlx_asr_server._state["model"] = ok_model
+            text, detected, words = mlx_asr_server._transcribe_with_words(
+                path, language=None, context=None
+            )
+            self.assertEqual(text, "Olá.")
+            self.assertIsNone(detected)
+            self.assertEqual(words, [{"text": "Olá", "start": 0.1, "end": 0.4}])
+            self.assertEqual(
+                ok_model.calls,
+                [
+                    {
+                        "language": "auto",
+                        "transcript_mode": "clean",
+                        "max_tokens": 1024,
+                        "word_timestamps": True,
+                    }
+                ],
+            )
+
+            retry_model = CohereFakeModel(fail_timestamps=True)
+            mlx_asr_server._state["model"] = retry_model
+            sent: list[dict[str, object]] = []
+            with mock.patch.object(mlx_asr_server, "_send", sent.append):
+                mlx_asr_server._handle_transcribe(
+                    {"id": 9, "audio_path": path, "word_timestamps": True}
+                )
+            self.assertEqual(
+                [c["word_timestamps"] for c in retry_model.calls], [True, False]
+            )
+            self.assertEqual(sent, [{"id": 9, "type": "final", "text": "Olá."}])
+
+    def test_handle_transcribe_emits_words_when_requested(self) -> None:
+        sent: list[dict[str, object]] = []
+        with (
+            mock.patch.object(mlx_asr_server, "_audio_from_message", return_value="a.wav"),
+            mock.patch.object(
+                mlx_asr_server,
+                "_transcribe_with_words",
+                return_value=("Left. Right.", None, [{"text": "Left.", "start": 0.1, "end": 0.5}]),
+            ),
+            mock.patch.object(mlx_asr_server, "_send", sent.append),
+        ):
+            mlx_asr_server._handle_transcribe({"id": 12, "word_timestamps": True})
+        self.assertEqual(
+            sent,
+            [
+                {
+                    "id": 12,
+                    "type": "final",
+                    "text": "Left. Right.",
+                    "words": [{"text": "Left.", "start": 0.1, "end": 0.5}],
+                }
+            ],
+        )
 
 
 class DetectAndFixRepetitionsTests(unittest.TestCase):

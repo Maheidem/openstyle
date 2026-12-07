@@ -78,6 +78,27 @@ describe("MLX ASR model catalog", () => {
       quantized: false,
     });
   });
+
+  it("includes Cohere Transcribe 2 and Nano as quantized local MLX models", () => {
+    const nano = MLX_ASR_MODELS.find(
+      (m) => m.id === "cohere-transcribe-2.0-nano-8bit",
+    );
+    const full = MLX_ASR_MODELS.find(
+      (m) => m.id === "cohere-transcribe-2.0-8bit",
+    );
+    expect(nano).toMatchObject({
+      hfId: "mlx-community/cohere-transcribe-2.0-nano-8bit",
+      family: "cohere-asr-v2",
+      displayName: "Cohere Transcribe 2 Nano",
+      quantized: true,
+    });
+    expect(full).toMatchObject({
+      hfId: "mlx-community/cohere-transcribe-2.0-8bit",
+      family: "cohere-asr-v2",
+      displayName: "Cohere Transcribe 2",
+      quantized: true,
+    });
+  });
 });
 
 describe("downloadMlxModel with cached weights", () => {

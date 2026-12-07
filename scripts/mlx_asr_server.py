@@ -270,11 +270,14 @@ def _language_value(value: Any) -> str | None:
     """A detected language as one non-empty string, else None.
 
     Qwen3-ASR gives a name ("English"). A list gives its first item.
+    Synthetic auto-detect placeholders ("auto", "unklang") are ignored.
     """
     if isinstance(value, (list, tuple)):
         value = value[0] if value else None
-    if isinstance(value, str) and value.strip():
-        return value.strip()
+    if isinstance(value, str):
+        cleaned = value.strip()
+        if cleaned and cleaned.lower() not in {"auto", "unklang"}:
+            return cleaned
     return None
 
 
@@ -285,18 +288,76 @@ def _language_from_result(result: Any) -> str | None:
     return _language_value(getattr(result, "language", None))
 
 
+def _words_from_result(result: Any) -> list[dict[str, Any]] | None:
+    """Extract normalized `{text, start, end}` word spans from a generate() result."""
+    segments = (
+        result.get("segments")
+        if isinstance(result, dict)
+        else getattr(result, "segments", None)
+    )
+    items: list[Any] = []
+    if isinstance(segments, (list, tuple)):
+        for seg in segments:
+            seg_words = (
+                seg.get("words")
+                if isinstance(seg, dict)
+                else getattr(seg, "words", None)
+            )
+            if isinstance(seg_words, (list, tuple)):
+                items.extend(seg_words)
+    if not items:
+        direct_words = (
+            result.get("words")
+            if isinstance(result, dict)
+            else getattr(result, "words", None)
+        )
+        if isinstance(direct_words, (list, tuple)):
+            items.extend(direct_words)
+
+    words: list[dict[str, Any]] = []
+    for item in items:
+        wtext = _item_field(item, ("text", "word"))
+        start = _item_field(item, ("start", "start_time"))
+        end = _item_field(item, ("end", "end_time"))
+        if wtext is None or start is None or end is None:
+            continue
+        text_str = str(wtext).strip()
+        if not text_str:
+            continue
+        try:
+            start_f = float(start)
+            end_f = float(end)
+        except (TypeError, ValueError):
+            continue
+        if not (math.isfinite(start_f) and math.isfinite(end_f)):
+            continue
+        words.append({"text": text_str, "start": start_f, "end": end_f})
+    return words or None
+
+
 def _transcribe_kwargs(
     fn: Any,
     *,
     language: str | None,
     context: str | None,
+    word_timestamps: bool = False,
 ) -> dict[str, Any]:
     lang = language.strip() if language and language.strip() else None
     prompt = context.strip() if context and context.strip() else None
+    params = _function_params(fn)
+
+    # Cohere Transcribe 2 defaults `language="en"` rather than auto-detect;
+    # only `"auto"` or `None` maps to `<|unklang|>` in prompt_tokens.
+    if lang is None and "language" in params and params["language"].default == "en":
+        lang = "auto"
 
     kwargs: dict[str, Any] = {}
     kwargs.update(_pick_supported_param(fn, _LANGUAGE_PARAM_ALIASES, lang))
     kwargs.update(_pick_supported_param(fn, _CONTEXT_PARAM_ALIASES, prompt))
+    if "transcript_mode" in params:
+        kwargs["transcript_mode"] = "clean"
+    if word_timestamps and "word_timestamps" in params:
+        kwargs["word_timestamps"] = True
     return kwargs
 
 
@@ -516,31 +577,86 @@ def _transcribe_streamed(
     return retry_text, retry_detected
 
 
+def _call_generate(model: Any, audio: str, kwargs: dict[str, Any]) -> Any:
+    try:
+        return model.generate(audio, **kwargs)
+    except TypeError:
+        trimmed = _strip_prompt_kwargs(kwargs)
+        if trimmed == kwargs:
+            raise
+        return model.generate(audio, **trimmed)
+
+
 def _transcribe_generate(
     model: Any,
     audio: str,
     *,
     language: str | None,
     context: str | None,
-) -> tuple[str, str | None]:
+    word_timestamps: bool = False,
+) -> tuple[str, str | None, list[dict[str, Any]] | None]:
     kwargs = _transcribe_kwargs(
         model.generate,
         language=language,
         context=context,
+        word_timestamps=word_timestamps,
     )
+    params = _function_params(model.generate)
     seconds = _audio_seconds(audio)
-    if seconds is not None and "max_tokens" in _function_params(model.generate):
-        kwargs["max_tokens"] = _max_tokens_for(seconds)
+    if seconds is not None and "max_tokens" in params:
+        budget = _max_tokens_for(seconds)
+        if "transcript_mode" in params:
+            # Cohere Transcribe 2 iterates per-window and caps greedy tokens;
+            # keep long files from expanding silent windows past 1024 tokens.
+            budget = min(budget, 1024)
+        kwargs["max_tokens"] = budget
+    used_word_timestamps = bool(kwargs.get("word_timestamps"))
     try:
-        result = model.generate(audio, **kwargs)
-    except TypeError:
-        trimmed = _strip_prompt_kwargs(kwargs)
-        if trimmed == kwargs:
+        result = _call_generate(model, audio, kwargs)
+    except ValueError as exc:
+        if not used_word_timestamps:
             raise
-        result = model.generate(audio, **trimmed)
-    sent = bool(language and language.strip())
+        _log(f"word timestamps failed, retrying without word_timestamps: {exc}")
+        used_word_timestamps = False
+        fallback_kwargs = {k: v for k, v in kwargs.items() if k != "word_timestamps"}
+        result = _call_generate(model, audio, fallback_kwargs)
+    sent = bool(language and language.strip() and language.strip().lower() != "auto")
     detected = None if sent else _language_from_result(result)
-    return _text_from_result(result), detected
+    words = _words_from_result(result) if used_word_timestamps else None
+    return _text_from_result(result), detected, words
+
+
+def _run_transcribe(
+    audio: str,
+    *,
+    language: str | None,
+    context: str | None,
+    word_timestamps: bool = False,
+) -> tuple[str, str | None, list[dict[str, Any]] | None]:
+    model = _state["model"]
+    if model is None:
+        raise RuntimeError("model not loaded")
+
+    result: tuple[str, str | None, list[dict[str, Any]] | None] | None = None
+    if _can_stream(model):
+        wav = _load_waveform(audio)
+        sample_rate = int(getattr(model, "sample_rate", 16000))
+        if len(wav) <= _STREAM_MAX_SECONDS * sample_rate:
+            stream_text, stream_detected = _transcribe_streamed(
+                model, wav, language=language, context=context
+            )
+            result = (stream_text, stream_detected, None)
+    if result is None:
+        result = _transcribe_generate(
+            model,
+            audio,
+            language=language,
+            context=context,
+            word_timestamps=word_timestamps,
+        )
+
+    text, detected, words = result
+    return detect_and_fix_repetitions(text.strip()).strip(), detected, words
 
 
 def _transcribe_detailed(
@@ -551,21 +667,21 @@ def _transcribe_detailed(
 ) -> tuple[str, str | None]:
     """Return (text, detected language). The language is None when a language
     was sent or the model gave none."""
-    model = _state["model"]
-    if model is None:
-        raise RuntimeError("model not loaded")
+    text, detected, _ = _run_transcribe(
+        audio, language=language, context=context, word_timestamps=False
+    )
+    return text, detected
 
-    result: tuple[str, str | None] | None = None
-    if _can_stream(model):
-        wav = _load_waveform(audio)
-        sample_rate = int(getattr(model, "sample_rate", 16000))
-        if len(wav) <= _STREAM_MAX_SECONDS * sample_rate:
-            result = _transcribe_streamed(model, wav, language=language, context=context)
-    if result is None:
-        result = _transcribe_generate(model, audio, language=language, context=context)
 
-    text, detected = result
-    return detect_and_fix_repetitions(text.strip()).strip(), detected
+def _transcribe_with_words(
+    audio: str,
+    *,
+    language: str | None,
+    context: str | None,
+) -> tuple[str, str | None, list[dict[str, Any]] | None]:
+    return _run_transcribe(
+        audio, language=language, context=context, word_timestamps=True
+    )
 
 
 def _transcribe(
@@ -582,14 +698,24 @@ def _handle_transcribe(message: dict[str, Any]) -> None:
 
     try:
         audio = _audio_from_message(message)
-        text, detected = _transcribe_detailed(
-            audio,
-            language=message.get("language"),
-            context=message.get("context"),
-        )
+        if bool(message.get("word_timestamps")):
+            text, detected, words = _transcribe_with_words(
+                audio,
+                language=message.get("language"),
+                context=message.get("context"),
+            )
+        else:
+            text, detected = _transcribe_detailed(
+                audio,
+                language=message.get("language"),
+                context=message.get("context"),
+            )
+            words = None
         reply: dict[str, Any] = {"id": req_id, "type": "final", "text": text}
         if detected:
             reply["language"] = detected
+        if words:
+            reply["words"] = words
         _send(reply)
     except Exception as exc:
         _log(f"inference error: {exc}")

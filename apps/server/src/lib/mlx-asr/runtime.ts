@@ -45,7 +45,7 @@ const DEFAULT_MLX_WORKER_LATEST_URL = `https://github.com/${MLX_WORKER_REPO}/rel
 // builds don't force users to redownload identical archives on every app release.
 // A test in tests/mlx-runtime.test.ts fails when the two drift apart.
 export const MLX_WORKER_BUILD_SPEC =
-  "pyinstaller=6.22.3;mlx-audio=0.5.7;mlx=0.32.3;mlx-metal=0.32.3;huggingface_hub=1.33.0;transformers>=5.18;mlx-lm=0.32.2;llguidance=1.9.1;mlx-vlm=0.7.8;bundle=onedir";
+  "pyinstaller=6.22.3;mlx-audio=0.6.10;mlx=0.32.5;mlx-metal=0.32.5;huggingface_hub=1.33.0;transformers>=5.18;mlx-lm=0.32.2;llguidance=1.9.1;mlx-vlm=0.8.4;bundle=onedir";
 
 // --- Integrity verification -------------------------------------------------
 //
@@ -112,12 +112,11 @@ const PINNED_LATEST_WORKER_TAG = "1.0.1";
 
 /**
  * The size of the worker archive of the release asset
- * `mlx_asr_worker-darwin-arm64.tar.gz`. Measured on 2026-11-05 on release
- * 3.0.0-alpha.1: 173,960,624 bytes. The onboarding adds it to the size of
- * the download button. It is an estimate: the real size changes per release
- * by less than 0.1 percent.
+ * `mlx_asr_worker-darwin-arm64.tar.gz`. Measured on 2026-12-07 with
+ * mlx-audio 0.6.10 / mlx 0.32.5 / mlx-vlm 0.8.4: 191,062,731 bytes.
+ * The onboarding adds it to the size of the download button.
  */
-export const MLX_WORKER_ARCHIVE_BYTES = 174_000_000;
+export const MLX_WORKER_ARCHIVE_BYTES = 191_000_000;
 
 export interface MlxRuntimeDownloadStatus {
   available: boolean;
