@@ -187,6 +187,9 @@ const rows: [string, string, number, string | null][] = [
   ["meeting_enhance_prompt_seen", "true", 200, null],
   ["meeting_enhance_prompt_seen", "false", 200, null],
   ["meeting_enhance_prompt_seen", "1", 400, ENHANCE_FLAG],
+  ["meeting_folder_show_action_items", "true", 200, null],
+  ["meeting_folder_show_action_items", "false", 200, null],
+  ["meeting_folder_show_action_items", "maybe", 400, ENHANCE_FLAG],
   // The owner name: one line, at most 100 characters; empty means no name.
   ["owner_name", "Ana Silva", 200, null],
   ["owner_name", "", 200, null],

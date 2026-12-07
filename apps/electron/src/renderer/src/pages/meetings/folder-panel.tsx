@@ -88,6 +88,8 @@ export function FolderPanel({
   const askEnabled =
     appSettings?.[SETTINGS_KEYS.meetingChatEnabled] === "true" &&
     folder.meeting_count > 0;
+  const showActionItems =
+    appSettings?.[SETTINGS_KEYS.meetingFolderShowActionItems] !== "false";
   // A parent folder groups its list by child folder (sub-folders).
   const groups = meetingGroups(folders, folder, meetings);
   const ordered = groups ? groups.flatMap((g) => g.meetings) : meetings;
@@ -475,7 +477,11 @@ export function FolderPanel({
           )}
         </TabsList>
         <TabsContent value="overview">
-          <FolderOverviewView folderId={folder.id} onOpen={onOpen} />
+          <FolderOverviewView
+            folderId={folder.id}
+            onOpen={onOpen}
+            showActionItems={showActionItems}
+          />
         </TabsContent>
         {askEnabled && (
           <TabsContent value="ask" className="pt-4">

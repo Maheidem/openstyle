@@ -71,6 +71,11 @@ export const SETTINGS_KEYS = {
    */
   meetingAutoTitle: "meeting_auto_title",
   /**
+   * Show the "Open action items" section on each folder's Overview tab.
+   * ON by default: a missing row means on, and only `"false"` hides it.
+   */
+  meetingFolderShowActionItems: "meeting_folder_show_action_items",
+  /**
    * Live transcript and chat during a recording (issue #375,
    * specs/live-chat.md). Experimental. OFF by default: only the value
    * `"true"` turns it on.

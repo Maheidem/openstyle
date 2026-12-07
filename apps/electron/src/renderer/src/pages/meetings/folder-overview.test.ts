@@ -81,14 +81,18 @@ const base: FolderOverview = {
   last_activity: 2,
 };
 
-function render(overview: FolderOverview) {
+function render(overview: FolderOverview, showActionItems?: boolean) {
   const client = new QueryClient();
   client.setQueryData(queryKeys.meetings.folderOverview("f1"), overview);
   return renderToStaticMarkup(
     createElement(
       QueryClientProvider,
       { client },
-      createElement(FolderOverviewView, { folderId: "f1", onOpen: vi.fn() }),
+      createElement(FolderOverviewView, {
+        folderId: "f1",
+        onOpen: vi.fn(),
+        ...(showActionItems === undefined ? {} : { showActionItems }),
+      }),
     ),
   );
 }
@@ -96,6 +100,7 @@ function render(overview: FolderOverview) {
 describe("folder overview view", () => {
   it("lists open items with owner, due and source, and hides done items", () => {
     const html = render(base);
+    expect(html).toContain("Extracted from meeting summaries in this folder.");
     expect(html).toContain("Send the pricing sheet");
     expect(html).toContain("Owner: Ana");
     expect(html).toContain("Due: Friday");
@@ -104,6 +109,16 @@ describe("folder overview view", () => {
     expect(html).toContain("Use React Native");
     expect(html).toContain("We plan the beta.");
     expect(html).toContain("No summary yet");
+    expect(html).toContain("Ana Reyes");
+  });
+
+  it("hides the open action items section when disabled", () => {
+    const html = render(base, false);
+    expect(html).not.toContain('data-testid="overview-actions"');
+    expect(html).not.toContain("Open action items");
+    expect(html).not.toContain("Send the pricing sheet");
+    expect(html).toContain("Use React Native");
+    expect(html).toContain("We plan the beta.");
     expect(html).toContain("Ana Reyes");
   });
 

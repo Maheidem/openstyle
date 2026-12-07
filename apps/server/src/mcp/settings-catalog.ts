@@ -127,6 +127,11 @@ export const SETTINGS_CATALOG: Readonly<Record<string, SettingEntry>> = {
     description:
       "After Summarize, give a meeting with no title or a file name a short AI title.",
   },
+  [K.meetingFolderShowActionItems]: {
+    type: "boolean",
+    description:
+      "Show the Open action items section on each folder's Overview tab.",
+  },
   [K.liveChatEnabled]: {
     type: "boolean",
     description:

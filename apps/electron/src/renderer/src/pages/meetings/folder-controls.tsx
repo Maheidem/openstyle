@@ -73,7 +73,7 @@ export function FolderIcon({
 }
 
 const menuClass =
-  "bg-popover text-popover-foreground border-border z-50 max-h-[min(420px,70vh)] min-w-56 max-w-72 overflow-y-auto rounded-lg border p-1 shadow-(--shadow-card)";
+  "bg-popover text-popover-foreground border-border z-50 max-h-[min(420px,70vh)] min-w-60 max-w-72 overflow-y-auto rounded-lg border p-1 shadow-(--shadow-card)";
 const itemClass =
   "focus:bg-accent flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-[12.5px] outline-none data-disabled:opacity-50 [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg:where(:not([data-color]))]:text-muted-foreground";
 
@@ -305,28 +305,36 @@ export function FolderMenu({
             {t("meetings.folders.color")}
           </DropdownMenu.Label>
           <div className="flex flex-wrap items-center gap-1 px-2 pb-1.5">
+            <DropdownMenu.Item
+              key="default"
+              data-testid="folder-color-default"
+              aria-label={t("meetings.folders.colorDefault")}
+              title={t("meetings.folders.colorDefault")}
+              aria-current={folder.color === null ? "true" : undefined}
+              className="focus:ring-ring flex size-5 cursor-default items-center justify-center rounded-full border border-muted-foreground/50 bg-muted-foreground/25 transition-transform hover:scale-110 outline-none focus:ring-2 dark:bg-muted-foreground/35"
+              onSelect={() => setColor(null)}
+            >
+              {folder.color === null && (
+                <Check className="size-3 text-foreground" />
+              )}
+            </DropdownMenu.Item>
             {folderColorSchema.options.map((color) => (
               <DropdownMenu.Item
                 key={color}
-                aria-label={color}
+                aria-label={t(`meetings.folders.colors.${color}`)}
+                title={t(`meetings.folders.colors.${color}`)}
                 aria-current={folder.color === color ? "true" : undefined}
                 className={cn(
-                  "focus:ring-ring flex size-5 cursor-default items-center justify-center rounded-full outline-none focus:ring-2",
+                  "focus:ring-ring flex size-5 cursor-default items-center justify-center rounded-full transition-transform hover:scale-110 outline-none focus:ring-2",
                   FOLDER_COLORS[color].swatch,
                 )}
-                onSelect={() => setColor(color)}
+                onSelect={() => setColor(folder.color === color ? null : color)}
               >
                 {folder.color === color && (
                   <Check className="size-3 text-white" />
                 )}
               </DropdownMenu.Item>
             ))}
-            <DropdownMenu.Item
-              className="text-muted-foreground focus:bg-accent cursor-default rounded-md px-1.5 py-0.5 text-[11px] outline-none"
-              onSelect={() => setColor(null)}
-            >
-              {t("meetings.folders.colorNone")}
-            </DropdownMenu.Item>
           </div>
           <DropdownMenu.Separator className="bg-border my-1 h-px" />
           <DropdownMenu.Item

@@ -1,12 +1,17 @@
-import type { MeetingListItem } from "@openstyle/validations";
+import {
+  type FolderOverview,
+  type MeetingListItem,
+  SETTINGS_KEYS,
+} from "@openstyle/validations";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createInstance } from "i18next";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
+import { queryKeys } from "../../lib/query";
 import en from "../../locales/en.json";
 import { toggleSelection } from "./batch";
-import { FolderNameInput } from "./folder-controls";
+import { FolderIcon, FolderNameInput } from "./folder-controls";
 import { FolderPanel } from "./folder-panel";
 import { FolderTree } from "./folder-tree";
 import type { MeetingFolder } from "./folders-model";
@@ -276,4 +281,86 @@ describe("folder views", () => {
     // The child row has its own chevron.
     expect(html).toContain('aria-label="Collapse Lumen Labs"');
   });
+
+  it("reads meeting_folder_show_action_items in FolderPanel overview", () => {
+    const overview: FolderOverview = {
+      folder: { id: "f1", name: "Work", description: null, color: "blue" },
+      counts: folder.stage_counts
+        ? {
+            meetings: 1,
+            summarized: 1,
+            total_duration_ms: 60_000,
+            first_meeting_at: 1000,
+            last_meeting_at: 2000,
+            stage_counts: folder.stage_counts,
+          }
+        : never(),
+      timeline: [],
+      decisions: [],
+      action_items: [
+        {
+          key: "aaaaaaaaaaaaaaaa",
+          text: "Review contract",
+          owner: null,
+          due: null,
+          done: false,
+          sources: [],
+        },
+      ],
+      open_questions: [],
+      people: [],
+      tags: [],
+      last_activity: 2000,
+    };
+    const renderWithSetting = (value?: string) => {
+      const client = new QueryClient();
+      client.setQueryData(queryKeys.meetings.folderOverview("f1"), overview);
+      client.setQueryData(
+        queryKeys.settings,
+        value === undefined
+          ? {}
+          : { [SETTINGS_KEYS.meetingFolderShowActionItems]: value },
+      );
+      return renderToStaticMarkup(
+        createElement(
+          QueryClientProvider,
+          { client },
+          createElement(FolderPanel, {
+            folder,
+            folders: [folder],
+            meetings: [],
+            loading: false,
+            failed: false,
+            onUpdate: vi.fn(async () => {}),
+            onDelete: vi.fn(async () => {}),
+            onOpen: vi.fn(),
+            onMove: vi.fn(),
+            onBack: vi.fn(),
+            onStartBatch: vi.fn(async () => true),
+          }),
+        ),
+      );
+    };
+    expect(renderWithSetting(undefined)).toContain("Review contract");
+    expect(renderWithSetting("true")).toContain("Review contract");
+    const hidden = renderWithSetting("false");
+    expect(hidden).not.toContain("Review contract");
+    expect(hidden).not.toContain('data-testid="overview-actions"');
+  });
+
+  it("renders a neutral gray FolderIcon when color is null", () => {
+    const neutral = renderToStaticMarkup(
+      createElement(FolderIcon, { color: null }),
+    );
+    expect(neutral).toContain("text-muted-foreground");
+    expect(neutral).not.toContain("data-color=");
+    const colored = renderToStaticMarkup(
+      createElement(FolderIcon, { color: "pink" }),
+    );
+    expect(colored).toContain('data-color="pink"');
+  });
 });
+
+function never(): never {
+  throw new Error("unreachable");
+}
