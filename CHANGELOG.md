@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.0-alpha.6
+
+### Bug Fixes 🐛
+
+- (mlx-asr) Remove Forced Aligner dependency when using Cohere by @Maheidem in [#471](https://github.com/Maheidem/openstyle/pull/471)
+
 ## 3.2.0-alpha.5
 
 ### New Features ✨
