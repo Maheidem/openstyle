@@ -1,5 +1,14 @@
 # Changelog
 
+## 3.2.0-alpha.9
+
+### Bug Fixes 🐛
+
+#### Ask
+
+- Hybrid centered chat layout, asymmetric bubbles, and sidebar divider by @Maheidem in [#475](https://github.com/Maheidem/openstyle/pull/475)
+- Restore scrolling in Meeting & Folder Ask tabs by @Maheidem in [#474](https://github.com/Maheidem/openstyle/pull/474)
+
 ## 3.2.0-alpha.8
 
 ### New Features ✨
