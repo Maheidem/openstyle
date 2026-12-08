@@ -298,6 +298,10 @@ export const LOCAL_VOICE_NOTES: Record<string, string> = {
   "qwen3-0.6b-8bit": "Fast, accurate, runs privately on your Mac",
   "qwen3-1.7b-8bit": "Highest on-device accuracy",
   "parakeet-tdt-0.6b-v3": "Very fast · 25 languages · no custom vocabulary",
+  "cohere-transcribe-2.0-nano-8bit":
+    "Very fast · 14 languages · word timestamps · no custom vocabulary",
+  "cohere-transcribe-2.0-8bit":
+    "Fast · 14 languages · word timestamps · no custom vocabulary",
 };
 
 export function buildVoiceItems(

@@ -112,7 +112,7 @@ function deriveBundledVersion(): string {
   );
   return createHash("sha256")
     .update(
-      "pyinstaller=6.22.3;mlx-audio=0.5.7;mlx=0.32.3;mlx-metal=0.32.3;huggingface_hub=1.33.0;transformers>=5.18;mlx-lm=0.32.2;llguidance=1.9.1;mlx-vlm=0.7.8;bundle=onedir",
+      "pyinstaller=6.22.3;mlx-audio=0.6.10;mlx=0.32.5;mlx-metal=0.32.5;huggingface_hub=1.33.0;transformers>=5.18;mlx-lm=0.32.2;llguidance=1.9.1;mlx-vlm=0.8.4;bundle=onedir",
     )
     .update("\0")
     .update(script)

@@ -160,6 +160,7 @@ import {
   maybeStartAlignerDownload,
 } from "../lib/mlx-asr/aligner.js";
 import {
+  getMlxAsrModel,
   isAppleSiliconMac,
   MLX_ASR_PROVIDER_ID,
 } from "../lib/mlx-asr/constants.js";
@@ -171,6 +172,7 @@ import {
 import { getDefaultModels } from "../lib/providers.js";
 import { notifyMeetingChanged } from "../lib/search/notify.js";
 import { getProvider } from "../lib/streaming/registry.js";
+import { stripProviderPrefix } from "../lib/streaming/types.js";
 import { loadVocabularyTerms } from "../lib/vocabulary.js";
 import { mergeContextVocabTerms } from "../lib/vocabulary-bias.js";
 import { WHISPER_PROVIDER_ID } from "../lib/whisper/constants.js";
@@ -398,15 +400,28 @@ async function buildTranscriberDeps(
  * `plain`: no diarization turns at all (the pre-phase 4 path).
  */
 type AlignPlan =
-  | { mode: "align"; languageName: string }
+  | { mode: "align"; source: "native"; fallbackLanguageName?: string }
+  | { mode: "align"; source: "aligner"; languageName: string }
   | { mode: "cut"; reason: string }
   | { mode: "plain" };
 
+function supportsNativeWordTimestamps(config: {
+  providerId: string;
+  modelId: string;
+}): boolean {
+  return (
+    config.providerId === MLX_ASR_PROVIDER_ID &&
+    getMlxAsrModel(stripProviderPrefix(config.modelId))?.family ===
+      "cohere-asr-v2"
+  );
+}
+
 /**
  * The §3.6 gate, in fallback order (each reason is the logged one, 3.6
- * step 4). The aligner is MODEL-AGNOSTIC — it aligns whatever text the
- * meeting's provider produced — so the gate never looks at the provider.
- * The language must be DECLARED and one of the aligner's 11 languages.
+ * step 4). When the active STT model supplies native word timestamps (e.g.
+ * Cohere Transcribe 2), mixed chunks split directly on those words without
+ * requiring `Qwen3-ForcedAligner` or a declared language; otherwise the
+ * model-agnostic forced-aligner gate runs as before.
  */
 function decideAlignPlan(input: {
   hasTurns: boolean;
@@ -415,8 +430,23 @@ function decideAlignPlan(input: {
   appleSilicon: boolean;
   canRun: boolean;
   alignerReady: boolean;
+  nativeWordTimestamps?: boolean;
 }): AlignPlan {
   if (!input.hasTurns) return { mode: "plain" };
+  if (input.nativeWordTimestamps) {
+    const fallbackLanguageName =
+      input.appleSilicon &&
+      input.canRun &&
+      input.alignerReady &&
+      input.language !== undefined
+        ? (alignerLanguageFor(input.language) ?? undefined)
+        : undefined;
+    return {
+      mode: "align",
+      source: "native",
+      ...(fallbackLanguageName ? { fallbackLanguageName } : {}),
+    };
+  }
   if (!input.appleSilicon) {
     return {
       mode: "cut",
@@ -448,7 +478,7 @@ function decideAlignPlan(input: {
       reason: `the aligner does not support the meeting language (${input.language})`,
     };
   }
-  return { mode: "align", languageName: name };
+  return { mode: "align", source: "aligner", languageName: name };
 }
 
 /**
@@ -505,13 +535,24 @@ async function runAlignPass(
   // all turns (`speakerWinnerFor`).
   const splitTurns = longTurns(turns);
 
+  let fd: number | null = null;
+  let info: WavInfo | null = null;
   try {
-    const fd = openSync(join(audioDir, SYSTEM_WAV), "r");
-    try {
-      const info = parseWavHeader(fd) as WavInfo;
-      for (const r of systemResults) {
-        if (r.status !== "ok" || !r.text.trim()) continue;
-        if (!isMixedChunk(r.startMs, r.endMs, splitTurns)) continue;
+    for (const r of systemResults) {
+      if (r.status !== "ok" || !r.text.trim()) continue;
+      if (!isMixedChunk(r.startMs, r.endMs, splitTurns)) continue;
+      let words: MlxAlignedWord[];
+      if (plan.source === "native" && r.words && r.words.length > 0) {
+        words = r.words;
+      } else {
+        const fallbackLang =
+          plan.source === "aligner"
+            ? plan.languageName
+            : plan.fallbackLanguageName;
+        if (!fallbackLang) {
+          noteFallback("native word timestamps unavailable");
+          continue;
+        }
         // An align call loads the aligner into the single MLX worker. That
         // evicts a local MLX dictation model, so yield to live dictation
         // before EACH call, like the transcriber does before a reload.
@@ -524,10 +565,13 @@ async function runAlignPass(
         });
         if (aborted || isCancelRequested(id)) break;
         const t0 = Date.now();
-        let words: MlxAlignedWord[];
         try {
-          const wav = sliceWav(fd, info, r.startMs, r.endMs);
-          words = await alignChunk(wav, r.text, plan.languageName);
+          if (fd === null) {
+            fd = openSync(join(audioDir, SYSTEM_WAV), "r");
+            info = parseWavHeader(fd) as WavInfo;
+          }
+          const wav = sliceWav(fd, info!, r.startMs, r.endMs);
+          words = await alignChunk(wav, r.text, fallbackLang);
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err);
           noteFallback(`align call failed (${reason})`);
@@ -535,45 +579,45 @@ async function runAlignPass(
         }
         stats.calls += 1;
         stats.alignMs += Date.now() - t0;
-        const res = splitAlignedChunk(
-          { startMs: r.startMs, endMs: r.endMs },
-          words.map((w) => ({
-            text: w.text,
-            startMs: w.start * 1000,
-            endMs: w.end * 1000,
-          })),
-          splitTurns,
-          // The original ASR text: the parts keep its punctuation and
-          // case (1:1 token mapping, spec 3.6 review fix).
-          r.text,
-        );
-        stats.cutsDropped += res.cutsDropped;
-        stats.sameSpeakerMerges += res.sameSpeakerMerges;
-        if (res.parts.length >= 2) {
-          alignedByIdx.set(r.idx, res.parts);
-          stats.cuts += res.parts.length - 1;
-        } else {
-          // Decision (owner, 2026-10-07, spec 3.6): every candidate cut
-          // needs a sentence end within one word; without one the chunk
-          // stays whole and keeps its winner-overlap label. 2.14.1:
-          // a kept cut whose parts carry the same speaker label merges
-          // back to one part (the split did no visible work).
-          noteKeptWhole(
-            res.cutsDropped > 0
-              ? "no sentence end to cut on"
-              : res.sameSpeakerMerges > 0
-                ? "the cut parts had the same speaker"
-                : "the aligner's words all map to one speaker",
-          );
-        }
       }
-    } finally {
-      closeSync(fd);
+      const res = splitAlignedChunk(
+        { startMs: r.startMs, endMs: r.endMs },
+        words.map((w) => ({
+          text: w.text,
+          startMs: w.start * 1000,
+          endMs: w.end * 1000,
+        })),
+        splitTurns,
+        // The original ASR text: the parts keep its punctuation and
+        // case (1:1 token mapping, spec 3.6 review fix).
+        r.text,
+      );
+      stats.cutsDropped += res.cutsDropped;
+      stats.sameSpeakerMerges += res.sameSpeakerMerges;
+      if (res.parts.length >= 2) {
+        alignedByIdx.set(r.idx, res.parts);
+        stats.cuts += res.parts.length - 1;
+      } else {
+        // Decision (owner, 2026-10-07, spec 3.6): every candidate cut
+        // needs a sentence end within one word; without one the chunk
+        // stays whole and keeps its winner-overlap label. 2.14.1:
+        // a kept cut whose parts carry the same speaker label merges
+        // back to one part (the split did no visible work).
+        noteKeptWhole(
+          res.cutsDropped > 0
+            ? "no sentence end to cut on"
+            : res.sameSpeakerMerges > 0
+              ? "the cut parts had the same speaker"
+              : "the aligner's words all map to one speaker",
+        );
+      }
     }
   } catch (err) {
     noteFallback(
       `align setup failed (${err instanceof Error ? err.message : String(err)})`,
     );
+  } finally {
+    if (fd !== null) closeSync(fd);
   }
 
   // Combined label numbering (spec §7 step 5, extended for §3.6): walk the
@@ -670,7 +714,10 @@ async function runAlignPass(
   const detail = `${stats.cuts} cut(s), ${stats.cutsDropped} dropped(s), ${stats.keptWhole} kept whole, ${stats.sameSpeakerMerges} same-speaker merge(s)`;
   const firstReason = stats.fallbackReason || stats.keptWholeReason;
   const logLine =
-    stats.calls > 0 || stats.fallbacks > 0 || stats.keptWhole > 0
+    alignedByIdx.size > 0 ||
+    stats.calls > 0 ||
+    stats.fallbacks > 0 ||
+    stats.keptWhole > 0
       ? `meeting ${id}: aligner split ${alignedByIdx.size} mixed chunk(s) into ${totalParts} part(s), ${stats.calls} call(s) in ${(stats.alignMs / 1000).toFixed(1)} s, ${stats.fallbacks} fallback(s), ${detail}${firstReason ? ` (${firstReason})` : ""}`
       : `meeting ${id}: aligner had no mixed chunk to split`;
   log.info(logLine);
@@ -788,11 +835,6 @@ async function runTranscribeJob(
   // leave that run's slot alone. The runner owns it.
   let handedOff = false;
   try {
-    // I4b (spec §3.6 step 1): the FIRST meeting job starts the automatic
-    // aligner download in the background (Apple silicon + MLX +
-    // diarization on + a meeting exists; once per process). Fire-and-
-    // forget — this job uses the aligner only if it is ready NOW.
-    (testOverrides.startAlignerDownload ?? maybeStartAlignerDownload)();
     // Loaded once per job, not per chunk — vocabulary rarely changes
     // mid-meeting and loadVocabularyTerms() hits the DB.
     const vocabTerms = loadVocabularyTerms();
@@ -825,6 +867,13 @@ async function runTranscribeJob(
     db.prepare(
       "UPDATE meetings SET stt_provider = ?, stt_model = ? WHERE id = ?",
     ).run(config.providerId, config.modelId, id);
+    const nativeWordTimestamps = supportsNativeWordTimestamps(config);
+    // I4b (spec §3.6 step 1): the FIRST meeting job starts the automatic
+    // aligner download in the background when the active model needs it
+    // (models with native word timestamps like Cohere Transcribe 2 skip it).
+    if (!nativeWordTimestamps) {
+      (testOverrides.startAlignerDownload ?? maybeStartAlignerDownload)();
+    }
     // Debug level only (on in a dev server, off in the packaged app), the
     // same as the dictation bias log (transcription-pipeline.ts). The text
     // holds names and vocabulary terms.
@@ -981,6 +1030,7 @@ async function runTranscribeJob(
       appleSilicon: testOverrides.appleSilicon ?? isAppleSiliconMac(),
       canRun: testOverrides.canRunMlx ?? canRunMlxAsr(),
       alignerReady: testOverrides.alignerReady ?? isAlignerModelReady(),
+      nativeWordTimestamps,
     });
     if (plan.mode === "cut") {
       log.info(`meeting ${id}: speaker alignment fallback: ${plan.reason}`);
@@ -1002,6 +1052,7 @@ async function runTranscribeJob(
       meetingDir: audioDir,
       micSegments,
       systemSegments,
+      requestWordTimestamps: plan.mode === "align" && plan.source === "native",
     });
 
     // Cancellation (T1-1, POST /:id/cancel-transcribe): the transcriber

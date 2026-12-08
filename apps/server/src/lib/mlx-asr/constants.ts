@@ -116,6 +116,28 @@ export const MLX_ASR_MODELS: MlxAsrModelDef[] = [
     quality: "High",
     quantized: false,
   },
+  {
+    id: "cohere-transcribe-2.0-nano-8bit",
+    hfId: "mlx-community/cohere-transcribe-2.0-nano-8bit",
+    family: "cohere-asr-v2",
+    displayName: "Cohere Transcribe 2 Nano",
+    sizeBytes: 566_713_935,
+    ramRequired: "~3 GB",
+    speed: "Very Fast",
+    quality: "High",
+    quantized: true,
+  },
+  {
+    id: "cohere-transcribe-2.0-8bit",
+    hfId: "mlx-community/cohere-transcribe-2.0-8bit",
+    family: "cohere-asr-v2",
+    displayName: "Cohere Transcribe 2",
+    sizeBytes: 2_569_740_387,
+    ramRequired: "~5 GB",
+    speed: "Fast",
+    quality: "High",
+    quantized: true,
+  },
 ];
 
 /**

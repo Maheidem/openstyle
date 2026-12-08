@@ -1,4 +1,4 @@
-import { ISO_LANGUAGE_NAMES } from "../language.js";
+import { ISO_LANGUAGE_NAMES, toIsoLanguage } from "../language.js";
 import { getMlxAsrModel } from "./constants.js";
 
 const QWEN3_LANGUAGE_NAMES = new Set([
@@ -34,14 +34,41 @@ const QWEN3_LANGUAGE_NAMES = new Set([
   "Macedonian",
 ]);
 
+/** ISO-639-1 codes accepted by `cohere_asr_v2` in mlx-audio 0.6.10. */
+const COHERE_ASR_V2_LANGUAGE_CODES = [
+  "ar",
+  "de",
+  "el",
+  "en",
+  "es",
+  "fr",
+  "it",
+  "ja",
+  "ko",
+  "nl",
+  "pl",
+  "pt",
+  "vi",
+  "zh",
+] as const;
+
+const COHERE_ASR_V2_LANGUAGES = new Set<string>(COHERE_ASR_V2_LANGUAGE_CODES);
+
 export function resolveMlxLanguage(
   modelId: string,
   language: string | undefined,
 ): string | undefined {
   if (!language || language === "auto") return undefined;
-  if (getMlxAsrModel(modelId)?.family !== "qwen3-asr") return language;
-  const name = ISO_LANGUAGE_NAMES[language];
-  return name && QWEN3_LANGUAGE_NAMES.has(name) ? name : undefined;
+  const family = getMlxAsrModel(modelId)?.family;
+  if (family === "qwen3-asr") {
+    const name = ISO_LANGUAGE_NAMES[language];
+    return name && QWEN3_LANGUAGE_NAMES.has(name) ? name : undefined;
+  }
+  if (family === "cohere-asr-v2") {
+    const iso = toIsoLanguage(language);
+    return iso && COHERE_ASR_V2_LANGUAGES.has(iso) ? iso : undefined;
+  }
+  return language;
 }
 
 /**
@@ -53,4 +80,16 @@ export function qwen3LanguageCodes(): string[] {
   return Object.entries(ISO_LANGUAGE_NAMES)
     .filter(([, name]) => QWEN3_LANGUAGE_NAMES.has(name))
     .map(([code]) => code);
+}
+
+/** ISO-639-1 codes supported by Cohere Transcribe 2 models. */
+export function cohereAsrV2LanguageCodes(): string[] {
+  return [...COHERE_ASR_V2_LANGUAGE_CODES];
+}
+
+/** Language list for families with a fixed language set, else undefined. */
+export function mlxFamilyLanguageCodes(family: string): string[] | undefined {
+  if (family === "qwen3-asr") return qwen3LanguageCodes();
+  if (family === "cohere-asr-v2") return cohereAsrV2LanguageCodes();
+  return undefined;
 }

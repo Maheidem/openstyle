@@ -3884,6 +3884,145 @@ describe("Phase 4b (I4b): forced alignment at speaker cuts (§3.6)", () => {
     expect(done.status).toBe("transcribed");
     expect(startCalls).toHaveLength(1);
   });
+
+  it("splits a mixed chunk with Cohere native word timestamps without Qwen3 aligner", async () => {
+    const dir = makeAudioDir();
+    let alignCalls = 0;
+    let startDownloadCalls = 0;
+    const seenWordTimestamps: Array<boolean | undefined> = [];
+
+    __setMeetingsTestOverrides({
+      ...alignOverrides(
+        async () => {
+          alignCalls++;
+          return [];
+        },
+        {
+          alignerReady: false,
+          startAlignerDownload: () => {
+            startDownloadCalls++;
+            return true;
+          },
+          createTranscriberDeps: async (
+            extras?: Pick<
+              TranscriberDeps,
+              "isDictationActive" | "onChunk" | "onProgress"
+            >,
+          ) => ({
+            ...extras,
+            getProvider: () => ({
+              providerId: "local-mlx",
+              supportsStreaming: () => false,
+              transcribe: async (opts: { wordTimestamps?: boolean }) => {
+                seenWordTimestamps.push(opts.wordTimestamps);
+                return {
+                  text: "Left. Right.",
+                  ...(opts.wordTimestamps
+                    ? {
+                        words: [
+                          { text: "Left.", start: 0.5, end: 1.5 },
+                          { text: "Right.", start: 5.0, end: 6.0 },
+                        ],
+                      }
+                    : {}),
+                };
+              },
+            }),
+            resolveConfig: () => ({
+              providerId: "local-mlx",
+              modelId: "local-mlx/cohere-transcribe-2.0-8bit",
+              apiKey: "",
+              bias: null,
+            }),
+          }),
+        },
+      ),
+    });
+    insertMeeting("m-cohere-native", "recorded", dir);
+
+    const start = await postEmpty(
+      app,
+      "/api/meetings/m-cohere-native/transcribe",
+    );
+    expect(start.status).toBe(202);
+    const done = await waitForNoJob("m-cohere-native");
+    expect(done.status).toBe("transcribed");
+    expect(alignCalls).toBe(0);
+    expect(startDownloadCalls).toBe(0);
+    // Only the system chunk asks for word timestamps (mic chunk does not).
+    expect(seenWordTimestamps).toEqual([undefined, true]);
+
+    const rows = getDb()
+      .prepare(
+        `SELECT text, speaker_label FROM meeting_segments
+         WHERE meeting_id = 'm-cohere-native' AND source = 'system' ORDER BY idx, start_ms`,
+      )
+      .all() as unknown as Array<{
+      text: string;
+      speaker_label: string | null;
+    }>;
+    expect(rows).toEqual([
+      { text: "Left.", speaker_label: "1" },
+      { text: "Right.", speaker_label: "2" },
+    ]);
+  });
+
+  it("keeps mixed chunk whole when Cohere returns no native words and aligner is absent", async () => {
+    const dir = makeAudioDir();
+    let alignCalls = 0;
+    __setMeetingsTestOverrides({
+      ...alignOverrides(
+        async () => {
+          alignCalls++;
+          return [];
+        },
+        {
+          alignerReady: false,
+          startAlignerDownload: () => false,
+          createTranscriberDeps: async (
+            extras?: Pick<
+              TranscriberDeps,
+              "isDictationActive" | "onChunk" | "onProgress"
+            >,
+          ) => ({
+            ...extras,
+            getProvider: () => ({
+              providerId: "local-mlx",
+              supportsStreaming: () => false,
+              transcribe: async () => ({ text: "Left. Right." }),
+            }),
+            resolveConfig: () => ({
+              providerId: "local-mlx",
+              modelId: "local-mlx/cohere-transcribe-2.0-8bit",
+              apiKey: "",
+              bias: null,
+            }),
+          }),
+        },
+      ),
+    });
+    insertMeeting("m-cohere-fallback", "recorded", dir);
+
+    const start = await postEmpty(
+      app,
+      "/api/meetings/m-cohere-fallback/transcribe",
+    );
+    expect(start.status).toBe(202);
+    const done = await waitForNoJob("m-cohere-fallback");
+    expect(done.status).toBe("transcribed");
+    expect(alignCalls).toBe(0);
+
+    const rows = getDb()
+      .prepare(
+        `SELECT text, speaker_label FROM meeting_segments
+         WHERE meeting_id = 'm-cohere-fallback' AND source = 'system' ORDER BY idx`,
+      )
+      .all() as unknown as Array<{
+      text: string;
+      speaker_label: string | null;
+    }>;
+    expect(rows).toEqual([{ text: "Left. Right.", speaker_label: "1" }]);
+  });
 });
 
 describe("GET /api/meetings/:id — track ratio guard (issue #170)", () => {

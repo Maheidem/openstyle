@@ -28,7 +28,10 @@ vi.mock("../src/lib/mlx-asr/server.js", async (importOriginal) => ({
 
 import createApp from "../src/index.js";
 import { getDb } from "../src/lib/db.js";
-import { qwen3LanguageCodes } from "../src/lib/mlx-asr/language.js";
+import {
+  cohereAsrV2LanguageCodes,
+  qwen3LanguageCodes,
+} from "../src/lib/mlx-asr/language.js";
 import { reconcileUnsupportedMlxVoiceDefault } from "../src/lib/mlx-asr/reconcile.js";
 import {
   computeVoiceFit,
@@ -103,6 +106,14 @@ describe("Qwen3 languages", () => {
     };
     const qwen = body.modelDefinitions.find((m) => m.id === "qwen3-0.6b-8bit");
     expect(qwen?.languages).toEqual(qwen3LanguageCodes());
+    const cohere = body.modelDefinitions.find(
+      (m) => m.id === "cohere-transcribe-2.0-8bit",
+    );
+    const cohereNano = body.modelDefinitions.find(
+      (m) => m.id === "cohere-transcribe-2.0-nano-8bit",
+    );
+    expect(cohere?.languages).toEqual(cohereAsrV2LanguageCodes());
+    expect(cohereNano?.languages).toEqual(cohereAsrV2LanguageCodes());
     const parakeet = body.modelDefinitions.find((m) => m.family === "parakeet");
     expect(parakeet?.languages).toBeUndefined();
   });
@@ -134,7 +145,7 @@ describe("voice fit and the system profile", () => {
     };
     expect(body.appleSilicon).toBe(true);
     expect(body.ramBytes).toBeGreaterThan(0);
-    expect(body.mlxWorkerBytes).toBe(174_000_000);
+    expect(body.mlxWorkerBytes).toBe(191_000_000);
     expect(body.voiceFit["local-whisper/small-q5_1"]).toBeTruthy();
     expect(body.voiceFit["local-mlx/qwen3-0.6b-8bit"]).toBeTruthy();
   });

@@ -62,6 +62,8 @@ export interface MlxTranscript {
   text: string;
   /** The language that the model detected ("English"), when it gave one. */
   language?: string;
+  /** Native word timestamps when requested and supported by the model. */
+  words?: MlxAlignedWord[];
 }
 
 interface PendingRequest {
@@ -186,6 +188,7 @@ export async function transcribeWithMlxAsr(opts: {
   pcmSampleRate?: number;
   language?: string;
   context?: string;
+  wordTimestamps?: boolean;
   deferUnload?: boolean;
 }): Promise<MlxTranscript> {
   await ensureMlxServerRunning(opts.modelId);
@@ -204,6 +207,7 @@ export async function transcribeWithMlxAsr(opts: {
         : {}),
       language: opts.language,
       context: opts.context,
+      wordTimestamps: opts.wordTimestamps,
     });
   } finally {
     await unlink(audioPath).catch(() => undefined);
@@ -483,6 +487,17 @@ async function startWorker(modelId: string): Promise<void> {
   );
 }
 
+function validAlignedWords(
+  raw: MlxAlignedWord[] | undefined,
+): MlxAlignedWord[] {
+  return (raw ?? []).filter(
+    (w) =>
+      typeof w.text === "string" &&
+      Number.isFinite(w.start) &&
+      Number.isFinite(w.end),
+  );
+}
+
 function handleWorkerLine(line: string): void {
   let message: WorkerResponse;
   try {
@@ -514,22 +529,18 @@ function handleWorkerLine(line: string): void {
     req.reject(new Error(message.error));
     return;
   }
+
   if (message.type === "aligned") {
-    req.resolve(
-      (message.words ?? []).filter(
-        (w) =>
-          typeof w.text === "string" &&
-          Number.isFinite(w.start) &&
-          Number.isFinite(w.end),
-      ),
-    );
+    req.resolve(validAlignedWords(message.words));
     return;
   }
+  const words = validAlignedWords(message.words);
   req.resolve({
     text: message.text ?? "",
     ...(typeof message.language === "string" && message.language
       ? { language: message.language }
       : {}),
+    ...(words.length > 0 ? { words } : {}),
   });
 }
 
@@ -539,6 +550,7 @@ function sendTranscribeRequest(opts: {
   sampleRate?: number;
   language?: string;
   context?: string;
+  wordTimestamps?: boolean;
 }): Promise<MlxTranscript> {
   clearUnloadTimer();
 
@@ -556,6 +568,7 @@ function sendTranscribeRequest(opts: {
     sample_rate: opts.sampleRate,
     language: opts.language,
     context: opts.context,
+    ...(opts.wordTimestamps ? { word_timestamps: true } : {}),
   };
 
   return new Promise<MlxTranscript>((resolve, reject) => {

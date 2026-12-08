@@ -36,6 +36,8 @@ export interface TranscribeOptions {
   /** ASR-only vocabulary bias for the first recognition pass. */
   bias?: AsrVocabularyBias | null;
   appContext?: string | null;
+  /** Request native word-level timestamps when the provider/model supports them. */
+  wordTimestamps?: boolean;
 }
 
 export interface TranscribeResult {
@@ -47,6 +49,11 @@ export interface TranscribeResult {
     text: string;
     startSecond: number;
     endSecond: number;
+  }>;
+  words?: Array<{
+    text: string;
+    start: number;
+    end: number;
   }>;
   durationInSeconds?: number;
 }
