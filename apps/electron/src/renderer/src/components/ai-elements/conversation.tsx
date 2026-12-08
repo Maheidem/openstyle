@@ -39,7 +39,10 @@ export function ConversationContent({
   return (
     <StickToBottom.Content
       scrollClassName={cn("overflow-y-auto", scrollClassName)}
-      className={cn("flex flex-col gap-3.5 py-2 pr-1", className)}
+      className={cn(
+        "mx-auto flex w-full max-w-3xl flex-col gap-3.5 px-4 py-3",
+        className,
+      )}
       {...props}
     />
   );
