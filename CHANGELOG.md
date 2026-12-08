@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.0-alpha.5
+
+### New Features ✨
+
+- (mlx-asr) Add native Cohere Transcribe 2.0 support by @Maheidem in [#470](https://github.com/Maheidem/openstyle/pull/470)
+
 ## 3.2.0-alpha.4
 
 ### New Features ✨
