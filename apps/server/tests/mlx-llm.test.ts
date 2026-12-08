@@ -133,7 +133,7 @@ afterAll(() => {
 });
 
 describe("catalog (spec 1 decision 4, 3.1)", () => {
-  it("has the 5 models with the HF ids and byte sizes", () => {
+  it("has the 9 models with the HF ids and byte sizes", () => {
     expect(
       MLX_LLM_MODELS.map((m) => [m.id, m.hfId, m.family, m.sizeBytes]),
     ).toEqual([
@@ -166,6 +166,25 @@ describe("catalog (spec 1 decision 4, 3.1)", () => {
         "mlx-community/Qwen3.8-27B-4bit",
         "qwen3_5",
         16_081_488_731,
+      ],
+      ["lfm3-1.7b-4bit", "LiquidAI/LFM3-1.7B-MLX-4bit", "lfm3", 991_116_569],
+      [
+        "sensenova-loop-9b-4bit",
+        "netprojects/SenseNova-Loop-9B-MLX-4bit",
+        "sensenova_loop",
+        5_071_966_611,
+      ],
+      [
+        "inkling-2-mini-4bit",
+        "lmstudio-community/Inkling-2-Mini-MLX-4bit",
+        "inkling2_loop",
+        17_292_382_950,
+      ],
+      [
+        "qwen4-35b-a3b-4bit",
+        "lmstudio-community/Qwen4-35B-A3B-MLX-4bit",
+        "qwen4_moe",
+        32_173_176_865,
       ],
     ]);
     for (const m of MLX_LLM_MODELS) {

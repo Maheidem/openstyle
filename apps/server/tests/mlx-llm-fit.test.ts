@@ -28,16 +28,17 @@ const X: MlxLlmFitLabel = "wont_fit";
 const MEASURED_CAP_128 = 115_448_725_504;
 
 /**
- * Spec 5.2, local ASR loaded. Columns: E2B, E4B, Nemotron, 26B-A4B, 27B (the
- * catalog order). gpu_cap is 0.84 x RAM, except the measured 128 GiB value.
+ * Spec 5.2, local ASR loaded. Columns: E2B, E4B, Nemotron, 26B-A4B, 27B,
+ * LFM3 1.7B, SenseNova-Loop 9B, Inkling 2 Mini, Qwen4 35B-A3B (catalog order).
+ * gpu_cap is 0.84 x RAM, except the measured 128 GiB value.
  */
 const TABLE: Array<[number, number, MlxLlmFitLabel[]]> = [
-  [8, 0.84 * 8 * GIB, [T, X, X, X, X]],
-  [16, 0.84 * 16 * GIB, [W, T, W, X, X]],
-  [24, 0.84 * 24 * GIB, [W, W, W, X, X]],
-  [32, 0.84 * 32 * GIB, [W, W, W, W, W]],
-  [64, 0.84 * 64 * GIB, [W, W, W, W, W]],
-  [128, MEASURED_CAP_128, [W, W, W, W, W]],
+  [8, 0.84 * 8 * GIB, [T, X, X, X, X, X, X, X, X]],
+  [16, 0.84 * 16 * GIB, [W, T, W, X, X, W, W, X, X]],
+  [24, 0.84 * 24 * GIB, [W, W, W, X, X, W, W, X, X]],
+  [32, 0.84 * 32 * GIB, [W, W, W, W, W, W, W, W, X]],
+  [64, 0.84 * 64 * GIB, [W, W, W, W, W, W, W, W, W]],
+  [128, MEASURED_CAP_128, [W, W, W, W, W, W, W, W, W]],
 ];
 
 function labels(
@@ -67,6 +68,10 @@ describe("P(model) (spec 5.1)", () => {
       ["nemotron-3.5-bolt-e4b-4bit", 60],
       ["gemma-4-26b-a4b-qat-4bit", 163],
       ["qwen3.8-27b-4bit", 187],
+      ["lfm3-1.7b-4bit", 15],
+      ["sensenova-loop-9b-4bit", 60],
+      ["inkling-2-mini-4bit", 180],
+      ["qwen4-35b-a3b-4bit", 325],
     ]);
   });
 });
@@ -127,9 +132,9 @@ describe("owner rule and edge cases", () => {
 
   it("without a local ASR model the budget grows by 2.56 GiB", () => {
     // 16 GiB: E4B 7.5 <= 0.8 x 11.35, so it runs well without local ASR.
-    expect(labels(16, null, false)).toEqual([W, W, W, X, X]);
-    // 24 GiB: budget 18.35. 26B-A4B 16.3 is a tight fit, 27B 18.7 is not.
-    expect(labels(24, null, false)).toEqual([W, W, W, T, X]);
+    expect(labels(16, null, false)).toEqual([W, W, W, X, X, W, W, X, X]);
+    // 24 GiB: budget 18.35. 26B-A4B 16.3 and Inkling 18.0 are tight fits; 27B 18.7 is not.
+    expect(labels(24, null, false)).toEqual([W, W, W, T, X, W, W, T, X]);
   });
 
   it("a small GPU cap lowers the label", () => {
@@ -197,13 +202,13 @@ describe("GET /api/mlx-llm/status fit", () => {
   it("follows the selected voice model and the RAM override", async () => {
     process.env.OPENSTYLE_MLX_LLM_FIT_RAM_GIB = "16";
     // No voice model: no ASR worker in the budget.
-    expect(await statusLabels()).toEqual([W, W, W, X, X]);
+    expect(await statusLabels()).toEqual([W, W, W, X, X, W, W, X, X]);
     getDb()
       .prepare(
         "INSERT INTO model_configs (provider, model_id, model_name, type, is_default) VALUES (?, ?, ?, 'voice', 1)",
       )
       .run("local-mlx", "local-mlx/qwen3-1.7b-8bit", "Qwen3 ASR 1.7B");
     // A local ASR model: the 16 GiB row of the table.
-    expect(await statusLabels()).toEqual([W, T, W, X, X]);
+    expect(await statusLabels()).toEqual([W, T, W, X, X, W, W, X, X]);
   });
 });
