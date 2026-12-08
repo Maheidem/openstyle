@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.0-alpha.7
+
+### New Features ✨
+
+- (llm) Add Qwen 4, Inkling 2, SenseNova-Loop 9B & LFM3 profiles and mlx-vlm catalog support by @Maheidem in [#472](https://github.com/Maheidem/openstyle/pull/472)
+
 ## 3.2.0-alpha.6
 
 ### Bug Fixes 🐛
