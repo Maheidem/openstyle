@@ -832,6 +832,9 @@
   },
   "models": {
     "title": "Modèles",
+    "meetingModel": {
+      "asrTimingBuiltIn": "Horodatage des mots pour les changements d’interlocuteur : intégré à ce modèle"
+    },
     "apiKeys": "Clés API",
     "noApiKeys": "Pas encore de clés API — choisissez un modèle cloud ci-dessus et vous serez invité à entrer une clé.",
     "onDevice": "Sur l'appareil",

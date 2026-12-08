@@ -4023,6 +4023,74 @@ describe("Phase 4b (I4b): forced alignment at speaker cuts (§3.6)", () => {
     }>;
     expect(rows).toEqual([{ text: "Left. Right.", speaker_label: "1" }]);
   });
+
+  it("never falls back to Qwen3-ForcedAligner for Cohere even when alignerReady is true", async () => {
+    const dir = makeAudioDir();
+    let alignCalls = 0;
+    let startDownloadCalls = 0;
+    __setMeetingsTestOverrides({
+      ...alignOverrides(
+        async () => {
+          alignCalls++;
+          return [
+            { text: "Left.", start: 0.5, end: 1.5 },
+            { text: "Right.", start: 5.0, end: 6.0 },
+          ];
+        },
+        {
+          alignerReady: true,
+          startAlignerDownload: () => {
+            startDownloadCalls++;
+            return true;
+          },
+          createTranscriberDeps: async (
+            extras?: Pick<
+              TranscriberDeps,
+              "isDictationActive" | "onChunk" | "onProgress"
+            >,
+          ) => ({
+            ...extras,
+            getProvider: () => ({
+              providerId: "local-mlx",
+              supportsStreaming: () => false,
+              transcribe: async () => ({ text: "Left. Right." }),
+            }),
+            resolveConfig: () => ({
+              providerId: "local-mlx",
+              modelId: "local-mlx/cohere-transcribe-2.0-8bit",
+              apiKey: "",
+              bias: null,
+            }),
+          }),
+        },
+      ),
+    });
+    insertMeeting("m-cohere-no-qwen-fallback", "recorded", dir);
+    getDb()
+      .prepare("UPDATE meetings SET language = ? WHERE id = ?")
+      .run("en", "m-cohere-no-qwen-fallback");
+
+    const start = await postEmpty(
+      app,
+      "/api/meetings/m-cohere-no-qwen-fallback/transcribe",
+    );
+    expect(start.status).toBe(202);
+    const done = await waitForNoJob("m-cohere-no-qwen-fallback");
+    expect(done.status).toBe("transcribed");
+    expect(alignCalls).toBe(0);
+    expect(startDownloadCalls).toBe(0);
+
+    const rows = getDb()
+      .prepare(
+        `SELECT text, speaker_label FROM meeting_segments
+         WHERE meeting_id = 'm-cohere-no-qwen-fallback' AND source = 'system' ORDER BY idx`,
+      )
+      .all() as unknown as Array<{
+      text: string;
+      speaker_label: string | null;
+    }>;
+    expect(rows).toEqual([{ text: "Left. Right.", speaker_label: "1" }]);
+  });
 });
 
 describe("GET /api/meetings/:id — track ratio guard (issue #170)", () => {

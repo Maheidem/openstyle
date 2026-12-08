@@ -27,6 +27,7 @@ import { putSetting } from "@renderer/lib/settings";
 import { SETTINGS_KEYS } from "@shared/settings-keys";
 import { useQueryClient } from "@tanstack/react-query";
 import { useTranslation } from "react-i18next";
+import { meetingModelUsesNativeWordTiming } from "./meeting-model-timing";
 import { findServerModel, kindFitsRole, type ServerView } from "./server-roles";
 
 // Radix `Select` reserves `""` internally to mean "no selection" and throws
@@ -58,6 +59,8 @@ export function MeetingModelRow({
   value,
   voiceModels,
   servers,
+  defaultVoice,
+  mlxModelDefs,
   alignerStatus,
 }: {
   /** Raw persisted `meeting_stt_model` value; `""` or absent = dictation. */
@@ -66,6 +69,10 @@ export function MeetingModelRow({
   voiceModels: ConfiguredModel[];
   /** Live own-server views, for the voice-role filter (I3). */
   servers: ServerView[];
+  /** Default dictation model (fallback when `value` is empty). */
+  defaultVoice?: ConfiguredModel;
+  /** Catalog + custom MLX model metadata (used to detect `cohere-asr-v2`). */
+  mlxModelDefs?: ReadonlyArray<{ id: string; family: string }>;
   /** I4b (spec 3.6): the aligner helper's download state — the one-line
    * "Word timing for speaker changes" status. `null`/absent = not
    * available on this Mac. */
@@ -76,6 +83,12 @@ export function MeetingModelRow({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
+
+  const usesNativeWordTiming = meetingModelUsesNativeWordTiming({
+    meetingSttValue: value,
+    defaultVoice,
+    mlxModelDefs,
+  });
 
   const stored = parseMeetingSttModel(value);
   const storedValue = stored ? storedOptionValue(stored) : "";
@@ -130,13 +143,15 @@ export function MeetingModelRow({
             {t("models.meetingModel.reloadNote")}
           </p>
           <p className="text-muted-foreground mt-0.5 text-[11px] leading-snug">
-            {alignerStatus?.status === "ready"
-              ? t("models.meetingModel.asrTimingReady")
-              : alignerStatus?.status === "downloading"
-                ? t("models.meetingModel.asrTimingDownloading", {
-                    percent: alignerStatus.downloadProgress?.percent ?? 0,
-                  })
-                : t("models.meetingModel.asrTimingUnavailable")}
+            {usesNativeWordTiming
+              ? t("models.meetingModel.asrTimingBuiltIn")
+              : alignerStatus?.status === "ready"
+                ? t("models.meetingModel.asrTimingReady")
+                : alignerStatus?.status === "downloading"
+                  ? t("models.meetingModel.asrTimingDownloading", {
+                      percent: alignerStatus.downloadProgress?.percent ?? 0,
+                    })
+                  : t("models.meetingModel.asrTimingUnavailable")}
           </p>
         </div>
         <div className="flex shrink-0 flex-col items-end gap-1">

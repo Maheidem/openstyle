@@ -268,7 +268,10 @@ async function cmdRun() {
         asr: models.asr,
         asrRevision: hfRevision(hfCache, models.asr),
         aligner: models.aligner,
-        alignerRevision: hfRevision(hfCache, models.aligner),
+        alignerRevision:
+          models.aligner === "native"
+            ? null
+            : hfRevision(hfCache, models.aligner),
       },
     };
     const sh = snapshotHash(snap);

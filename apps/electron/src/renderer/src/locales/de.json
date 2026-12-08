@@ -832,6 +832,9 @@
   },
   "models": {
     "title": "Modelle",
+    "meetingModel": {
+      "asrTimingBuiltIn": "Wort-Timing für Sprecherwechsel: in diesem Modell integriert"
+    },
     "apiKeys": "API-Schlüssel",
     "noApiKeys": "Noch keine API-Schlüssel — wählen Sie oben ein Cloud-Modell und Sie werden nach einem Schlüssel gefragt.",
     "onDevice": "Auf dem Gerät",

@@ -831,6 +831,9 @@
   },
   "models": {
     "title": "Modelli",
+    "meetingModel": {
+      "asrTimingBuiltIn": "Tempistica delle parole per i cambi di interlocutore: integrata in questo modello"
+    },
     "apiKeys": "Chiavi API",
     "noApiKeys": "Nessuna chiave API inserita.",
     "onDevice": "Sul dispositivo",

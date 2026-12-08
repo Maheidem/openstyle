@@ -63,7 +63,7 @@ export function cellModels(kv: KnobValues): { asr: string; aligner: string } {
   if (!d) throw new Error(`asr_model ${kv.asr_model} is not in the catalog`);
   return {
     asr: d.hfId,
-    aligner: MLX_ALIGNER_MODEL.hfId,
+    aligner: d.family === "cohere-asr-v2" ? "native" : MLX_ALIGNER_MODEL.hfId,
   };
 }
 
@@ -212,9 +212,12 @@ export async function runAsrCell(opts: {
         model_id: `local-mlx/${def.id}`,
         model_name: def.displayName,
       };
+  const alignerModel = cellModels(kv).aligner;
   for (const hf of [
     ...(viaServer ? [] : [def.hfId]),
-    ...(kv.diarization === "on" ? [cellModels(kv).aligner] : []),
+    ...(kv.diarization === "on" && alignerModel !== "native"
+      ? [alignerModel]
+      : []),
   ]) {
     const snap = join(
       opts.hfCache,

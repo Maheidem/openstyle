@@ -17,9 +17,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { test } from "node:test";
+import { MLX_ALIGNER_MODEL } from "../../../../apps/server/src/lib/mlx-asr/constants.ts";
 import { parseGold } from "../gold.mts";
 import { addSpanScores, scoreSpans } from "../score.mts";
-import { applyDbKnobs, envKnobs } from "./asr.mts";
+import { applyDbKnobs, cellModels, envKnobs } from "./asr.mts";
 import { buildCorpus, checkCorpus, readManifest } from "./corpus.mts";
 import { expandGrid, parseGrid } from "./grid.mts";
 import { KNOBS, resolveKnobs, runName } from "./knobs.mts";
@@ -1056,4 +1057,25 @@ test("compare verdict: BETTER, WORSE and SAME on spans_all hits, noise band, UNK
     text.split("\n")[1],
     "verdict: WORSE (spans_all hits 1235 -> 1190 (-45 of 1604), noise band 0)",
   );
+});
+
+test("cellModels: Cohere Transcribe 2 models use native word timing instead of helper aligner", () => {
+  assert.deepEqual(
+    cellModels(resolveKnobs({ asr_model: "cohere-transcribe-2.0-8bit" })),
+    {
+      asr: "mlx-community/cohere-transcribe-2.0-8bit",
+      aligner: "native",
+    },
+  );
+  assert.deepEqual(
+    cellModels(resolveKnobs({ asr_model: "cohere-transcribe-2.0-nano-8bit" })),
+    {
+      asr: "mlx-community/cohere-transcribe-2.0-nano-8bit",
+      aligner: "native",
+    },
+  );
+  assert.deepEqual(cellModels(resolveKnobs({ asr_model: "qwen3-1.7b-8bit" })), {
+    asr: "mlx-community/Qwen3-ASR-1.7B-8bit",
+    aligner: MLX_ALIGNER_MODEL.hfId,
+  });
 });

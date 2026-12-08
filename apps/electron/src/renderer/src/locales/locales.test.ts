@@ -109,6 +109,8 @@ describe("locale files", () => {
     "search-model": Object.keys(en).filter((key) =>
       key.startsWith("models.searchModel."),
     ),
+    // Built-in native word-timing notice on the Models page for Cohere models.
+    "meeting-model-timing": ["models.meetingModel.asrTimingBuiltIn"],
     // The track length warning and the track repair notes (issue #170) tell
     // the user that the transcript can be wrong, so every locale carries them.
     "track-ratio-warning": [

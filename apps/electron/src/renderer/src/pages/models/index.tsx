@@ -315,6 +315,8 @@ export default function ModelsPage(): React.JSX.Element {
           value={settings?.[SETTINGS_KEYS.meetingSttModel]}
           voiceModels={m.configured.filter((cm) => cm.type === "voice")}
           servers={m.servers.servers}
+          defaultVoice={m.defaultVoice}
+          mlxModelDefs={m.mlxStatus?.modelDefinitions}
           alignerStatus={m.mlxStatus?.aligner ?? null}
         />
 

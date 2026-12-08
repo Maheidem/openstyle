@@ -831,6 +831,9 @@
   },
   "models": {
     "title": "Modelos",
+    "meetingModel": {
+      "asrTimingBuiltIn": "Tempo das palavras para troca de falantes: integrado neste modelo"
+    },
     "apiKeys": "Chaves de API",
     "noApiKeys": "Nenhuma chave de API inserida.",
     "onDevice": "No dispositivo",

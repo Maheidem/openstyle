@@ -13,6 +13,7 @@ import {
   reconcileRetiredCloudLlmModels,
 } from "../lib/cloud-models.js";
 import { getDb } from "../lib/db.js";
+import { maybeStartAlignerDownload } from "../lib/mlx-asr/aligner.js";
 import {
   MLX_ASR_PROVIDER_ID,
   MLX_ASR_PROVIDER_NAME,
@@ -321,6 +322,8 @@ const models = new Hono()
       );
     // A new default LLM changes which local model is pinned or kept ready.
     if (body.type === "llm" && body.is_default) applyMlxLlmRetentionPolicy();
+    // Switching the default voice away from Cohere may require the helper aligner.
+    if (body.type === "voice" && body.is_default) maybeStartAlignerDownload();
 
     return c.json({ id: result.lastInsertRowid, ...body }, 201);
   })
