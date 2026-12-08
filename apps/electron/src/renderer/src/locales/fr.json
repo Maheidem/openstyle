@@ -1761,6 +1761,23 @@
         "applied": "Appliqué",
         "autoApplied": "Appliqué automatiquement",
         "dismissed": "Ignoré"
+      },
+      "assistantLabel": "Ask",
+      "openInMeeting": "Ouvrir dans la réunion",
+      "regenerate": "Régénérer",
+      "scrollToBottom": "Aller en bas",
+      "rename": "Renommer la conversation",
+      "renamePlaceholder": "Titre de la conversation",
+      "delete": "Supprimer la conversation",
+      "deleteTitle": "Supprimer cette conversation ?",
+      "deleteBody": "« {{title}} » et ses messages seront définitivement supprimés.",
+      "deleteConfirm": "Supprimer",
+      "cancel": "Annuler",
+      "searchThreads": "Filtrer les conversations…",
+      "sourceKind": {
+        "transcript": "Transcription",
+        "summary": "Résumé",
+        "item": "Élément"
       }
     },
     "pause": "Pause",

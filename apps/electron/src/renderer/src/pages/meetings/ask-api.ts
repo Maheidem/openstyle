@@ -77,6 +77,26 @@ export async function createThread(scope: ChatScope): Promise<ChatThread> {
   return (body as { thread: ChatThread }).thread;
 }
 
+export async function renameThread(
+  id: string,
+  title: string,
+): Promise<ChatThread> {
+  const res = await getClient().api.chat.threads[":id"].$patch({
+    param: { id },
+    json: { title },
+  });
+  if (!res.ok) throw await failureOf(res);
+  const body: unknown = await res.json();
+  return (body as { thread: ChatThread }).thread;
+}
+
+export async function deleteThread(id: string): Promise<void> {
+  const res = await getClient().api.chat.threads[":id"].$delete({
+    param: { id },
+  });
+  if (!res.ok) throw await failureOf(res);
+}
+
 export async function postQuestion(
   threadId: string,
   turn: AskTurn | { widen: true },

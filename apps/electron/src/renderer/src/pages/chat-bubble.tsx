@@ -4,6 +4,10 @@ import type {
   ChatScope,
   ChatStreamEvent,
 } from "@openstyle/validations";
+import {
+  Message,
+  MessageContent,
+} from "@renderer/components/ai-elements/message";
 import { Button } from "@renderer/components/ui/button";
 import { Textarea } from "@renderer/components/ui/textarea";
 import { cn } from "@renderer/lib/utils";
@@ -357,12 +361,11 @@ export default function ChatBubblePage(): React.JSX.Element {
       </div>
 
       {question !== null && (
-        <p
-          className="text-muted-foreground m-0 text-[11.5px] break-words"
-          data-testid="chat-bubble-question"
-        >
-          {question}
-        </p>
+        <Message from="user" data-testid="chat-bubble-question">
+          <MessageContent from="user" className="px-3 py-1.5 text-[12px]">
+            {question}
+          </MessageContent>
+        </Message>
       )}
 
       {errorKey && (

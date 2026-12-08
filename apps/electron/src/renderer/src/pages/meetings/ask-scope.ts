@@ -24,10 +24,10 @@ export function useMeetingsList(enabled = true) {
   });
 }
 
-/** The page of a meeting at a time: the Meetings page reads `meeting` and `at`. */
+/** The page of a meeting at a time: the Meetings page reads `meeting`, `at`, and `tab`. */
 export function meetingLink(meetingId: string, startMs: number | null): string {
-  const at = startMs === null ? "" : `&at=${Math.floor(startMs)}`;
-  return `/meetings?meeting=${encodeURIComponent(meetingId)}${at}`;
+  const tail = startMs === null ? "&tab=summary" : `&at=${Math.floor(startMs)}`;
+  return `/meetings?meeting=${encodeURIComponent(meetingId)}${tail}`;
 }
 
 /**

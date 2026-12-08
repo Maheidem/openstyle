@@ -1760,6 +1760,23 @@
         "applied": "Aplicado",
         "autoApplied": "Aplicado automaticamente",
         "dismissed": "Descartado"
+      },
+      "assistantLabel": "Ask",
+      "openInMeeting": "Abrir na reunião",
+      "regenerate": "Regenerar",
+      "scrollToBottom": "Ir para o final",
+      "rename": "Renomear conversa",
+      "renamePlaceholder": "Título da conversa",
+      "delete": "Excluir conversa",
+      "deleteTitle": "Excluir esta conversa?",
+      "deleteBody": "“{{title}}” e suas mensagens serão excluídas permanentemente.",
+      "deleteConfirm": "Excluir",
+      "cancel": "Cancelar",
+      "searchThreads": "Filtrar conversas…",
+      "sourceKind": {
+        "transcript": "Transcrição",
+        "summary": "Resumo",
+        "item": "Item"
       }
     },
     "pause": "Pausar",

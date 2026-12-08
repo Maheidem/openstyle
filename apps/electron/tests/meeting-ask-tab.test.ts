@@ -308,10 +308,23 @@ function defineScenario(): void {
     }
   });
 
-  test("an inline cite chip opens the cited place and marks it", async () => {
+  test("an inline cite chip opens a snippet popover and jumps to the cited place", async () => {
     test.setTimeout(60_000);
     const answer = page.getByTestId("meeting-ask-assistant").first();
+    // Expand footer Sources cards and verify snippets are shown.
+    await answer.getByTestId("meeting-ask-sources").click();
+    await expect(
+      answer.getByTestId("meeting-ask-source-card").first(),
+    ).toBeVisible();
+    await answer.getByTestId("meeting-ask-sources").click();
+
     await answer.getByTestId("meeting-ask-inline-cite").first().click();
+    const popover = page.getByTestId("meeting-ask-cite-popover");
+    await expect(popover).toBeVisible();
+    await expect(
+      popover.getByTestId("meeting-ask-cite-snippet"),
+    ).not.toBeEmpty();
+    await popover.getByTestId("meeting-ask-cite-open").click();
     const summaryTab = page.getByRole("tab", { name: "Summary", exact: true });
     const transcriptTab = page.getByRole("tab", {
       name: "Transcript",
@@ -423,6 +436,9 @@ function defineScenario(): void {
       return;
     }
     await answer.getByTestId("meeting-ask-inline-cite").nth(timed).click();
+    const citePopover = page.getByTestId("meeting-ask-cite-popover");
+    await expect(citePopover).toBeVisible();
+    await citePopover.getByTestId("meeting-ask-cite-open").click();
     await expect(
       page.getByRole("tab", { name: "Transcript", exact: true }),
     ).toHaveAttribute("aria-selected", "true");
@@ -492,11 +508,14 @@ function defineScenario(): void {
           ?.setContentSize(s.w, s.h);
       }, size);
 
-      // 3. A click on the first cite chip: the jump target is on the screen.
+      // 3. A click on the first cite chip opens the snippet popover, then jumps.
       await messages.evaluate((el) => {
         el.scrollTop = 0;
       });
       await page.getByTestId("meeting-ask-inline-cite").first().click();
+      const evPopover = page.getByTestId("meeting-ask-cite-popover");
+      await expect(evPopover).toBeVisible();
+      await evPopover.getByTestId("meeting-ask-cite-open").click();
       if (REAL) {
         await expect(page.locator('[data-search-hit="true"]')).toHaveCount(1);
         await expect(

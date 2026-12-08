@@ -6,30 +6,60 @@ import type {
   ChatMessage,
   ChatWider,
 } from "@openstyle/validations";
+import {
+  ChainOfThought,
+  ChainOfThoughtContent,
+  ChainOfThoughtHeader,
+} from "@renderer/components/ai-elements/chain-of-thought";
+import {
+  InlineCitation,
+  InlineCitationCard,
+  InlineCitationQuote,
+  InlineCitationTrigger,
+} from "@renderer/components/ai-elements/inline-citation";
+import {
+  Message,
+  MessageAction,
+  MessageActions,
+  MessageContent,
+} from "@renderer/components/ai-elements/message";
+import {
+  SourceCard,
+  Sources,
+  SourcesContent,
+  SourcesTrigger,
+} from "@renderer/components/ai-elements/sources";
+import { Badge } from "@renderer/components/ui/badge";
 import { Button } from "@renderer/components/ui/button";
 import { datedTitle } from "@renderer/lib/format";
 import { cn } from "@renderer/lib/utils";
 import {
+  ArrowUpRight,
   Check,
   CheckSquare,
   Circle,
   Copy,
   FolderInput,
   Pencil,
+  RotateCcw,
+  Sparkles,
   Tag,
   UserRoundPen,
 } from "lucide-react";
 import { Children, Fragment, type ReactNode, useState } from "react";
 import { useTranslation } from "react-i18next";
-import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import { Streamdown } from "streamdown";
 import {
   answerBlocks,
   type CiteTarget,
+  citeKindKey,
   citesForLabels,
   citeView,
+  formatLatency,
   notFoundLeads,
   researchTrail,
+  shortModelName,
   stripCiteMarkersForCopy,
   summarizeTrace,
 } from "./ask-model";
@@ -61,7 +91,78 @@ export interface ActionCardHandlers {
   busyActionId?: string | null;
 }
 
-/** A cite chip: a real button. Its name has the title and the time. */
+/** Popover card showing the exact cited snippet and an explicit jump action. */
+function CitePopoverContent({
+  cite,
+  actions,
+  onClose,
+}: {
+  cite: ChatCite;
+  actions: CiteActions;
+  onClose: () => void;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const view = citeView(cite);
+  const target = actions.resolve(cite);
+  const removed = target.kind === "removed";
+  const title = datedTitle(
+    view.title ?? t("meetings.ask.untitled"),
+    cite.started_at,
+  );
+  const kindLabel = t(`meetings.ask.sourceKind.${citeKindKey(cite.kind)}`);
+  const snippet = cite.text?.trim();
+  return (
+    <InlineCitationCard>
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Badge variant="secondary" className="mono px-1.5 py-0 text-[10px]">
+            {view.label}
+          </Badge>
+          <Badge variant="outline" className="px-1.5 py-0 text-[10px]">
+            {kindLabel}
+          </Badge>
+        </div>
+        {view.time && (
+          <span className="text-muted-foreground mono shrink-0 text-[10.5px]">
+            {view.time}
+          </span>
+        )}
+      </div>
+      <div className="text-foreground truncate text-[12px] font-medium">
+        {title}
+      </div>
+      {snippet ? (
+        <InlineCitationQuote data-testid="meeting-ask-cite-snippet">
+          {snippet}
+        </InlineCitationQuote>
+      ) : null}
+      <div className="flex items-center justify-end pt-0.5">
+        {removed ? (
+          <span className="text-muted-foreground text-[11px]">
+            {t("meetings.ask.citeRemoved")}
+          </span>
+        ) : (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="h-7 gap-1 px-2.5 text-[11.5px]"
+            data-testid="meeting-ask-cite-open"
+            onClick={() => {
+              onClose();
+              actions.open(target);
+            }}
+          >
+            <span>{t("meetings.ask.openInMeeting")}</span>
+            <ArrowUpRight className="size-3.5" aria-hidden="true" />
+          </Button>
+        )}
+      </div>
+    </InlineCitationCard>
+  );
+}
+
+/** A cite chip: opens the snippet popover on click. */
 function CiteChip({
   cite,
   actions,
@@ -70,11 +171,10 @@ function CiteChip({
   actions: CiteActions;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
   const view = citeView(cite);
   const target = actions.resolve(cite);
   const removed = target.kind === "removed";
-  // No date shows next to a chip: the title gets a `YY-MM-DD ` prefix. The
-  // chip keeps its width, so the prefix cuts the title; the tooltip has all.
   const title = datedTitle(
     view.title ?? t("meetings.ask.untitled"),
     cite.started_at,
@@ -88,31 +188,31 @@ function CiteChip({
     ? t("meetings.ask.citeRemoved")
     : (view.time ?? t("meetings.ask.citeSummary"));
   return (
-    <button
-      type="button"
-      disabled={removed}
-      aria-label={name}
-      title={name}
-      onClick={() => actions.open(target)}
-      data-testid="meeting-ask-cite"
-      className={cn(
-        "border-border bg-muted text-muted-foreground mono rounded-md border px-1.5 py-0.5 text-[10px]",
-        "hover:text-foreground focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none",
-        "disabled:cursor-not-allowed disabled:opacity-60",
-      )}
-    >
-      <span>{view.label}</span>
-      {actions.showTitle && !removed && (
-        <>
-          {" · "}
-          <span className="inline-block max-w-[11rem] truncate align-bottom">
-            {title}
-          </span>
-        </>
-      )}
-      {" · "}
-      {visible}
-    </button>
+    <InlineCitation open={open} onOpenChange={setOpen}>
+      <InlineCitationTrigger
+        aria-label={name}
+        title={name}
+        data-testid="meeting-ask-cite"
+        className="px-1.5 py-0.5 text-[10px]"
+      >
+        <span>{view.label}</span>
+        {actions.showTitle && !removed && (
+          <>
+            {" · "}
+            <span className="inline-block max-w-[11rem] truncate align-bottom">
+              {title}
+            </span>
+          </>
+        )}
+        {" · "}
+        {visible}
+      </InlineCitationTrigger>
+      <CitePopoverContent
+        cite={cite}
+        actions={actions}
+        onClose={() => setOpen(false)}
+      />
+    </InlineCitation>
   );
 }
 
@@ -190,6 +290,7 @@ function InlineCiteChip({
   actions: CiteActions;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const [open, setOpen] = useState(false);
   const view = citeView(cite);
   const target = actions.resolve(cite);
   const removed = target.kind === "removed";
@@ -207,26 +308,25 @@ function InlineCiteChip({
     : (view.time ?? t("meetings.ask.citeSummary"));
   const tooltip = cite.text ? `${ariaLabel} — ${cite.text}` : ariaLabel;
   return (
-    <button
-      type="button"
-      disabled={removed}
-      aria-label={ariaLabel}
-      title={tooltip}
-      onClick={() => actions.open(target)}
-      data-testid="meeting-ask-inline-cite"
-      className={cn(
-        "border-border bg-muted/80 text-muted-foreground mono mx-0.5 inline-flex items-center gap-1 rounded border px-1 py-0 align-baseline text-[10px] leading-tight",
-        "hover:text-foreground hover:border-foreground/30 focus-visible:ring-ring/50 focus-visible:ring-[2px] focus-visible:outline-none",
-        "disabled:cursor-not-allowed disabled:opacity-60",
-      )}
-    >
-      {actions.showTitle && !removed && (
-        <span className="max-w-[8rem] truncate">
-          {view.title ?? t("meetings.ask.untitled")}
-        </span>
-      )}
-      <span>{shortTime}</span>
-    </button>
+    <InlineCitation open={open} onOpenChange={setOpen}>
+      <InlineCitationTrigger
+        aria-label={ariaLabel}
+        title={tooltip}
+        data-testid="meeting-ask-inline-cite"
+      >
+        {actions.showTitle && !removed && (
+          <span className="max-w-[8rem] truncate">
+            {view.title ?? t("meetings.ask.untitled")}
+          </span>
+        )}
+        <span>{shortTime}</span>
+      </InlineCitationTrigger>
+      <CitePopoverContent
+        cite={cite}
+        actions={actions}
+        onClose={() => setOpen(false)}
+      />
+    </InlineCitation>
   );
 }
 
@@ -276,7 +376,8 @@ export function AskMarkdown({
       className="text-foreground text-[13px] leading-[1.6] break-words"
       data-testid="meeting-ask-block-markdown"
     >
-      <ReactMarkdown
+      <Streamdown
+        isAnimating={streaming}
         remarkPlugins={[remarkGfm]}
         components={{
           h1: ({ children }) => (
@@ -377,7 +478,7 @@ export function AskMarkdown({
         }}
       >
         {source}
-      </ReactMarkdown>
+      </Streamdown>
       {streaming && (
         <span
           aria-hidden="true"
@@ -400,14 +501,31 @@ export function StreamingAnswer({
   actions: CiteActions;
   statusText: string;
 }): React.JSX.Element {
+  const { t } = useTranslation();
   return (
-    <div className="flex flex-col gap-1.5" data-testid="meeting-ask-streaming">
-      {text ? (
-        <AskMarkdown source={text} cites={cites} actions={actions} streaming />
-      ) : (
-        <p className="text-muted-foreground m-0 text-[12.5px]">{statusText}</p>
-      )}
-    </div>
+    <Message from="assistant" data-testid="meeting-ask-streaming">
+      <MessageContent from="assistant" className="flex flex-col gap-2">
+        <div className="text-muted-foreground flex items-center gap-1.5 text-[11px] font-medium">
+          <Sparkles
+            className="text-primary size-3 shrink-0"
+            aria-hidden="true"
+          />
+          <span>{t("meetings.ask.assistantLabel")}</span>
+        </div>
+        {text ? (
+          <AskMarkdown
+            source={text}
+            cites={cites}
+            actions={actions}
+            streaming
+          />
+        ) : (
+          <p className="text-muted-foreground m-0 text-[12.5px]">
+            {statusText}
+          </p>
+        )}
+      </MessageContent>
+    </Message>
   );
 }
 
@@ -897,13 +1015,14 @@ function BulletList({
   );
 }
 
-/** The answer of the assistant: its blocks, copy & sources footer. */
+/** The answer of the assistant: distinct card bubble, copy/regenerate, sources cards & trace. */
 export function AskAnswer({
   message,
   actions,
   onWiden,
   onClarify,
   onAction,
+  onRegenerate,
   scopeNote,
 }: {
   message: ChatMessage;
@@ -914,16 +1033,22 @@ export function AskAnswer({
   onWiden?: (wider: ChatWider) => void;
   /** Action proposal card handlers (apply, always allow, dismiss). */
   onAction?: ActionCardHandlers;
+  /** Set on the last answer only while no turn runs: resend the last user prompt. */
+  onRegenerate?: () => void;
   /** "Searched in: ..." when the answer came from a wider scope. */
   scopeNote?: string | null;
 }): React.JSX.Element {
   const { t } = useTranslation();
   const [copied, setCopied] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [traceOpen, setTraceOpen] = useState(false);
   const blocks = answerBlocks(message);
   const parts = summarizeTrace(message.trace);
   const research = researchTrail(message.trace);
   const dropped = message.trace?.sources_dropped.length ?? 0;
-  const isMarkdown = blocks.some((b) => b.kind === "markdown");
+  const modelLabel = shortModelName(message.model_id);
+  const latencyLabel = formatLatency(message.ms);
+  const metaParts = [modelLabel, latencyLabel].filter(Boolean);
   const copySource = stripCiteMarkersForCopy(
     message.content ||
       blocks
@@ -939,126 +1064,248 @@ export function AskAnswer({
       setTimeout(() => setCopied(false), 1500);
     });
   };
+  const hasTrace = Boolean(message.trace || research);
   return (
-    <div className="flex flex-col gap-2" data-testid="meeting-ask-answer">
-      {groupBlocks(blocks).map((g, i) =>
-        g.kind === "bullets" ? (
-          <BulletList
-            // Groups have no id. The list does not change after the answer.
-            key={i}
-            blocks={g.blocks}
-            cites={message.cites}
-            actions={actions}
-          />
-        ) : (
-          <Block
-            key={i}
-            block={g.block}
-            cites={message.cites}
-            actions={actions}
-            {...(onWiden ? { onWiden } : {})}
-            {...(onClarify ? { clarify: onClarify } : {})}
-            {...(onAction ? { onAction } : {})}
-          />
-        ),
-      )}
-      {scopeNote && (
-        <p
-          className="text-muted-foreground m-0 text-[11.5px]"
-          data-testid="meeting-ask-scope-note"
-        >
-          {scopeNote}
-        </p>
-      )}
-      {isMarkdown && (copySource || message.cites.length > 0) && (
-        <div className="text-muted-foreground flex flex-wrap items-center gap-3 text-[11px]">
-          {copySource && (
-            <button
-              type="button"
-              onClick={copy}
-              data-testid="meeting-ask-copy"
-              className="hover:text-foreground inline-flex items-center gap-1 transition-colors"
+    <Message from="assistant" data-testid="meeting-ask-answer">
+      <MessageContent from="assistant" className="flex flex-col gap-2.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="text-muted-foreground flex items-center gap-1.5 text-[11px] font-medium">
+            <Sparkles
+              className="text-primary size-3 shrink-0"
+              aria-hidden="true"
+            />
+            <span>{t("meetings.ask.assistantLabel")}</span>
+          </div>
+          {metaParts.length > 0 && (
+            <span
+              className="text-muted-foreground/80 mono truncate text-[10.5px]"
+              data-testid="meeting-ask-meta"
             >
-              {copied ? (
-                <Check className="size-3" aria-hidden="true" />
-              ) : (
-                <Copy className="size-3" aria-hidden="true" />
-              )}
-              <span>
-                {copied ? t("meetings.ask.copied") : t("meetings.ask.copy")}
-              </span>
-            </button>
-          )}
-          {message.cites.length > 0 && (
-            <details className="group" data-testid="meeting-ask-sources">
-              <summary className="hover:text-foreground cursor-pointer select-none">
-                {t("meetings.ask.sourcesCount", {
-                  count: message.cites.length,
-                })}
-              </summary>
-              <CiteRow cites={message.cites} actions={actions} />
-            </details>
+              {metaParts.join(" · ")}
+            </span>
           )}
         </div>
-      )}
-      {!isMarkdown && research && (
-        <p
-          className="text-muted-foreground m-0 text-[12.5px]"
-          data-testid="meeting-ask-research-trail"
-        >
-          {[
-            t("meetings.ask.trailResearch.meetings", {
-              count: research.meetings,
-            }),
-            t("meetings.ask.trailResearch.searches", {
-              count: research.searches,
-            }),
-            ...(research.open_leads.length > 0
-              ? [
-                  t("meetings.ask.trailResearch.notFound", {
-                    what: notFoundLeads(research),
-                  }),
-                ]
-              : []),
-          ].join(" · ")}
-        </p>
-      )}
-      {!isMarkdown && message.trace && (
-        <details
-          className="text-muted-foreground text-[11.5px]"
-          data-testid="meeting-ask-trail"
-        >
-          <summary className="cursor-pointer select-none">
-            {t("meetings.ask.trailTitle")}
-          </summary>
-          <p className="m-0 mt-1">
-            {parts.length === 0
-              ? t("meetings.ask.trailNone")
-              : parts
-                  .map((p) =>
-                    t(`meetings.ask.trail.${p.key}`, { count: p.count }),
-                  )
-                  .join(", ")}
-            {dropped > 0 && (
-              <>
-                {". "}
-                {t("meetings.ask.trailDropped", { count: dropped })}
-              </>
-            )}
+
+        {groupBlocks(blocks).map((g, i) =>
+          g.kind === "bullets" ? (
+            <BulletList
+              // Groups have no id. The list does not change after the answer.
+              key={i}
+              blocks={g.blocks}
+              cites={message.cites}
+              actions={actions}
+            />
+          ) : (
+            <Block
+              key={i}
+              block={g.block}
+              cites={message.cites}
+              actions={actions}
+              {...(onWiden ? { onWiden } : {})}
+              {...(onClarify ? { clarify: onClarify } : {})}
+              {...(onAction ? { onAction } : {})}
+            />
+          ),
+        )}
+
+        {scopeNote && (
+          <p
+            className="text-muted-foreground m-0 text-[11.5px]"
+            data-testid="meeting-ask-scope-note"
+          >
+            {scopeNote}
           </p>
-          {research && (
-            <p className="m-0 mt-1" data-testid="meeting-ask-research-details">
-              {t("meetings.ask.trailResearch.rounds", {
-                iterations: research.iterations,
-                max: research.max_iter,
-              })}{" "}
-              {t(`meetings.ask.trailResearch.stop.${research.done}`, {
-                max: research.max_iter,
-              })}
-            </p>
-          )}
-        </details>
-      )}
-    </div>
+        )}
+
+        {(copySource ||
+          onRegenerate ||
+          message.cites.length > 0 ||
+          hasTrace) && (
+          <div className="border-border/60 flex flex-col gap-2 border-t pt-2">
+            <MessageActions>
+              {copySource && (
+                <MessageAction onClick={copy} data-testid="meeting-ask-copy">
+                  {copied ? (
+                    <Check className="size-3" aria-hidden="true" />
+                  ) : (
+                    <Copy className="size-3" aria-hidden="true" />
+                  )}
+                  <span>
+                    {copied ? t("meetings.ask.copied") : t("meetings.ask.copy")}
+                  </span>
+                </MessageAction>
+              )}
+              {onRegenerate && (
+                <MessageAction
+                  onClick={onRegenerate}
+                  data-testid="meeting-ask-regenerate"
+                >
+                  <RotateCcw className="size-3" aria-hidden="true" />
+                  <span>{t("meetings.ask.regenerate")}</span>
+                </MessageAction>
+              )}
+              {message.cites.length > 0 && (
+                <Sources
+                  open={sourcesOpen}
+                  onOpenChange={setSourcesOpen}
+                  className="w-auto"
+                >
+                  <SourcesTrigger
+                    count={message.cites.length}
+                    label={t("meetings.ask.sourcesCount", {
+                      count: message.cites.length,
+                    })}
+                  />
+                </Sources>
+              )}
+              {hasTrace && (
+                <ChainOfThought
+                  open={traceOpen}
+                  onOpenChange={setTraceOpen}
+                  className="w-auto"
+                >
+                  <ChainOfThoughtHeader>
+                    {t("meetings.ask.trailTitle")}
+                  </ChainOfThoughtHeader>
+                </ChainOfThought>
+              )}
+            </MessageActions>
+
+            {sourcesOpen && message.cites.length > 0 && (
+              <Sources open={sourcesOpen} onOpenChange={setSourcesOpen}>
+                <SourcesContent>
+                  {message.cites.map((cite) => {
+                    const view = citeView(cite);
+                    const target = actions.resolve(cite);
+                    const removed = target.kind === "removed";
+                    const title = datedTitle(
+                      view.title ?? t("meetings.ask.untitled"),
+                      cite.started_at,
+                    );
+                    const kindLabel = t(
+                      `meetings.ask.sourceKind.${citeKindKey(cite.kind)}`,
+                    );
+                    const snippet = cite.text?.trim();
+                    return (
+                      <SourceCard key={cite.label}>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <Badge
+                              variant="secondary"
+                              className="mono px-1.5 py-0 text-[10px]"
+                            >
+                              {view.label}
+                            </Badge>
+                            <Badge
+                              variant="outline"
+                              className="px-1.5 py-0 text-[10px]"
+                            >
+                              {kindLabel}
+                            </Badge>
+                            <span className="text-foreground truncate text-[12px] font-medium">
+                              {title}
+                            </span>
+                            {view.time && (
+                              <span className="text-muted-foreground mono shrink-0 text-[10.5px]">
+                                {view.time}
+                              </span>
+                            )}
+                          </div>
+                          {removed ? (
+                            <span className="text-muted-foreground text-[11px]">
+                              {t("meetings.ask.citeRemoved")}
+                            </span>
+                          ) : (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="sm"
+                              className="h-6 gap-1 px-2 text-[11px]"
+                              data-testid="meeting-ask-source-open"
+                              onClick={() => actions.open(target)}
+                            >
+                              <span>{t("meetings.ask.openInMeeting")}</span>
+                              <ArrowUpRight
+                                className="size-3"
+                                aria-hidden="true"
+                              />
+                            </Button>
+                          )}
+                        </div>
+                        {snippet && (
+                          <InlineCitationQuote>{snippet}</InlineCitationQuote>
+                        )}
+                      </SourceCard>
+                    );
+                  })}
+                </SourcesContent>
+              </Sources>
+            )}
+
+            {traceOpen && hasTrace && (
+              <ChainOfThought open={traceOpen} onOpenChange={setTraceOpen}>
+                <ChainOfThoughtContent>
+                  {research && (
+                    <p
+                      className="text-foreground/80 m-0"
+                      data-testid="meeting-ask-research-trail"
+                    >
+                      {[
+                        t("meetings.ask.trailResearch.meetings", {
+                          count: research.meetings,
+                        }),
+                        t("meetings.ask.trailResearch.searches", {
+                          count: research.searches,
+                        }),
+                        ...(research.open_leads.length > 0
+                          ? [
+                              t("meetings.ask.trailResearch.notFound", {
+                                what: notFoundLeads(research),
+                              }),
+                            ]
+                          : []),
+                      ].join(" · ")}
+                    </p>
+                  )}
+                  {message.trace && (
+                    <p className="m-0">
+                      {parts.length === 0
+                        ? t("meetings.ask.trailNone")
+                        : parts
+                            .map((p) =>
+                              t(`meetings.ask.trail.${p.key}`, {
+                                count: p.count,
+                              }),
+                            )
+                            .join(", ")}
+                      {dropped > 0 && (
+                        <>
+                          {". "}
+                          {t("meetings.ask.trailDropped", { count: dropped })}
+                        </>
+                      )}
+                    </p>
+                  )}
+                  {research && (
+                    <p
+                      className="m-0"
+                      data-testid="meeting-ask-research-details"
+                    >
+                      {t("meetings.ask.trailResearch.rounds", {
+                        iterations: research.iterations,
+                        max: research.max_iter,
+                      })}{" "}
+                      {t(`meetings.ask.trailResearch.stop.${research.done}`, {
+                        max: research.max_iter,
+                      })}
+                    </p>
+                  )}
+                </ChainOfThoughtContent>
+              </ChainOfThought>
+            )}
+          </div>
+        )}
+      </MessageContent>
+    </Message>
   );
 }

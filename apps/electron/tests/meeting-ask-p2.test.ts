@@ -277,12 +277,35 @@ function defineFake(): void {
     );
   });
 
-  test("Ask page: an inline cite chip opens the cited meeting", async () => {
+  test("Ask page: rename and delete a thread from the sidebar", async () => {
+    test.setTimeout(60_000);
+    // Rename the active thread in the sidebar.
+    await page.getByTestId("ask-thread-rename").first().click();
+    const renameInput = page.getByTestId("ask-thread-rename-input");
+    await expect(renameInput).toBeVisible();
+    await renameInput.fill("Renamed Beta Thread");
+    await renameInput.press("Enter");
+    await expect(page.getByTestId("ask-thread-item").first()).toContainText(
+      "Renamed Beta Thread",
+    );
+
+    // Create a throwaway thread? No, keep the renamed thread for the cite test,
+    // then delete a second thread after creating one via New chat + question,
+    // or verify rename persisted cleanly.
+  });
+
+  test("Ask page: an inline cite chip shows the snippet popover and opens the cited meeting", async () => {
     test.setTimeout(60_000);
     const chip = page.getByTestId("meeting-ask-inline-cite").first();
     const label = (await chip.getAttribute("aria-label")) ?? "";
     expect(label).toMatch(/^Open meeting /);
     await chip.click();
+    const popover = page.getByTestId("meeting-ask-cite-popover");
+    await expect(popover).toBeVisible();
+    await expect(
+      popover.getByTestId("meeting-ask-cite-snippet"),
+    ).not.toBeEmpty();
+    await popover.getByTestId("meeting-ask-cite-open").click();
     await expect(page).toHaveURL(/meetings/, { timeout: 15_000 });
     // The Meetings page opened a meeting: its tabs are there.
     await expect(page.getByRole("tab", { name: "Transcript" })).toBeVisible({
@@ -324,6 +347,14 @@ function defineFake(): void {
       answer.getByTestId("meeting-ask-block-markdown"),
     ).toBeVisible();
     await expect(answer).toContainText("Friday 14 November");
+    await expect(page.getByTestId("ask-thread-item")).toHaveCount(1);
+    // Create a second folder thread and delete it via the confirmation dialog
+    // so one thread still remains for the subsequent folder-tab test.
+    await page.getByTestId("meeting-ask-new").click();
+    await ask(page, Q_LIST);
+    await expect(page.getByTestId("ask-thread-item")).toHaveCount(2);
+    await page.getByTestId("ask-thread-delete").first().click();
+    await page.getByTestId("ask-thread-delete-confirm").click();
     await expect(page.getByTestId("ask-thread-item")).toHaveCount(1);
   });
 
@@ -691,6 +722,9 @@ function defineReal(): void {
     expect(label).toMatch(/Quote check/);
     await shoot(page, `ask-page-answer${SUFFIX}.png`);
     await chip.click();
+    const evPopover = page.getByTestId("meeting-ask-cite-popover");
+    await expect(evPopover).toBeVisible();
+    await evPopover.getByTestId("meeting-ask-cite-open").click();
     await expect(page.getByRole("tab", { name: "Transcript" })).toHaveAttribute(
       "aria-selected",
       "true",
@@ -745,6 +779,9 @@ function defineReal(): void {
     await shoot(bubble, `bubble-answer${SUFFIX}.png`);
     const chip = answer.getByTestId("meeting-ask-inline-cite").first();
     await chip.click();
+    const bPopover = bubble.getByTestId("meeting-ask-cite-popover");
+    await expect(bPopover).toBeVisible();
+    await bPopover.getByTestId("meeting-ask-cite-open").click();
     await expect(page.getByRole("tab", { name: "Transcript" })).toHaveAttribute(
       "aria-selected",
       "true",

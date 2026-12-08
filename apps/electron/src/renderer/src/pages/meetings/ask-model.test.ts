@@ -9,6 +9,7 @@ import {
   answerBlocks,
   askErrorView,
   checkQuestion,
+  citeKindKey,
   citesForLabels,
   citeTarget,
   citeView,
@@ -16,7 +17,10 @@ import {
   clarifyEnabled,
   clarifyPickTurn,
   danglingQuestion,
+  filterThreads,
+  formatLatency,
   formatTimestamp,
+  lastUserPrompt,
   mergeMessages,
   notFoundLeads,
   progressKey,
@@ -26,6 +30,7 @@ import {
   sameScope,
   scopeKey,
   scopeOfThread,
+  shortModelName,
   showAllTurn,
   stripCiteMarkersForCopy,
   summarizeTrace,
@@ -583,5 +588,67 @@ describe("stripCiteMarkersForCopy", () => {
         "We launch on Friday [S1]. See [docs](https://example.com) [S2].",
       ),
     ).toBe("We launch on Friday. See [docs](https://example.com).");
+  });
+});
+
+describe("Ask UI revamp helpers", () => {
+  it("maps cite kinds to user-facing source kind keys", () => {
+    expect(citeKindKey("summary")).toBe("summary");
+    expect(citeKindKey("item")).toBe("item");
+    expect(citeKindKey("transcript")).toBe("transcript");
+    expect(citeKindKey("window")).toBe("transcript");
+    expect(citeKindKey("live")).toBe("transcript");
+  });
+
+  it("formats latency cleanly", () => {
+    expect(formatLatency(null)).toBeNull();
+    expect(formatLatency(0)).toBeNull();
+    expect(formatLatency(640)).toBe("640ms");
+    expect(formatLatency(1420)).toBe("1.4s");
+  });
+
+  it("strips provider and server prefixes from model ids", () => {
+    expect(shortModelName(null)).toBeNull();
+    expect(shortModelName("local-mlx-llm/gemma-4-e2b-qat-4bit")).toBe(
+      "gemma-4-e2b-qat-4bit",
+    );
+    expect(shortModelName("server::srv1::mlx-community/Qwen4-35B-A3B")).toBe(
+      "Qwen4-35B-A3B",
+    );
+  });
+
+  it("filters threads by title substring (case-insensitive)", () => {
+    const list: ChatThread[] = [
+      {
+        id: "t1",
+        meeting_id: null,
+        folder_id: null,
+        title: "Alpha 7 release plan",
+        created_at: 1,
+        updated_at: 1,
+      },
+      {
+        id: "t2",
+        meeting_id: null,
+        folder_id: null,
+        title: "Budget review",
+        created_at: 2,
+        updated_at: 2,
+      },
+    ];
+    expect(filterThreads(list, "")).toHaveLength(2);
+    expect(filterThreads(list, "ALPHA")).toEqual([list[0]]);
+    expect(filterThreads(list, "none")).toEqual([]);
+  });
+
+  it("finds the last non-empty user prompt for Regenerate", () => {
+    const msgs = [
+      { id: 1, role: "user", content: "First question" },
+      { id: 2, role: "assistant", content: "First answer" },
+      { id: 3, role: "user", content: "Follow-up" },
+      { id: 4, role: "assistant", content: "Follow-up answer" },
+    ] as unknown as ChatMessage[];
+    expect(lastUserPrompt(msgs)).toBe("Follow-up");
+    expect(lastUserPrompt([])).toBeNull();
   });
 });

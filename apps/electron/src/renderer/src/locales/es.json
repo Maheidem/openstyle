@@ -1761,6 +1761,23 @@
         "applied": "Aplicado",
         "autoApplied": "Aplicado automáticamente",
         "dismissed": "Descartado"
+      },
+      "assistantLabel": "Ask",
+      "openInMeeting": "Abrir en la reunión",
+      "regenerate": "Regenerar",
+      "scrollToBottom": "Ir al final",
+      "rename": "Renombrar chat",
+      "renamePlaceholder": "Título del chat",
+      "delete": "Eliminar chat",
+      "deleteTitle": "¿Eliminar este chat?",
+      "deleteBody": "“{{title}}” y sus mensajes se eliminarán permanentemente.",
+      "deleteConfirm": "Eliminar",
+      "cancel": "Cancelar",
+      "searchThreads": "Filtrar chats…",
+      "sourceKind": {
+        "transcript": "Transcripción",
+        "summary": "Resumen",
+        "item": "Elemento"
       }
     },
     "pause": "Pausar",

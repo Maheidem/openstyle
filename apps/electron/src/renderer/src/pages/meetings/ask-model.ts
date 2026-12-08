@@ -135,6 +135,56 @@ export function citeView(cite: ChatCite): CiteView {
   };
 }
 
+/** Map `ChatCite.kind` into a user-facing badge key. */
+export function citeKindKey(
+  kind: ChatCite["kind"],
+): "transcript" | "summary" | "item" {
+  if (kind === "summary") return "summary";
+  if (kind === "item") return "item";
+  return "transcript";
+}
+
+/** Human-readable latency badge (e.g. `1.4s`, `640ms`). */
+export function formatLatency(ms: number | null | undefined): string | null {
+  if (typeof ms !== "number" || !Number.isFinite(ms) || ms <= 0) return null;
+  if (ms < 1000) return `${Math.round(ms)}ms`;
+  return `${(ms / 1000).toFixed(1)}s`;
+}
+
+/** Strip provider/server prefixes from a stored `model_id` for compact display. */
+export function shortModelName(
+  modelId: string | null | undefined,
+): string | null {
+  const raw = modelId?.trim();
+  if (!raw) return null;
+  const afterServer = raw.includes("::")
+    ? raw.slice(raw.lastIndexOf("::") + 2)
+    : raw;
+  const parts = afterServer.split("/").filter(Boolean);
+  return parts.at(-1) ?? afterServer;
+}
+
+/** Filter threads by title substring (case-insensitive). */
+export function filterThreads(
+  threads: readonly ChatThread[],
+  query: string,
+): ChatThread[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return [...threads];
+  return threads.filter((t) => (t.title ?? "").toLowerCase().includes(q));
+}
+
+/** Last user prompt in a thread, used for the Regenerate action. */
+export function lastUserPrompt(
+  messages: readonly ChatMessage[],
+): string | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i];
+    if (m?.role === "user" && m.content.trim()) return m.content.trim();
+  }
+  return null;
+}
+
 // ---------------------------------------------------------------------------
 // Scope (spec 11.6)
 // ---------------------------------------------------------------------------

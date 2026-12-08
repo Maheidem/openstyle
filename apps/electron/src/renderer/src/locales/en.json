@@ -2066,6 +2066,23 @@
         "applied": "Applied",
         "autoApplied": "Applied automatically",
         "dismissed": "Dismissed"
+      },
+      "assistantLabel": "Ask",
+      "openInMeeting": "Open in meeting",
+      "regenerate": "Regenerate",
+      "scrollToBottom": "Scroll to bottom",
+      "rename": "Rename chat",
+      "renamePlaceholder": "Chat title",
+      "delete": "Delete chat",
+      "deleteTitle": "Delete this chat?",
+      "deleteBody": "“{{title}}” and its messages will be permanently deleted.",
+      "deleteConfirm": "Delete",
+      "cancel": "Cancel",
+      "searchThreads": "Filter chats…",
+      "sourceKind": {
+        "transcript": "Transcript",
+        "summary": "Summary",
+        "item": "Item"
       }
     },
     "pause": "Pause",
