@@ -1,5 +1,9 @@
 # Changelog
 
+## 3.2.0
+
+- No documented changes.
+
 ## 3.2.0-alpha.9
 
 ### Bug Fixes 🐛
