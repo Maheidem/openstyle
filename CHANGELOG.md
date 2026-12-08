@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.2.0-alpha.8
+
+### New Features ✨
+
+- (ask) Revamp Ask UI with AI Elements, source snippet popovers, and thread management by @Maheidem in [#473](https://github.com/Maheidem/openstyle/pull/473)
+
 ## 3.2.0-alpha.7
 
 ### New Features ✨
