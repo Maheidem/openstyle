@@ -578,8 +578,10 @@ export function AskPanel({
       <MissingModelBanner tasks={["ask", "search"]} className="mb-0" />
       <Conversation
         className={cn(
-          "min-h-24 text-[13px] leading-snug",
-          threadsMode === "list" ? "min-h-0 flex-1" : "max-h-[min(62vh,38rem)]",
+          "text-[13px] leading-snug",
+          threadsMode === "list"
+            ? "min-h-0 flex-1"
+            : "h-[min(62vh,38rem)] min-h-40 flex-none",
         )}
         data-testid="meeting-ask-messages"
       >
