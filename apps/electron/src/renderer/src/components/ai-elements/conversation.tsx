@@ -33,10 +33,12 @@ export type ConversationContentProps = ComponentProps<
 
 export function ConversationContent({
   className,
+  scrollClassName,
   ...props
 }: ConversationContentProps): React.JSX.Element {
   return (
     <StickToBottom.Content
+      scrollClassName={cn("overflow-y-auto", scrollClassName)}
       className={cn("flex flex-col gap-3.5 py-2 pr-1", className)}
       {...props}
     />

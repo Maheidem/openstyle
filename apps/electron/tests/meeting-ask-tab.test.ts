@@ -399,6 +399,32 @@ function defineScenario(): void {
     ).toBeGreaterThanOrEqual(2);
   });
 
+  test("a tall conversation in the Ask tab scrolls inside its container", async () => {
+    const scroller = page
+      .getByTestId("meeting-ask-messages")
+      .locator("> div")
+      .first();
+    const metrics = await scroller.evaluate((el) => {
+      const style = getComputedStyle(el);
+      el.scrollTop = 0;
+      const atTop = el.scrollTop;
+      el.scrollTop = el.scrollHeight;
+      const atBottom = el.scrollTop;
+      return {
+        overflowY: style.overflowY,
+        clientHeight: el.clientHeight,
+        scrollHeight: el.scrollHeight,
+        atTop,
+        atBottom,
+      };
+    });
+    expect(["auto", "scroll"]).toContain(metrics.overflowY);
+    expect(metrics.clientHeight).toBeGreaterThan(0);
+    expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+    expect(metrics.atTop).toBe(0);
+    expect(metrics.atBottom).toBeGreaterThan(0);
+  });
+
   test("real mode: a transcript question can cite a transcript segment", async () => {
     test.skip(!REAL, "Only in real mode.");
     test.setTimeout(600_000);
