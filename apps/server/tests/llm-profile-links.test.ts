@@ -1,9 +1,13 @@
 import {
   BUILTIN_LLM_PRESETS,
   builtinProfile,
+  builtinProfileKey,
+  inklingFamilyKey,
   LLM_TASK_IDS,
+  lfm3FamilyKey,
   profileLinkKey,
   qwenFamilyKey,
+  senseLoopFamilyKey,
   serverModelId,
 } from "@openstyle/validations";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -58,36 +62,70 @@ describe("built-in model profiles", () => {
         );
         expect(p, `${m.id} ${mode}`).toBeDefined();
         expect(p?.params).not.toHaveProperty("max_tokens");
-        expect(
-          (p?.params.chat_template_kwargs as Record<string, unknown>)
-            .enable_thinking,
-        ).toBe(mode === "thinking");
+        const kwargs = p?.params.chat_template_kwargs as Record<
+          string,
+          unknown
+        >;
+        if (m.family === "inkling2_loop") {
+          expect(kwargs.reasoning_effort).toBe(
+            mode === "thinking" ? "high" : "none",
+          );
+          expect(kwargs).not.toHaveProperty("enable_thinking");
+        } else {
+          expect(kwargs.enable_thinking).toBe(mode === "thinking");
+        }
       }
     }
   });
 
-  it("every family has Instruct and Thinking; Qwen 3.8 also has the medium and low levels", () => {
+  it("every family has Instruct and Thinking; Qwen 3.8, Qwen 4 and Inkling 2 also have their thinking levels", () => {
     const keys = new Set(BUILTIN_LLM_PRESETS.map((p) => p.model));
+    const fourModeKeys = new Set(["qwen3.8", "qwen4", "inkling2"]);
     for (const k of keys) {
       const modes = BUILTIN_LLM_PRESETS.filter((p) => p.model === k).map(
         (p) => p.mode,
       );
       expect(modes).toContain("instruct");
       expect(modes).toContain("thinking");
-      expect(modes.length).toBe(k === "qwen3.8" ? 4 : 2);
+      expect(modes.length).toBe(fourModeKeys.has(k ?? "") ? 4 : 2);
+      for (const p of BUILTIN_LLM_PRESETS.filter((x) => x.model === k)) {
+        expect(p.params).not.toHaveProperty("max_tokens");
+      }
     }
-    const effort = (m: "thinking" | "thinking-medium" | "thinking-low") =>
+    const effort = (
+      family: string,
+      m:
+        | "instruct"
+        | "thinking"
+        | "thinking-high"
+        | "thinking-medium"
+        | "thinking-low",
+    ) =>
       (
-        builtinProfile("qwen3.8", m)?.params.chat_template_kwargs as Record<
+        builtinProfile(family, m)?.params.chat_template_kwargs as Record<
           string,
           unknown
         >
       ).reasoning_effort;
     expect([
-      effort("thinking"),
-      effort("thinking-medium"),
-      effort("thinking-low"),
+      effort("qwen3.8", "thinking"),
+      effort("qwen3.8", "thinking-medium"),
+      effort("qwen3.8", "thinking-low"),
     ]).toEqual(["xhigh", "medium", "low"]);
+    expect([
+      effort("qwen4", "thinking"),
+      effort("qwen4", "thinking-high"),
+      effort("qwen4", "thinking-low"),
+    ]).toEqual(["xhigh", "high", "low"]);
+    expect([
+      effort("inkling2", "instruct"),
+      effort("inkling2", "thinking"),
+      effort("inkling2", "thinking-medium"),
+      effort("inkling2", "thinking-low"),
+    ]).toEqual(["none", "high", "medium", "low"]);
+    expect(
+      builtinProfile("inkling2", "instruct")?.params.chat_template_kwargs,
+    ).not.toHaveProperty("enable_thinking");
   });
 });
 
@@ -170,7 +208,13 @@ describe("Qwen matcher for own-server and cloud model ids", () => {
     ["Qwen3.8-Flash", "qwen3.8"],
     ["qwen3.8-flash-next", "qwen3.8"],
     ["qwen3.8-27b-4bit", "qwen3.8"],
+    ["Qwen4-35B-A3B", "qwen4"],
+    ["lmstudio-community/Qwen4-35B-A3B-MLX-4bit", "qwen4"],
+    ["unsloth/Qwen4-35B-A3B-GGUF", "qwen4"],
     // No match, no automatic profile:
+    ["RadixArk/Qwen4-35B-A3B-Dflash2", null],
+    ["Qwen4-72B", null],
+    ["Qwen4-35B-A3B-Coder", null],
     ["Qwen3.6-14B", null],
     ["Qwen3.5-397B-A17B", null],
     ["Qwen3.8-2.4T", null],
@@ -185,6 +229,42 @@ describe("Qwen matcher for own-server and cloud model ids", () => {
   ];
   it.each(cases)("%s -> %s", (id, key) => {
     expect(qwenFamilyKey(id)).toBe(key);
+  });
+
+  it.each<[string, string | null]>([
+    ["thinkingmachines/Inkling-2-Mini", "inkling2"],
+    ["lmstudio-community/Inkling-2-Mini-MLX-4bit", "inkling2"],
+    ["thinkingmachines/Inkling-2-Small", "inkling2"],
+    ["incoai/Inkling-2-Mini-DFlash2", null],
+    ["Inkling-1-Mini", null],
+    ["Inkling-2-Mini-Base", null],
+  ])("inklingFamilyKey(%s) -> %s", (id, key) => {
+    expect(inklingFamilyKey(id)).toBe(key);
+    expect(builtinProfileKey(id, false)).toBe(key);
+  });
+
+  it.each<[string, string | null]>([
+    ["sensenova/SenseNova-Loop-9B", "sensenova-loop"],
+    ["netprojects/SenseNova-Loop-9B-MLX-4bit", "sensenova-loop"],
+    ["mlx-community/SenseNova-Loop-9B-mlx-affine8-g64", "sensenova-loop"],
+    ["SenseNova-Loop-7B", null],
+    ["SenseNova-Loop-9B-Base", null],
+  ])("senseLoopFamilyKey(%s) -> %s", (id, key) => {
+    expect(senseLoopFamilyKey(id)).toBe(key);
+    expect(builtinProfileKey(id, false)).toBe(key);
+  });
+
+  it.each<[string, string | null]>([
+    ["LiquidAI/LFM3-1.7B", "lfm3"],
+    ["LiquidAI/LFM3-1.7B-MLX-4bit", "lfm3"],
+    ["LiquidAI/LFM3-1.7B-GGUF", "lfm3"],
+    ["LiquidAI/LFM3-VL-2B-MLX-4bit", null],
+    ["LiquidAI/LFM3-Audio-2B-MLX-bf16", null],
+    ["LiquidAI/LFM3-Omni-2B-MLX-4bit", null],
+    ["LiquidAI/LFM2.5-2.6B", null],
+  ])("lfm3FamilyKey(%s) -> %s", (id, key) => {
+    expect(lfm3FamilyKey(id)).toBe(key);
+    expect(builtinProfileKey(id, false)).toBe(key);
   });
 
   it("an own-server model named like Qwen3.6-35B-A3B gets the 3.6-35B Instruct body", async () => {

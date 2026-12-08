@@ -19,8 +19,14 @@ export const GIB = 1024 ** 3;
  */
 export const MLX_LLM_PREFIX_CACHE_HEADER = "X-Openstyle-Prefix-Cache";
 
-/** `config.model_type` of the HF repo. The worker loads each with mlx-lm. */
-export type MlxLlmFamily = "gemma4" | "qwen3_5";
+/** `config.model_type` of the HF repo. The worker loads each with mlx-lm or mlx-vlm. */
+export type MlxLlmFamily =
+  | "gemma4"
+  | "qwen3_5"
+  | "lfm3"
+  | "sensenova_loop"
+  | "inkling2_loop"
+  | "qwen4_moe";
 
 export interface MlxLlmModelDef {
   id: string;
@@ -133,6 +139,64 @@ export const MLX_LLM_MODELS: readonly MlxLlmModelDef[] = [
     contextTokens: 32_768,
     maxOutputTokens: 8_192,
     peakBytes: Math.round(18.7 * GIB),
+  },
+  // License note (2026-12-08).
+  // - Quant & source repo LiquidAI/LFM3-1.7B-MLX-4bit (base LiquidAI/LFM3-1.7B):
+  //   license "other", name "lfm1.0" (LFM Open License v1.0, royalty-free
+  //   commercial use under $10M annual revenue).
+  // Loaded via mlx-vlm fallback in mlx_asr_server.py. Peak smoke ~0.96 GiB.
+  {
+    id: "lfm3-1.7b-4bit",
+    hfId: "LiquidAI/LFM3-1.7B-MLX-4bit",
+    displayName: "LFM3 1.7B",
+    family: "lfm3",
+    sizeBytes: 991_116_569,
+    contextTokens: 32_768,
+    maxOutputTokens: 8_192,
+    peakBytes: Math.round(1.5 * GIB),
+  },
+  // License note (2026-12-08).
+  // - Quant repo netprojects/SenseNova-Loop-9B-MLX-4bit: license "apache-2.0".
+  // - Source repo sensenova/SenseNova-Loop-9B: license "apache-2.0".
+  // Loaded via built-in mlx_vlm.models.sensenova_loop (ignoring repo model_file).
+  // Peak smoke ~4.97 GiB; fits 16 GB Macs.
+  {
+    id: "sensenova-loop-9b-4bit",
+    hfId: "netprojects/SenseNova-Loop-9B-MLX-4bit",
+    displayName: "SenseNova-Loop 9B",
+    family: "sensenova_loop",
+    sizeBytes: 5_071_966_611,
+    contextTokens: 32_768,
+    maxOutputTokens: 8_192,
+    peakBytes: Math.round(6.0 * GIB),
+  },
+  // License note (2026-12-08).
+  // - Quant repo lmstudio-community/Inkling-2-Mini-MLX-4bit: license "apache-2.0".
+  // - Source repo thinkingmachines/Inkling-2-Mini: license "apache-2.0".
+  // Loaded via mlx-vlm (inkling2_loop -> inkling2). Peak smoke ~16.30 GiB.
+  {
+    id: "inkling-2-mini-4bit",
+    hfId: "lmstudio-community/Inkling-2-Mini-MLX-4bit",
+    displayName: "Inkling 2 Mini",
+    family: "inkling2_loop",
+    sizeBytes: 17_292_382_950,
+    contextTokens: 32_768,
+    maxOutputTokens: 8_192,
+    peakBytes: Math.round(18.0 * GIB),
+  },
+  // License note (2026-12-08).
+  // - Quant repo lmstudio-community/Qwen4-35B-A3B-MLX-4bit: license "apache-2.0".
+  // - Source repo Qwen/Qwen4-35B-A3B: license "apache-2.0".
+  // Loaded via mlx-vlm (qwen4_moe). Peak smoke ~30.57 GiB; for 64 GB+ Macs.
+  {
+    id: "qwen4-35b-a3b-4bit",
+    hfId: "lmstudio-community/Qwen4-35B-A3B-MLX-4bit",
+    displayName: "Qwen4 35B-A3B",
+    family: "qwen4_moe",
+    sizeBytes: 32_173_176_865,
+    contextTokens: 32_768,
+    maxOutputTokens: 8_192,
+    peakBytes: Math.round(32.5 * GIB),
   },
 ];
 

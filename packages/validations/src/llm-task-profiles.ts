@@ -40,6 +40,7 @@ export const LLM_PRESET_COUNT_MAX = 50;
 export type BuiltinProfileMode =
   | "instruct"
   | "thinking"
+  | "thinking-high"
   | "thinking-medium"
   | "thinking-low";
 
@@ -118,9 +119,14 @@ interface BuiltinFamilyDef {
   name: string;
   instruct: Record<string, unknown>;
   thinking: Record<string, unknown>;
-  /** Other thinking levels of the family (Qwen 3.8: medium and low). */
+  /** Label override for the default `thinking` mode when `levels` is set. */
+  thinkingLabel?: string;
+  /** Other thinking levels of the family (Qwen 3.8, Qwen 4, Inkling 2). */
   levels?: Partial<
-    Record<"thinking-medium" | "thinking-low", Record<string, unknown>>
+    Record<
+      "thinking-high" | "thinking-medium" | "thinking-low",
+      Record<string, unknown>
+    >
   >;
 }
 
@@ -164,6 +170,24 @@ const qwenThinking = (
   ...think(true, more),
 });
 
+const INKLING2_SAMPLING = {
+  temperature: 1.0,
+  top_p: 1.0,
+  top_k: 0,
+  min_p: 0.0,
+};
+
+const SENSENOVA_LOOP_BASE = {
+  top_p: 0.95,
+  top_k: 20,
+};
+
+const LFM3_SAMPLING = {
+  temperature: 0.1,
+  top_k: 50,
+  repetition_penalty: 1.1,
+};
+
 const BUILTIN_FAMILY_DEFS: readonly BuiltinFamilyDef[] = [
   gemma("gemma-4-e2b-qat-4bit", "Gemma 4 E2B"),
   gemma("gemma-4-e4b-qat-4bit", "Gemma 4 E4B"),
@@ -175,11 +199,35 @@ const BUILTIN_FAMILY_DEFS: readonly BuiltinFamilyDef[] = [
     thinking: { ...NEMOTRON_SAMPLING, ...think(true) },
   },
   {
+    key: "qwen4",
+    name: "Qwen 4",
+    instruct: QWEN_INSTRUCT,
+    // Qwen 4 README: reasoning_effort supports "xhigh", "high" (default),
+    // "low", "off" — no "medium" level. preserve_thinking defaults to true in
+    // Qwen 4; we set false for parity with Qwen 3.8.
+    thinkingLabel: "Thinking (xhigh)",
+    thinking: qwenThinking(0.0, {
+      preserve_thinking: false,
+      reasoning_effort: "xhigh",
+    }),
+    levels: {
+      "thinking-high": qwenThinking(0.0, {
+        preserve_thinking: false,
+        reasoning_effort: "high",
+      }),
+      "thinking-low": qwenThinking(0.0, {
+        preserve_thinking: false,
+        reasoning_effort: "low",
+      }),
+    },
+  },
+  {
     key: "qwen3.8",
     name: "Qwen 3.8",
     instruct: QWEN_INSTRUCT,
     // The 3.8 template accepts reasoning_effort xhigh, medium and low only,
     // and only with thinking on. The Instruct profile does not send it.
+    thinkingLabel: "Thinking (xhigh)",
     thinking: qwenThinking(0.0, {
       preserve_thinking: false,
       reasoning_effort: "xhigh",
@@ -214,11 +262,65 @@ const BUILTIN_FAMILY_DEFS: readonly BuiltinFamilyDef[] = [
     instruct: QWEN_INSTRUCT,
     thinking: qwenThinking(1.5),
   },
+  {
+    key: "inkling2",
+    name: "Inkling 2",
+    // Inkling 2's chat_template.jinja does not read enable_thinking; it maps
+    // reasoning_effort via {"none": 0.0, "minimal": 0.1, "low": 0.2,
+    // "medium": 0.7, "high": 0.9, "xhigh": 0.99, "max": 0.99} and raises on
+    // unknown values.
+    instruct: {
+      ...INKLING2_SAMPLING,
+      chat_template_kwargs: { reasoning_effort: "none" },
+    },
+    thinkingLabel: "Thinking (high)",
+    thinking: {
+      ...INKLING2_SAMPLING,
+      chat_template_kwargs: { reasoning_effort: "high" },
+    },
+    levels: {
+      "thinking-medium": {
+        ...INKLING2_SAMPLING,
+        chat_template_kwargs: { reasoning_effort: "medium" },
+      },
+      "thinking-low": {
+        ...INKLING2_SAMPLING,
+        chat_template_kwargs: { reasoning_effort: "low" },
+      },
+    },
+  },
+  {
+    key: "sensenova-loop",
+    name: "SenseNova-Loop 9B",
+    instruct: {
+      ...SENSENOVA_LOOP_BASE,
+      temperature: 0.6,
+      ...think(false),
+    },
+    thinking: {
+      ...SENSENOVA_LOOP_BASE,
+      temperature: 1.0,
+      ...think(true),
+    },
+  },
+  {
+    key: "lfm3",
+    name: "LFM3 1.7B",
+    instruct: {
+      ...LFM3_SAMPLING,
+      ...think(false, { preserve_thinking: false }),
+    },
+    thinking: {
+      ...LFM3_SAMPLING,
+      ...think(true, { preserve_thinking: false }),
+    },
+  },
 ];
 
 const MODE_LABEL: Record<BuiltinProfileMode, string> = {
   instruct: "Instruct",
   thinking: "Thinking",
+  "thinking-high": "Thinking (high)",
   "thinking-medium": "Thinking (medium)",
   "thinking-low": "Thinking (low)",
 };
@@ -234,9 +336,10 @@ export const BUILTIN_LLM_PRESETS: readonly LlmParameterPreset[] =
       ][]),
     ];
     return modes.map(([mode, params]): LlmParameterPreset => {
-      // A family with levels names its default thinking level: xhigh.
       const label =
-        mode === "thinking" && d.levels ? "Thinking (xhigh)" : MODE_LABEL[mode];
+        mode === "thinking" && d.thinkingLabel
+          ? d.thinkingLabel
+          : MODE_LABEL[mode];
       return {
         id: `builtin:model:${d.key}:${mode}`,
         name: `${d.name} \u2013 ${label}`,
@@ -251,10 +354,11 @@ export const BUILTIN_LLM_PRESETS: readonly LlmParameterPreset[] =
 
 /** Words in a model id that mean a different model from the plain chat model. */
 const QWEN_REJECT =
-  /coder|embed|rerank|(?:^|[-_ .])vl(?:$|[-_ .])|audio|asr|omni|math|base/;
+  /coder|embed|rerank|(?:^|[-_ .])vl(?:$|[-_ .])|audio|asr|omni|math|base|dflash/;
 
 /** Sizes (after the version) that the Qwen profiles cover, per generation. */
 const QWEN_FAMILIES: Record<string, Record<string, string>> = {
+  "4": { "35b-a3b": "qwen4" },
   "3.8": { "27b": "qwen3.8", flash: "qwen3.8", "flash-next": "qwen3.8" },
   "3.6": { "27b": "qwen3.6-27b", "35b-a3b": "qwen3.6-35b-a3b" },
   "3.5": Object.fromEntries(
@@ -268,7 +372,7 @@ const QWEN_FAMILIES: Record<string, Record<string, string>> = {
 /**
  * The Qwen family key of a model id (an own server, a cloud or an MLX id), or
  * null. Conservative: the id must name the version AND a covered size right
- * after it, for example `Qwen3.6-35B-A3B`, `qwen3.5-27b`,
+ * after it, for example `Qwen4-35B-A3B`, `Qwen3.6-35B-A3B`, `qwen3.5-27b`,
  * `mlx-community/Qwen3.6-27B-4bit`, `Qwen3.6-35B-A3B-UD-Q4_K_M.gguf`. A quant
  * or format suffix is fine. A coder, vision, base, audio, embedding or
  * reranker variant, an unknown size (`397B-A17B`) or an unknown version gives
@@ -277,25 +381,63 @@ const QWEN_FAMILIES: Record<string, Record<string, string>> = {
 export function qwenFamilyKey(modelId: string): string | null {
   const id = modelId.toLowerCase();
   const m =
-    /(?:^|[^a-z0-9])qwen[-_ ]?3[._]([568])[-_ ]?([a-z0-9.]+(?:[-_ ]a\d+(?:\.\d+)?b)?)/.exec(
+    /(?:^|[^a-z0-9])qwen[-_ ]?(4|3[._][568])[-_ ]?([a-z0-9.]+(?:[-_ ]a\d+(?:\.\d+)?b)?)/.exec(
       id,
     );
   if (!m) return null;
   if (QWEN_REJECT.test(id)) return null;
+  const ver = (m[1] ?? "").replace(/_/g, ".");
   const size = (m[2] ?? "").replace(/_/g, "-").replace(/ /g, "-");
   // "35b-a3b", "27b", "flash-next" ... the size token ends at the first quant
   // or format word; try the longest covered size that the token starts with.
-  const sizes = QWEN_FAMILIES[`3.${m[1]}`] ?? {};
+  const sizes = QWEN_FAMILIES[ver] ?? {};
   const hit = Object.keys(sizes)
     .sort((a, b) => b.length - a.length)
     .find((z) => size === z || size.startsWith(`${z}-`));
   return hit ? (sizes[hit] ?? null) : null;
 }
 
+/** Match Inkling 2 Mini / Small chat checkpoints (`inkling2`). */
+export function inklingFamilyKey(modelId: string): string | null {
+  const id = modelId.toLowerCase();
+  if (
+    /(?:^|[^a-z0-9])inkling[-_ ]?2[-_ ]?(mini|small)(?:$|[^a-z0-9])/.test(id)
+  ) {
+    if (/embed|rerank|base|audio|asr|dflash/.test(id)) return null;
+    return "inkling2";
+  }
+  return null;
+}
+
+/** Match SenseNova-Loop-9B checkpoints (`sensenova-loop`). */
+export function senseLoopFamilyKey(modelId: string): string | null {
+  const id = modelId.toLowerCase();
+  if (
+    /(?:^|[^a-z0-9])sensenova[-_ ]?loop[-_ ]?9b(?:$|[^a-z0-9])/.test(id) &&
+    !/embed|rerank|base|audio|asr/.test(id)
+  ) {
+    return "sensenova-loop";
+  }
+  return null;
+}
+
+/** Match LFM3-1.7B text checkpoints (`lfm3`). Rejects VL, Audio, Omni, d1. */
+export function lfm3FamilyKey(modelId: string): string | null {
+  const id = modelId.toLowerCase();
+  if (
+    /(?:^|[^a-z0-9])lfm[-_ ]?3[-_ ]?1[._]7b(?:$|[^a-z0-9])/.test(id) &&
+    !/(?:^|[-_ .])(vl|audio|omni|d1)(?:$|[-_ .])|embed|rerank|base|asr/.test(id)
+  ) {
+    return "lfm3";
+  }
+  return null;
+}
+
 /**
  * The family key of the built-in profile of a model, or null. A built-in MLX
- * model matches by its catalog id (Gemma, Nemotron) or by the Qwen rule. Any
- * other model (own server, cloud) matches by the Qwen rule only.
+ * model matches by its catalog id (Gemma, Nemotron) or by the family rules
+ * (Qwen 3.5–4, Inkling 2, SenseNova-Loop 9B, LFM3 1.7B). Any other model
+ * (own server, cloud) matches by the family rules only.
  */
 export function builtinProfileKey(
   modelId: string,
@@ -304,7 +446,12 @@ export function builtinProfileKey(
   if (native && BUILTIN_FAMILY_DEFS.some((d) => d.key === modelId)) {
     return modelId;
   }
-  return qwenFamilyKey(modelId);
+  return (
+    qwenFamilyKey(modelId) ??
+    inklingFamilyKey(modelId) ??
+    senseLoopFamilyKey(modelId) ??
+    lfm3FamilyKey(modelId)
+  );
 }
 
 /** The built-in profile for a family key and mode. */

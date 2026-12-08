@@ -1029,7 +1029,8 @@ def _parse_chat_request(body: Any) -> dict[str, Any]:
     kwargs = body.get("chat_template_kwargs")
     if kwargs is not None and not isinstance(kwargs, dict):
         raise _BadRequest("chat_template_kwargs must be an object")
-    enable_thinking = bool((kwargs or {}).get("enable_thinking", False))
+    template_kwargs = dict(kwargs) if kwargs else {}
+    enable_thinking = bool(template_kwargs.pop("enable_thinking", False))
 
     tools, tool_choice = _parse_tools(body) if native_tools else (None, None)
     if tools and schema is not None:
@@ -1052,6 +1053,7 @@ def _parse_chat_request(body: Any) -> dict[str, Any]:
         "stop": [s for s in stop if s],
         "schema": schema,
         "enable_thinking": enable_thinking,
+        "chat_template_kwargs": template_kwargs,
         "stream": stream,
         "include_usage": include_usage,
     }
@@ -1279,8 +1281,20 @@ class _PrefixCache:
 def _strip_thinking(text: str) -> str:
     """Drop a leading thinking block (empty or not) from the answer text."""
     stripped = text.lstrip()
+    # Inkling 2 channel format:
+    # <|message_model|><|content_thinking|>...<|end_message|><|message_model|><|content_text|>ANSWER<|end_message|>
+    if "<|content_text|>" in stripped:
+        after = stripped.split("<|content_text|>", 1)[1]
+        if after.endswith("<|end_message|>"):
+            after = after[: -len("<|end_message|>")]
+        return after.strip()
     for open_s, close_s in _THINK_PAIRS:
         if stripped.startswith(open_s) and close_s in stripped:
+            return stripped.split(close_s, 1)[1].lstrip()
+        # Some chat templates (e.g. LFM3, SenseNova-Loop) place the opening
+        # <think> tag in the prompt itself so generation starts inside the
+        # thinking block and emits only the closing tag.
+        if close_s in stripped and open_s not in stripped.split(close_s, 1)[0]:
             return stripped.split(close_s, 1)[1].lstrip()
     return text
 
@@ -1389,6 +1403,7 @@ class _LlmEngine:
             add_generation_prompt=True,
             enable_thinking=req["enable_thinking"],
             tokenize=False,
+            **req.get("chat_template_kwargs", {}),
             **self._tools_kwargs(req),
         )
         return list(self.tok.encode(prompt, add_special_tokens=False))
@@ -1413,6 +1428,7 @@ class _LlmEngine:
             add_generation_prompt=True,
             enable_thinking=req["enable_thinking"],
             tokenize=False,
+            **req.get("chat_template_kwargs", {}),
             **self._tools_kwargs(req),
         )
         head_ids = list(self.tok.encode(head, add_special_tokens=False))
@@ -1811,23 +1827,162 @@ def _vocab_size(model: Any, hf_tok: Any) -> int:
         return int(size) if size else len(hf_tok)
 
 
+class _VlmTextAdapter:
+    """Wrap an mlx-vlm model so mlx-lm's text generation, prompt cache, and
+    llguidance bitmasking work identically to an mlx-lm model."""
+
+    def __init__(self, root: Any) -> None:
+        self._root = root
+        self._lm = getattr(root, "language_model", root)
+
+    def __call__(self, inputs: Any, cache: Any = None, **kwargs: Any) -> Any:
+        out = self._lm(inputs, cache=cache, **kwargs)
+        return out.logits if hasattr(out, "logits") else out
+
+    def make_cache(self) -> Any:
+        if hasattr(self._lm, "make_cache"):
+            return self._lm.make_cache()
+        if hasattr(self._root, "make_cache"):
+            return self._root.make_cache()
+        from mlx_lm.models.cache import KVCache
+
+        return [KVCache() for _ in range(len(self._lm.layers))]
+
+    def __getattr__(self, name: str) -> Any:
+        if hasattr(self._lm, name):
+            return getattr(self._lm, name)
+        return getattr(self._root, name)
+
+
+class _ProcessorTokenizerProxy:
+    """Delegate apply_chat_template to an mlx-vlm processor when its inner
+    tokenizer (e.g. _Inkling2Tokenizer) omits apply_chat_template."""
+
+    def __init__(self, tok: Any, processor: Any) -> None:
+        self._inner = tok
+        self._processor = processor
+
+    def apply_chat_template(self, *args: Any, **kwargs: Any) -> Any:
+        return self._processor.apply_chat_template(*args, **kwargs)
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._inner, name)
+
+    def __len__(self) -> int:
+        return len(self._inner)
+
+
+def _is_unsupported_model_type_error(exc: Exception) -> bool:
+    msg = str(exc).lower()
+    return ("model type" in msg and "not supported" in msg) or (
+        "requires importing and running a custom module" in msg
+    )
+
+
+def _load_mlx_llm_model(model_id: str) -> tuple[Any, Any]:
+    """Load an MLX LLM with mlx-lm, falling back to mlx-vlm when mlx-lm does
+    not yet implement the checkpoint's model_type (e.g. qwen4_moe,
+    inkling2_loop, sensenova_loop, lfm3)."""
+    from mlx_lm import load as lm_load
+
+    try:
+        return lm_load(model_id)
+    except ValueError as exc:
+        if not _is_unsupported_model_type_error(exc):
+            raise
+        _log(f"mlx-lm does not support {model_id} ({exc}); falling back to mlx-vlm")
+
+    from mlx_lm.tokenizer_utils import TokenizerWrapper
+    from mlx_vlm import load as vlm_load
+    from mlx_vlm.utils import MODEL_REMAPPING, get_model_path
+
+    try:
+        model, processor = vlm_load(model_id)
+    except ValueError as exc:
+        if "requires importing and running a custom module" not in str(exc).lower():
+            raise
+        # Some community MLX repos ship a legacy `model_file` in config.json
+        # even though mlx-vlm now implements that `model_type` natively. When a
+        # built-in mlx_vlm.models.<type> module exists, load via a clean
+        # symlinked view without `model_file` so we never execute remote code.
+        import importlib.util
+        import tempfile
+
+        model_path = Path(get_model_path(model_id))
+        cfg = json.loads((model_path / "config.json").read_text(encoding="utf-8"))
+        mtype = MODEL_REMAPPING.get(cfg.get("model_type", ""), cfg.get("model_type", ""))
+        if not mtype or importlib.util.find_spec(f"mlx_vlm.models.{mtype}") is None:
+            raise
+        _log(
+            f"ignoring repo model_file={cfg.get('model_file')!r} for {model_id}; "
+            f"using built-in mlx_vlm.models.{mtype}"
+        )
+        cfg.pop("model_file", None)
+        with tempfile.TemporaryDirectory(prefix="openstyle-vlm-") as tmp:
+            tmp_path = Path(tmp)
+            for item in model_path.iterdir():
+                if item.name == "config.json" or item.suffix == ".py":
+                    continue
+                (tmp_path / item.name).symlink_to(item)
+            (tmp_path / "config.json").write_text(
+                json.dumps(cfg, indent=2), encoding="utf-8"
+            )
+            model, processor = vlm_load(str(tmp_path))
+    hf_tok = getattr(processor, "tokenizer", processor)
+    while (
+        not isinstance(hf_tok, TokenizerWrapper)
+        and not hasattr(type(hf_tok), "apply_chat_template")
+        and hasattr(hf_tok, "_tokenizer")
+    ):
+        hf_tok = hf_tok._tokenizer
+    if isinstance(hf_tok, TokenizerWrapper):
+        tok = hf_tok
+    else:
+        eos_ids: set[int] = set()
+        for src in (
+            getattr(model, "config", None),
+            getattr(getattr(model, "config", None), "text_config", None),
+        ):
+            raw_eos = getattr(src, "eos_token_id", None)
+            if isinstance(raw_eos, int):
+                eos_ids.add(raw_eos)
+            elif isinstance(raw_eos, (list, tuple)):
+                eos_ids.update(x for x in raw_eos if isinstance(x, int))
+        if not getattr(hf_tok, "chat_template", None):
+            proc_tpl = getattr(processor, "chat_template", None)
+            if isinstance(proc_tpl, str) and proc_tpl:
+                hf_tok.chat_template = proc_tpl
+        wrapped_tok = (
+            _ProcessorTokenizerProxy(hf_tok, processor)
+            if not hasattr(type(hf_tok), "apply_chat_template")
+            and hasattr(processor, "apply_chat_template")
+            else hf_tok
+        )
+        tok = TokenizerWrapper(
+            wrapped_tok,
+            eos_token_ids=eos_ids or None,
+        )
+    return _VlmTextAdapter(model), tok
+
+
 def _load_llm_engine(model_id: str, context_tokens: int | None = None) -> _LlmEngine:
     import llguidance.hf
     import mlx.core as mx
     from llguidance import LLMatcher
     from llguidance.mlx import apply_token_bitmask
     from llguidance.numpy import allocate_token_bitmask, fill_next_token_bitmask
-    from mlx_lm import load, stream_generate
+    from mlx_lm import stream_generate
     from mlx_lm.models.cache import make_prompt_cache
     from mlx_lm.sample_utils import make_logits_processors, make_sampler
 
     _log(f"loading llm {model_id} ...")
-    model, tok = load(model_id)
+    model, tok = _load_mlx_llm_model(model_id)
     hf_tok = tok._tokenizer
     stop_ids = _stop_token_ids(tok, hf_tok, model_id)
     n_vocab = _vocab_size(model, hf_tok)
     eos = hf_tok.eos_token_id if isinstance(hf_tok.eos_token_id, int) else min(stop_ids)
-    ll_tok = llguidance.hf.from_tokenizer(hf_tok, n_vocab=n_vocab, eos_token=eos)
+    raw_hf_tok = getattr(hf_tok, "_inner", hf_tok)
+    ll_tok = llguidance.hf.from_tokenizer(raw_hf_tok, n_vocab=n_vocab, eos_token=eos)
     _log(f"llm ready: n_vocab={n_vocab} stop_ids={sorted(stop_ids)}")
 
     def grammar_factory(schema_json: str, think: tuple[int, int] | None) -> _JsonGrammar:
