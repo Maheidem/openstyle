@@ -575,7 +575,9 @@ export function AskPanel({
 
   const conversation = (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-      <MissingModelBanner tasks={["ask", "search"]} className="mb-0" />
+      <div className="mx-auto w-full max-w-3xl px-4">
+        <MissingModelBanner tasks={["ask", "search"]} className="mb-0" />
+      </div>
       <Conversation
         className={cn(
           "text-[13px] leading-snug",
@@ -675,71 +677,73 @@ export function AskPanel({
         <ConversationScrollButton label={t("meetings.ask.scrollToBottom")} />
       </Conversation>
 
-      <div
-        role="status"
-        aria-live="polite"
-        className="text-muted-foreground min-h-4 text-[12px]"
-        data-testid="meeting-ask-status"
-      >
-        {busy && !liveStream?.text && statusText}
-      </div>
+      <div className="mx-auto flex w-full max-w-3xl shrink-0 flex-col gap-2 px-4">
+        <div
+          role="status"
+          aria-live="polite"
+          className="text-muted-foreground min-h-4 text-[12px]"
+          data-testid="meeting-ask-status"
+        >
+          {busy && !liveStream?.text && statusText}
+        </div>
 
-      <div className="border-input bg-card focus-within:ring-ring/40 flex shrink-0 flex-col gap-1.5 rounded-xl border p-2 shadow-xs transition-shadow focus-within:ring-2">
-        <Textarea
-          value={input}
-          maxLength={CHAT_QUESTION_MAX_CHARS}
-          rows={2}
-          disabled={busy}
-          placeholder={strings.placeholder}
-          aria-label={t("meetings.ask.inputLabel")}
-          className="max-h-40 min-h-10 resize-none border-0 bg-transparent px-1.5 py-1 text-[13px] shadow-none focus-visible:ring-0"
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (
-              e.key === "Enter" &&
-              !e.shiftKey &&
-              !e.nativeEvent.isComposing
-            ) {
-              e.preventDefault();
-              void send(input);
-            }
-          }}
-          data-testid="meeting-ask-input"
-        />
-        <div className="flex items-center justify-between gap-2 px-1">
-          <span className="text-muted-foreground text-[11px]">
-            {t("meetings.ask.hint", { max: CHAT_QUESTION_MAX_CHARS })}
-          </span>
-          <div className="flex items-center gap-2">
-            {input.length > CHAT_QUESTION_MAX_CHARS * 0.8 && (
-              <span className="text-muted-foreground mono text-[10.5px]">
-                {input.length}/{CHAT_QUESTION_MAX_CHARS}
-              </span>
-            )}
-            {busy ? (
-              <Button
-                variant="outline"
-                size="sm"
-                className="h-7 gap-1.5 rounded-lg px-2.5 text-[12px]"
-                disabled={!activeId}
-                onClick={() => activeId && void stopTurn(activeId)}
-                data-testid="meeting-ask-stop"
-              >
-                <Square className="size-3 fill-current" aria-hidden="true" />
-                {t("meetings.ask.stop")}
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                className="h-7 gap-1 rounded-lg px-2.5 text-[12px]"
-                disabled={!check.ok}
-                onClick={() => void send(input)}
-                data-testid="meeting-ask-send"
-              >
-                <ArrowUp className="size-3.5" aria-hidden="true" />
-                {t("meetings.ask.send")}
-              </Button>
-            )}
+        <div className="border-input bg-card focus-within:ring-ring/40 flex shrink-0 flex-col gap-1.5 rounded-xl border p-2 shadow-xs transition-shadow focus-within:ring-2">
+          <Textarea
+            value={input}
+            maxLength={CHAT_QUESTION_MAX_CHARS}
+            rows={2}
+            disabled={busy}
+            placeholder={strings.placeholder}
+            aria-label={t("meetings.ask.inputLabel")}
+            className="max-h-40 min-h-10 resize-none border-0 bg-transparent px-1.5 py-1 text-[13px] shadow-none focus-visible:ring-0"
+            onChange={(e) => setInput(e.target.value)}
+            onKeyDown={(e) => {
+              if (
+                e.key === "Enter" &&
+                !e.shiftKey &&
+                !e.nativeEvent.isComposing
+              ) {
+                e.preventDefault();
+                void send(input);
+              }
+            }}
+            data-testid="meeting-ask-input"
+          />
+          <div className="flex items-center justify-between gap-2 px-1">
+            <span className="text-muted-foreground text-[11px]">
+              {t("meetings.ask.hint", { max: CHAT_QUESTION_MAX_CHARS })}
+            </span>
+            <div className="flex items-center gap-2">
+              {input.length > CHAT_QUESTION_MAX_CHARS * 0.8 && (
+                <span className="text-muted-foreground mono text-[10.5px]">
+                  {input.length}/{CHAT_QUESTION_MAX_CHARS}
+                </span>
+              )}
+              {busy ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="h-7 gap-1.5 rounded-lg px-2.5 text-[12px]"
+                  disabled={!activeId}
+                  onClick={() => activeId && void stopTurn(activeId)}
+                  data-testid="meeting-ask-stop"
+                >
+                  <Square className="size-3 fill-current" aria-hidden="true" />
+                  {t("meetings.ask.stop")}
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  className="h-7 gap-1 rounded-lg px-2.5 text-[12px]"
+                  disabled={!check.ok}
+                  onClick={() => void send(input)}
+                  data-testid="meeting-ask-send"
+                >
+                  <ArrowUp className="size-3.5" aria-hidden="true" />
+                  {t("meetings.ask.send")}
+                </Button>
+              )}
+            </div>
           </div>
         </div>
       </div>
@@ -878,7 +882,7 @@ export function AskPanel({
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-4 min-[820px]:flex-row">
           <nav
             aria-label={strings.threads}
-            className="flex min-h-0 shrink-0 flex-col gap-2 min-[820px]:w-60"
+            className="flex min-h-0 shrink-0 flex-col gap-2 min-[820px]:w-60 min-[820px]:border-r min-[820px]:border-border/60 min-[820px]:pr-4"
             data-testid="ask-thread-list"
           >
             <span className="text-muted-foreground mono text-[9px] uppercase tracking-[0.14em]">

@@ -38,8 +38,8 @@ export function MessageContent({
       className={cn(
         "min-w-0 break-words text-[13px] leading-[1.55]",
         from === "user"
-          ? "bg-primary text-primary-foreground max-w-[82%] rounded-2xl rounded-br-sm px-3.5 py-2 shadow-xs"
-          : "border-border/80 bg-card text-card-foreground w-full rounded-2xl rounded-bl-sm border px-4 py-3 shadow-xs",
+          ? "bg-primary text-primary-foreground max-w-[75%] rounded-2xl rounded-br-sm px-3.5 py-2 shadow-xs"
+          : "border-border/80 bg-card text-card-foreground w-fit max-w-[85%] rounded-2xl rounded-bl-sm border px-4 py-3 shadow-xs",
         className,
       )}
       {...props}
