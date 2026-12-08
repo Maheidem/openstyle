@@ -282,9 +282,10 @@ export default function MeetingsPage(): React.JSX.Element {
     setRenamingId(null);
   }, []);
   // The tray popover opens a meeting with ?meeting=<id> (issue #317). A cite
-  // chip of the Ask page adds &at=<ms>: the Transcript tab opens at that time.
+  // chip of the Ask page adds &at=<ms> (Transcript) or &tab=summary (Summary).
   const linkedMeeting = searchParams.get("meeting");
   const linkedAt = searchParams.get("at");
+  const linkedTab = searchParams.get("tab");
   useEffect(() => {
     if (!linkedMeeting) return;
     setSearchParams({}, { replace: true });
@@ -296,8 +297,14 @@ export default function MeetingsPage(): React.JSX.Element {
         kind: "transcript",
         startMs: at,
       });
+    } else if (linkedTab === "summary") {
+      setSearchFocus({
+        meetingId: linkedMeeting,
+        kind: "summary",
+        startMs: null,
+      });
     }
-  }, [linkedMeeting, linkedAt, setSearchParams, open]);
+  }, [linkedMeeting, linkedAt, linkedTab, setSearchParams, open]);
   const openHit = useCallback(
     (hit: SearchHit) => {
       open(hit.meeting_id);

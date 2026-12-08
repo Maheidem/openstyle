@@ -1733,6 +1733,23 @@
         "applied": "適用済み",
         "autoApplied": "自動適用済み",
         "dismissed": "却下済み"
+      },
+      "assistantLabel": "Ask",
+      "openInMeeting": "会議で開く",
+      "regenerate": "再生成",
+      "scrollToBottom": "最下部へスクロール",
+      "rename": "チャット名を変更",
+      "renamePlaceholder": "チャットのタイトル",
+      "delete": "チャットを削除",
+      "deleteTitle": "このチャットを削除しますか？",
+      "deleteBody": "「{{title}}」とそのメッセージは完全に削除されます。",
+      "deleteConfirm": "削除",
+      "cancel": "キャンセル",
+      "searchThreads": "チャットを絞り込む…",
+      "sourceKind": {
+        "transcript": "文字起こし",
+        "summary": "要約",
+        "item": "項目"
       }
     },
     "pause": "一時停止",

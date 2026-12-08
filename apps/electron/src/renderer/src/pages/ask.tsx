@@ -145,7 +145,10 @@ export default function AskPage(): React.JSX.Element {
 
   return (
     <PageShell>
-      <div data-testid="ask-page" className="flex min-w-0 flex-col gap-5">
+      <div
+        data-testid="ask-page"
+        className="flex h-[calc(100vh-5.5rem)] min-h-[26rem] min-w-0 flex-col gap-4"
+      >
         <PageHeader title={t("ask.title")} subtitle={t("ask.intro")} />
         {settings && !enabled ? (
           <div

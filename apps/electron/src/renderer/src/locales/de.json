@@ -1761,6 +1761,23 @@
         "applied": "Angewendet",
         "autoApplied": "Automatisch angewendet",
         "dismissed": "Verworfen"
+      },
+      "assistantLabel": "Ask",
+      "openInMeeting": "Im Meeting öffnen",
+      "regenerate": "Neu generieren",
+      "scrollToBottom": "Nach unten scrollen",
+      "rename": "Chat umbenennen",
+      "renamePlaceholder": "Chat-Titel",
+      "delete": "Chat löschen",
+      "deleteTitle": "Diesen Chat löschen?",
+      "deleteBody": "„{{title}}“ und alle Nachrichten werden dauerhaft gelöscht.",
+      "deleteConfirm": "Löschen",
+      "cancel": "Abbrechen",
+      "searchThreads": "Chats filtern…",
+      "sourceKind": {
+        "transcript": "Transkript",
+        "summary": "Zusammenfassung",
+        "item": "Eintrag"
       }
     },
     "pause": "Pausieren",
