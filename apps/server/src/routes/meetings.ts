@@ -158,9 +158,9 @@ import {
   alignerLanguageFor,
   isAlignerModelReady,
   maybeStartAlignerDownload,
+  modelHasNativeWordTimestamps,
 } from "../lib/mlx-asr/aligner.js";
 import {
-  getMlxAsrModel,
   isAppleSiliconMac,
   MLX_ASR_PROVIDER_ID,
 } from "../lib/mlx-asr/constants.js";
@@ -172,7 +172,6 @@ import {
 import { getDefaultModels } from "../lib/providers.js";
 import { notifyMeetingChanged } from "../lib/search/notify.js";
 import { getProvider } from "../lib/streaming/registry.js";
-import { stripProviderPrefix } from "../lib/streaming/types.js";
 import { loadVocabularyTerms } from "../lib/vocabulary.js";
 import { mergeContextVocabTerms } from "../lib/vocabulary-bias.js";
 import { WHISPER_PROVIDER_ID } from "../lib/whisper/constants.js";
@@ -400,21 +399,10 @@ async function buildTranscriberDeps(
  * `plain`: no diarization turns at all (the pre-phase 4 path).
  */
 type AlignPlan =
-  | { mode: "align"; source: "native"; fallbackLanguageName?: string }
+  | { mode: "align"; source: "native" }
   | { mode: "align"; source: "aligner"; languageName: string }
   | { mode: "cut"; reason: string }
   | { mode: "plain" };
-
-function supportsNativeWordTimestamps(config: {
-  providerId: string;
-  modelId: string;
-}): boolean {
-  return (
-    config.providerId === MLX_ASR_PROVIDER_ID &&
-    getMlxAsrModel(stripProviderPrefix(config.modelId))?.family ===
-      "cohere-asr-v2"
-  );
-}
 
 /**
  * The §3.6 gate, in fallback order (each reason is the logged one, 3.6
@@ -434,18 +422,7 @@ function decideAlignPlan(input: {
 }): AlignPlan {
   if (!input.hasTurns) return { mode: "plain" };
   if (input.nativeWordTimestamps) {
-    const fallbackLanguageName =
-      input.appleSilicon &&
-      input.canRun &&
-      input.alignerReady &&
-      input.language !== undefined
-        ? (alignerLanguageFor(input.language) ?? undefined)
-        : undefined;
-    return {
-      mode: "align",
-      source: "native",
-      ...(fallbackLanguageName ? { fallbackLanguageName } : {}),
-    };
+    return { mode: "align", source: "native" };
   }
   if (!input.appleSilicon) {
     return {
@@ -542,17 +519,13 @@ async function runAlignPass(
       if (r.status !== "ok" || !r.text.trim()) continue;
       if (!isMixedChunk(r.startMs, r.endMs, splitTurns)) continue;
       let words: MlxAlignedWord[];
-      if (plan.source === "native" && r.words && r.words.length > 0) {
-        words = r.words;
-      } else {
-        const fallbackLang =
-          plan.source === "aligner"
-            ? plan.languageName
-            : plan.fallbackLanguageName;
-        if (!fallbackLang) {
+      if (plan.source === "native") {
+        if (!r.words || r.words.length === 0) {
           noteFallback("native word timestamps unavailable");
           continue;
         }
+        words = r.words;
+      } else {
         // An align call loads the aligner into the single MLX worker. That
         // evicts a local MLX dictation model, so yield to live dictation
         // before EACH call, like the transcriber does before a reload.
@@ -571,7 +544,7 @@ async function runAlignPass(
             info = parseWavHeader(fd) as WavInfo;
           }
           const wav = sliceWav(fd, info!, r.startMs, r.endMs);
-          words = await alignChunk(wav, r.text, fallbackLang);
+          words = await alignChunk(wav, r.text, plan.languageName);
         } catch (err) {
           const reason = err instanceof Error ? err.message : String(err);
           noteFallback(`align call failed (${reason})`);
@@ -867,7 +840,10 @@ async function runTranscribeJob(
     db.prepare(
       "UPDATE meetings SET stt_provider = ?, stt_model = ? WHERE id = ?",
     ).run(config.providerId, config.modelId, id);
-    const nativeWordTimestamps = supportsNativeWordTimestamps(config);
+    const nativeWordTimestamps = modelHasNativeWordTimestamps(
+      config.providerId,
+      config.modelId,
+    );
     // I4b (spec §3.6 step 1): the FIRST meeting job starts the automatic
     // aligner download in the background when the active model needs it
     // (models with native word timestamps like Cohere Transcribe 2 skip it).

@@ -829,6 +829,9 @@
   },
   "models": {
     "title": "モデル",
+    "meetingModel": {
+      "asrTimingBuiltIn": "話者切り替え用の単語タイミング: このモデルに内蔵"
+    },
     "apiKeys": "API キー",
     "noApiKeys": "API キーがまだありません — 上記でクラウドモデルを選択すると、キーの入力を求められます。",
     "onDevice": "オンデバイス（ローカル）",

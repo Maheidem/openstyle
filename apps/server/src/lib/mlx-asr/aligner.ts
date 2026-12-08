@@ -14,12 +14,17 @@
  */
 
 import { createAppLogger } from "@openstyle/utils";
-import { getDb } from "../db.js";
+import { parseMeetingSttModel, SETTINGS_KEYS } from "@openstyle/validations";
+import { getDb, readSetting } from "../db.js";
 import { getMeetingDiarizationEnabledSetting } from "../meetings/diarize.js";
+import { getDefaultModels } from "../providers.js";
+import { stripProviderPrefix } from "../streaming/types.js";
 import {
+  getMlxAsrModel,
   isAppleSiliconMac,
   MLX_ALIGNER_MODEL,
   MLX_ALIGNER_MODEL_ID,
+  MLX_ASR_PROVIDER_ID,
 } from "./constants.js";
 import { isMlxModelDownloaded } from "./models.js";
 import { canRunMlxAsr } from "./server.js";
@@ -72,6 +77,43 @@ export function alignerLanguageFor(code: string): string | null {
 }
 
 /**
+ * True when `(providerId, modelId)` produces native word timestamps directly
+ * (currently `cohere-asr-v2` models under `local-mlx`) and therefore does not
+ * need `Qwen3-ForcedAligner` downloaded or executed.
+ */
+export function modelHasNativeWordTimestamps(
+  providerId: string,
+  modelId: string,
+): boolean {
+  return (
+    providerId === MLX_ASR_PROVIDER_ID &&
+    getMlxAsrModel(stripProviderPrefix(modelId))?.family === "cohere-asr-v2"
+  );
+}
+
+/**
+ * True when the currently configured meeting STT model (`meeting_stt_model`
+ * override, else default voice model) supplies native word timestamps.
+ */
+export function activeMeetingModelUsesNativeWordTimestamps(): boolean {
+  try {
+    const stored = parseMeetingSttModel(
+      readSetting(SETTINGS_KEYS.meetingSttModel),
+    );
+    if (stored) {
+      return modelHasNativeWordTimestamps(stored.provider, stored.modelId);
+    }
+    const voice = getDefaultModels().voice;
+    if (voice) {
+      return modelHasNativeWordTimestamps(voice.provider, voice.model_id);
+    }
+  } catch {
+    // No open database (a test calling this without DB init): keep download allowed.
+  }
+  return false;
+}
+
+/**
  * Whether the background aligner download should start (3.6 step 1). Pure,
  * so the "starts once, only on Apple silicon with diarization on" rule is
  * unit-testable. `alreadyStarted` is the module-level once flag.
@@ -84,9 +126,12 @@ export function shouldStartAlignerDownload(input: {
   /** At least one meeting row exists (the model is for meetings only). */
   hasMeeting: boolean;
   alreadyStarted: boolean;
+  /** Active meeting model supplies word timestamps natively (e.g. Cohere 2.0). */
+  nativeWordTimestamps?: boolean;
 }): boolean {
   return (
     !input.alreadyStarted &&
+    !input.nativeWordTimestamps &&
     input.appleSilicon &&
     input.canRun &&
     input.diarizationOn &&
@@ -121,6 +166,7 @@ export function maybeStartAlignerDownload(
     diarizationOn: getMeetingDiarizationEnabledSetting(),
     hasMeeting,
     alreadyStarted: autoDownloadStarted,
+    nativeWordTimestamps: activeMeetingModelUsesNativeWordTimestamps(),
   });
   if (!go) return false;
   autoDownloadStarted = true;

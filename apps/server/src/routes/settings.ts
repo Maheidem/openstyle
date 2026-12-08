@@ -10,6 +10,7 @@ import {
   readProfileLinks,
   recordAssignmentWrite,
 } from "../lib/llm/profile-links.js";
+import { maybeStartAlignerDownload } from "../lib/mlx-asr/aligner.js";
 import { applyMlxAsrRetentionPolicy } from "../lib/mlx-asr/server.js";
 import { applyMlxLlmRetentionPolicy } from "../lib/mlx-llm/server.js";
 import {
@@ -67,6 +68,12 @@ const SETTING_SIDE_EFFECTS: ReadonlyMap<string, () => void> = new Map([
   [SETTINGS_KEYS.llmTaskAssignments, applyMlxLlmRetentionPolicy],
   [SETTINGS_KEYS.llmCleanup, applyMlxLlmRetentionPolicy],
   [SETTINGS_KEYS.whisperKeepAliveMinutes, applyWhisperRetentionPolicy],
+  [
+    SETTINGS_KEYS.meetingSttModel,
+    () => {
+      maybeStartAlignerDownload();
+    },
+  ],
   [HISTORY_RETENTION_SETTING_KEY, purgeExpiredHistory],
 ]);
 
@@ -153,6 +160,9 @@ const settings = new Hono()
     // the PUT path — otherwise a stale proxy/CA lingers until the next restart.
     if (isNetworkSetting(key)) {
       configureNetwork();
+    }
+    if (key === SETTINGS_KEYS.meetingSttModel) {
+      maybeStartAlignerDownload();
     }
     return c.json({ ok: true });
   });
