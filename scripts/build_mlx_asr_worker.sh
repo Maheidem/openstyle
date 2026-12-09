@@ -67,6 +67,8 @@ rm -rf "${ROOT_DIR}/build/mlx_asr_worker" "${DIST_DIR}/mlx_asr_worker"
   --collect-all mlx_lm \
   --collect-all llguidance \
   --collect-submodules mlx_vlm \
+  --paths "${ROOT_DIR}/scripts" \
+  --hidden-import mlx_dflash2 \
   --exclude-module pyarrow \
   --exclude-module cv2 \
   --exclude-module pandas \
