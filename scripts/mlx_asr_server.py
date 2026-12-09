@@ -1125,11 +1125,27 @@ class _JsonGrammar:
     ) -> None:
         self.m = matcher
         self.think = think
+        self._n_vocab = n_vocab
+        self._allocate = allocate
         self.bitmask = allocate(1, n_vocab)
         self._fill = fill
         self._apply = apply
         self.state = "start"  # start | first | thinking | fresh | grammar
         self.thought = False
+
+    def snapshot(self) -> "_JsonGrammar":
+        """Return an independent deep copy of this grammar matcher for speculative drafting."""
+        clone = _JsonGrammar(
+            self.m.deep_copy(),
+            self._n_vocab,
+            think=self.think,
+            allocate=self._allocate,
+            fill=self._fill,
+            apply=self._apply,
+        )
+        clone.state = self.state
+        clone.thought = self.thought
+        return clone
 
     def _mask(self, logits: Any, allow_open: bool = False) -> Any:
         self._fill(self.m, self.bitmask, 0)
@@ -1210,9 +1226,12 @@ def _maybe_load_dflash2_draft(model: Any) -> Any | None:
     draft_path = os.environ.get(_DRAFT_MODEL_ENV, "").strip()
     if not draft_path:
         return None
-    lm = getattr(model, "_lm", getattr(model, "language_model", model))
-    mtype = getattr(lm, "model_type", None) or getattr(
-        getattr(model, "config", None), "model_type", None
+    root = getattr(model, "_root", model)
+    lm = getattr(model, "_lm", getattr(root, "language_model", model))
+    mtype = (
+        getattr(getattr(root, "config", None), "model_type", None)
+        or getattr(getattr(lm, "config", None), "model_type", None)
+        or getattr(lm, "model_type", None)
     )
     if mtype != "sensenova_loop":
         _log(f"dflash2: ignoring {_DRAFT_MODEL_ENV} for non-sensenova_loop model ({mtype!r})")
@@ -2062,8 +2081,39 @@ def _load_mlx_llm_model(model_id: str) -> tuple[Any, Any]:
     from mlx_vlm import load as vlm_load
     from mlx_vlm.utils import MODEL_REMAPPING, get_model_path
 
+    # Openstyle downloads MLX LLMs with MLX_LLM_ALLOW_PATTERNS (skipping optional
+    # vision.safetensors / mtp.safetensors). Under HF_HUB_OFFLINE=1, mlx-vlm's
+    # bare snapshot_download() raises IncompleteSnapshotError unless we hand it
+    # the local snapshot directory directly.
+    vlm_target = model_id
+    if not Path(model_id).is_dir() and os.environ.get("HF_HUB_OFFLINE", "").strip().lower() in (
+        "1",
+        "true",
+        "yes",
+    ):
+        try:
+            from huggingface_hub import snapshot_download
+
+            vlm_target = snapshot_download(
+                repo_id=model_id,
+                local_files_only=True,
+                allow_patterns=[
+                    "*.json",
+                    "model*.safetensors",
+                    "*.py",
+                    "tokenizer.model",
+                    "*.tiktoken",
+                    "tiktoken.model",
+                    "*.txt",
+                    "*.jsonl",
+                    "*.jinja",
+                ],
+            )
+        except Exception:
+            vlm_target = model_id
+
     try:
-        model, processor = vlm_load(model_id)
+        model, processor = vlm_load(vlm_target)
     except ValueError as exc:
         if "requires importing and running a custom module" not in str(exc).lower():
             raise
@@ -2074,7 +2124,7 @@ def _load_mlx_llm_model(model_id: str) -> tuple[Any, Any]:
         import importlib.util
         import tempfile
 
-        model_path = Path(get_model_path(model_id))
+        model_path = Path(vlm_target) if Path(vlm_target).is_dir() else Path(get_model_path(vlm_target))
         cfg = json.loads((model_path / "config.json").read_text(encoding="utf-8"))
         mtype = MODEL_REMAPPING.get(cfg.get("model_type", ""), cfg.get("model_type", ""))
         if not mtype or importlib.util.find_spec(f"mlx_vlm.models.{mtype}") is None:
@@ -2192,19 +2242,6 @@ def _load_llm_engine(model_id: str, context_tokens: int | None = None) -> _LlmEn
             prompt_cache: Any = None,
             **kwargs: Any,
         ) -> Any:
-            # Stateful grammar logits_processors (llguidance) use standard decode
-            # so token-by-token grammar state stays exact.
-            if logits_processors:
-                return stream_generate(
-                    m,
-                    t,
-                    prompt,
-                    max_tokens=max_tokens,
-                    sampler=sampler,
-                    logits_processors=logits_processors,
-                    prompt_cache=prompt_cache,
-                    **kwargs,
-                )
             return mlx_dflash2.dflash2_stream_generate(
                 m,
                 draft_model,
@@ -2212,6 +2249,7 @@ def _load_llm_engine(model_id: str, context_tokens: int | None = None) -> _LlmEn
                 prompt,
                 max_tokens=max_tokens,
                 sampler=sampler,
+                logits_processors=logits_processors,
                 prompt_cache=prompt_cache,
             )
 
