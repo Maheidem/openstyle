@@ -84,9 +84,10 @@ export const MLX_LLM_MODELS: readonly MlxLlmModelDef[] = [
   {
     id: "gemma-4-e4b-qat-4bit",
     hfId: "mlx-community/gemma-4-E4B-it-qat-4bit",
+    draftHfId: "google/gemma-4-E4B-it-assistant",
     displayName: "Gemma 4 E4B",
     family: "gemma4",
-    sizeBytes: 6_830_817_013,
+    sizeBytes: 7_022_128_105,
     contextTokens: 32_768,
     maxOutputTokens: 8_192,
     peakBytes: Math.round(7.5 * GIB),
