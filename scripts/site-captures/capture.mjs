@@ -421,6 +421,12 @@ if (!ONLY || ONLY === "dash") {
     await text("Code freeze is next Monday").waitFor({ timeout: 15000 });
     await shoot("meeting-summary.png");
 
+    // Ask page: seeded multi-turn conversation with inline citations.
+    await link("Ask").click();
+    await text("Release date & onboarding plan").waitFor({ timeout: 20000 });
+    await text("Who owns the Safari login fix?").waitFor({ timeout: 20000 });
+    await shoot("ask.png");
+
     // Models pages (a client-side route; a reload would not render them).
     await dash.evaluate(() => {
       history.pushState({}, "", "/settings/models");
@@ -569,6 +575,7 @@ if (!ONLY || ONLY === "dash") {
     ["transcriptions.png", "transcriptions-1600.webp", 1600, 1000],
     ["meeting.png", "meeting-1600.webp", 1600, 1000],
     ["meeting-summary.png", "meeting-summary-1600.webp", 1600, 1000],
+    ["ask.png", "ask-1600.webp", 1600, 1000],
     ["models-picker-dialog.png", "models-picker-dialog-680.webp", 680, 330],
   ];
   for (const [png, webp, w, h] of WEBP) {

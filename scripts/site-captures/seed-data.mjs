@@ -245,8 +245,8 @@ function seedHistory(db) {
       `INSERT INTO transcription_history
          (raw_text, cleaned_text, voice_provider, voice_model, llm_provider,
           llm_model, duration_ms, audio_duration_ms, input_tokens,
-          output_tokens, cost_usd, fixes_count, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 120, 24, ?, ?, ${at})`,
+          output_tokens, cost_usd, fixes_count, language, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 120, 24, ?, ?, ?, ${at})`,
     );
   for (const [
     raw,
@@ -258,6 +258,7 @@ function seedHistory(db) {
     cost,
     at,
   ] of HISTORY) {
+    const lang = raw.includes("amanhã") ? "pt" : "en";
     insert(at).run(
       raw,
       cleaned,
@@ -269,6 +270,7 @@ function seedHistory(db) {
       adur,
       cost,
       countFixes(raw, cleaned),
+      lang,
     );
   }
 
@@ -283,8 +285,8 @@ function seedHistory(db) {
     `INSERT INTO transcription_history
        (raw_text, cleaned_text, voice_provider, voice_model, llm_provider,
         llm_model, duration_ms, audio_duration_ms, input_tokens,
-        output_tokens, cost_usd, fixes_count, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 120, 24, 0, ?,
+        output_tokens, cost_usd, fixes_count, language, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 120, 24, 0, ?, 'en',
              datetime('now', 'start of day', ?, ?))`,
   );
   for (let day = 3; day <= 63; day++) {
@@ -508,12 +510,177 @@ function seedSettings(db) {
     `INSERT INTO settings (key, value) VALUES ('meeting_enhance_prompt_seen', 'true')
      ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
   ).run();
-  for (const key of ["advanced_mode", "llm_cleanup"]) {
+  for (const key of ["advanced_mode", "llm_cleanup", "meeting_chat_enabled"]) {
     db.prepare(
       `INSERT INTO settings (key, value) VALUES (?, 'true')
        ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
     ).run(key);
   }
+}
+
+function seedAskThreads(db) {
+  const now = Date.now();
+  const meetingStartedAt = now - 26 * 60 * MIN;
+  const insertThread = db.prepare(
+    `INSERT INTO chat_threads (id, meeting_id, folder_id, title, created_at, updated_at)
+     VALUES (?, NULL, NULL, ?, ?, ?)`,
+  );
+  const insertMsg = db.prepare(
+    `INSERT INTO chat_messages
+       (thread_id, role, content, blocks_json, cites_json, trace_json,
+        run_id, model_id, provider, ms, created_at)
+     VALUES (?, ?, ?, ?, ?, NULL, NULL, ?, ?, ?, ?)`,
+  );
+
+  // Thread 1 (newest, shown first on the Ask page).
+  const t1 = "thread_demo_release";
+  insertThread.run(
+    t1,
+    "Release date & onboarding plan",
+    now - 40 * MIN,
+    now - 38 * MIN,
+  );
+  insertMsg.run(
+    t1,
+    "user",
+    "What did we decide about the release date and onboarding?",
+    null,
+    null,
+    null,
+    null,
+    null,
+    now - 40 * MIN,
+  );
+  const a1Text = [
+    "From **Weekly product sync**, the team aligned on two decisions:",
+    "",
+    "- **Release schedule:** Code freeze is next Monday and the release ships **Thursday the 14th**, giving QA three full days [S1].",
+    "- **Onboarding flow:** Start new installs with the small model first and offer the larger model later in the background to reduce the 40% download drop-off [S2].",
+  ].join("\n");
+  const a1Cites = [
+    {
+      label: "S1",
+      kind: "transcript",
+      meeting_id: MEETING_ID,
+      title: MEETING_TITLE,
+      started_at: meetingStartedAt,
+      start_ms: 1478000,
+      item_id: null,
+      text: "Then freeze is next Monday and we release on Thursday the fourteenth.",
+    },
+    {
+      label: "S2",
+      kind: "summary",
+      meeting_id: MEETING_ID,
+      title: MEETING_TITLE,
+      started_at: meetingStartedAt,
+      start_ms: null,
+      item_id: null,
+      text: "Start onboarding with the small model and download the larger one in the background.",
+    },
+  ];
+  insertMsg.run(
+    t1,
+    "assistant",
+    a1Text,
+    JSON.stringify([{ kind: "markdown", text: a1Text, cites: ["S1", "S2"] }]),
+    JSON.stringify(a1Cites),
+    LLM[1],
+    LLM[0],
+    3400,
+    now - 39 * MIN,
+  );
+
+  insertMsg.run(
+    t1,
+    "user",
+    "Who owns the Safari login fix?",
+    null,
+    null,
+    null,
+    null,
+    null,
+    now - 38 * MIN - 30_000,
+  );
+  const a2Text =
+    "**Sam** owns the Safari session-cookie fix [S1]. **Alex** will review it and the team will ship it behind a feature flag first [S2].";
+  const a2Cites = [
+    {
+      label: "S1",
+      kind: "transcript",
+      meeting_id: MEETING_ID,
+      title: MEETING_TITLE,
+      started_at: meetingStartedAt,
+      start_ms: 888000,
+      item_id: null,
+      text: "I can reproduce it. The session cookie is rejected when the page loads inside a redirect.",
+    },
+    {
+      label: "S2",
+      kind: "transcript",
+      meeting_id: MEETING_ID,
+      title: MEETING_TITLE,
+      started_at: meetingStartedAt,
+      start_ms: 1183000,
+      item_id: null,
+      text: "Alex will review it. Please ship it behind a flag first, then we turn it on for everyone.",
+    },
+  ];
+  insertMsg.run(
+    t1,
+    "assistant",
+    a2Text,
+    JSON.stringify([{ kind: "markdown", text: a2Text, cites: ["S1", "S2"] }]),
+    JSON.stringify(a2Cites),
+    LLM[1],
+    LLM[0],
+    2100,
+    now - 38 * MIN,
+  );
+
+  // Thread 2 (populates the thread list sidebar).
+  const t2 = "thread_demo_pilot";
+  insertThread.run(
+    t2,
+    "Pilot feedback from Northwind",
+    now - 6 * 60 * MIN,
+    now - 6 * 60 * MIN,
+  );
+  insertMsg.run(
+    t2,
+    "user",
+    "What did Northwind ask for in the pilot check-in?",
+    null,
+    null,
+    null,
+    null,
+    null,
+    now - 6 * 60 * MIN,
+  );
+  const t2Text =
+    "Northwind asked for meeting summaries to export straight into their team wiki; Markdown export is first [S1].";
+  insertMsg.run(
+    t2,
+    "assistant",
+    t2Text,
+    JSON.stringify([{ kind: "markdown", text: t2Text, cites: ["S1"] }]),
+    JSON.stringify([
+      {
+        label: "S1",
+        kind: "transcript",
+        meeting_id: "meet_demo_pilot_call",
+        title: "Pilot check-in with Northwind",
+        started_at: now - 50 * 60 * MIN,
+        start_ms: 722000,
+        item_id: null,
+        text: "We would like the summaries to go straight into our wiki.",
+      },
+    ]),
+    LLM[1],
+    LLM[0],
+    1900,
+    now - 6 * 60 * MIN + 5000,
+  );
 }
 
 export function seedDatabase(dbPath) {
@@ -522,6 +689,7 @@ export function seedDatabase(dbPath) {
     seedHistory(db);
     seedMeetings(db);
     seedSettings(db);
+    seedAskThreads(db);
   } finally {
     db.close();
   }
