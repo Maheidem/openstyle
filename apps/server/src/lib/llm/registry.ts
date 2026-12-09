@@ -571,10 +571,13 @@ const PROVIDERS: LlmProvider[] = [
       return createOpenAI({
         apiKey: "local",
         baseURL,
-        // Cleanup and meetingChat keep the KV of the system prompt in the worker
-        // prefix cache. Enhance and Summarize keep the plain path.
+        // Cleanup, meetingChat, meetingEnhance, and meetingSummarize keep the KV
+        // (and linear-attention ArraysCache) of the shared system prefix in the
+        // worker prefix cache unless explicitly disabled (e.g. dictation polish).
         ...((taskContext?.task === "cleanup" ||
-          taskContext?.task === "meetingChat") &&
+          taskContext?.task === "meetingChat" ||
+          taskContext?.task === "meetingEnhance" ||
+          taskContext?.task === "meetingSummarize") &&
         taskContext.prefixCache !== false
           ? { headers: { [MLX_LLM_PREFIX_CACHE_HEADER]: "on" } }
           : {}),
