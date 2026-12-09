@@ -1,27 +1,28 @@
 # Openstyle
 
-> Openstyle is a free, open source dictation app for Mac on Apple silicon. Hold a key, talk, let go; it types clean text in the app you use. Speech-to-text runs locally with MLX models, on your own server, or on a cloud provider. There is no account, no cloud service, and no telemetry.
+> Openstyle is a free, open source dictation and meeting notes app for Mac on Apple silicon. Hold a key, talk, let go; it types clean text in the app you use. Record meetings, ask cited multi-turn questions across your notes, and connect AI agents via MCP. Speech-to-text and LLMs run locally with MLX models, on your own server, or on a cloud provider. There is no account, no cloud service, and no telemetry.
 
 ## Links
 
 - [GitHub repository](https://github.com/Maheidem/openstyle): source code, MIT license
-- [Releases](https://github.com/Maheidem/openstyle/releases/latest): download the latest .dmg for Apple silicon Macs
+- [Releases](https://github.com/Maheidem/openstyle/releases/latest): download the latest .dmg for Apple silicon Macs (signed & notarized)
 - [Landing page](https://maheidem.github.io/openstyle/): screenshots and feature overview
 
 ## Key facts
 
-- Free and open source (MIT license)
-- macOS 14 or later, Apple silicon (arm64) builds
-- Hold a key, talk, let go; the text lands in the app you are typing in
-- Models: built-in speech models (Parakeet, Qwen3-ASR, SenseVoice, Whisper, more from Hugging Face) and a built-in text model (Gemma 4), your own server with an OpenAI-compatible transcription endpoint (for example oMLX), or a cloud provider with your own API key
-- The AI cleanup LLM can run inside the app (built-in Gemma 4), or on oMLX, LM Studio or any OpenAI-compatible server
-- First run: "Recommended for your Mac" picks a voice model and a text model that fit the Mac, in one download. "Choose another" offers this Mac, your own server or a cloud provider. "Run setup again" in Settings or the Help menu keeps your data
-- Updates: Stable channel by default; an optional Dev channel gives early builds
-- Optional AI cleanup of the transcript with an LLM
-- Meetings: records (pause and resume), transcribes after the call, writes a summary, speaker detection, folders, tags and search across all meetings. An optional Ask page (experimental, off by default) answers questions about your meetings
-- Custom vocabulary and cleanup
-- MCP server for AI agents: Claude Code, pi and Codex can read meetings, transcripts and dictations, change meeting items, and help with vocabulary, settings and models. One click in Settings > Agents (MCP) adds Openstyle to the agent. The app must run; every delete asks first; API keys stay hidden
-- In tests on an idle Apple silicon Mac, Parakeet transcribed a 3-minute recording in under a second (measured October 2026, warm model)
+- Free and open source (MIT license), version 3.2.0
+- macOS 14 or later, Apple silicon (arm64) builds, signed with Developer ID and notarized by Apple
+- Hold a key, talk, let go; clean text lands in the app you are typing in, with optional per-language hotkeys
+- Built-in local MLX models: Speech (Cohere Transcribe 2.0, Parakeet, Qwen3-ASR, SenseVoice, Whisper, more from Hugging Face) and Text/LLM (Gemma 4, Qwen 4, LFM3, SenseNova-Loop)
+- Also supports your own server (oMLX, LM Studio, vLLM, or any OpenAI-compatible server) or cloud providers (OpenAI, Anthropic, Google, Groq, Mistral, Deepgram, ElevenLabs) with your own API key
+- First run: "Recommended for your Mac" picks a voice model and a text model that fit your Mac in one download
+- Meetings: dual-channel recording (mic + system audio), pause/resume, live view with any voice model, AI titles, structured summaries, two-level sub-folders, calendar linking, inline speaker naming, tags, and search
+- Ask your meetings: multi-turn conversational chat with live streaming, Markdown tables, clickable inline `[S#]` citations showing exact transcript/summary snippets, expandable Sources drawer, reversible 1-click actions (rename speakers, mark action items, tags, folders, titles), thread management, and a floating Ask bubble (`Control+Option+K`)
+- Import audio & video files (WAV, MP3, M4A, WebM, MKV, FLAC) as dictations or diarized meetings
+- MCP server for AI agents: one-click setup in Settings > Agents (MCP) for Claude Code, pi, and Codex; every delete asks first and API keys stay hidden
+- Searchable dictation history with activity heatmap and per-language WPM stats
+- Updates: Stable channel by default; optional Dev channel for early builds
+- In tests on an idle Apple silicon Mac, Parakeet transcribed a 3-minute recording in under a second (measured October 2026, warm model); MLX KV prefix caching accelerates local Ask turns on Gemma 4
 
 ## Full content
 

@@ -3,16 +3,16 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Openstyle: free, local dictation app for Mac</title>
+    <title>Openstyle: free, local dictation &amp; meeting notes for Mac</title>
     <meta
       name="description"
-      content="Free, open source dictation app for Mac on Apple silicon. Hold a key, talk, let go. Local speech to text with MLX, your own server, or the cloud. Private."
+      content="Free, open source dictation and meeting notes app for Mac on Apple silicon. Hold a key, talk, let go. Record meetings, ask cited questions, and connect AI agents via MCP — all locally with MLX."
     />
     <meta
       name="robots"
       content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
     />
-    <meta name="theme-color" content="#edf0f4" />
+    <meta name="theme-color" content="#edf0f5" />
     <link rel="canonical" href="https://maheidem.github.io/openstyle/" />
     <link rel="alternate" type="text/plain" href="llms.txt" />
     <link rel="icon" type="image/png" href="icon.png" />
@@ -24,10 +24,13 @@
     <link rel="manifest" href="site.webmanifest" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="Openstyle" />
-    <meta property="og:title" content="Openstyle: free, local dictation app for Mac" />
+    <meta
+      property="og:title"
+      content="Openstyle: free, local dictation &amp; meeting notes for Mac"
+    />
     <meta
       property="og:description"
-      content="Free, open source dictation app for Mac on Apple silicon. Hold a key, talk, let go. Local speech to text with MLX, your own server, or the cloud. Private."
+      content="Free, open source dictation and meeting notes app for Mac on Apple silicon. Local MLX models, cited Ask chat across meetings, and one-click MCP for AI agents."
     />
     <meta property="og:url" content="https://maheidem.github.io/openstyle/" />
     <meta
@@ -38,13 +41,16 @@
     <meta property="og:image:height" content="630" />
     <meta
       property="og:image:alt"
-      content="Openstyle: free, local dictation for Mac on Apple silicon"
+      content="Openstyle: free, local dictation and meeting notes for Mac on Apple silicon"
     />
     <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="Openstyle: free, local dictation app for Mac" />
+    <meta
+      name="twitter:title"
+      content="Openstyle: free, local dictation &amp; meeting notes for Mac"
+    />
     <meta
       name="twitter:description"
-      content="Free, open source dictation app for Mac on Apple silicon. Hold a key, talk, let go. Local speech to text with MLX, your own server, or the cloud. Private."
+      content="Free, open source dictation and meeting notes app for Mac on Apple silicon. Local MLX models, cited Ask chat across meetings, and one-click MCP for AI agents."
     />
     <meta
       name="twitter:image"
@@ -52,7 +58,7 @@
     />
     <meta
       name="twitter:image:alt"
-      content="Openstyle: free, local dictation for Mac on Apple silicon"
+      content="Openstyle: free, local dictation and meeting notes for Mac on Apple silicon"
     />
     <script type="application/ld+json">
       {
@@ -64,8 +70,8 @@
             "operatingSystem": "macOS 14 or later",
             "applicationCategory": "ProductivityApplication",
             "url": "https://maheidem.github.io/openstyle/",
-            "description": "Free, open source dictation app for Mac on Apple silicon. Hold a key, talk, let go; it types clean text in the app you use. Speech-to-text runs locally with MLX models, on your own server, or on a cloud provider.",
-            "softwareVersion": "3.0.0",
+            "description": "Free, open source dictation and meeting notes app for Mac on Apple silicon. Hold a key, talk, let go; record meetings, ask cited questions across your notes, and connect AI agents via MCP. Runs locally with MLX models, on your own server, or on a cloud provider.",
+            "softwareVersion": "3.2.0",
             "offers": {
               "@type": "Offer",
               "price": "0",
@@ -75,9 +81,10 @@
             "downloadUrl": "https://github.com/Maheidem/openstyle/releases/latest",
             "screenshot": [
               "https://maheidem.github.io/openstyle/assets/screens/transcriptions.png",
-              "https://maheidem.github.io/openstyle/assets/screens/models-picker-dialog.png",
+              "https://maheidem.github.io/openstyle/assets/screens/ask.png",
               "https://maheidem.github.io/openstyle/assets/screens/meeting.png",
               "https://maheidem.github.io/openstyle/assets/screens/meeting-summary.png",
+              "https://maheidem.github.io/openstyle/assets/screens/models-picker-dialog.png",
               "https://maheidem.github.io/openstyle/assets/screens/meeting-paused.png",
               "https://maheidem.github.io/openstyle/assets/screens/onboarding-model.png"
             ],
@@ -98,7 +105,7 @@
             "@type": "WebSite",
             "name": "Openstyle",
             "url": "https://maheidem.github.io/openstyle/",
-            "description": "Free, open source dictation app for Mac on Apple silicon. Hold a key, talk, let go; it types clean text in the app you use."
+            "description": "Free, open source dictation and meeting notes app for Mac on Apple silicon."
           },
           {
             "@type": "FAQPage",
@@ -116,7 +123,7 @@
                 "name": "Does Openstyle work locally, without a cloud account?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. Speech-to-text can run entirely on your Mac with built-in MLX models. There is no account, no cloud service, and no telemetry."
+                  "text": "Yes. Dictation, meeting transcription, summaries, and Ask chat can all run entirely on your Mac with built-in MLX models. There is no account, no cloud service, and no telemetry."
                 }
               },
               {
@@ -137,18 +144,18 @@
               },
               {
                 "@type": "Question",
-                "name": "Can I use my own server?",
+                "name": "Can I chat with my meetings?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. Speech-to-text needs a server with an OpenAI-compatible transcription endpoint, for example oMLX. The AI cleanup LLM can run inside the app with the built-in Gemma 4, or on oMLX, LM Studio or any OpenAI-compatible server."
+                  "text": "Yes. Ask lets you have multi-turn conversations across one meeting, a project folder, or everything. Answers stream live with clickable inline citations that show the exact transcript or summary snippet, and can propose reversible 1-click actions like renaming speakers or checking off action items."
                 }
               },
               {
                 "@type": "Question",
-                "name": "Does Openstyle take meeting notes?",
+                "name": "Can I connect Claude Code, pi or Codex?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Yes. It records meetings, transcribes them after the call, writes a summary, and detects speakers. You can pause and resume a recording. You can file meetings in folders, tag them and search across all meetings."
+                  "text": "Yes. Open Settings > Agents (MCP) for one-click setup with Claude Code, pi, or Codex. Agents can read meetings, transcripts, summaries, Ask threads and dictations, and update notes, speakers, tags or folders. Every delete asks first and API keys stay hidden."
                 }
               },
               {
@@ -164,7 +171,7 @@
                 "name": "What happens on the first run?",
                 "acceptedAnswer": {
                   "@type": "Answer",
-                  "text": "Setup shows Recommended for your Mac: a voice model and a text model that fit your Mac, in one download. Choose another to use a model on this Mac, your own server or a cloud provider. You can run setup again from Settings or the Help menu without losing data. The Models page is always visible."
+                  "text": "Setup shows Recommended for your Mac: a voice model and a text model that fit your Mac, in one download. Choose another to use a model on this Mac, your own server or a cloud provider. You can run setup again from Settings or the Help menu without losing data."
                 }
               }
             ]
@@ -175,7 +182,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;700&family=IBM+Plex+Mono&family=IBM+Plex+Sans:wght@400;500&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@500;700&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="styles.css" />
@@ -186,6 +193,7 @@
       <p class="visually-hidden">This page is complete without JavaScript.</p>
     </noscript>
     <a class="skip-link" href="#main">Skip to content</a>
+
     <header class="site-header">
       <div class="header-inner">
         <a class="brand" href="#">
@@ -193,9 +201,14 @@
           <span class="brand-name">Openstyle</span>
         </a>
         <nav class="site-nav" aria-label="Main">
-          <a class="nav-link" href="#how-it-works">How it works</a>
-          <a class="nav-link" href="#privacy">Privacy</a>
-          <a class="nav-link" href="https://github.com/Maheidem/openstyle">GitHub</a>
+          <a class="nav-link" href="#how-it-works">Dictation</a>
+          <a class="nav-link" href="#ask">Ask</a>
+          <a class="nav-link" href="#meetings">Meetings</a>
+          <a class="nav-link" href="#privacy">Models</a>
+          <a class="nav-link" href="#agents">Agents</a>
+          <a class="nav-link" href="https://github.com/Maheidem/openstyle"
+            >GitHub</a
+          >
         </nav>
         <a
           class="button button-primary"
@@ -205,81 +218,100 @@
         >
       </div>
     </header>
+
     <main id="main">
-      <section class="hero" aria-labelledby="hero-title">
-        <div class="hero-copy">
-          <h1 class="hero-title" id="hero-title">
-            Speak anywhere on your Mac. Get clean text.
-          </h1>
-          <p class="hero-sub">
-            Hold a key, talk, let go. Openstyle turns what you said into clean
-            text in the app you are using.
-          </p>
-          <div class="hero-actions">
-            <a
-              class="button button-primary"
-              data-download
-              href="https://github.com/Maheidem/openstyle/releases/latest"
-              >Download for Mac</a
-            >
-            <a
-              class="link-secondary"
-              href="https://github.com/Maheidem/openstyle"
-              >View on GitHub</a
-            >
-          </div>
-          <p class="hero-props">
-            <span>Local</span>
-            <span class="meta-sep" aria-hidden="true">&middot;</span>
-            <span>Flexible</span>
-            <span class="meta-sep" aria-hidden="true">&middot;</span>
-            <span>Simple</span>
-            <span class="meta-sep" aria-hidden="true">&middot;</span>
-            <span>Free</span>
-            <span class="meta-sep" aria-hidden="true">&middot;</span>
-            <span>Open source</span>
-          </p>
-          <p class="hero-meta">
-            <span class="hero-meta-group">
-              <span data-version>Version 3.0.0</span>
-              <span class="meta-sep" aria-hidden="true">&middot;</span>
-            </span>
-            <span>For Macs with Apple silicon, macOS 14 or later</span>
-          </p>
-        </div>
-        <div class="hero-demo">
-          <figure class="pill-panel">
-            <div class="pill-screen">
-              <p class="pill-text">
-                The deploy went fine, but the login page is slow on Safari.
-              </p>
-              <video
-                class="pill-video"
-                src="assets/screens/pill-recording-crop.webm"
-                autoplay
-                muted
-                loop
-                playsinline
-                poster="assets/screens/pill-recording-poster.png"
-                aria-label="The Openstyle pill while it records, a short loop"
-              ></video>
-              <img
-                class="pill-still"
-                src="assets/screens/pill-recording-poster.png"
-                alt="The Openstyle pill while it records"
-                width="394"
-                height="124"
-                decoding="async"
-              />
+      <div class="hero-wrap">
+        <section class="hero" aria-labelledby="hero-title">
+          <div class="hero-copy">
+            <a class="hero-badge" href="#ask">
+              <span class="hero-badge-pill">3.2.0</span>
+              <span>New: Ask your meetings with cited answers &amp; actions</span>
+              <span class="hero-badge-arrow" aria-hidden="true">&rarr;</span>
+            </a>
+            <h1 class="hero-title" id="hero-title">
+              Speak anywhere on your Mac. Chat with your meetings.
+            </h1>
+            <p class="hero-sub">
+              Hold a key, talk, let go — clean text lands right where you type.
+              Record meetings, ask cited questions across your notes, and connect
+              your AI agents locally on Apple silicon.
+            </p>
+            <div class="hero-actions">
+              <a
+                class="button button-primary button-lg"
+                data-download
+                href="https://github.com/Maheidem/openstyle/releases/latest"
+                >Download for Mac</a
+              >
+              <a
+                class="link-secondary"
+                href="https://github.com/Maheidem/openstyle"
+                >View on GitHub</a
+              >
             </div>
-            <figcaption class="pill-caption">The pill while you speak</figcaption>
-          </figure>
-        </div>
-      </section>
+            <p class="hero-props">
+              <span>Local MLX</span>
+              <span class="meta-sep" aria-hidden="true">&middot;</span>
+              <span>No account</span>
+              <span class="meta-sep" aria-hidden="true">&middot;</span>
+              <span>No telemetry</span>
+              <span class="meta-sep" aria-hidden="true">&middot;</span>
+              <span>Free &amp; MIT open source</span>
+            </p>
+            <p class="hero-meta">
+              <span class="hero-meta-group">
+                <span data-version>Version 3.2.0</span>
+                <span class="meta-sep" aria-hidden="true">&middot;</span>
+              </span>
+              <span>Apple silicon, macOS 14 or later &middot; Signed &amp; notarized</span>
+            </p>
+          </div>
+          <div class="hero-demo">
+            <figure class="pill-panel">
+              <div class="pill-screen">
+                <p class="pill-text">
+                  &ldquo;The deploy went fine, but the login page is slow on Safari.&rdquo;
+                </p>
+                <video
+                  class="pill-video"
+                  src="assets/screens/pill-recording-crop.webm"
+                  autoplay
+                  muted
+                  loop
+                  playsinline
+                  poster="assets/screens/pill-recording-poster.png"
+                  aria-label="The Openstyle pill while it records, a short loop"
+                ></video>
+                <img
+                  class="pill-still"
+                  src="assets/screens/pill-recording-poster.png"
+                  alt="The Openstyle pill while it records"
+                  width="394"
+                  height="124"
+                  decoding="async"
+                />
+              </div>
+              <figcaption class="pill-caption">
+                <span class="rec-dot" aria-hidden="true"></span>
+                The pill while you speak
+              </figcaption>
+            </figure>
+          </div>
+        </section>
+      </div>
+
       <section class="section" id="how-it-works" aria-labelledby="how-title">
-        <h2 class="section-title" id="how-title">
-          Simple: hold, talk, let go
-        </h2>
+        <div class="section-header">
+          <p class="eyebrow">Dictation</p>
+          <h2 class="section-title" id="how-title">
+            Simple: hold, talk, let go
+          </h2>
+          <p class="section-lead">
+            Works in every app on your Mac — editors, terminals, browsers, chat.
+            Bind optional per-language hotkeys, clean up filler words locally,
+            and search everything you have dictated with per-language WPM stats.
+          </p>
+        </div>
         <figure class="shot">
           <div class="mac">
             <div class="mac-bar" aria-hidden="true">
@@ -307,7 +339,7 @@
                 height="800"
                 loading="lazy"
                 decoding="async"
-                alt="The Openstyle Transcriptions page with a list of recent transcriptions"
+                alt="The Openstyle Transcriptions page with recent dictations, per-language WPM stats, and daily activity"
               />
             </picture>
           </div>
@@ -318,322 +350,550 @@
             </li>
             <li>
               <span class="step-num" aria-hidden="true">2</span>
-              Talk
+              Talk naturally
             </li>
             <li>
               <span class="step-num" aria-hidden="true">3</span>
-              Let go
+              Let go — clean text appears
             </li>
           </ol>
         </figure>
       </section>
-      <section class="section" id="privacy" aria-labelledby="privacy-title">
-        <h2 class="section-title" id="privacy-title">
-          Flexible: you choose where your voice goes
-        </h2>
-        <div class="flexible">
-        <div class="lanes">
-          <div class="lanes-left">
-            <div class="lanes-mic" aria-hidden="true">
-              <svg
-                class="lanes-mic-svg"
-                viewBox="0 0 24 24"
-                width="30"
-                height="30"
-              >
-                <title>Microphone</title>
-                <path
-                  class="lanes-mic-fill"
-                  d="M12 2.5a3.5 3.5 0 0 0-3.5 3.5v6a3.5 3.5 0 0 0 7 0V6A3.5 3.5 0 0 0 12 2.5Z"
+
+      <div class="band band-ink" id="ask">
+        <section class="section" aria-labelledby="ask-title">
+          <div class="section-header">
+            <p class="eyebrow">New in 3.2.0 &middot; Ask</p>
+            <h2 class="section-title" id="ask-title">
+              Ask your meetings. Get cited answers.
+            </h2>
+            <p class="section-lead">
+              Have real multi-turn conversations across one meeting, a project
+              folder, or your entire archive. Answers stream live with Markdown
+              tables, clickable inline citations, and expandable source cards.
+            </p>
+          </div>
+          <figure class="shot">
+            <div class="mac">
+              <div class="mac-bar" aria-hidden="true">
+                <span class="mac-dots">
+                  <span class="mac-dot mac-dot-close"></span>
+                  <span class="mac-dot mac-dot-min"></span>
+                  <span class="mac-dot mac-dot-max"></span>
+                </span>
+              </div>
+              <picture>
+                <source
+                  type="image/webp"
+                  srcset="
+                    assets/screens/ask-1600.webp 1x,
+                    assets/screens/ask.png       2x
+                  "
                 />
+                <img
+                  src="assets/screens/ask.png"
+                  srcset="
+                    assets/screens/ask-1600.webp 1x,
+                    assets/screens/ask.png       2x
+                  "
+                  width="1280"
+                  height="800"
+                  loading="lazy"
+                  decoding="async"
+                  alt="The Openstyle Ask page showing a multi-turn conversation with inline meeting citations, source drawer, and thread list"
+                />
+              </picture>
+            </div>
+          </figure>
+          <ul class="ask-highlights">
+            <li class="ask-card">
+              <h3 class="ask-card-title">Click any citation for the exact quote</h3>
+              <p class="ask-card-text">
+                Every inline chip opens a popover with the exact transcript or
+                summary snippet and jumps straight to that moment in the meeting.
+              </p>
+            </li>
+            <li class="ask-card">
+              <h3 class="ask-card-title">Reversible 1-click actions</h3>
+              <p class="ask-card-text">
+                Ask can propose updates right in chat — rename speakers, check
+                off action items, tag or move meetings — with Apply, Dismiss, or
+                project-level auto-allow.
+              </p>
+            </li>
+            <li class="ask-card">
+              <h3 class="ask-card-title">Floating bubble from anywhere</h3>
+              <p class="ask-card-text">
+                Press <kbd>⌃⌥K</kbd> anywhere on your Mac to open the Ask bubble
+                scoped to your active meeting or folder, and promote threads to
+                the full Ask page anytime.
+              </p>
+            </li>
+          </ul>
+        </section>
+      </div>
+
+      <div class="band band-surface" id="meetings">
+        <section class="section" aria-labelledby="meetings-title">
+          <div class="section-header">
+            <p class="eyebrow">Meetings</p>
+            <h2 class="section-title" id="meetings-title">
+              Record now, read and search later
+            </h2>
+            <p class="section-lead">
+              Captures your microphone and system audio on separate channels for
+              clean speaker attribution, with a live view that works with any
+              voice model. Pause and resume anytime, organize into two-level
+              sub-folders, link calendar events, click speaker chips to rename
+              inline, and get AI titles and summaries automatically.
+            </p>
+          </div>
+          <div class="meetings-stack">
+            <figure class="shot">
+              <div class="mac">
+                <div class="mac-bar" aria-hidden="true">
+                  <span class="mac-dots">
+                    <span class="mac-dot mac-dot-close"></span>
+                    <span class="mac-dot mac-dot-min"></span>
+                    <span class="mac-dot mac-dot-max"></span>
+                  </span>
+                </div>
+                <picture>
+                  <source
+                    type="image/webp"
+                    srcset="
+                      assets/screens/meeting-1600.webp 1x,
+                      assets/screens/meeting.png       2x
+                    "
+                  />
+                  <img
+                    src="assets/screens/meeting.png"
+                    srcset="
+                      assets/screens/meeting-1600.webp 1x,
+                      assets/screens/meeting.png       2x
+                    "
+                    width="1280"
+                    height="800"
+                    loading="lazy"
+                    decoding="async"
+                    alt="A recorded meeting called Weekly product sync with its speaker-labeled transcript"
+                  />
+                </picture>
+              </div>
+              <figcaption class="shot-caption">
+                Transcript with inline speaker naming &amp; tags
+              </figcaption>
+            </figure>
+            <figure class="shot">
+              <div class="mac">
+                <div class="mac-bar" aria-hidden="true">
+                  <span class="mac-dots">
+                    <span class="mac-dot mac-dot-close"></span>
+                    <span class="mac-dot mac-dot-min"></span>
+                    <span class="mac-dot mac-dot-max"></span>
+                  </span>
+                </div>
+                <picture>
+                  <source
+                    type="image/webp"
+                    srcset="
+                      assets/screens/meeting-summary-1600.webp 1x,
+                      assets/screens/meeting-summary.png       2x
+                    "
+                  />
+                  <img
+                    src="assets/screens/meeting-summary.png"
+                    srcset="
+                      assets/screens/meeting-summary-1600.webp 1x,
+                      assets/screens/meeting-summary.png       2x
+                    "
+                    width="1280"
+                    height="800"
+                    loading="lazy"
+                    decoding="async"
+                    alt="The written summary of the Weekly product sync meeting"
+                  />
+                </picture>
+              </div>
+              <figcaption class="shot-caption">
+                Structured decisions &amp; action items
+              </figcaption>
+            </figure>
+            <figure class="shot shot-narrow">
+              <div class="dialog-card">
+                <picture>
+                  <source
+                    type="image/webp"
+                    srcset="
+                      assets/screens/meeting-paused-280.webp 1x,
+                      assets/screens/meeting-paused.png      2x
+                    "
+                  />
+                  <img
+                    src="assets/screens/meeting-paused.png"
+                    srcset="
+                      assets/screens/meeting-paused-280.webp 1x,
+                      assets/screens/meeting-paused.png      2x
+                    "
+                    width="560"
+                    height="380"
+                    loading="lazy"
+                    decoding="async"
+                    alt="A meeting recording in the paused state showing Paused, frozen timer, Resume and Stop"
+                  />
+                </picture>
+              </div>
+              <figcaption class="shot-caption">
+                Pause and resume — paused time never counts
+              </figcaption>
+            </figure>
+          </div>
+        </section>
+      </div>
+
+      <section class="section" id="privacy" aria-labelledby="privacy-title">
+        <div class="section-header">
+          <p class="eyebrow">Privacy &amp; Models</p>
+          <h2 class="section-title" id="privacy-title">
+            Flexible: you choose where your voice goes
+          </h2>
+          <p class="section-lead">
+            Run everything on-device with native Apple silicon MLX models, point
+            to your own local server, or bring your own API key for cloud
+            providers. Mix and match voice and LLM models per task.
+          </p>
+        </div>
+        <div class="flexible">
+          <div class="lanes">
+            <div class="lanes-left">
+              <div class="lanes-mic" aria-hidden="true">
+                <svg
+                  class="lanes-mic-svg"
+                  viewBox="0 0 24 24"
+                  width="30"
+                  height="30"
+                >
+                  <title>Microphone</title>
+                  <path
+                    class="lanes-mic-fill"
+                    d="M12 2.5a3.5 3.5 0 0 0-3.5 3.5v6a3.5 3.5 0 0 0 7 0V6A3.5 3.5 0 0 0 12 2.5Z"
+                  />
+                  <path
+                    class="lanes-mic-stroke"
+                    d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"
+                  />
+                </svg>
+              </div>
+              <svg
+                class="lanes-svg"
+                viewBox="0 0 148 388"
+                preserveAspectRatio="none"
+                aria-hidden="true"
+              >
                 <path
-                  class="lanes-mic-stroke"
-                  d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3.5M8.5 21.5h7"
+                  class="lanes-path-solid"
+                  d="M72 194C112 194 112 64 148 64"
+                />
+                <path class="lanes-path-dash" d="M72 194H148" />
+                <path
+                  class="lanes-path-dash"
+                  d="M72 194C112 194 112 324 148 324"
                 />
               </svg>
             </div>
-            <svg
-              class="lanes-svg"
-              viewBox="0 0 160 388"
-              preserveAspectRatio="none"
-              aria-hidden="true"
-            >
-              <path class="lanes-path-solid" d="M80 194C120 194 120 56 160 56" />
-              <path class="lanes-path-dash" d="M80 194H160" />
-              <path class="lanes-path-dash" d="M80 194C120 194 120 332 160 332" />
-            </svg>
-          </div>
-          <div class="lanes-rows">
-            <div class="lane lane-solid">
-              <h3 class="lane-name">Built into Openstyle</h3>
-              <p class="lane-tag">Stays on your Mac</p>
-              <p class="lane-text">
-                Models run on your Mac. Speech: Parakeet, Qwen3-ASR, SenseVoice,
-                Whisper. Text: Gemma 4. Add more speech models from Hugging Face.
-                On first run, Openstyle suggests a model that fits your Mac.
-              </p>
-            </div>
-            <div class="lane lane-dash">
-              <h3 class="lane-name">Your own server</h3>
-              <p class="lane-tag">Your network</p>
-              <p class="lane-text">
-                Use oMLX, LM Studio or any OpenAI-compatible server you run.
-              </p>
-            </div>
-            <div class="lane lane-dash">
-              <h3 class="lane-name">Cloud provider</h3>
-              <p class="lane-tag">Your API key</p>
-              <p class="lane-text">
-                Use OpenAI, Groq, Deepgram, ElevenLabs and others with your
-                own key.
-              </p>
-            </div>
-          </div>
-        </div>
-        <figure class="shot">
-          <div class="dialog-card">
-            <picture>
-              <source
-                type="image/webp"
-                srcset="
-                  assets/screens/models-picker-dialog-680.webp 1x,
-                  assets/screens/models-picker-dialog.png  2x
-                "
-              />
-              <img
-                src="assets/screens/models-picker-dialog.png"
-                srcset="
-                  assets/screens/models-picker-dialog-680.webp 1x,
-                  assets/screens/models-picker-dialog.png  2x
-                "
-                width="1360"
-                height="660"
-                loading="lazy"
-                decoding="async"
-                alt="The model picker dialog with three groups: Built into Openstyle, Your own server and Cloud provider"
-              />
-            </picture>
-          </div>
-        </figure>
-        <figure class="shot shot-wide">
-          <div class="dialog-card">
-            <picture>
-              <source
-                type="image/webp"
-                srcset="
-                  assets/screens/onboarding-model-660.webp 1x,
-                  assets/screens/onboarding-model.png      2x
-                "
-              />
-              <img
-                src="assets/screens/onboarding-model.png"
-                srcset="
-                  assets/screens/onboarding-model-660.webp 1x,
-                  assets/screens/onboarding-model.png      2x
-                "
-                width="1320"
-                height="680"
-                loading="lazy"
-                decoding="async"
-                alt="The first-run setup. The title is Recommended for your Mac. It shows Voice: Qwen3 Fast and Text: Gemma 4 E2B, a Choose another button and one download button"
-              />
-            </picture>
-          </div>
-          <figcaption class="shot-caption">First run: a model that fits your Mac</figcaption>
-        </figure>
-        </div>
-      </section>
-      <section class="section" id="meetings" aria-labelledby="meetings-title">
-        <h2 class="section-title" id="meetings-title">
-          Meetings: record now, read later
-        </h2>
-        <p class="meetings-line">
-          Openstyle records your meetings, transcribes them after the call and
-          writes a summary. Pause and resume a recording; paused time does not
-          count. File meetings in folders, add tags and search across all
-          meetings. An optional Ask page, off by default and experimental, lets
-          you ask questions about your meetings.
-        </p>
-        <div class="meetings-stack">
-          <figure class="shot">
-            <div class="mac">
-              <div class="mac-bar" aria-hidden="true">
-                <span class="mac-dots">
-                  <span class="mac-dot mac-dot-close"></span>
-                  <span class="mac-dot mac-dot-min"></span>
-                  <span class="mac-dot mac-dot-max"></span>
-                </span>
+            <div class="lanes-rows">
+              <div class="lane lane-solid">
+                <div class="lane-head">
+                  <h3 class="lane-name">Built into Openstyle</h3>
+                  <p class="lane-tag">Stays on your Mac</p>
+                </div>
+                <p class="lane-text">
+                  Native MLX models on Apple silicon. Speech: Cohere Transcribe
+                  2.0, Parakeet, Qwen3-ASR, SenseVoice, Whisper (+ Hugging Face).
+                  Text: Gemma 4, Qwen 4, LFM3, SenseNova-Loop.
+                </p>
               </div>
-              <picture>
-                <source
-                  type="image/webp"
-                  srcset="
-                    assets/screens/meeting-1600.webp 1x,
-                    assets/screens/meeting.png       2x
-                  "
-                />
-                <img
-                  src="assets/screens/meeting.png"
-                  srcset="
-                    assets/screens/meeting-1600.webp 1x,
-                    assets/screens/meeting.png       2x
-                  "
-                  width="1280"
-                  height="800"
-                  decoding="async"
-                  alt="A recorded meeting called Weekly product sync with its transcript"
-                />
-              </picture>
-            </div>
-            <figcaption class="shot-caption">Transcript</figcaption>
-          </figure>
-          <figure class="shot">
-            <div class="mac">
-              <div class="mac-bar" aria-hidden="true">
-                <span class="mac-dots">
-                  <span class="mac-dot mac-dot-close"></span>
-                  <span class="mac-dot mac-dot-min"></span>
-                  <span class="mac-dot mac-dot-max"></span>
-                </span>
+              <div class="lane lane-dash">
+                <div class="lane-head">
+                  <h3 class="lane-name">Your own server</h3>
+                  <p class="lane-tag">Your network</p>
+                </div>
+                <p class="lane-text">
+                  Connect oMLX, LM Studio, vLLM, or any OpenAI-compatible server
+                  you run, with one-click model refresh and custom task presets.
+                </p>
               </div>
-              <picture>
-                <source
-                  type="image/webp"
-                  srcset="
-                    assets/screens/meeting-summary-1600.webp 1x,
-                    assets/screens/meeting-summary.png       2x
-                  "
-                />
-                <img
-                  src="assets/screens/meeting-summary.png"
-                  srcset="
-                    assets/screens/meeting-summary-1600.webp 1x,
-                    assets/screens/meeting-summary.png       2x
-                  "
-                  width="1280"
-                  height="800"
-                  decoding="async"
-                  alt="The written summary of the Weekly product sync meeting"
-                />
-              </picture>
+              <div class="lane lane-dash">
+                <div class="lane-head">
+                  <h3 class="lane-name">Cloud provider</h3>
+                  <p class="lane-tag">Your API key</p>
+                </div>
+                <p class="lane-text">
+                  Use OpenAI, Anthropic, Google, Groq, Mistral, Deepgram,
+                  ElevenLabs and more directly with your own key.
+                </p>
+              </div>
             </div>
-            <figcaption class="shot-caption">Summary</figcaption>
-          </figure>
-          <figure class="shot shot-narrow">
+          </div>
+          <figure class="shot">
             <div class="dialog-card">
               <picture>
                 <source
                   type="image/webp"
                   srcset="
-                    assets/screens/meeting-paused-280.webp 1x,
-                    assets/screens/meeting-paused.png      2x
+                    assets/screens/models-picker-dialog-680.webp 1x,
+                    assets/screens/models-picker-dialog.png      2x
                   "
                 />
                 <img
-                  src="assets/screens/meeting-paused.png"
+                  src="assets/screens/models-picker-dialog.png"
                   srcset="
-                    assets/screens/meeting-paused-280.webp 1x,
-                    assets/screens/meeting-paused.png      2x
+                    assets/screens/models-picker-dialog-680.webp 1x,
+                    assets/screens/models-picker-dialog.png      2x
                   "
-                  width="560"
-                  height="380"
+                  width="1360"
+                  height="660"
                   loading="lazy"
                   decoding="async"
-                  alt="A meeting recording in the paused state. The card shows Paused, a frozen timer, the text The microphone is off, and the buttons Resume and Stop"
+                  alt="The model picker dialog with three groups: Built into Openstyle, Your own server and Cloud provider"
                 />
               </picture>
             </div>
-            <figcaption class="shot-caption">Pause and resume</figcaption>
+          </figure>
+          <figure class="shot shot-wide">
+            <div class="dialog-card">
+              <picture>
+                <source
+                  type="image/webp"
+                  srcset="
+                    assets/screens/onboarding-model-660.webp 1x,
+                    assets/screens/onboarding-model.png      2x
+                  "
+                />
+                <img
+                  src="assets/screens/onboarding-model.png"
+                  srcset="
+                    assets/screens/onboarding-model-660.webp 1x,
+                    assets/screens/onboarding-model.png      2x
+                  "
+                  width="1320"
+                  height="680"
+                  loading="lazy"
+                  decoding="async"
+                  alt="First-run setup showing Recommended for your Mac: Voice Qwen3 Fast and Text Gemma 4 E2B in one download"
+                />
+              </picture>
+            </div>
+            <figcaption class="shot-caption">
+              First run: one-click models sized for your Mac
+            </figcaption>
           </figure>
         </div>
       </section>
-      <section class="section section-quiet" id="free-oss" aria-labelledby="free-oss-title">
-        <h2 class="section-title" id="free-oss-title">Free and open source</h2>
-        <p class="oss-line">
-          Openstyle is free to download. The code is on GitHub under the MIT
-          license.
-          <a
-            class="link-inline"
-            href="https://github.com/Maheidem/openstyle"
-            >View the code on GitHub</a
-          >
-        </p>
-      </section>
-      <section class="section" id="more" aria-labelledby="more-title">
-        <h2 class="section-title" id="more-title">More than dictation</h2>
-        <ul class="feature-list">
-          <li class="feature-item">
-            <h3 class="feature-name">Meetings</h3>
-            <p class="feature-text">
-              Record, pause, transcribe, summarize, file and search meetings
+
+      <section class="section" id="agents" aria-labelledby="agents-title">
+        <div class="mcp-grid">
+          <div>
+            <p class="eyebrow">AI Agents &middot; MCP</p>
+            <h2 class="section-title" id="agents-title">
+              Connect your coding &amp; AI agents in one click
+            </h2>
+            <p class="section-lead">
+              Openstyle ships with a built-in local MCP server. Open
+              <strong>Settings &gt; Agents (MCP)</strong> to wire your meetings,
+              transcripts, summaries, Ask threads, and dictations straight into
+              the agents you already use.
             </p>
-          </li>
-          <li class="feature-item">
-            <h3 class="feature-name">Import</h3>
-            <p class="feature-text">Transcribe audio files</p>
-          </li>
-          <li class="feature-item">
-            <h3 class="feature-name">Vocabulary</h3>
-            <p class="feature-text">Teach it your names and terms</p>
-          </li>
-          <li class="feature-item">
-            <h3 class="feature-name">Cleanup</h3>
-            <p class="feature-text">Set how the cleaned text reads</p>
-          </li>
-          <li class="feature-item">
-            <h3 class="feature-name">Transcriptions</h3>
-            <p class="feature-text">Find anything you said</p>
-          </li>
-        </ul>
-      </section>
-      <section class="section section-quiet" id="speed" aria-labelledby="speed-title">
-        <h2 class="section-title" id="speed-title">Local and fast</h2>
-        <p class="speed-line">
-          In our tests on an idle Apple silicon Mac, Parakeet transcribed a
-          3-minute recording in under a second.
-        </p>
-        <p class="speed-caption">
-          Measured October 2026, warm model.
-        </p>
-      </section>
-      <section class="section" id="faq" aria-labelledby="faq-title">
-        <h2 class="section-title" id="faq-title">Frequently asked questions</h2>
-        <div class="faq-list">
-          <details class="faq-item">
-            <summary class="faq-question">Does my audio leave my Mac?</summary>
-            <p class="faq-answer">
-              Not with a built-in model. With your own server it goes to that
-              server. With a cloud provider it goes to that provider.
-            </p>
-          </details>
-          <details class="faq-item">
-            <summary class="faq-question">Which Macs are supported?</summary>
-            <p class="faq-answer">
-              Openstyle runs on Macs with Apple silicon. The published builds
-              are for arm64 only.
-            </p>
-          </details>
-          <details class="faq-item">
-            <summary class="faq-question">What happens on the first run?</summary>
-            <p class="faq-answer">
-              Setup shows "Recommended for your Mac". It picks a voice model
-              and a text model that fit your Mac, in one download. Choose
-              another to use a model on this Mac, your own server or a cloud
-              provider. You can run setup again from Settings or the Help menu.
-              Your data stays. The Models page is always visible.
-            </p>
-          </details>
-          <details class="faq-item">
-            <summary class="faq-question">How do updates work?</summary>
-            <p class="faq-answer">
-              Openstyle checks for updates and downloads them in the
-              background. You choose when to restart. The Stable channel is the
-              default. An optional Dev channel gives you early builds.
-            </p>
-          </details>
+            <div class="mcp-clients" aria-label="Supported agents">
+              <span class="mcp-pill">
+                <span class="mcp-pill-dot" aria-hidden="true"></span>
+                Claude Code
+              </span>
+              <span class="mcp-pill">
+                <span class="mcp-pill-dot" aria-hidden="true"></span>
+                pi
+              </span>
+              <span class="mcp-pill">
+                <span class="mcp-pill-dot" aria-hidden="true"></span>
+                Codex
+              </span>
+            </div>
+          </div>
+          <div class="mcp-panel" aria-label="MCP capabilities">
+            <p class="mcp-panel-label">Built-in MCP guardrails</p>
+            <ul>
+              <li>
+                <span class="mcp-check" aria-hidden="true">&check;</span>
+                <span>Read meetings, transcripts, summaries, folders &amp; Ask threads</span>
+              </li>
+              <li>
+                <span class="mcp-check" aria-hidden="true">&check;</span>
+                <span>Update titles, notes, speakers, tags, summaries &amp; vocabulary</span>
+              </li>
+              <li>
+                <span class="mcp-check" aria-hidden="true">&check;</span>
+                <span>Every destructive delete asks for confirmation first</span>
+              </li>
+              <li>
+                <span class="mcp-check" aria-hidden="true">&check;</span>
+                <span>Local loopback only — API keys stay completely hidden</span>
+              </li>
+            </ul>
+          </div>
         </div>
       </section>
+
+      <div class="band band-surface" id="more">
+        <section class="section" aria-labelledby="more-title">
+          <div class="section-header">
+            <p class="eyebrow">Everything included</p>
+            <h2 class="section-title" id="more-title">More than dictation</h2>
+          </div>
+          <ul class="feature-list">
+            <li class="feature-item">
+              <h3 class="feature-name">Ask &amp; Floating Bubble</h3>
+              <p class="feature-text">
+                Multi-turn chat with streaming, exact source snippets, and
+                1-click reversible actions.
+              </p>
+            </li>
+            <li class="feature-item">
+              <h3 class="feature-name">Meetings &amp; Sub-folders</h3>
+              <p class="feature-text">
+                Record, pause, live view, calendar linking, inline speaker
+                naming, and two-level project folders.
+              </p>
+            </li>
+            <li class="feature-item">
+              <h3 class="feature-name">AI Agents (MCP)</h3>
+              <p class="feature-text">
+                One-click local MCP integration for Claude Code, pi, and Codex.
+              </p>
+            </li>
+            <li class="feature-item">
+              <h3 class="feature-name">Import Audio &amp; Video</h3>
+              <p class="feature-text">
+                Drop WAV, MP3, M4A, WebM, MKV, or FLAC files to transcribe as a
+                dictation or a full diarized meeting.
+              </p>
+            </li>
+            <li class="feature-item">
+              <h3 class="feature-name">Vocabulary &amp; Cleanup</h3>
+              <p class="feature-text">
+                Teach Openstyle your names and jargon, and tailor LLM cleanup
+                presets per task.
+              </p>
+            </li>
+            <li class="feature-item">
+              <h3 class="feature-name">Searchable History</h3>
+              <p class="feature-text">
+                Find anything you said with full-text search, activity heatmap,
+                and per-language WPM stats.
+              </p>
+            </li>
+          </ul>
+        </section>
+      </div>
+
+      <section class="section" id="speed" aria-labelledby="speed-title">
+        <div class="pillars">
+          <div class="pillar-card">
+            <p class="eyebrow">Performance</p>
+            <h2 class="pillar-title" id="speed-title">Local and fast</h2>
+            <p class="speed-line">
+              On an idle Apple silicon Mac, Parakeet transcribed a 3-minute
+              recording in under a second.
+            </p>
+            <p class="speed-caption">
+              Measured October 2026, warm MLX model. Built-in KV prefix caching
+              accelerates local Ask turns on Gemma 4.
+            </p>
+          </div>
+          <div class="pillar-card" id="free-oss">
+            <p class="eyebrow">License</p>
+            <h2 class="pillar-title" id="free-oss-title">Free and open source</h2>
+            <p class="oss-line">
+              Openstyle is free to download, with no subscription, no account,
+              and no telemetry. All source code is on GitHub under the MIT
+              license.
+              <a
+                class="link-inline"
+                href="https://github.com/Maheidem/openstyle"
+                >View the code on GitHub</a
+              >
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <div class="band band-surface" id="faq">
+        <section class="section" aria-labelledby="faq-title">
+          <div class="section-header">
+            <p class="eyebrow">FAQ</p>
+            <h2 class="section-title" id="faq-title">
+              Frequently asked questions
+            </h2>
+          </div>
+          <div class="faq-list">
+            <details class="faq-item">
+              <summary class="faq-question">Does my audio leave my Mac?</summary>
+              <p class="faq-answer">
+                Not with a built-in model. With your own server it goes to that
+                server. With a cloud provider it goes to that provider.
+              </p>
+            </details>
+            <details class="faq-item">
+              <summary class="faq-question">Which Macs are supported?</summary>
+              <p class="faq-answer">
+                Openstyle runs on Macs with Apple silicon and macOS 14 (Sonoma)
+                or later. The published builds are for arm64 only, signed with a
+                Developer ID and notarized by Apple.
+              </p>
+            </details>
+            <details class="faq-item">
+              <summary class="faq-question">Can I chat with my meetings?</summary>
+              <p class="faq-answer">
+                Yes. Turn on Ask in Settings &gt; Meetings to chat across one
+                meeting, a project folder, or everything. Every answer streams
+                live with clickable inline citations showing the exact source
+                snippet, and can propose reversible 1-click actions.
+              </p>
+            </details>
+            <details class="faq-item">
+              <summary class="faq-question">
+                How do I connect Claude Code, pi, or Codex?
+              </summary>
+              <p class="faq-answer">
+                Open Settings &gt; Agents (MCP) and click the one-click button
+                for your agent. The Stable app registers as
+                <code>openstyle</code> and the Dev app as
+                <code>openstyle-dev</code>. The app must be running; every
+                delete asks first, and API keys are never exposed.
+              </p>
+            </details>
+            <details class="faq-item">
+              <summary class="faq-question">What happens on the first run?</summary>
+              <p class="faq-answer">
+                Setup shows &ldquo;Recommended for your Mac&rdquo;: a voice
+                model and a text model that fit your Mac, in one download.
+                Choose another to use a model on this Mac, your own server or a
+                cloud provider. You can run setup again from Settings or the
+                Help menu without losing data.
+              </p>
+            </details>
+            <details class="faq-item">
+              <summary class="faq-question">How do updates work?</summary>
+              <p class="faq-answer">
+                Openstyle checks for updates and downloads them in the
+                background. You choose when to restart. The Stable channel is
+                the default. An optional Dev channel gives you early builds.
+              </p>
+            </details>
+          </div>
+        </section>
+      </div>
     </main>
+
     <footer class="site-footer">
       <div class="footer-inner">
         <span class="footer-brand">Openstyle</span>
@@ -648,6 +908,7 @@
             href="https://github.com/Maheidem/openstyle/releases"
             >Releases</a
           >
+          <a class="footer-link" href="llms.txt">llms.txt</a>
         </nav>
       </div>
     </footer>

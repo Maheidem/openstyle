@@ -3,10 +3,14 @@
       xmlns:image="http://www.google.com/schemas/sitemap-image/1.1">
   <url>
     <loc>https://maheidem.github.io/openstyle/</loc>
-    <lastmod>2026-11-05</lastmod>
+    <lastmod>2026-12-08</lastmod>
     <image:image>
       <image:loc>https://maheidem.github.io/openstyle/assets/screens/transcriptions.png</image:loc>
-      <image:title>The Openstyle Transcriptions page with a list of recent transcriptions</image:title>
+      <image:title>The Openstyle Transcriptions page with recent dictations and per-language WPM stats</image:title>
+    </image:image>
+    <image:image>
+      <image:loc>https://maheidem.github.io/openstyle/assets/screens/ask.png</image:loc>
+      <image:title>The Openstyle Ask page with multi-turn meeting chat and inline citations</image:title>
     </image:image>
     <image:image>
       <image:loc>https://maheidem.github.io/openstyle/assets/screens/models-picker-dialog.png</image:loc>
