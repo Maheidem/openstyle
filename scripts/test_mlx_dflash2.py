@@ -208,6 +208,44 @@ class TestDFlash2DraftModel(unittest.TestCase):
         for tok in drafted:
             self.assertTrue(0 <= tok < cfg.vocab_size)
 
+    def test_candidate_selector_respects_grammar_snapshot(self) -> None:
+        cfg = self._tiny_config()
+        sel = mlx_dflash2.CandidateSelector(
+            cfg.hidden_size, cfg.vocab_size, cfg.selector_rank, cfg.selector_top_k
+        )
+        h = mx.zeros((1, cfg.block_size, cfg.hidden_size))
+        # Give token 99 a huge logit, but force grammar to allow only [11, 22, 33] sequentially
+        logits = mx.full((1, cfg.block_size, cfg.vocab_size), -1.0)
+        logits[:, :, 99] = 50.0
+        allowed_seq = [11, 22, 33]
+
+        class _FakeGrammar:
+            def __init__(self, step: int = 0) -> None:
+                self.step = step
+                self.seen: list[int] = []
+
+            def snapshot(self) -> "_FakeGrammar":
+                return _FakeGrammar(self.step)
+
+            def __call__(self, tokens: mx.array, raw_logits: mx.array) -> mx.array:
+                self.seen.append(int(tokens[-1].item()))
+                target = allowed_seq[self.step]
+                self.step += 1
+                mask = mx.full(raw_logits.shape, float("-inf"))
+                mask[:, target] = raw_logits[:, target]
+                return mask
+
+        parent_gram = _FakeGrammar()
+        snap = parent_gram.snapshot()
+        drafted = sel.select_block(
+            h, logits, anchor_id=7, grammar_snapshot=snap, history_tokens=[1, 2, 7]
+        )
+        self.assertEqual(drafted, [11, 22, 33])
+        self.assertEqual(snap.seen, [7, 11, 22])
+        # Parent grammar was never mutated by speculative drafting
+        self.assertEqual(parent_gram.step, 0)
+        self.assertEqual(parent_gram.seen, [])
+
     def test_gdn_zero_replay_rollback_is_bit_exact(self) -> None:
         from mlx_vlm.models.cache import ArraysCache
         from mlx_vlm.models.qwen3_5.language import Qwen3_5GatedDeltaNet

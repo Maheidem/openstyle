@@ -184,15 +184,27 @@ export async function downloadMlxLlmModel(modelId: string): Promise<void> {
   // operator worker override needs no runtime.
   if (!mlxLlmWorkerOverride()) await ensureMlxRuntimeForDownload(active);
 
-  if (isMlxLlmModelDownloaded(def)) {
+  const needsMain = !isHfSnapshotPresent(def.hfId);
+  const needsDraft =
+    def.draftHfId != null && !isHfSnapshotPresent(def.draftHfId);
+  if (!needsMain && !needsDraft) {
     activeDownloads.delete(modelId);
     return;
   }
 
+  let currentRepo = def.hfId;
   try {
-    await downloadHfSnapshot(active, def.hfId, {
-      allowPatterns: MLX_LLM_ALLOW_PATTERNS,
-    });
+    if (needsMain) {
+      await downloadHfSnapshot(active, def.hfId, {
+        allowPatterns: MLX_LLM_ALLOW_PATTERNS,
+      });
+    }
+    if (needsDraft && def.draftHfId) {
+      currentRepo = def.draftHfId;
+      await downloadHfSnapshot(active, def.draftHfId, {
+        allowPatterns: MLX_LLM_ALLOW_PATTERNS,
+      });
+    }
     activeDownloads.delete(modelId);
   } catch (err) {
     if (active.controller.signal.aborted) {
@@ -201,6 +213,14 @@ export async function downloadMlxLlmModel(modelId: string): Promise<void> {
         try {
           rmSync(hfRepoCacheDir(def.hfId), { recursive: true, force: true });
         } catch {}
+        if (def.draftHfId) {
+          try {
+            rmSync(hfRepoCacheDir(def.draftHfId), {
+              recursive: true,
+              force: true,
+            });
+          } catch {}
+        }
       } else if (activeDownloads.get(modelId) === active) {
         activeDownloads.delete(modelId);
       }
@@ -209,7 +229,7 @@ export async function downloadMlxLlmModel(modelId: string): Promise<void> {
     active.error = describeDownloadError(err);
     active.errorSourceUrl = downloadErrorSourceUrl(
       err,
-      `https://huggingface.co/${def.hfId}`,
+      `https://huggingface.co/${currentRepo}`,
     );
     throw err;
   }
@@ -225,6 +245,11 @@ export function cancelMlxLlmDownload(modelId: string): boolean {
     try {
       rmSync(hfRepoCacheDir(def.hfId), { recursive: true, force: true });
     } catch {}
+    if (def.draftHfId) {
+      try {
+        rmSync(hfRepoCacheDir(def.draftHfId), { recursive: true, force: true });
+      } catch {}
+    }
   }
   activeDownloads.delete(modelId);
   return true;
@@ -278,6 +303,9 @@ export async function deleteMlxLlmModel(modelId: string): Promise<boolean> {
   const existed = existsSync(dir);
   try {
     rmSync(dir, { recursive: true, force: true });
+    if (def.draftHfId) {
+      rmSync(hfRepoCacheDir(def.draftHfId), { recursive: true, force: true });
+    }
   } catch {
     return false;
   }

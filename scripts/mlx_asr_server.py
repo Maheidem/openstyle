@@ -1125,11 +1125,27 @@ class _JsonGrammar:
     ) -> None:
         self.m = matcher
         self.think = think
+        self._n_vocab = n_vocab
+        self._allocate = allocate
         self.bitmask = allocate(1, n_vocab)
         self._fill = fill
         self._apply = apply
         self.state = "start"  # start | first | thinking | fresh | grammar
         self.thought = False
+
+    def snapshot(self) -> "_JsonGrammar":
+        """Return an independent deep copy of this grammar matcher for speculative drafting."""
+        clone = _JsonGrammar(
+            self.m.deep_copy(),
+            self._n_vocab,
+            think=self.think,
+            allocate=self._allocate,
+            fill=self._fill,
+            apply=self._apply,
+        )
+        clone.state = self.state
+        clone.thought = self.thought
+        return clone
 
     def _mask(self, logits: Any, allow_open: bool = False) -> Any:
         self._fill(self.m, self.bitmask, 0)
@@ -2192,19 +2208,6 @@ def _load_llm_engine(model_id: str, context_tokens: int | None = None) -> _LlmEn
             prompt_cache: Any = None,
             **kwargs: Any,
         ) -> Any:
-            # Stateful grammar logits_processors (llguidance) use standard decode
-            # so token-by-token grammar state stays exact.
-            if logits_processors:
-                return stream_generate(
-                    m,
-                    t,
-                    prompt,
-                    max_tokens=max_tokens,
-                    sampler=sampler,
-                    logits_processors=logits_processors,
-                    prompt_cache=prompt_cache,
-                    **kwargs,
-                )
             return mlx_dflash2.dflash2_stream_generate(
                 m,
                 draft_model,
@@ -2212,6 +2215,7 @@ def _load_llm_engine(model_id: str, context_tokens: int | None = None) -> _LlmEn
                 prompt,
                 max_tokens=max_tokens,
                 sampler=sampler,
+                logits_processors=logits_processors,
                 prompt_cache=prompt_cache,
             )
 

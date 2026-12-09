@@ -185,6 +185,8 @@ async function refreshTaskModels(): Promise<void> {
 
 /** The env flag that turns on native tool calls in the worker (`scripts/mlx_asr_server.py`). */
 const NATIVE_TOOLS_ENV = "OPENSTYLE_MLX_LLM_NATIVE_TOOLS";
+/** The env var that passes an optional DFlash2 draft model repo to the worker. */
+const DRAFT_MODEL_ENV = "OPENSTYLE_MLX_LLM_DRAFT_MODEL";
 
 /**
  * The Ask tab router uses native tool calls (spec 2.1 point 6). The worker
@@ -221,7 +223,12 @@ function workerFor(def: MlxLlmModelDef): PoolEntry {
       String(d.contextTokens),
     ],
     keepAliveMinutes: () => keepAliveFor(def.id),
-    extraEnv: nativeToolsEnv,
+    extraEnv: () => ({
+      ...nativeToolsEnv(),
+      ...(def.draftHfId && isHfSnapshotPresent(def.draftHfId)
+        ? { [DRAFT_MODEL_ENV]: def.draftHfId }
+        : {}),
+    }),
     onReady: (line) => {
       // Each worker reports the GPU cap. The pool uses the smallest value.
       const info = gpuInfoFromReadyLine(line);

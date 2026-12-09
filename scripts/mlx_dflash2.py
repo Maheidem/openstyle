@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import math
+import os
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -204,8 +205,15 @@ class CandidateSelector(nn.Module):
         hidden_states: mx.array,
         logits: mx.array,
         anchor_id: int,
+        *,
+        grammar_snapshot: Any | None = None,
+        history_tokens: list[int] | None = None,
     ) -> list[int]:
         """Autoregressively select the block_size - 1 drafted tokens conditioned on anchor_id.
+
+        When `grammar_snapshot` is provided (e.g. a cloned llguidance `_JsonGrammar`),
+        each draft position is masked by the live grammar state before top-k candidate
+        scoring so every drafted token is guaranteed grammar-valid.
 
         Args:
             hidden_states: [1, B, hidden_size] final draft hidden states
@@ -217,23 +225,45 @@ class CandidateSelector(nn.Module):
         block_size = int(logits.shape[1])
         proj_h = self.hidden_projection(hidden_states[0])  # [B, rank]
         k = min(self.top_k, int(logits.shape[-1]))
-        # Top-k candidates for positions 1..B-1 in one batched argpartition
-        pos_logits = logits[0, 1:, :]  # [B-1, V]
-        # argpartition ascending; take last k entries
-        top_idx = mx.argpartition(pos_logits, -k, axis=-1)[:, -k:]  # [B-1, k]
-        unary = mx.take_along_axis(pos_logits, top_idx, axis=-1).astype(mx.float32)  # [B-1, k]
-        succ_emb = self.successor_codebook[top_idx].astype(mx.float32)  # [B-1, k, rank]
         h_all = proj_h[1:].astype(mx.float32)  # [B-1, rank]
 
+        if grammar_snapshot is None:
+            # Fast batched top-k path when no stateful grammar mask is active
+            pos_logits = logits[0, 1:, :]  # [B-1, V]
+            top_idx = mx.argpartition(pos_logits, -k, axis=-1)[:, -k:]  # [B-1, k]
+            unary = mx.take_along_axis(pos_logits, top_idx, axis=-1).astype(mx.float32)  # [B-1, k]
+            succ_emb = self.successor_codebook[top_idx].astype(mx.float32)  # [B-1, k, rank]
+
+            prev_id = anchor_id
+            drafted: list[int] = []
+            for idx in range(block_size - 1):
+                pred_vec = self.predecessor_codebook[prev_id].astype(mx.float32) * h_all[idx]
+                bigram = mx.sum(succ_emb[idx] * pred_vec[None, :], axis=-1)
+                scores = unary[idx] + bigram
+                best = int(mx.argmax(scores).item())
+                chosen = int(top_idx[idx, best].item())
+                drafted.append(chosen)
+                prev_id = chosen
+            return drafted
+
+        # Grammar-constrained sequential candidate selection
+        draft_history = list(history_tokens) if history_tokens is not None else [anchor_id]
         prev_id = anchor_id
-        drafted: list[int] = []
+        drafted = []
         for idx in range(block_size - 1):
-            pred_vec = self.predecessor_codebook[prev_id].astype(mx.float32) * h_all[idx]  # [rank]
-            bigram = mx.sum(succ_emb[idx] * pred_vec[None, :], axis=-1)  # [k]
-            scores = unary[idx] + bigram
+            tok_arr = mx.array(draft_history, dtype=mx.int32)
+            masked_2d = grammar_snapshot(tok_arr, logits[0, idx + 1 : idx + 2, :])
+            masked_1d = masked_2d[0]
+            top_idx_1d = mx.argpartition(masked_1d, -k, axis=-1)[-k:]  # [k]
+            unary_1d = masked_1d[top_idx_1d].astype(mx.float32)  # [k]
+            succ_emb_1d = self.successor_codebook[top_idx_1d].astype(mx.float32)  # [k, rank]
+            pred_vec = self.predecessor_codebook[prev_id].astype(mx.float32) * h_all[idx]
+            bigram = mx.sum(succ_emb_1d * pred_vec[None, :], axis=-1)
+            scores = unary_1d + bigram
             best = int(mx.argmax(scores).item())
-            chosen = int(top_idx[idx, best].item())
+            chosen = int(top_idx_1d[best].item())
             drafted.append(chosen)
+            draft_history.append(chosen)
             prev_id = chosen
         return drafted
 
@@ -454,7 +484,8 @@ def load_dflash2_draft(
     if not path.is_dir():
         from huggingface_hub import snapshot_download
 
-        path = Path(snapshot_download(repo_id=str(model_path)))
+        offline = os.environ.get("HF_HUB_OFFLINE", "").strip().lower() in ("1", "true", "yes")
+        path = Path(snapshot_download(repo_id=str(model_path), local_files_only=offline))
     cfg = DFlash2Config.from_dict(
         json.loads((path / "config.json").read_text(encoding="utf-8"))
     )
@@ -703,6 +734,20 @@ def _sample_token(logits_1d: mx.array, sampler: Any | None) -> int:
     return int(tok.item())
 
 
+def _apply_logits_processors(
+    history_tokens: list[int],
+    logits_1d: mx.array,
+    procs: list[Any],
+) -> mx.array:
+    if not procs:
+        return logits_1d
+    tok_arr = mx.array(history_tokens, dtype=mx.int32)
+    out = logits_1d[None, :]
+    for proc in procs:
+        out = proc(tok_arr, out)
+    return out[0]
+
+
 def dflash2_stream_generate(
     model: Any,
     draft_model: DFlash2DraftModel,
@@ -711,15 +756,25 @@ def dflash2_stream_generate(
     *,
     max_tokens: int = 256,
     sampler: Any | None = None,
+    logits_processors: list[Any] | None = None,
     prompt_cache: list[Any] | None = None,
     prefill_step_size: int = 2048,
 ) -> Iterator[Any]:
-    """Speculative decoding generator with the same response shape as mlx_lm.stream_generate."""
+    """Speculative decoding generator with the same response shape as mlx_lm.stream_generate.
+
+    Supports stateful logits_processors (including llguidance `_JsonGrammar`):
+    - Drafting uses an isolated grammar snapshot so every drafted token is grammar-valid.
+    - Verification applies the real processors sequentially on committed tokens only,
+      guaranteeing exact parity with standard autoregressive decoding.
+    """
     t_start = time.perf_counter()
     prompt_ids = list(prompt) if not isinstance(prompt, list) else prompt
     prompt_len = len(prompt_ids)
     if prompt_len == 0 or max_tokens <= 0:
         return
+
+    procs = list(logits_processors or [])
+    grammar_proc = next((p for p in procs if hasattr(p, "snapshot")), None)
 
     lm = getattr(model, "_lm", getattr(model, "language_model", model))
     embed_tokens = lm.model.embed_tokens
@@ -750,9 +805,12 @@ def dflash2_stream_generate(
         pending_ctx_features.append(proj)
         mx.eval([c.state for c in cache], proj, logits)
 
-    # First generated token from prefill's last position
+    # First generated token from prefill's last position (with logits_processors)
     assert logits is not None
-    anchor_id = _sample_token(logits[0, -1, :], sampler)
+    committed_tokens: list[int] = list(prompt_ids)
+    first_logits = _apply_logits_processors(committed_tokens, logits[0, -1, :], procs)
+    anchor_id = _sample_token(first_logits, sampler)
+    committed_tokens.append(anchor_id)
     t_prefill_end = time.perf_counter()
     prompt_tps = prompt_len / max(t_prefill_end - t_start, 1e-6)
 
@@ -828,8 +886,13 @@ def dflash2_stream_generate(
             cap = cfg.final_logit_softcapping
             draft_logits = mx.tanh(draft_logits / cap) * cap
 
+        draft_gram = grammar_proc.snapshot() if grammar_proc is not None else None
         drafted_ids = draft_model.candidate_selector.select_block(
-            draft_h, draft_logits, anchor_id
+            draft_h,
+            draft_logits,
+            anchor_id,
+            grammar_snapshot=draft_gram,
+            history_tokens=committed_tokens,
         )
         total_drafted += len(drafted_ids)
 
@@ -840,19 +903,28 @@ def dflash2_stream_generate(
         )
         mx.eval(target_logits)
 
-        # Verify sequentially (exact greedy match; stochastic uses target sample at each pos)
+        # Verify sequentially, advancing real logits_processors only on committed tokens
         n_accept = 0
         bonus_token: int | None = None
         for idx, d_tok in enumerate(drafted_ids):
-            t_tok = _sample_token(target_logits[0, idx, :], sampler)
+            step_logits = _apply_logits_processors(
+                committed_tokens, target_logits[0, idx, :], procs
+            )
+            t_tok = _sample_token(step_logits, sampler)
             if t_tok == d_tok:
                 n_accept += 1
+                committed_tokens.append(t_tok)
             else:
                 bonus_token = t_tok
+                committed_tokens.append(bonus_token)
                 break
         if bonus_token is None:
             # All B - 1 drafted tokens matched; sample bonus token from last position
-            bonus_token = _sample_token(target_logits[0, block_size - 1, :], sampler)
+            step_logits = _apply_logits_processors(
+                committed_tokens, target_logits[0, block_size - 1, :], procs
+            )
+            bonus_token = _sample_token(step_logits, sampler)
+            committed_tokens.append(bonus_token)
 
         total_accepted += n_accept
         accepted_len = 1 + n_accept  # anchor + n_accept verified tokens

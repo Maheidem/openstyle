@@ -32,6 +32,8 @@ export interface MlxLlmModelDef {
   id: string;
   /** Hugging Face repo id passed to the worker as `--model <hfId>`. */
   hfId: string;
+  /** Optional speculative draft HF repo id (e.g. DFlash2) auto-downloaded alongside `hfId`. */
+  draftHfId?: string;
   displayName: string;
   family: MlxLlmFamily;
   sizeBytes: number;
@@ -158,14 +160,16 @@ export const MLX_LLM_MODELS: readonly MlxLlmModelDef[] = [
   // License note (2026-12-08).
   // - Quant repo netprojects/SenseNova-Loop-9B-MLX-4bit: license "apache-2.0".
   // - Source repo sensenova/SenseNova-Loop-9B: license "apache-2.0".
+  // - Draft repo sensenova/SenseNova-Loop-9B-DFlash2: license "apache-2.0" (1,934,539,802 B).
   // Loaded via built-in mlx_vlm.models.sensenova_loop (ignoring repo model_file).
-  // Peak smoke ~4.97 GiB; fits 16 GB Macs.
+  // Peak smoke ~4.97 GiB (dropping vision_tower offsets 4-bit DFlash2 draft); fits 16 GB Macs.
   {
     id: "sensenova-loop-9b-4bit",
     hfId: "netprojects/SenseNova-Loop-9B-MLX-4bit",
+    draftHfId: "sensenova/SenseNova-Loop-9B-DFlash2",
     displayName: "SenseNova-Loop 9B",
     family: "sensenova_loop",
-    sizeBytes: 5_071_966_611,
+    sizeBytes: 7_006_506_413,
     contextTokens: 32_768,
     maxOutputTokens: 8_192,
     peakBytes: Math.round(6.0 * GIB),

@@ -172,7 +172,7 @@ describe("catalog (spec 1 decision 4, 3.1)", () => {
         "sensenova-loop-9b-4bit",
         "netprojects/SenseNova-Loop-9B-MLX-4bit",
         "sensenova_loop",
-        5_071_966_611,
+        7_006_506_413,
       ],
       [
         "inkling-2-mini-4bit",
