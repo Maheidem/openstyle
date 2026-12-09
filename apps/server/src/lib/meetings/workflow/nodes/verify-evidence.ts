@@ -53,17 +53,17 @@ export function containsWord(textNorm: string, wordNorm: string): boolean {
 
 // --- 4.4.3 Self-introduction patterns ---------------------------------------
 
-// Cues, English. Lowercase. The name is already normalized.
-const SELF_INTRO_CUES_EN =
-  "this is|i'?m|i am|it'?s|it is|my name'?s|my name is";
+// Cues, multilingual (EN / PT / ES / FR / DE). Lowercase. The name is already normalized.
+const SELF_INTRO_CUES =
+  "this is|i'?m|i am|it'?s|it is|my name'?s|my name is|aqui [eé](?: o| a)?|sou(?: o| a)?|meu nome [eé]|me chamo|soy|me llamo|mi nombre es|je suis|je m'appelle|ich bin|mein name ist";
 
 // A name that starts a clause and is followed by a comma and a job title:
 // "So Tom, SVP of kiosks here". A greeting before the name ("Hello, Mike")
 // is not a start, and a name without a title after the comma is not accepted.
 const CLAUSE_START =
-  "(?:^|[.!?]\\s+)(?:(?:so|ok|okay|alright|well|yeah|and)[,\\s]+)?";
+  "(?:^|[.!?]\\s+)(?:(?:so|ok|okay|alright|well|yeah|and|então|bom|oi|olá)[,\\s]+)?";
 const TITLE_WORDS =
-  "(?:svp|evp|vp|ceo|cto|cfo|coo|cio|cpo|vice president|president|director|manager|founder|co-founder|chief|engineer|architect|head of|lead of|principal|partner|consultant|analyst|recruiter)";
+  "(?:svp|evp|vp|ceo|cto|cfo|coo|cio|cpo|vice president|president|director|diretor|diretora|manager|gerente|founder|co-founder|chief|engineer|engenheiro|engenheira|architect|head of|lead of|principal|partner|consultant|analyst|recruiter)";
 
 export function looksSelfIdentifying(
   quoteNorm: string,
@@ -72,15 +72,15 @@ export function looksSelfIdentifying(
   if (!nameNorm) return false;
   const n = escapeRegExp(nameNorm);
   return new RegExp(
-    `${B}(${SELF_INTRO_CUES_EN})\\s+${n}${E}|${B}${n}\\s+(here|speaking)${E}|${CLAUSE_START}${n},\\s*${TITLE_WORDS}${E}`,
+    `${B}(${SELF_INTRO_CUES})\\s+${n}${E}|${B}${n}\\s+(here|speaking|falando|aqui)${E}|${CLAUSE_START}${n},\\s*${TITLE_WORDS}${E}`,
     "u",
   ).test(quoteNorm);
 }
 
 /**
  * The quote holds a first-person self-introduction of the name: "I'm Ana",
- * "I am Ana", "my name is Ana". "This is Ana" is not one: a speaker can say
- * it to introduce somebody else.
+ * "I am Ana", "my name is Ana", "sou o João", "me chamo Ana". "This is Ana"
+ * is not one: a speaker can say it to introduce somebody else.
  */
 export function introducesSelfInFirstPerson(
   quoteNorm: string,
@@ -88,7 +88,7 @@ export function introducesSelfInFirstPerson(
 ): boolean {
   if (!nameNorm) return false;
   return new RegExp(
-    `${B}(?:i'?m|i am|my name'?s|my name is)\\s+${escapeRegExp(nameNorm)}${E}`,
+    `${B}(?:i'?m|i am|my name'?s|my name is|sou(?: o| a)?|meu nome [eé]|me chamo|soy|me llamo|je suis|je m'appelle|ich bin|mein name ist)\\s+${escapeRegExp(nameNorm)}${E}`,
     "u",
   ).test(quoteNorm);
 }
@@ -255,9 +255,32 @@ function judge(
   let matched: string | null = null;
   if (p.kind === "name") {
     const nameNorm = normalizeForMatch(name);
+    // Never assign the recording owner's name ("Me") to a "Them" label.
+    const ownerNorm = prepared.ownerName
+      ? normalizeForMatch(prepared.ownerName)
+      : "";
+    if (
+      ownerNorm &&
+      (nameNorm === ownerNorm ||
+        (nameNorm.length >= 3 &&
+          !nameNorm.includes(" ") &&
+          ownerNorm.split(" ")[0] === nameNorm))
+    ) {
+      return drop(
+        p,
+        name,
+        evidenceType,
+        startMs,
+        "label_echo",
+        "The proposed name matches the recording owner (Me).",
+      );
+    }
     // 7
     matched = nameMatchInQuote(quoteNorm, nameNorm, prepared.attendeeNames);
-    if (!matched) {
+    const isExactCalendarAttendee = prepared.attendeeNames.some(
+      (a) => normalizeForMatch(a) === nameNorm,
+    );
+    if (!matched && !isExactCalendarAttendee) {
       return drop(
         p,
         name,
@@ -269,6 +292,7 @@ function judge(
     }
     // 8
     if (
+      matched &&
       evidenceType === "self_introduction" &&
       !looksSelfIdentifying(quoteNorm, matched)
     ) {
@@ -285,6 +309,7 @@ function judge(
     // introduces themselves ("I'm Ana"). That names the speaker of the
     // line, never the proposed label.
     if (
+      matched &&
       evidenceType === "addressed_as" &&
       introducesSelfInFirstPerson(quoteNorm, matched)
     ) {

@@ -63,9 +63,10 @@ import {
   getMeetingDiarizationEnabledSetting,
   longTurns,
   numberSpeakers,
+  persistClusterEmbeddings,
   probeDiarizationModels,
   runDiarizationPass,
-  runDiarizer,
+  runDiarizerWithEmbeddings,
   type SpeakerWinner,
   speakerWinnerFor,
 } from "../lib/meetings/diarize.js";
@@ -103,6 +104,7 @@ import {
   segmentWavFile,
   splitAlignedChunk,
 } from "../lib/meetings/segmenter.js";
+import { runAutoSpeakerId } from "../lib/meetings/speaker-auto-id.js";
 import {
   carrySpeakerRows,
   type LabeledSpan,
@@ -883,6 +885,7 @@ async function runTranscribeJob(
     // expected failure (missing binary/models) and the job keeps the old
     // behavior: no speaker cuts, no labels, never a failed job.
     let diarSegments: DiarizerSegment[] | null = null;
+    let diarEmbeddings: Record<string, number[]> = {};
     if (
       getMeetingDiarizationEnabledSetting() &&
       existsSync(join(audioDir, SYSTEM_WAV))
@@ -906,7 +909,7 @@ async function runTranscribeJob(
         config.providerId === WHISPER_PROVIDER_ID ||
         (config.providerId === MLX_ASR_PROVIDER_ID &&
           config.differsFromDictation === true);
-      diarSegments = await runDiarizer(
+      const diarOut = await runDiarizerWithEmbeddings(
         audioDir,
         durationRow?.duration_ms ?? 0,
         testOverrides.diarizeDeps ?? createDefaultDiarizeDeps(),
@@ -917,6 +920,8 @@ async function runTranscribeJob(
         );
         return null;
       });
+      diarSegments = diarOut?.segments ?? null;
+      diarEmbeddings = diarOut?.embeddings ?? {};
       // Closes the wall-time bracket for the measurement (the "labeled"
       // line comes after transcription and would include the whole STT
       // run). The turn count is not private (speaker ids and times only).
@@ -1076,12 +1081,24 @@ async function runTranscribeJob(
       );
       await runAlignPass(id, audioDir, systemResults, diarSegments, plan);
       storeDiarizerTurns(id, cutTurns);
+      if (Object.keys(diarEmbeddings).length > 0) {
+        persistClusterEmbeddings(id, diarSegments, diarEmbeddings);
+      }
     } else if (diarSegments !== null) {
-      applyDiarization(id, diarSegments);
+      applyDiarization(id, diarSegments, diarEmbeddings);
     }
     // specs/meeting-folder-batch.md 4: the new labels are written. Map the
     // confirmed names of the old run onto them before the status flip.
     restoreSpeakerNames(id, speakers);
+    // Layers 1 & 2 (voiceprints + deterministic 1-on-1 calendar match):
+    // runs after restoreSpeakerNames so human-confirmed names stay untouched.
+    if (diarSegments !== null) {
+      try {
+        runAutoSpeakerId(db, id);
+      } catch (err) {
+        log.warn(`meeting ${id}: auto speaker id failed: ${String(err)}`);
+      }
+    }
 
     const failed = results.filter((r) => r.status === "failed").length;
     db.prepare("UPDATE meetings SET status = ?, error = ? WHERE id = ?").run(
@@ -2408,7 +2425,7 @@ const meetings = new Hono()
     ).c;
     const speakerRows = db
       .prepare(
-        `SELECT speaker_label, display_name, suggested_name, suggested_evidence, suggested_kind, merged_into, confirmed_at
+        `SELECT speaker_label, display_name, suggested_name, suggested_evidence, suggested_kind, merged_into, confirmed_at, auto_assigned, auto_source, auto_confidence
          FROM meeting_speakers WHERE meeting_id = ?`,
       )
       .all(id) as unknown as {
@@ -2419,6 +2436,9 @@ const meetings = new Hono()
       suggested_kind: string | null;
       merged_into: string | null;
       confirmed_at: number | null;
+      auto_assigned: number | null;
+      auto_source: string | null;
+      auto_confidence: number | null;
     }[];
     const byLabel = new Map(speakerRows.map((r) => [r.speaker_label, r]));
 
@@ -2440,6 +2460,14 @@ const meetings = new Hono()
             ? ("role" as const)
             : ("name" as const),
         mergedInto: row?.merged_into ?? null,
+        autoAssigned: row?.auto_assigned === 1,
+        autoSource:
+          row?.auto_source === "voiceprint" ||
+          row?.auto_source === "calendar_1on1"
+            ? (row.auto_source as "voiceprint" | "calendar_1on1")
+            : null,
+        autoConfidence:
+          typeof row?.auto_confidence === "number" ? row.auto_confidence : null,
       };
     });
     // Powers the Summary tab's staleness hint (specs/meeting-speaker-

@@ -1786,7 +1786,12 @@
     "pauseFailed": "La registrazione non è andata in pausa. Riprova.",
     "resumeFailed": "Il microfono non si è riavviato. Controlla il microfono e seleziona Riprendi. Puoi anche fermare la registrazione. L'audio registrato finora è salvato.",
     "autoTitleLabel": "Titolo automatico",
-    "autoTitleHint": "Dopo il riassunto, dà un titolo breve a una riunione senza titolo o con un nome di file. Un titolo che hai scritto non cambia."
+    "autoTitleHint": "Dopo il riassunto, dà un titolo breve a una riunione senza titolo o con un nome di file. Un titolo che hai scritto non cambia.",
+    "speakerAuto": "Auto",
+    "speakerAutoVoice": "Identificato automaticamente tramite voce ({{pct}}%)",
+    "speakerAutoCalendar": "Identificato automaticamente dal calendario (1-a-1)",
+    "speakerConfirm": "Conferma",
+    "speakerUndo": "Annulla"
   },
   "help": {
     "hotkeys": {

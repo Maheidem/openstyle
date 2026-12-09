@@ -56,9 +56,9 @@ function tokensOfLines(lines: readonly PreparedSegment[]): number {
 
 // --- Candidate selection (4.3.2) ------------------------------------------
 
-/** The cue words of 4.4.3. A cue followed by a capitalized word marks a likely name. */
+/** Multilingual cue words (EN/PT/ES/FR/DE). A cue followed by a capitalized word marks a likely name. */
 const CUE_PATTERN =
-  /(?<![\p{L}\p{N}])(?:this is|i'?m|i am|it'?s|it is|my name'?s|my name is)\s+(\p{L})/giu;
+  /(?<![\p{L}\p{N}])(?:this is|i'?m|i am|it'?s|it is|my name'?s|my name is|aqui\s+[eé]\s+(?:o|a)?|sou\s+(?:o|a)?|meu nome\s+[eé]|me chamo|soy|me llamo|je suis|je m'appelle|ich bin|mein name ist)\s+(\p{L})/giu;
 
 function isUpper(ch: string): boolean {
   return ch !== ch.toLowerCase() && ch === ch.toUpperCase();
@@ -91,8 +91,11 @@ export function selectCandidates(
   prepared: PreparedMeeting,
   maxInputTokens: number,
 ): { lines: PreparedSegment[]; stats: CandidateStats } {
+  // Include "Me" segments alongside labeled "Them" segments so addressed-as
+  // cues spoken by the user ("Thanks, José", "Filip, can you share?") and
+  // the immediately replying speaker turn are visible to the model.
   const pool = prepared.segments.filter(
-    (s) => s.speaker === "Them" && s.speakerLabel !== null,
+    (s) => s.speaker === "Me" || s.speakerLabel !== null,
   );
   const stats: CandidateStats = {
     poolLines: pool.length,
@@ -107,7 +110,8 @@ export function selectCandidates(
     stats.selectedLines = pool.length;
     return { lines: pool, stats };
   }
-  // S2: anchor lines, then cue lines, then name-token lines, until full.
+  // S2: anchor lines, then cue lines (+ ±1 neighbor turns), then name-token
+  // lines (+ ±1 neighbor turns), until full.
   const chosen = new Set<string>();
   let used = 0;
   const add = (s: PreparedSegment, kind: "anchor" | "cue" | "nameToken") => {
@@ -125,15 +129,27 @@ export function selectCandidates(
   };
   const perLabel = new Map<string, number>();
   for (const s of pool) {
-    const label = s.speakerLabel as string;
-    if (!prepared.labels.toIdentify.includes(label)) continue;
+    const label = s.speakerLabel;
+    if (!label || !prepared.labels.toIdentify.includes(label)) continue;
     const n = perLabel.get(label) ?? 0;
     if (n >= IDENTIFY_ANCHOR_LINES) continue;
     perLabel.set(label, n + 1);
     add(s, "anchor");
   }
-  for (const s of pool) if (hasCue(s.text)) add(s, "cue");
-  for (const s of pool) if (hasNameToken(s.text)) add(s, "nameToken");
+  for (let i = 0; i < pool.length; i += 1) {
+    const s = pool[i];
+    if (!hasCue(s.text)) continue;
+    add(s, "cue");
+    if (i + 1 < pool.length) add(pool[i + 1], "cue");
+    if (i - 1 >= 0) add(pool[i - 1], "cue");
+  }
+  for (let i = 0; i < pool.length; i += 1) {
+    const s = pool[i];
+    if (!hasNameToken(s.text)) continue;
+    add(s, "nameToken");
+    if (i + 1 < pool.length) add(pool[i + 1], "nameToken");
+    if (i - 1 >= 0) add(pool[i - 1], "nameToken");
+  }
   const lines = pool.filter((s) => chosen.has(s.id));
   stats.selectedLines = lines.length;
   return { lines, stats };
@@ -218,6 +234,9 @@ export function makeIdentifySpeakersNode(deps: WorkflowDeps) {
       labels,
       title: prepared.title,
       context: promptContextWithFolder(prepared),
+      attendeeNames: prepared.attendeeNames,
+      ownerName: prepared.ownerName,
+      folderRegularNames: prepared.folderRegularNames,
     });
     const systemTokens = estimateTokens(system);
     const maxOut = maxOutputFor(labels.length, profile);

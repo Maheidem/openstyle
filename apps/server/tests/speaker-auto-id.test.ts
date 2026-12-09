@@ -1,0 +1,476 @@
+import { DatabaseSync } from "node:sqlite";
+import { SETTINGS_KEYS } from "@openstyle/validations";
+import { describe, expect, it } from "vitest";
+import { parseDiarizerStdout } from "../src/lib/meetings/diarize.js";
+import {
+  cosineSimilarity,
+  decodeEmbedding,
+  encodeEmbedding,
+  enrollSpeakerVoiceprint,
+  hungarianMaxAssignment,
+  matchCalendarOneOnOne,
+  matchVoiceprints,
+  mergeEmbeddings,
+  normalizeEmbedding,
+  runAutoSpeakerId,
+  saveMeetingSpeakerEmbeddings,
+} from "../src/lib/meetings/speaker-auto-id.js";
+import { patchMeetingSpeaker } from "../src/lib/meetings/speaker-names.js";
+import { selectCandidates } from "../src/lib/meetings/workflow/nodes/identify-speakers.js";
+import {
+  looksSelfIdentifying,
+  verifyEvidence,
+} from "../src/lib/meetings/workflow/nodes/verify-evidence.js";
+import { buildIdentifySystemPrompt } from "../src/lib/meetings/workflow/prompts.js";
+import type { PreparedMeeting } from "../src/lib/meetings/workflow/types.js";
+import { initSchema } from "../src/lib/schema.js";
+
+function makeVec(seed: number, dim = 256): Float32Array {
+  const arr = new Array<number>(dim);
+  let x = seed;
+  for (let i = 0; i < dim; i += 1) {
+    x = (x * 1664525 + 1013904223) % 4294967296;
+    arr[i] = x / 2147483648 - 1;
+  }
+  return normalizeEmbedding(arr) as Float32Array;
+}
+
+function perturbVec(
+  base: Float32Array,
+  noise: Float32Array,
+  alpha: number,
+): Float32Array {
+  const arr = new Array<number>(base.length);
+  for (let i = 0; i < base.length; i += 1) {
+    arr[i] = base[i] * (1 - alpha) + noise[i] * alpha;
+  }
+  return normalizeEmbedding(arr) as Float32Array;
+}
+
+function makeDb(): DatabaseSync {
+  const db = new DatabaseSync(":memory:");
+  initSchema(db);
+  return db;
+}
+
+describe("parseDiarizerStdout", () => {
+  it("accepts both legacy bare arrays and --with-embeddings objects", () => {
+    const legacy = parseDiarizerStdout(
+      JSON.stringify([
+        {
+          speakerId: "S1",
+          startTimeSeconds: 0,
+          endTimeSeconds: 4.5,
+          qualityScore: 0.9,
+        },
+      ]),
+    );
+    expect(legacy?.segments).toHaveLength(1);
+    expect(legacy?.embeddings).toEqual({});
+
+    const modern = parseDiarizerStdout(
+      JSON.stringify({
+        segments: [
+          {
+            speakerId: "S1",
+            startTimeSeconds: 0,
+            endTimeSeconds: 4.5,
+            qualityScore: 0.9,
+          },
+        ],
+        embeddings: { S1: [0.6, 0.8] },
+      }),
+    );
+    expect(modern?.segments).toHaveLength(1);
+    expect(modern?.embeddings.S1).toEqual([0.6, 0.8]);
+  });
+});
+
+describe("vector math and Hungarian assignment", () => {
+  it("round-trips Float32 embeddings and computes cosine similarity", () => {
+    const v = makeVec(42);
+    const decoded = decodeEmbedding(encodeEmbedding(v));
+    expect(decoded).not.toBeNull();
+    expect(cosineSimilarity(v, decoded as Float32Array)).toBeCloseTo(1, 5);
+  });
+
+  it("solves optimal 1-to-1 rectangular assignment without greedy conflicts", () => {
+    const assign = hungarianMaxAssignment([
+      [0.9, 0.1],
+      [0.85, 0.25],
+    ]);
+    // Greedy would assign both to col 0; optimal assigns row 0 -> 0, row 1 -> 1.
+    expect(assign).toEqual([0, 1]);
+  });
+
+  it("merges embeddings with bounded weights and stays L2-normalized", () => {
+    const a = makeVec(1);
+    const b = makeVec(2);
+    const merged = mergeEmbeddings(a, 10_000, b, 10_000) as Float32Array;
+    expect(cosineSimilarity(merged, merged)).toBeCloseTo(1, 5);
+    expect(cosineSimilarity(merged, a)).toBeGreaterThan(0.5);
+    expect(cosineSimilarity(merged, b)).toBeGreaterThan(0.5);
+  });
+});
+
+describe("Layer 1: voiceprint matching", () => {
+  it("auto-applies high-confidence voiceprint matches and suggests moderate ones", () => {
+    const jose = makeVec(101);
+    const filip = makeVec(202);
+    const noise = makeVec(999);
+
+    const strongJose = perturbVec(jose, noise, 0.15); // high cosine > 0.9
+    const midFilip = perturbVec(filip, noise, 0.56); // moderate cosine ~0.62
+
+    const decisions = matchVoiceprints({
+      clusters: [
+        { label: "1", embedding: strongJose, speechMs: 25_000 },
+        { label: "2", embedding: midFilip, speechMs: 20_000 },
+      ],
+      voiceprints: [
+        {
+          id: "vp-jose",
+          displayName: "José Rodríguez",
+          nameNorm: "josé rodríguez",
+          embedding: jose,
+          sampleCount: 3,
+          totalSpeechMs: 90_000,
+        },
+        {
+          id: "vp-filip",
+          displayName: "Filip Srezoski",
+          nameNorm: "filip srezoski",
+          embedding: filip,
+          sampleCount: 1,
+          totalSpeechMs: 30_000,
+        },
+      ],
+      attendeeNames: ["José Rodríguez"],
+      folderRegularNames: [],
+      ownerName: "Marcos Francisco",
+    });
+
+    const d1 = decisions.find((d) => d.label === "1");
+    expect(d1?.displayName).toBe("José Rodríguez");
+    expect(d1?.decision).toBe("auto");
+
+    const d2 = decisions.find((d) => d.label === "2");
+    expect(d2?.displayName).toBe("Filip Srezoski");
+    expect(d2?.decision).toBe("suggest");
+  });
+
+  it("ignores clusters shorter than MIN_MATCH_SPEECH_MS", () => {
+    const jose = makeVec(101);
+    const decisions = matchVoiceprints({
+      clusters: [{ label: "1", embedding: jose, speechMs: 1_200 }],
+      voiceprints: [
+        {
+          id: "vp-jose",
+          displayName: "José",
+          nameNorm: "josé",
+          embedding: jose,
+          sampleCount: 1,
+          totalSpeechMs: 20_000,
+        },
+      ],
+      attendeeNames: [],
+      folderRegularNames: [],
+    });
+    expect(decisions).toEqual([]);
+  });
+});
+
+describe("Layer 2: deterministic calendar 1-on-1", () => {
+  it("matches the sole Them speaker against the single non-owner attendee", () => {
+    const match = matchCalendarOneOnOne({
+      allThemLabels: ["1"],
+      attendeeNames: ["Marcos Francisco", "Aruna Patel"],
+      ownerName: "Marcos Francisco",
+    });
+    expect(match).toEqual({ label: "1", displayName: "Aruna Patel" });
+  });
+
+  it("returns null when there are multiple Them labels or multiple other attendees", () => {
+    expect(
+      matchCalendarOneOnOne({
+        allThemLabels: ["1", "2"],
+        attendeeNames: ["Marcos Francisco", "Aruna Patel"],
+        ownerName: "Marcos Francisco",
+      }),
+    ).toBeNull();
+    expect(
+      matchCalendarOneOnOne({
+        allThemLabels: ["1"],
+        attendeeNames: ["Marcos Francisco", "Aruna Patel", "José Rodríguez"],
+        ownerName: "Marcos Francisco",
+      }),
+    ).toBeNull();
+  });
+});
+
+describe("End-to-end DB enrollment and auto-identification across meetings", () => {
+  it("enrolls a voiceprint on human confirmation and auto-identifies the next meeting", () => {
+    const db = makeDb();
+    const now = Date.now();
+    const joseVec = makeVec(77);
+    const noise = makeVec(88);
+
+    db.prepare(
+      `INSERT INTO settings (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    ).run(SETTINGS_KEYS.ownerName, "Marcos Francisco");
+
+    // Meeting 1: user confirms Them 1 = José Rodríguez -> enrolls voiceprint.
+    db.prepare(
+      `INSERT INTO meetings (id, title, started_at, status, created_at)
+       VALUES ('m1', 'Sync 1', ?, 'transcribed', ?)`,
+    ).run(now - 3600_000, now - 3600_000);
+    db.prepare(
+      `INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, status, speaker_label)
+       VALUES ('m1-s1', 'm1', 'system', 0, 0, 15000, 'Hello everyone', 'ok', '1')`,
+    ).run();
+    saveMeetingSpeakerEmbeddings(db, "m1", [
+      { label: "1", embedding: joseVec, speechMs: 15_000 },
+    ]);
+    const patchRes = patchMeetingSpeaker(db, "m1", "1", {
+      displayName: "José Rodríguez",
+    });
+    expect(patchRes).toEqual({ ok: true });
+
+    const vpCount = (
+      db.prepare("SELECT COUNT(*) AS c FROM speaker_voiceprints").get() as {
+        c: number;
+      }
+    ).c;
+    expect(vpCount).toBe(1);
+
+    // Meeting 2: new meeting with NO calendar attendees and NO spoken name.
+    db.prepare(
+      `INSERT INTO meetings (id, title, started_at, status, created_at)
+       VALUES ('m2', 'Sync 2', ?, 'transcribed', ?)`,
+    ).run(now, now);
+    db.prepare(
+      `INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, status, speaker_label)
+       VALUES ('m2-s1', 'm2', 'system', 0, 0, 20000, 'Let us review the numbers', 'ok', '2')`,
+    ).run();
+    saveMeetingSpeakerEmbeddings(db, "m2", [
+      {
+        label: "2",
+        embedding: perturbVec(joseVec, noise, 0.12),
+        speechMs: 20_000,
+      },
+    ]);
+
+    const summary = runAutoSpeakerId(db, "m2", now);
+    expect(summary.autoApplied).toHaveLength(1);
+    expect(summary.autoApplied[0]?.label).toBe("2");
+    expect(summary.autoApplied[0]?.displayName).toBe("José Rodríguez");
+    expect(summary.autoApplied[0]?.source).toBe("voiceprint");
+
+    const row = db
+      .prepare(
+        "SELECT display_name, auto_assigned, auto_source, confirmed_at FROM meeting_speakers WHERE meeting_id = 'm2' AND speaker_label = '2'",
+      )
+      .get() as {
+      display_name: string | null;
+      auto_assigned: number;
+      auto_source: string | null;
+      confirmed_at: number | null;
+    };
+    expect(row.display_name).toBe("José Rodríguez");
+    expect(row.auto_assigned).toBe(1);
+    expect(row.auto_source).toBe("voiceprint");
+    expect(row.confirmed_at).toBeNull();
+
+    // User undo clears auto_assigned and sets confirmed_at.
+    const undo = patchMeetingSpeaker(db, "m2", "2", { displayName: null });
+    expect(undo).toEqual({ ok: true });
+    const afterUndo = db
+      .prepare(
+        "SELECT display_name, auto_assigned, confirmed_at FROM meeting_speakers WHERE meeting_id = 'm2' AND speaker_label = '2'",
+      )
+      .get() as {
+      display_name: string | null;
+      auto_assigned: number;
+      confirmed_at: number | null;
+    };
+    expect(afterUndo.display_name).toBeNull();
+    expect(afterUndo.auto_assigned).toBe(0);
+    expect(afterUndo.confirmed_at).not.toBeNull();
+
+    // Re-running auto ID never overwrites a human-confirmed (or human-cleared) row.
+    const rerun = runAutoSpeakerId(db, "m2", now + 1000);
+    expect(rerun.autoApplied).toEqual([]);
+  });
+
+  it("auto-applies calendar 1-on-1 when no voiceprint exists yet", () => {
+    const db = makeDb();
+    const now = Date.now();
+    db.prepare(
+      `INSERT INTO settings (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    ).run(SETTINGS_KEYS.ownerName, "Marcos Francisco");
+    db.prepare(
+      `INSERT INTO meetings (id, title, started_at, status, calendar_attendees, created_at)
+       VALUES ('m3', '1:1 with Aruna', ?, 'transcribed', ?, ?)`,
+    ).run(
+      now,
+      JSON.stringify([
+        { name: "Marcos Francisco", email: "m@example.com" },
+        { name: "Aruna Patel", email: "a@example.com" },
+      ]),
+      now,
+    );
+    db.prepare(
+      `INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, status, speaker_label)
+       VALUES ('m3-s1', 'm3', 'system', 0, 0, 10000, 'Hi Marcos', 'ok', '1')`,
+    ).run();
+
+    const summary = runAutoSpeakerId(db, "m3", now);
+    expect(summary.autoApplied).toEqual([
+      {
+        label: "1",
+        displayName: "Aruna Patel",
+        source: "calendar_1on1",
+        confidence: 1,
+      },
+    ]);
+    // Also verify direct enrollSpeakerVoiceprint is a clean no-op when no embeddings exist.
+    expect(enrollSpeakerVoiceprint(db, "m3", "1", "Aruna Patel")).toBe(false);
+  });
+});
+
+describe("Layer 3: upgraded LLM identifySpeakers & verifyEvidence", () => {
+  it("includes Me lines and neighbor turns in selectCandidates", () => {
+    const prepared: PreparedMeeting = {
+      meetingId: "m-llm",
+      language: "pt",
+      title: "Sync",
+      context: null,
+      vocabTerms: [],
+      attendeeNames: ["José Rodríguez", "Filip Srezoski"],
+      ownerName: "Marcos Francisco",
+      folderRegularNames: ["Vukasin Savkovic"],
+      segments: [
+        {
+          id: "s1",
+          speaker: "Me",
+          startMs: 0,
+          speakerLabel: null,
+          displayLabel: "Me",
+          text: "Oi José, tudo bem?",
+          enhancedText: null,
+          speakerName: null,
+        },
+        {
+          id: "s2",
+          speaker: "Them",
+          startMs: 3000,
+          speakerLabel: "1",
+          displayLabel: "Them 1",
+          text: "Tudo ótimo!",
+          enhancedText: null,
+          speakerName: null,
+        },
+      ],
+      chunks: [["s1", "s2"]],
+      labels: { all: ["1"], confirmed: [], toIdentify: ["1"] },
+      chunkTokens: 2000,
+      summary: { instructions: "", contextBudget: 4000 },
+      inputHash: "h",
+    };
+
+    const { lines } = selectCandidates(prepared, 2000);
+    expect(lines.map((l) => l.id)).toEqual(["s1", "s2"]);
+
+    const prompt = buildIdentifySystemPrompt({
+      labels: ["1"],
+      title: prepared.title,
+      context: null,
+      attendeeNames: prepared.attendeeNames,
+      ownerName: prepared.ownerName,
+      folderRegularNames: prepared.folderRegularNames,
+    });
+    expect(prompt).toContain("Marcos Francisco");
+    expect(prompt).toContain("José Rodríguez");
+    expect(prompt).toContain("Vukasin Savkovic");
+  });
+
+  it("accepts multilingual self-intros (PT/ES/FR/DE), rejects owner name, and allows calendar-grounded deduction", () => {
+    expect(looksSelfIdentifying("oi, aqui é o joão da infra", "joão")).toBe(
+      true,
+    );
+    expect(looksSelfIdentifying("olá, sou a maria", "maria")).toBe(true);
+    expect(looksSelfIdentifying("hola, me llamo carlos", "carlos")).toBe(true);
+    expect(looksSelfIdentifying("bonjour, je suis luc", "luc")).toBe(true);
+    expect(looksSelfIdentifying("hallo, ich bin hans", "hans")).toBe(true);
+
+    const prepared: PreparedMeeting = {
+      meetingId: "m-verify",
+      language: "en",
+      title: "Atlas sync",
+      context: null,
+      vocabTerms: [],
+      attendeeNames: ["Marcos Francisco", "Filip Srezoski"],
+      ownerName: "Marcos Francisco",
+      segments: [
+        {
+          id: "s1",
+          speaker: "Them",
+          startMs: 1000,
+          speakerLabel: "1",
+          displayLabel: "Them 1",
+          text: "Philip and Luca are mostly done, I was just checking in.",
+          enhancedText: null,
+          speakerName: null,
+        },
+      ],
+      chunks: [["s1"]],
+      labels: { all: ["1"], confirmed: [], toIdentify: ["1"] },
+      chunkTokens: 2000,
+      summary: { instructions: "", contextBudget: 4000 },
+      inputHash: "h",
+    };
+
+    // Owner name on Them label is rejected.
+    const ownerProposal = verifyEvidence(
+      prepared,
+      [
+        {
+          unitKey: "candidates",
+          llmCallId: 1,
+          seq: 0,
+          segmentId: "s1",
+          quote: "Philip and Luca are mostly done",
+          label: "1",
+          kind: "name",
+          name: "Marcos Francisco",
+        },
+      ],
+      [{ unitKey: "candidates", segmentIds: ["s1"] }],
+    );
+    expect(ownerProposal.suggestions).toEqual([]);
+    expect(ownerProposal.verdicts[0]?.reason).toBe("label_echo");
+
+    // Exact calendar attendee passes via calendar-grounded deduction even when
+    // the quote uses elimination rather than repeating the attendee's own name.
+    const calProposal = verifyEvidence(
+      prepared,
+      [
+        {
+          unitKey: "candidates",
+          llmCallId: 1,
+          seq: 0,
+          segmentId: "s1",
+          quote: "Philip and Luca are mostly done, I was just checking in.",
+          label: "1",
+          kind: "name",
+          name: "Filip Srezoski",
+        },
+      ],
+      [{ unitKey: "candidates", segmentIds: ["s1"] }],
+    );
+    expect(calProposal.suggestions).toHaveLength(1);
+    expect(calProposal.suggestions[0]?.name).toBe("Filip Srezoski");
+  });
+});

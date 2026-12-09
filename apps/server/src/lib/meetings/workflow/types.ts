@@ -151,8 +151,12 @@ export interface PreparedMeeting {
    */
   contextWithFolder?: string | null;
   vocabTerms: string[];
-  /** For verifyEvidence only. Never in a prompt. */
+  /** Calendar attendee names (names only, never emails). */
   attendeeNames: string[];
+  /** Recording owner name ("Me"), from settings. Never assigned to a `Them` label. */
+  ownerName?: string | null;
+  /** Confirmed speaker names from earlier meetings in the same folder. */
+  folderRegularNames?: string[];
   /** Time order. */
   segments: PreparedSegment[];
   /** Segment ids per chunk. Whole segments. No overlap. */

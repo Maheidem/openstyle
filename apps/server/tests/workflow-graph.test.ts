@@ -1141,14 +1141,15 @@ describe("10.5.4: the wire", () => {
     }
   });
 
-  it("no attendee name or email is in any request body, with a calendar link that has attendees", async () => {
+  it("no attendee email is in any request body, and attendee names stay scoped to identifySpeakers", async () => {
     const seen = await wireRun("m-attendees", true);
     expect(seen.length).toBeGreaterThan(1);
     for (const r of seen) {
       const text = `${systemOf(r)}\n${userOf(r)}\n${JSON.stringify(r.body)}`;
-      expect(text).not.toMatch(
-        /Jordan Vale|Casey Marlow|Riley Quinn|example\.test/,
-      );
+      expect(text).not.toMatch(/example\.test/);
+      if (!systemOf(r).includes("Calendar attendees invited to this meeting")) {
+        expect(text).not.toMatch(/Jordan Vale|Casey Marlow|Riley Quinn/);
+      }
     }
   });
 });

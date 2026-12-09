@@ -213,6 +213,28 @@ export function makePrepareNode(deps: WorkflowDeps) {
       ).map((chunk) => chunk.map((s) => s.id));
       ctx.progress.setPlan(chunks.length, state.stages);
 
+      const ownerName =
+        readSettingFrom(deps, SETTINGS_KEYS.ownerName)?.trim() || null;
+      const folderRegularNames: string[] = row.folder_id
+        ? (
+            deps.db
+              .prepare(
+                `SELECT ms.display_name, COUNT(*) AS freq
+                 FROM meeting_speakers ms
+                 JOIN meetings m ON m.id = ms.meeting_id
+                 WHERE m.folder_id = ? AND m.id != ?
+                   AND ms.display_name IS NOT NULL AND trim(ms.display_name) != ''
+                   AND ms.confirmed_at IS NOT NULL
+                 GROUP BY lower(trim(ms.display_name))
+                 ORDER BY freq DESC
+                 LIMIT 15`,
+              )
+              .all(row.folder_id, state.meetingId) as unknown as {
+              display_name: string;
+            }[]
+          ).map((r) => r.display_name)
+        : [];
+
       const prepared: PreparedMeeting = {
         meetingId: state.meetingId,
         language,
@@ -224,6 +246,8 @@ export function makePrepareNode(deps: WorkflowDeps) {
         attendeeNames: parseAttendees(row)
           .map((a) => a.name)
           .filter((n) => n.trim().length > 0),
+        ownerName,
+        folderRegularNames,
         segments,
         chunks,
         labels,

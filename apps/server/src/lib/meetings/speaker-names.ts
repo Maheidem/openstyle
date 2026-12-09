@@ -13,6 +13,7 @@
 import type { DatabaseSync } from "node:sqlite";
 import { withTransaction } from "../db.js";
 import type { MergedSegment } from "./merge.js";
+import { enrollSpeakerVoiceprint } from "./speaker-auto-id.js";
 
 export interface SpeakerMapRow {
   speakerLabel: string;
@@ -163,11 +164,14 @@ export function patchMeetingSpeaker(
     // track, as opposed to Enhance's suggestion-only upsert
     // (the Enhance workflow), which never touches this column.
     db.prepare(
-      `INSERT INTO meeting_speakers (meeting_id, speaker_label, display_name, merged_into, updated_at, confirmed_at)
-       VALUES (?, ?, ?, ?, ?, ?)
+      `INSERT INTO meeting_speakers (meeting_id, speaker_label, display_name, merged_into, auto_assigned, auto_source, auto_confidence, updated_at, confirmed_at)
+       VALUES (?, ?, ?, ?, 0, NULL, NULL, ?, ?)
        ON CONFLICT(meeting_id, speaker_label) DO UPDATE SET
          display_name = excluded.display_name,
          merged_into = excluded.merged_into,
+         auto_assigned = 0,
+         auto_source = NULL,
+         auto_confidence = NULL,
          updated_at = excluded.updated_at,
          confirmed_at = excluded.confirmed_at`,
     ).run(meetingId, label, newDisplayName, newMergedInto, now, now);
@@ -177,6 +181,17 @@ export function patchMeetingSpeaker(
       "UPDATE meetings SET speaker_names_lost = NULL WHERE id = ?",
     ).run(meetingId);
   });
+
+  // Enroll or update the person's cross-meeting voiceprint when the user
+  // confirms a display name on an unmerged speaker. Fail-closed: never fail
+  // the user's rename if voiceprint enrollment hits an error.
+  if (newDisplayName && !newMergedInto) {
+    try {
+      enrollSpeakerVoiceprint(db, meetingId, label, newDisplayName, now);
+    } catch {
+      // Ignore enrollment errors; the confirmed name is already saved.
+    }
+  }
 
   return { ok: true };
 }

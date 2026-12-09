@@ -91,6 +91,76 @@ struct DiarSegmentOut: Codable {
     let qualityScore: Double
 }
 
+/// Wire payload emitted when `--with-embeddings` is passed.
+/// `embeddings` maps each `speakerId` to its L2-normalized 256-dim centroid.
+struct DiarResultOut: Codable {
+    let segments: [DiarSegmentOut]
+    let embeddings: [String: [Double]]
+}
+
+func l2Normalize(_ vec: [Float]) -> [Double]? {
+    guard !vec.isEmpty else { return nil }
+    var normSq: Double = 0
+    var out = [Double](repeating: 0, count: vec.count)
+    for i in 0..<vec.count {
+        let v = Double(vec[i])
+        guard v.isFinite else { return nil }
+        out[i] = v
+        normSq += v * v
+    }
+    let norm = sqrt(normSq)
+    guard norm > 1e-8 else { return nil }
+    let inv = 1.0 / norm
+    for i in 0..<out.count {
+        out[i] *= inv
+    }
+    return out
+}
+
+func extractSpeakerEmbeddings(_ result: DiarizationResult) -> [String: [Double]] {
+    var out: [String: [Double]] = [:]
+    if let db = result.speakerDatabase {
+        for (speakerId, vec) in db {
+            if let norm = l2Normalize(vec) {
+                out[speakerId] = norm
+            }
+        }
+    }
+    // Fallback for any speakerId absent from speakerDatabase: duration-weighted
+    // mean of segment embeddings.
+    var accum: [String: (sum: [Double], weight: Double)] = [:]
+    for seg in result.segments {
+        if out[seg.speakerId] != nil { continue }
+        guard !seg.embedding.isEmpty else { continue }
+        let dur = max(0.05, Double(seg.endTimeSeconds - seg.startTimeSeconds))
+        let w = dur * max(0.1, Double(seg.qualityScore))
+        if var cur = accum[seg.speakerId], cur.sum.count == seg.embedding.count {
+            for i in 0..<seg.embedding.count {
+                let v = Double(seg.embedding[i])
+                if v.isFinite { cur.sum[i] += v * w }
+            }
+            cur.weight += w
+            accum[seg.speakerId] = cur
+        } else if accum[seg.speakerId] == nil {
+            var sum = [Double](repeating: 0, count: seg.embedding.count)
+            var valid = true
+            for i in 0..<seg.embedding.count {
+                let v = Double(seg.embedding[i])
+                if !v.isFinite { valid = false; break }
+                sum[i] = v * w
+            }
+            if valid { accum[seg.speakerId] = (sum, w) }
+        }
+    }
+    for (speakerId, entry) in accum where entry.weight > 0 {
+        let floats = entry.sum.map { Float($0 / entry.weight) }
+        if let norm = l2Normalize(floats) {
+            out[speakerId] = norm
+        }
+    }
+    return out
+}
+
 // MARK: - Modes
 
 /// `--models-dir <path>` when present, else nil (falls back to the
@@ -156,7 +226,7 @@ func runProbe(modelsDir: String?) async {
     }
 }
 
-func runDiarize(_ path: String, modelsDir: String?) async {
+func runDiarize(_ path: String, modelsDir: String?, withEmbeddings: Bool) async {
     // No network for the real pass (spec §4, dossier §3.3 Option B): any
     // cache/bundle gap fails fast via ERR_MODELS_MISSING instead of
     // silently blocking on a download mid-transcription-job.
@@ -195,7 +265,15 @@ func runDiarize(_ path: String, modelsDir: String?) async {
         }
         // Compact, not pretty-printed (JSONEncoder default formatting) — the
         // caller parses and discards immediately, spec §4.
-        let data = try JSONEncoder().encode(out)
+        let data: Data
+        if withEmbeddings {
+            let embeddings = extractSpeakerEmbeddings(result)
+            data = try JSONEncoder().encode(
+                DiarResultOut(segments: out, embeddings: embeddings)
+            )
+        } else {
+            data = try JSONEncoder().encode(out)
+        }
         FileHandle.standardOutput.write(data)
         exit(0)
     } catch let error as DownloadError {
@@ -300,6 +378,7 @@ func runVad(_ path: String, modelsDir: String?) async {
 // any of the three modes below, then dispatch on whatever's left.
 var positional: [String] = []
 var modelsDir: String?
+var withEmbeddings = false
 do {
     // --threshold <0..1> and --padding <seconds> override the VAD defaults
     // (for tuning; the server does not pass them).
@@ -313,6 +392,8 @@ do {
             }
             rest = rest.dropFirst()
             modelsDir = value
+        } else if arg == "--with-embeddings" {
+            withEmbeddings = true
         } else if arg == "--threshold" || arg == "--padding" {
             guard let raw = rest.first, let value = Double(raw) else {
                 emitError("ERR_VAD_FAILED \(arg) requires a number")
@@ -353,5 +434,5 @@ case "--vad":
     }
     await runVad(positional[1], modelsDir: modelsDir)
 default:
-    await runDiarize(mode, modelsDir: modelsDir)
+    await runDiarize(mode, modelsDir: modelsDir, withEmbeddings: withEmbeddings)
 }

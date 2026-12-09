@@ -172,7 +172,7 @@ describe("schema 59: title_source backfill", () => {
       { id: "rec", title: "Budget talk", title_source: "user" },
     ]);
     expect(db.prepare("SELECT version FROM schema_version").get()).toEqual({
-      version: 61,
+      version: 62,
     });
     // A second run changes nothing.
     initSchema(db);

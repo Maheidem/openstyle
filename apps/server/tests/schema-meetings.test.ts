@@ -4,7 +4,7 @@ import { initSchema } from "../src/lib/schema.js";
 import { createVersionedDb } from "./helpers/schema-db.js";
 
 // The current schema head. Raise it when you add a migration.
-const EXPECTED_SCHEMA_VERSION = 61;
+const EXPECTED_SCHEMA_VERSION = 62;
 
 // Old table shapes, as they existed before each migration.
 const MEETINGS_V29 = `
@@ -273,6 +273,9 @@ describe("schema v29 (meetings)", () => {
         "suggested_evidence",
         "suggested_kind",
         "merged_into",
+        "auto_assigned",
+        "auto_source",
+        "auto_confidence",
         "updated_at",
         "confirmed_at",
       ].sort(),
