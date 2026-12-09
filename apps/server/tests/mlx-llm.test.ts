@@ -147,7 +147,7 @@ describe("catalog (spec 1 decision 4, 3.1)", () => {
         "gemma-4-e4b-qat-4bit",
         "mlx-community/gemma-4-E4B-it-qat-4bit",
         "gemma4",
-        6_830_817_013,
+        7_022_128_105,
       ],
       [
         "nemotron-3.5-bolt-e4b-4bit",

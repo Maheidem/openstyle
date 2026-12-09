@@ -20,7 +20,7 @@ import {
 } from "../src/lib/meetings/workflow/folder-memory.js";
 import {
   buildCorrectSystemPrompt,
-  buildSummaryOverviewFromTranscriptSystemPrompt,
+  buildSummaryOverviewFromTranscriptUserPrompt,
 } from "../src/lib/meetings/workflow/prompts.js";
 import { startRun } from "../src/lib/meetings/workflow/runner.js";
 import type {
@@ -58,7 +58,8 @@ const EARLIER_SUMMARY =
 
 /** The overview call: the one summary call that gets project memory. */
 const isSummary = (r: RecordedRequest) =>
-  r.system.startsWith("You read a meeting transcript and write its overview");
+  r.system.startsWith("You read a meeting transcript") &&
+  r.user.startsWith("Write the overview of this meeting");
 const isCorrect = (r: RecordedRequest) =>
   r.system.startsWith(
     "You fix misheard words in a speech-to-text meeting transcript",
@@ -383,19 +384,16 @@ function expectMainPrompts(
   meetingId: string,
 ): void {
   const summary = requests.find(isSummary);
-  expect(summary?.system).toBe(
-    buildSummaryOverviewFromTranscriptSystemPrompt({
-      language: "en",
-      instructions: "",
-      context: (
-        getDb()
-          .prepare("SELECT context FROM meetings WHERE id = ?")
-          .get(meetingId) as {
-          context: string | null;
-        }
-      ).context,
-    }),
-  );
+  expect(summary?.user).toBe(buildSummaryOverviewFromTranscriptUserPrompt());
+  expect(summary?.system).not.toContain(FOLDER_MEMORY_LABEL);
+  const _ctx = (
+    getDb()
+      .prepare("SELECT context FROM meetings WHERE id = ?")
+      .get(meetingId) as {
+      context: string | null;
+    }
+  ).context;
+  if (_ctx) expect(summary?.system).toContain(_ctx);
   const correct = requests.filter(isCorrect);
   expect(correct.length).toBeGreaterThan(0);
   for (const r of correct) {
@@ -465,11 +463,11 @@ describe("the workflow with project memory", () => {
 
     const summary = h.requests.filter(isSummary);
     expect(summary).toHaveLength(1);
-    expect(summary[0]?.system).toContain(FOLDER_MEMORY_LABEL);
-    expect(summary[0]?.system).toContain(DECISION);
-    // Never mixed into the transcript.
-    expect(summary[0]?.user).not.toContain(DECISION);
-    expect(summary[0]?.user).not.toContain(FOLDER_MEMORY_LABEL);
+    expect(summary[0]?.user).toContain(FOLDER_MEMORY_LABEL);
+    expect(summary[0]?.user).toContain(DECISION);
+    // Never mixed into the transcript (which lives in the shared system prefix).
+    expect(summary[0]?.system).not.toContain(DECISION);
+    expect(summary[0]?.system).not.toContain(FOLDER_MEMORY_LABEL);
 
     const correct = h.requests.filter(isCorrect);
     expect(correct.length).toBeGreaterThan(0);
@@ -489,6 +487,7 @@ describe("the workflow with project memory", () => {
     // Other nodes get no memory block.
     for (const r of h.requests.filter((x) => !isSummary(x))) {
       expect(r.system).not.toContain(FOLDER_MEMORY_LABEL);
+      expect(r.user).not.toContain(FOLDER_MEMORY_LABEL);
     }
 
     expect(JSON.parse(runRow(runId).result_json ?? "{}").retrieval).toEqual({
@@ -516,19 +515,8 @@ describe("the workflow with project memory", () => {
     expect(runRow(runId).status).toBe("succeeded");
     expect(runRow(runId).error_kind).toBeNull();
     const summary = h.requests.find(isSummary);
-    expect(summary?.system).toBe(
-      buildSummaryOverviewFromTranscriptSystemPrompt({
-        language: "en",
-        instructions: "",
-        context: (
-          getDb()
-            .prepare("SELECT context FROM meetings WHERE id = 'm-new'")
-            .get() as {
-            context: string | null;
-          }
-        ).context,
-      }),
-    );
+    expect(summary?.user).toBe(buildSummaryOverviewFromTranscriptUserPrompt());
+    expect(summary?.system).not.toContain(FOLDER_MEMORY_LABEL);
     for (const r of h.requests.filter(isCorrect)) {
       expect(r.system).toBe(
         buildCorrectSystemPrompt({

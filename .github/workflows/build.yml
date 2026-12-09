@@ -95,12 +95,12 @@ jobs:
             # What ships in the app. scripts/ holds eval tooling too, so only
             # the worker server script (packaged by electron-builder.yml) counts.
             case "$file" in
-              apps/electron/*|apps/server/*|packages/*|scripts/mlx_asr_server.py|scripts/mlx_dflash2.py|.npmrc|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|turbo.json|.node-version|.github/actions/*|.github/workflows/build.yml)
+              apps/electron/*|apps/server/*|packages/*|scripts/mlx_asr_server.py|scripts/mlx_dflash2.py|scripts/mlx_pld.py|scripts/mlx_gemma4_assistant.py|.npmrc|package.json|pnpm-lock.yaml|pnpm-workspace.yaml|turbo.json|.node-version|.github/actions/*|.github/workflows/build.yml)
                 app=true ;;
             esac
 
             case "$file" in
-              scripts/build_mlx_asr_worker.sh|scripts/mlx_asr_server.py|scripts/mlx_dflash2.py)
+              scripts/build_mlx_asr_worker.sh|scripts/mlx_asr_server.py|scripts/mlx_dflash2.py|scripts/mlx_pld.py|scripts/mlx_gemma4_assistant.py)
                 worker=true ;;
             esac
 

@@ -123,7 +123,7 @@ describe.skipIf(SUMMARIZE_IS_STUB)(
       expect(summaryRequests).toHaveLength(5);
       for (const summaryRequest of summaryRequests) {
         for (const chunk of f.segmentIdsByChunk) {
-          expect(summaryRequest.user).toContain(
+          expect(summaryRequest.system).toContain(
             correctionText(chunk[0] as string),
           );
         }

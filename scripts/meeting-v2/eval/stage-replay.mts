@@ -67,11 +67,11 @@ import {
   buildIdentifySystemPrompt,
   buildIdentifyUserPrompt,
   buildPromptContext,
-  buildSummaryOverviewFromTranscriptSystemPrompt,
+  buildSummaryOverviewFromTranscriptUserPrompt,
   buildSummaryOverviewSystemPrompt,
   buildSummaryOverviewUserPrompt,
-  buildSummaryPartUserPrompt,
-  buildSummaryStageSystemPrompt,
+  buildSummaryStageUserPrompt,
+  buildSummaryTranscriptSystemPrompt,
   buildTagsSystemPrompt,
   buildTagsUserPrompt,
   renderSummaryNotes,
@@ -1154,13 +1154,15 @@ export async function runSummary(
     instructions: meeting.summaryInstructions,
     context: meeting.app.context,
   };
-  const systems = Object.fromEntries(
+  const stageUsers = Object.fromEntries(
     SUMMARY_EXTRACT_STAGES.map((s) => [
       s,
-      buildSummaryStageSystemPrompt(s, promptInput),
+      buildSummaryStageUserPrompt(s, 0, 1),
     ]),
   ) as Record<(typeof SUMMARY_EXTRACT_STAGES)[number], string>;
-  const systemTokens = Math.max(...Object.values(systems).map(estimateTokens));
+  const systemTokens =
+    estimateTokens(buildSummaryTranscriptSystemPrompt(promptInput, [], 0, 1)) +
+    Math.max(...Object.values(stageUsers).map(estimateTokens));
   const fit =
     CONTEXT_WINDOW - systemTokens - SUMMARY_ANSWER_TOKENS - SAFETY_TOKENS;
   const budget = Math.min(
@@ -1252,8 +1254,8 @@ export async function runSummary(
       const answer = await call(
         key,
         st,
-        systems[st],
-        buildSummaryPartUserPrompt(part, i, parts.length),
+        buildSummaryTranscriptSystemPrompt(promptInput, part, i, parts.length),
+        buildSummaryStageUserPrompt(st, i, parts.length),
       );
       if (!answer) {
         out.failedUnits++;
@@ -1294,8 +1296,10 @@ export async function runSummary(
       ? await call(
           "overview",
           "overview",
-          buildSummaryOverviewFromTranscriptSystemPrompt(promptInput),
-          buildSummaryPartUserPrompt(lines, 0, 1),
+          buildSummaryTranscriptSystemPrompt(promptInput, lines, 0, 1),
+          buildSummaryOverviewFromTranscriptUserPrompt(
+            promptInput.earlierMeetings,
+          ),
         )
       : await call(
           "overview",

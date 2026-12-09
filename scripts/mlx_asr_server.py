@@ -1155,6 +1155,27 @@ class _JsonGrammar:
             words[0, open_id // 32] |= np.uint32(1 << (open_id % 32))
         return self._apply(logits, self.bitmask)
 
+    def try_consume_token(self, token: int) -> bool:
+        """Advance this (cloned) grammar by one token; return False if grammar rejects it."""
+        if self.state == "start":
+            self.state = "first"
+        if self.state == "first":
+            if self.think is not None and token == self.think[0]:
+                self.state = "thinking"
+                self.thought = True
+                return True
+            self.state = "grammar"
+            if self.m.is_stopped() or self.m.validate_tokens([token]) != 1:
+                return False
+            return bool(self.m.consume_token(token))
+        if self.state == "thinking":
+            if token == self.think[1]:  # type: ignore[index]
+                self.state = "grammar"
+            return True
+        if self.m.is_stopped() or self.m.validate_tokens([token]) != 1:
+            return False
+        return bool(self.m.consume_token(token))
+
     def _consume(self, token: int) -> None:
         if not self.m.is_stopped() and not self.m.consume_token(token):
             raise RuntimeError(f"grammar rejected token {token}: {self.m.get_error()}")
@@ -1219,10 +1240,24 @@ _KV_GROUP_SIZE = 64
 _KV_QUANT_START_DEFAULT = 1024
 _DRAFT_MODEL_ENV = "OPENSTYLE_MLX_LLM_DRAFT_MODEL"
 _DFLASH2_BITS_ENV = "OPENSTYLE_MLX_DFLASH2_BITS"
+_PLD_ENV = "OPENSTYLE_MLX_PLD"
 
 
-def _maybe_load_dflash2_draft(model: Any) -> Any | None:
-    """Optionally load a DFlash2 draft model when OPENSTYLE_MLX_LLM_DRAFT_MODEL is set."""
+def _requested_draft_type() -> str | None:
+    draft_path = os.environ.get(_DRAFT_MODEL_ENV, "").strip()
+    if not draft_path:
+        return None
+    try:
+        import mlx_gemma4_assistant
+
+        return mlx_gemma4_assistant.draft_model_type(draft_path)
+    except Exception:
+        return None
+
+
+def _maybe_load_draft_model(model: Any) -> tuple[str, Any] | None:
+    """Optionally load a speculative draft model (DFlash2 or Gemma4Assistant) when
+    OPENSTYLE_MLX_LLM_DRAFT_MODEL is set."""
     draft_path = os.environ.get(_DRAFT_MODEL_ENV, "").strip()
     if not draft_path:
         return None
@@ -1233,6 +1268,20 @@ def _maybe_load_dflash2_draft(model: Any) -> Any | None:
         or getattr(getattr(lm, "config", None), "model_type", None)
         or getattr(lm, "model_type", None)
     )
+    dtype = _requested_draft_type()
+    if dtype == "gemma4_assistant" and mtype in ("gemma4", "gemma4_text"):
+        try:
+            import mlx_gemma4_assistant
+
+            draft = mlx_gemma4_assistant.load_gemma4_assistant_draft(draft_path)
+            _log(f"gemma4_assistant: loaded draft model {draft_path}")
+            return ("gemma4_assistant", draft)
+        except Exception as exc:
+            _log(
+                f"gemma4_assistant: failed to load draft model {draft_path} ({exc}); "
+                "falling back to standard/PLD decode"
+            )
+            return None
     if mtype != "sensenova_loop":
         _log(f"dflash2: ignoring {_DRAFT_MODEL_ENV} for non-sensenova_loop model ({mtype!r})")
         return None
@@ -1243,7 +1292,7 @@ def _maybe_load_dflash2_draft(model: Any) -> Any | None:
 
         draft = mlx_dflash2.load_dflash2_draft(draft_path, quantize_bits=quant_bits)
         _log(f"dflash2: loaded draft model {draft_path} (quantize_bits={quant_bits})")
-        return draft
+        return ("dflash2", draft)
     except Exception as exc:
         _log(f"dflash2: failed to load draft model {draft_path} ({exc}); falling back to standard decode")
         return None
@@ -2070,12 +2119,17 @@ def _load_mlx_llm_model(model_id: str) -> tuple[Any, Any]:
     inkling2_loop, sensenova_loop, lfm3)."""
     from mlx_lm import load as lm_load
 
-    try:
-        return lm_load(model_id)
-    except ValueError as exc:
-        if not _is_unsupported_model_type_error(exc):
-            raise
-        _log(f"mlx-lm does not support {model_id} ({exc}); falling back to mlx-vlm")
+    # Gemma4Assistant requires mlx-vlm's gemma4 language model (exposes shared_kv_states).
+    prefer_vlm = _requested_draft_type() == "gemma4_assistant"
+    if not prefer_vlm:
+        try:
+            return lm_load(model_id)
+        except ValueError as exc:
+            if not _is_unsupported_model_type_error(exc):
+                raise
+            _log(f"mlx-lm does not support {model_id} ({exc}); falling back to mlx-vlm")
+    else:
+        _log(f"loading {model_id} via mlx-vlm for gemma4_assistant speculative decoding")
 
     from mlx_lm.tokenizer_utils import TokenizerWrapper
     from mlx_vlm import load as vlm_load
@@ -2226,10 +2280,12 @@ def _load_llm_engine(model_id: str, context_tokens: int | None = None) -> _LlmEn
         mx.eval([c.state for c in cache])
         mx.clear_cache()
 
-    draft_model = _maybe_load_dflash2_draft(model)
+    draft_info = _maybe_load_draft_model(model)
     effective_stream_generate = stream_generate
-    if draft_model is not None:
+    if draft_info is not None and draft_info[0] == "dflash2":
         import mlx_dflash2
+
+        draft_model = draft_info[1]
 
         def _speculative_stream_generate(
             m: Any,
@@ -2254,6 +2310,42 @@ def _load_llm_engine(model_id: str, context_tokens: int | None = None) -> _LlmEn
             )
 
         effective_stream_generate = _speculative_stream_generate
+    elif draft_info is not None and draft_info[0] == "gemma4_assistant":
+        import mlx_gemma4_assistant
+
+        draft_model = draft_info[1]
+
+        def _assistant_stream_generate(
+            m: Any,
+            t: Any,
+            prompt: Any,
+            *,
+            max_tokens: int = 256,
+            sampler: Any = None,
+            logits_processors: Any = None,
+            prompt_cache: Any = None,
+            **kwargs: Any,
+        ) -> Any:
+            return mlx_gemma4_assistant.gemma4_assistant_stream_generate(
+                m,
+                draft_model,
+                t,
+                prompt,
+                max_tokens=max_tokens,
+                sampler=sampler,
+                logits_processors=logits_processors,
+                prompt_cache=prompt_cache,
+            )
+
+        effective_stream_generate = _assistant_stream_generate
+    elif os.environ.get(_PLD_ENV, "").strip().lower() != "off":
+        try:
+            import mlx_pld
+
+            effective_stream_generate = mlx_pld.pld_stream_generate
+            _log("pld: enabled universal prompt-lookup speculative decoding (0 MB extra)")
+        except Exception as exc:
+            _log(f"pld: unavailable ({exc}); using standard stream_generate")
 
     return _LlmEngine(
         model_id,

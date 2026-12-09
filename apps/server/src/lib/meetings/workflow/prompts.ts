@@ -308,22 +308,15 @@ function withEarlierMeetings(base: string, block?: string | null): string {
   return trimmed ? `${base}\n\n${trimmed}` : base;
 }
 
-/** System prompt of one extraction call (any part of the transcript). */
-export function buildSummaryStageSystemPrompt(
-  stage: SummaryExtractStage,
+/**
+ * Shared system prompt for all extraction stages (and one-part overview) of a
+ * transcript part. Putting `<transcript>` in the shared system prompt lets the
+ * local MLX prefix cache (and cloud prompt caches) reuse 100% of the transcript
+ * KV / ArraysCache across decisions, actionItems, keyPoints, openQuestions, and
+ * one-part overview (~75% less prompt processing).
+ */
+export function buildSummaryTranscriptSystemPrompt(
   input: SummaryPromptInput,
-): string {
-  return withContext(
-    withInstructions(
-      `You read a meeting transcript. ${SUMMARY_SPEAKERS} ${summaryLanguageLine(input.language)}\n\n${STAGE_JOB[stage]}\n${NO_INVENT} ${PLAIN}`,
-      input.instructions,
-    ),
-    input.context,
-  );
-}
-
-/** User prompt of one extraction call. `index` counts from 0. */
-export function buildSummaryPartUserPrompt(
   lines: readonly string[],
   index: number,
   count: number,
@@ -332,7 +325,34 @@ export function buildSummaryPartUserPrompt(
     count > 1
       ? ` This is part ${index + 1} of ${count} of a longer meeting.`
       : "";
-  return `Read only the transcript inside the <transcript> tags. ${TRANSCRIPT_GUARD}${part}\n\n<transcript>\n${lines.join("\n")}\n</transcript>`;
+  const header = withContext(
+    withInstructions(
+      `You read a meeting transcript. ${SUMMARY_SPEAKERS} ${summaryLanguageLine(input.language)}`,
+      input.instructions,
+    ),
+    input.context,
+  );
+  return `${header}\n\nRead only the transcript inside the <transcript> tags. ${TRANSCRIPT_GUARD}${part}\n\n<transcript>\n${lines.join("\n")}\n</transcript>`;
+}
+
+/** Short per-stage user prompt paired with `buildSummaryTranscriptSystemPrompt`. */
+export function buildSummaryStageUserPrompt(
+  stage: SummaryExtractStage,
+  index: number,
+  count: number,
+): string {
+  const part = count > 1 ? ` (part ${index + 1} of ${count})` : "";
+  return `${STAGE_JOB[stage]}${part}\n${NO_INVENT} ${PLAIN}`;
+}
+
+/** Short user prompt for a one-part overview paired with `buildSummaryTranscriptSystemPrompt`. */
+export function buildSummaryOverviewFromTranscriptUserPrompt(
+  earlierMeetings?: string | null,
+): string {
+  return withEarlierMeetings(
+    `Write the overview of this meeting: two to four sentences about what the meeting was about and its outcome.\n${NO_INVENT} ${PLAIN}`,
+    earlierMeetings,
+  );
 }
 
 /** System prompt of the `overview` call of a long meeting: the last call, on the merged items. */
@@ -343,26 +363,6 @@ export function buildSummaryOverviewSystemPrompt(
     withContext(
       withInstructions(
         `You write the overview of a meeting from its notes. The notes list the key points, decisions, action items and open questions of the meeting, in time order. ${summaryLanguageLine(input.language)}\n\nWrite two to four sentences about what the meeting was about and its outcome. Use only facts from the notes. ${PLAIN}`,
-        input.instructions,
-      ),
-      input.context,
-    ),
-    input.earlierMeetings,
-  );
-}
-
-/**
- * System prompt of the `overview` call of a one-part meeting: it reads the
- * transcript (blind judge 2026-10-26: better than the overview from the
- * merged items on both gold meetings).
- */
-export function buildSummaryOverviewFromTranscriptSystemPrompt(
-  input: SummaryPromptInput,
-): string {
-  return withEarlierMeetings(
-    withContext(
-      withInstructions(
-        `You read a meeting transcript and write its overview. ${SUMMARY_SPEAKERS} ${summaryLanguageLine(input.language)}\n\nWrite two to four sentences about what the meeting was about and its outcome.\n${NO_INVENT} ${PLAIN}`,
         input.instructions,
       ),
       input.context,

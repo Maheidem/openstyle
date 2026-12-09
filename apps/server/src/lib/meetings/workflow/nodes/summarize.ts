@@ -21,11 +21,11 @@ import type { RunContext, WorkflowDeps } from "../context.js";
 import {
   buildActionTimingSystemPrompt,
   buildActionTimingUserPrompt,
-  buildSummaryOverviewFromTranscriptSystemPrompt,
+  buildSummaryOverviewFromTranscriptUserPrompt,
   buildSummaryOverviewSystemPrompt,
   buildSummaryOverviewUserPrompt,
-  buildSummaryPartUserPrompt,
-  buildSummaryStageSystemPrompt,
+  buildSummaryStageUserPrompt,
+  buildSummaryTranscriptSystemPrompt,
   renderSummaryNotes,
   SUMMARY_EXTRACT_STAGES,
   type SummaryExtractStage,
@@ -333,18 +333,21 @@ export function makeSummarizeNode(deps: WorkflowDeps) {
       context: prepared.context,
       earlierMeetings: prepared.folderMemory?.summaryBlock ?? null,
     };
-    const systems = Object.fromEntries(
+    const stageUsers = Object.fromEntries(
       SUMMARY_EXTRACT_STAGES.map((s) => [
         s,
-        buildSummaryStageSystemPrompt(s, promptInput),
+        buildSummaryStageUserPrompt(s, 0, 1),
       ]),
     ) as Record<SummaryExtractStage, string>;
+    const sharedSystemOverhead = estimateTokens(
+      buildSummaryTranscriptSystemPrompt(promptInput, [], 0, 1),
+    );
     const overviewSystem = buildSummaryOverviewSystemPrompt(promptInput);
     // The overview call reads the merged items, not the transcript: only the
     // extraction prompts count for the size of a part.
-    const systemTokens = Math.max(
-      ...Object.values(systems).map(estimateTokens),
-    );
+    const systemTokens =
+      sharedSystemOverhead +
+      Math.max(...Object.values(stageUsers).map(estimateTokens));
     const maxOut = Math.min(
       profile.maxOutputTokens ?? Number.POSITIVE_INFINITY,
       SUMMARY_ANSWER_TOKENS,
@@ -454,7 +457,7 @@ export function makeSummarizeNode(deps: WorkflowDeps) {
       stage: SummaryStage;
       key: string;
       members: M[];
-      system: string;
+      system: string | ((members: readonly M[]) => string);
       user: (members: readonly M[]) => string;
       tokensOf: (members: readonly M[]) => number;
       /** Step 2 `split` for a cut answer: Infinity turns it off. */
@@ -466,6 +469,8 @@ export function makeSummarizeNode(deps: WorkflowDeps) {
       /** The output limit of the stage. Default: the summary limit `maxOut`. */
       maxOutput?: (profile: CallProfile) => number;
     }): Promise<Leaf<M, SummaryStageAnswer>[]> {
+      const resolveSystem = (members: readonly M[]): string =>
+        typeof o.system === "function" ? o.system(members) : o.system;
       try {
         const leaves = await runUnitRoute<M, SummaryStageAnswer>(
           {
@@ -479,7 +484,8 @@ export function makeSummarizeNode(deps: WorkflowDeps) {
             fits: (members, out, p) =>
               fitsContext(
                 p,
-                estimateTokens(o.system) + estimateTokens(o.user(members)),
+                estimateTokens(resolveSystem(members)) +
+                  estimateTokens(o.user(members)),
                 out,
               ),
             call: (unit) => {
@@ -496,7 +502,7 @@ export function makeSummarizeNode(deps: WorkflowDeps) {
                     sizeLimits: appliesSizeLimits(unit.profile),
                     ...(o.items !== undefined ? { items: o.items } : {}),
                   }),
-                  instructions: o.system,
+                  instructions: resolveSystem(unit.members),
                   messages: [{ role: "user", content: o.user(unit.members) }],
                   profile: unit.profile,
                   maxOutputTokens: unit.maxOutputTokens,
@@ -702,9 +708,14 @@ export function makeSummarizeNode(deps: WorkflowDeps) {
               stage: s,
               key,
               members: part,
-              system: systems[s],
-              user: (members) =>
-                buildSummaryPartUserPrompt(members, i, parts.length),
+              system: (members) =>
+                buildSummaryTranscriptSystemPrompt(
+                  promptInput,
+                  members,
+                  i,
+                  parts.length,
+                ),
+              user: () => buildSummaryStageUserPrompt(s, i, parts.length),
               tokensOf: lineTokens,
               minSplitTokens: MIN_SPLIT_TOKENS_SUMMARY,
               // A part that is too long for the window always splits.
@@ -752,11 +763,14 @@ export function makeSummarizeNode(deps: WorkflowDeps) {
             ? lines
             : renderSummaryNotes(merged.items).split("\n"),
           system: fromTranscript
-            ? buildSummaryOverviewFromTranscriptSystemPrompt(promptInput)
+            ? (members) =>
+                buildSummaryTranscriptSystemPrompt(promptInput, members, 0, 1)
             : overviewSystem,
           user: (members) =>
             fromTranscript
-              ? buildSummaryPartUserPrompt(members, 0, 1)
+              ? buildSummaryOverviewFromTranscriptUserPrompt(
+                  promptInput.earlierMeetings,
+                )
               : buildSummaryOverviewUserPrompt(members.join("\n")),
           tokensOf: lineTokens,
           minSplitTokens: Number.POSITIVE_INFINITY,
