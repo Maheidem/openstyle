@@ -2075,7 +2075,12 @@
     "paused": "Paused",
     "pausedHint": "The microphone is off. Nothing is recorded.",
     "pauseFailed": "The recording did not pause. Try again.",
-    "resumeFailed": "The microphone did not start again. Check the microphone and select Resume. You can also stop the recording. The audio so far is saved."
+    "resumeFailed": "The microphone did not start again. Check the microphone and select Resume. You can also stop the recording. The audio so far is saved.",
+    "speakerAuto": "Auto",
+    "speakerAutoVoice": "Auto-matched by voice ({{pct}}%)",
+    "speakerAutoCalendar": "Auto-matched from calendar 1-on-1",
+    "speakerConfirm": "Confirm",
+    "speakerUndo": "Undo"
   },
   "help": {
     "hotkeys": {

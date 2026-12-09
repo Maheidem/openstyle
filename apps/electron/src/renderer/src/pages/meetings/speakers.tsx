@@ -132,18 +132,25 @@ export function SpeakerRowEditor({
     const current = row.displayName ?? "";
     // A blur that lands back on the currently-confirmed value (or on
     // nothing, when nothing was ever confirmed) is a no-op — everything
-    // else, including a blur that still holds an unconfirmed suggestion, is
+    // else, including an auto-assigned name or an unconfirmed suggestion, is
     // an explicit confirmation (specs/meeting-speaker-naming.md §7.2).
-    if (next === current) return;
+    if (next === current && !row.autoAssigned) return;
     const ok = await patch({ displayName: next || null });
     if (!ok) setName(row.displayName ?? row.suggestedName ?? "");
-  }, [name, row.displayName, row.suggestedName, patch]);
+  }, [name, row.displayName, row.suggestedName, row.autoAssigned, patch]);
 
   const isSuggestedUnconfirmed =
     row.displayName === null &&
     !!row.suggestedName &&
     name.trim() === row.suggestedName;
+  const isAutoAssigned = row.autoAssigned === true && row.displayName !== null;
   const isRoleGuess = isSuggestedUnconfirmed && row.suggestedKind === "role";
+  const autoTitle =
+    row.autoSource === "calendar_1on1"
+      ? t("meetings.speakerAutoCalendar")
+      : t("meetings.speakerAutoVoice", {
+          pct: Math.round((row.autoConfidence ?? 0) * 100),
+        });
 
   const otherSpeakers = speakers.filter((s) => s.label !== row.label);
   const mergeTargetLabel = (label: string): string =>
@@ -217,6 +224,40 @@ export function SpeakerRowEditor({
                   : "meetings.speakerSuggested",
               )}
             </Badge>
+          )}
+          {isAutoAssigned && (
+            <div className="flex shrink-0 items-center gap-1">
+              <Badge
+                variant="passive"
+                title={autoTitle}
+                data-testid="meetings-speaker-auto-badge"
+              >
+                {t("meetings.speakerAuto")}
+              </Badge>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="h-7 px-2 text-[11px]"
+                data-testid="meetings-speaker-auto-confirm"
+                onClick={() => void patch({ displayName: row.displayName })}
+              >
+                {t("meetings.speakerConfirm")}
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground hover:text-destructive h-7 px-1.5 text-[11px]"
+                data-testid="meetings-speaker-auto-undo"
+                onClick={() => {
+                  setName("");
+                  void patch({ displayName: null });
+                }}
+              >
+                {t("meetings.speakerUndo")}
+              </Button>
+            </div>
           )}
         </div>
         {row.mergedInto ? (

@@ -133,7 +133,12 @@ describe("runDiarizationPass", () => {
 
     expect(calls).toEqual([
       ["--probe", "--models-dir", "/fake/resources/models"],
-      [`${dir}/system.wav`, "--models-dir", "/fake/resources/models"],
+      [
+        `${dir}/system.wav`,
+        "--models-dir",
+        "/fake/resources/models",
+        "--with-embeddings",
+      ],
     ]);
   });
 

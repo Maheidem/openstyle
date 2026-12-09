@@ -1787,7 +1787,12 @@
     "pauseFailed": "Die Aufnahme wurde nicht pausiert. Versuchen Sie es noch einmal.",
     "resumeFailed": "Das Mikrofon wurde nicht wieder gestartet. Prüfen Sie das Mikrofon und wählen Sie Fortsetzen. Sie können die Aufnahme auch beenden. Das bisherige Audio ist gespeichert.",
     "autoTitleLabel": "Automatischer Titel",
-    "autoTitleHint": "Gibt nach der Zusammenfassung einem Meeting ohne Titel oder mit einem Dateinamen einen kurzen Titel. Ein Titel, den Sie eingegeben haben, bleibt."
+    "autoTitleHint": "Gibt nach der Zusammenfassung einem Meeting ohne Titel oder mit einem Dateinamen einen kurzen Titel. Ein Titel, den Sie eingegeben haben, bleibt.",
+    "speakerAuto": "Auto",
+    "speakerAutoVoice": "Automatisch per Stimme erkannt ({{pct}} %)",
+    "speakerAutoCalendar": "Automatisch über Kalender erkannt (1:1)",
+    "speakerConfirm": "Bestätigen",
+    "speakerUndo": "Rückgängig"
   },
   "help": {
     "hotkeys": {

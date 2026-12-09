@@ -256,10 +256,12 @@ describe("attendee names fix the spelling in code, never in the prompt (specs/ca
     expect(saved?.suggested_name).toBe("Morgan Ellis");
     expect(saved?.suggested_evidence).toBe("I am Morgen Ellis");
     expect(saved?.suggested_kind).toBe("name");
-    // The prompts are the same with or without a calendar link: no attendee in any request.
+    // Emails never leave to any LLM request; attendee names go only to identifySpeakers.
     for (const req of r.requests) {
       expect(`${req.system}\n${req.user}`).not.toContain("@example.test");
-      expect(`${req.system}\n${req.user}`).not.toContain("Casey Marlow");
+      if (!isIdentify(req)) {
+        expect(`${req.system}\n${req.user}`).not.toContain("Casey Marlow");
+      }
     }
   });
 

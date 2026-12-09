@@ -1787,7 +1787,12 @@
     "pauseFailed": "L'enregistrement ne s'est pas mis en pause. Essayez encore.",
     "resumeFailed": "Le microphone n'a pas redémarré. Vérifiez le microphone et sélectionnez Reprendre. Vous pouvez aussi arrêter l'enregistrement. L'audio déjà enregistré est sauvegardé.",
     "autoTitleLabel": "Titre automatique",
-    "autoTitleHint": "Après le résumé, donne un titre court à une réunion sans titre ou avec un nom de fichier. Un titre que vous avez saisi ne change pas."
+    "autoTitleHint": "Après le résumé, donne un titre court à une réunion sans titre ou avec un nom de fichier. Un titre que vous avez saisi ne change pas.",
+    "speakerAuto": "Auto",
+    "speakerAutoVoice": "Identifié automatiquement par la voix ({{pct}} %)",
+    "speakerAutoCalendar": "Identifié automatiquement via le calendrier (1-à-1)",
+    "speakerConfirm": "Confirmer",
+    "speakerUndo": "Annuler"
   },
   "help": {
     "hotkeys": {

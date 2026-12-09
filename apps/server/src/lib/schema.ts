@@ -11,7 +11,7 @@ const DEFAULT_CLOUD_URL = "https://service.freestylevoice.com";
 // reports 26). Migrations only run while currentVersion < SCHEMA_VERSION, so a
 // fork migration numbered below that is silently skipped for anyone arriving
 // from upstream. Keep this above the highest upstream version we have seen.
-const SCHEMA_VERSION = 61;
+const SCHEMA_VERSION = 62;
 
 // Legacy default format-rule patterns (used only by pre-v12 migrations below):
 // domain/phrase entries match as substrings of url+title+app; bare words match
@@ -1630,6 +1630,44 @@ function applyMigrations(db: DatabaseSync, currentVersion: number): void {
         updated_at INTEGER NOT NULL,
         PRIMARY KEY (folder_id, kind, item_key)
       )
+    `);
+  }
+
+  if (currentVersion < 62 && tableExists(db, "meeting_speakers")) {
+    // 3-layer automatic speaker identification (specs/auto-speaker-identification.md):
+    // - auto_assigned / auto_source / auto_confidence on meeting_speakers
+    // - meeting_speaker_embeddings: per-meeting 256-dim cluster centroids from FluidAudio
+    // - speaker_voiceprints: cross-meeting person voiceprint library
+    if (!hasColumn(db, "meeting_speakers", "auto_assigned")) {
+      db.exec(
+        "ALTER TABLE meeting_speakers ADD COLUMN auto_assigned INTEGER NOT NULL DEFAULT 0",
+      );
+    }
+    if (!hasColumn(db, "meeting_speakers", "auto_source")) {
+      db.exec("ALTER TABLE meeting_speakers ADD COLUMN auto_source TEXT");
+    }
+    if (!hasColumn(db, "meeting_speakers", "auto_confidence")) {
+      db.exec("ALTER TABLE meeting_speakers ADD COLUMN auto_confidence REAL");
+    }
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS meeting_speaker_embeddings (
+        meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+        speaker_label TEXT NOT NULL,
+        embedding BLOB NOT NULL,
+        speech_ms INTEGER NOT NULL DEFAULT 0,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (meeting_id, speaker_label)
+      );
+      CREATE TABLE IF NOT EXISTS speaker_voiceprints (
+        id TEXT PRIMARY KEY,
+        display_name TEXT NOT NULL,
+        name_norm TEXT NOT NULL UNIQUE,
+        embedding BLOB NOT NULL,
+        sample_count INTEGER NOT NULL DEFAULT 1,
+        total_speech_ms INTEGER NOT NULL DEFAULT 0,
+        updated_at INTEGER NOT NULL,
+        created_at INTEGER NOT NULL
+      );
     `);
   }
 

@@ -34,6 +34,9 @@ export interface SpeakerRow {
    * LLM omitted the field. */
   suggestedKind: "name" | "role";
   mergedInto: string | null;
+  autoAssigned?: boolean;
+  autoSource?: "voiceprint" | "calendar_1on1" | null;
+  autoConfidence?: number | null;
 }
 
 export interface SpeakersResponse {

@@ -35,6 +35,11 @@ import {
   isDictationActive,
   waitForDictationIdle,
 } from "../dictation-activity.js";
+import {
+  normalizeEmbedding,
+  runAutoSpeakerId,
+  saveMeetingSpeakerEmbeddings,
+} from "./speaker-auto-id.js";
 
 const log = createAppLogger("meeting-diarize");
 
@@ -471,15 +476,64 @@ interface SystemSegmentRow {
  * normal state, not a fault, and must not alarm in the server log. The UI
  * surfaces availability through GET /diarization/status, not the log.
  */
-export async function runDiarizer(
+/** Parsed diarizer payload: turns + optional per-speakerId 256-dim embeddings. */
+export interface DiarizerOutput {
+  segments: DiarizerSegment[];
+  embeddings: Record<string, number[]>;
+}
+
+/**
+ * Parse `fluidaudio-diarize` stdout. Accepts both the `--with-embeddings`
+ * object `{ segments, embeddings }` and the legacy bare array `[...]` so
+ * older binaries and test stubs stay 100% compatible.
+ */
+export function parseDiarizerStdout(stdout: string): DiarizerOutput | null {
+  try {
+    const parsed: unknown = JSON.parse(stdout);
+    if (Array.isArray(parsed)) {
+      const segments = sanitizeDiarizerTurns(parsed);
+      return segments ? { segments, embeddings: {} } : null;
+    }
+    if (typeof parsed === "object" && parsed !== null) {
+      const obj = parsed as {
+        segments?: unknown;
+        embeddings?: unknown;
+      };
+      if (!Array.isArray(obj.segments)) return null;
+      const segments = sanitizeDiarizerTurns(obj.segments);
+      if (!segments) return null;
+      const embeddings: Record<string, number[]> = {};
+      if (typeof obj.embeddings === "object" && obj.embeddings !== null) {
+        for (const [k, v] of Object.entries(
+          obj.embeddings as Record<string, unknown>,
+        )) {
+          if (
+            Array.isArray(v) &&
+            v.length > 0 &&
+            v.every((x) => typeof x === "number" && Number.isFinite(x))
+          ) {
+            embeddings[k] = v as number[];
+          }
+        }
+      }
+      return { segments, embeddings };
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Run `fluidaudio-diarize --with-embeddings` against `system.wav` and return
+ * both turns and per-speakerId 256-dim embeddings (or null on expected skip/failure).
+ */
+export async function runDiarizerWithEmbeddings(
   audioDir: string,
   durationMs: number,
   deps: DiarizeDeps = createDefaultDiarizeDeps(),
-  // The transcribe job passes the §3.3 verdict for the meeting's STT
-  // provider. The standalone /diarize path keeps the old unconditional
-  // yield (an explicit user action; a short wait there costs nothing).
   yieldsToDictation = true,
-): Promise<DiarizerSegment[] | null> {
+): Promise<DiarizerOutput | null> {
   const wavPath = join(audioDir, SYSTEM_WAV);
   if (!existsSync(wavPath)) {
     log.info(`diarization skipped, no ${SYSTEM_WAV} at ${wavPath}`);
@@ -498,22 +552,10 @@ export async function runDiarizer(
     return null;
   }
 
-  // The diarizer runs on-device via CoreML/ANE, the same physical resource
-  // whisper-local targets — yield to live dictation under the same §3.3 rule
-  // the transcription chunks use: always for local-whisper (shared server)
-  // and for a local-mlx model that differs from the dictation model
-  // (worker reload). A cloud-provider meeting never shared a local
-  // resource with dictation and must not gain a new wait before its first
-  // chunk just because diarization became default-on.
   if (yieldsToDictation) {
     await waitForDictationIdle({ isDictationActive: deps.isDictationActive });
   }
 
-  // Defensive probe before the real run — the bundle is expected to always
-  // be present and loadable once `resolveModelsDirPath` returns non-null,
-  // but a corrupted/partial install (e.g. an interrupted copy) shouldn't
-  // surface as an opaque diarize failure when a cheap probe can call it out
-  // as "models missing from bundle" instead (spec §10).
   let probeStdout: string;
   try {
     const probe = await deps.execFile(
@@ -533,17 +575,13 @@ export async function runDiarizer(
     return null;
   }
 
-  // Timeout: meeting duration x 1.0, minimum 120s, no fixed ceiling (spec
-  // §11). The caller supplies the duration (meetings.duration_ms, or the
-  // system channel's last segment end when unset); a zero/undefined duration
-  // still gets the 120 s floor.
   const timeoutMs = Math.max(MIN_TIMEOUT_MS, durationMs);
 
   let stdout: string;
   try {
     const result = await deps.execFile(
       binaryPath,
-      [wavPath, "--models-dir", modelsDir],
+      [wavPath, "--models-dir", modelsDir, "--with-embeddings"],
       { timeout: timeoutMs, maxBuffer: DIARIZE_MAX_BUFFER },
     );
     stdout = result.stdout;
@@ -552,15 +590,124 @@ export async function runDiarizer(
     return null;
   }
 
-  try {
-    const parsed: unknown = JSON.parse(stdout);
-    if (!Array.isArray(parsed)) throw new Error("stdout JSON is not an array");
-    const diarSegments = sanitizeDiarizerTurns(parsed);
-    if (diarSegments === null) throw new Error("no usable turns");
-    return diarSegments;
-  } catch (err) {
-    log.warn(`diarization returned malformed JSON: ${String(err)}`);
+  const parsed = parseDiarizerStdout(stdout);
+  if (!parsed) {
+    log.warn("diarization returned malformed JSON or no usable turns");
     return null;
+  }
+  return parsed;
+}
+
+export async function runDiarizer(
+  audioDir: string,
+  durationMs: number,
+  deps: DiarizeDeps = createDefaultDiarizeDeps(),
+  yieldsToDictation = true,
+): Promise<DiarizerSegment[] | null> {
+  const out = await runDiarizerWithEmbeddings(
+    audioDir,
+    durationMs,
+    deps,
+    yieldsToDictation,
+  );
+  return out?.segments ?? null;
+}
+
+/**
+ * Map FluidAudio's raw `speakerId`s to normalized labels ("1", "2", ...) in
+ * first-appearance order across `diarSegments`, compute each label's total
+ * speech duration, and persist L2-normalized embeddings into
+ * `meeting_speaker_embeddings`.
+ */
+export function persistClusterEmbeddings(
+  meetingId: string,
+  diarSegments: DiarizerSegment[],
+  rawEmbeddings: Record<string, number[]>,
+): void {
+  if (Object.keys(rawEmbeddings).length === 0) return;
+  const db = getDb();
+  // Match the exact numbering used by `assignSpeakerLabels` (first appearance
+  // across the sorted turns, preferring turns that actually own segments).
+  const segRows = db
+    .prepare(
+      `SELECT start_ms, end_ms, speaker_label FROM meeting_segments
+       WHERE meeting_id = ? AND source = 'system' AND speaker_label IS NOT NULL
+       ORDER BY start_ms, idx`,
+    )
+    .all(meetingId) as unknown as {
+    start_ms: number;
+    end_ms: number;
+    speaker_label: string;
+  }[];
+
+  // Map raw speakerId -> normalized speaker_label by best overlap against the
+  // already-persisted system segments, falling back to first-appearance order.
+  const idToLabel = new Map<string, string>();
+  const speechMsByLabel = new Map<string, number>();
+
+  if (segRows.length > 0) {
+    const overlap = new Map<string, Map<string, number>>();
+    for (const seg of segRows) {
+      const dur = Math.max(0, seg.end_ms - seg.start_ms);
+      speechMsByLabel.set(
+        seg.speaker_label,
+        (speechMsByLabel.get(seg.speaker_label) ?? 0) + dur,
+      );
+      for (const d of diarSegments) {
+        const dStart = d.startTimeSeconds * 1000;
+        const dEnd = d.endTimeSeconds * 1000;
+        const ov = Math.max(
+          0,
+          Math.min(seg.end_ms, dEnd) - Math.max(seg.start_ms, dStart),
+        );
+        if (ov <= 0) continue;
+        let byLbl = overlap.get(d.speakerId);
+        if (!byLbl) {
+          byLbl = new Map<string, number>();
+          overlap.set(d.speakerId, byLbl);
+        }
+        byLbl.set(seg.speaker_label, (byLbl.get(seg.speaker_label) ?? 0) + ov);
+      }
+    }
+    for (const [speakerId, byLbl] of overlap) {
+      let bestLabel: string | null = null;
+      let bestOv = 0;
+      for (const [lbl, ov] of byLbl) {
+        if (ov > bestOv) {
+          bestOv = ov;
+          bestLabel = lbl;
+        }
+      }
+      if (bestLabel) idToLabel.set(speakerId, bestLabel);
+    }
+  }
+
+  const entries: {
+    label: string;
+    embedding: Float32Array;
+    speechMs: number;
+  }[] = [];
+  const seenLabels = new Set<string>();
+  for (const [speakerId, vec] of Object.entries(rawEmbeddings)) {
+    const label = idToLabel.get(speakerId);
+    if (!label || seenLabels.has(label)) continue;
+    const norm = normalizeEmbedding(vec);
+    if (!norm) continue;
+    seenLabels.add(label);
+    entries.push({
+      label,
+      embedding: norm,
+      speechMs: speechMsByLabel.get(label) ?? 0,
+    });
+  }
+  if (entries.length === 0) return;
+
+  try {
+    saveMeetingSpeakerEmbeddings(db, meetingId, entries);
+  } catch (err) {
+    log.warn(
+      `meeting ${meetingId}: failed to save speaker embeddings: ${String(err)}`,
+    );
   }
 }
 
@@ -574,6 +721,7 @@ export async function runDiarizer(
 export function applyDiarization(
   meetingId: string,
   diarSegments: DiarizerSegment[],
+  rawEmbeddings?: Record<string, number[]>,
 ): void {
   const db = getDb();
   const rows = db
@@ -633,6 +781,10 @@ export function applyDiarization(
   log.info(
     `meeting ${meetingId}: diarization labeled ${assignments.filter((a) => a.speakerLabel).length}/${assignments.length} system segments`,
   );
+
+  if (rawEmbeddings && Object.keys(rawEmbeddings).length > 0) {
+    persistClusterEmbeddings(meetingId, diarSegments, rawEmbeddings);
+  }
 }
 
 /**
@@ -667,9 +819,14 @@ export async function runDiarizationPass(
         .all(meetingId) as unknown as { end_ms: number }[]
     ).reduce((max, r) => Math.max(max, r.end_ms), 0);
 
-  const diarSegments = await runDiarizer(audioDir, durationMs, deps);
-  if (diarSegments === null) return;
-  applyDiarization(meetingId, diarSegments);
+  const diarOut = await runDiarizerWithEmbeddings(audioDir, durationMs, deps);
+  if (diarOut === null) return;
+  applyDiarization(meetingId, diarOut.segments, diarOut.embeddings);
+  try {
+    runAutoSpeakerId(db, meetingId);
+  } catch (err) {
+    log.warn(`meeting ${meetingId}: auto speaker id failed: ${String(err)}`);
+  }
 }
 
 // ---------------------------------------------------------------------------

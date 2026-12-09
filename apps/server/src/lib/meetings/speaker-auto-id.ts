@@ -1,0 +1,760 @@
+/**
+ * Automatic speaker identification — Layers 1 & 2
+ * (specs/auto-speaker-identification.md):
+ *
+ * - Layer 1 (Voiceprints): matches 256-dim FluidAudio speaker embeddings
+ *   against cross-meeting voiceprints enrolled on user confirmation, using
+ *   cosine similarity + bounded calendar/folder boosts + optimal 1-to-1
+ *   Hungarian assignment.
+ * - Layer 2 (Calendar 1-on-1): deterministically names the sole `Them` label
+ *   when a linked calendar event has exactly one non-owner attendee.
+ *
+ * Human-confirmed rows (`confirmed_at IS NOT NULL`) are never overwritten.
+ */
+
+import { randomUUID } from "node:crypto";
+import type { DatabaseSync } from "node:sqlite";
+import { createAppLogger } from "@openstyle/utils";
+import { SETTINGS_KEYS } from "@openstyle/validations";
+import { withTransaction } from "../db.js";
+import { parseAttendees } from "./store.js";
+
+const log = createAppLogger("speaker-auto-id");
+
+/** Minimum speech duration (ms) for a cluster to enroll or update a voiceprint. */
+export const MIN_ENROLL_SPEECH_MS = 5_000;
+
+/** Minimum speech duration (ms) for a cluster to be matched against voiceprints. */
+export const MIN_MATCH_SPEECH_MS = 3_000;
+
+/** Raw cosine similarity threshold for auto-applying a voiceprint match. */
+export const VOICEPRINT_AUTO_RAW_THRESHOLD = 0.68;
+
+/** Boosted score threshold for auto-applying a voiceprint match. */
+export const VOICEPRINT_AUTO_BOOSTED_THRESHOLD = 0.7;
+
+/** Minimum margin over the 2nd-best candidate for auto-applying. */
+export const VOICEPRINT_AUTO_MARGIN = 0.06;
+
+/** Raw cosine similarity threshold for saving a voiceprint suggestion. */
+export const VOICEPRINT_SUGGEST_THRESHOLD = 0.56;
+
+/** Bounded contextual boosts added on top of raw cosine similarity. */
+export const CALENDAR_ATTENDEE_BOOST = 0.05;
+export const FOLDER_REGULAR_BOOST = 0.03;
+
+/** Maximum weight given to one meeting's sample when updating a voiceprint. */
+const MAX_SAMPLE_WEIGHT_MS = 120_000;
+
+export type AutoSpeakerSource = "voiceprint" | "calendar_1on1";
+
+// ---------------------------------------------------------------------------
+// Pure vector math & encoding
+// ---------------------------------------------------------------------------
+
+export function normalizeName(name: string): string {
+  return name.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
+}
+
+export function normalizeEmbedding(
+  vec: readonly number[],
+): Float32Array | null {
+  if (vec.length === 0) return null;
+  let normSq = 0;
+  const out = new Float32Array(vec.length);
+  for (let i = 0; i < vec.length; i += 1) {
+    const v = vec[i];
+    if (!Number.isFinite(v)) return null;
+    out[i] = v;
+    normSq += v * v;
+  }
+  const norm = Math.sqrt(normSq);
+  if (norm <= 1e-8) return null;
+  const inv = 1 / norm;
+  for (let i = 0; i < out.length; i += 1) out[i] *= inv;
+  return out;
+}
+
+export function encodeEmbedding(vec: Float32Array): Uint8Array {
+  return new Uint8Array(vec.buffer, vec.byteOffset, vec.byteLength);
+}
+
+export function decodeEmbedding(blob: Uint8Array): Float32Array | null {
+  if (blob.byteLength === 0 || blob.byteLength % 4 !== 0) return null;
+  const copy = new Uint8Array(blob.byteLength);
+  copy.set(blob);
+  const floats = new Float32Array(copy.buffer);
+  for (let i = 0; i < floats.length; i += 1) {
+    if (!Number.isFinite(floats[i])) return null;
+  }
+  return floats;
+}
+
+export function cosineSimilarity(a: Float32Array, b: Float32Array): number {
+  if (a.length === 0 || a.length !== b.length) return -1;
+  let dot = 0;
+  let na = 0;
+  let nb = 0;
+  for (let i = 0; i < a.length; i += 1) {
+    dot += a[i] * b[i];
+    na += a[i] * a[i];
+    nb += b[i] * b[i];
+  }
+  const denom = Math.sqrt(na) * Math.sqrt(nb);
+  if (denom <= 1e-8) return -1;
+  return Math.max(-1, Math.min(1, dot / denom));
+}
+
+/**
+ * Merge an incoming L2-normalized embedding into an existing centroid using
+ * bounded speech-duration weights, then L2-renormalize.
+ */
+export function mergeEmbeddings(
+  existing: Float32Array,
+  existingWeight: number,
+  incoming: Float32Array,
+  incomingWeight: number,
+): Float32Array | null {
+  if (existing.length !== incoming.length || existing.length === 0) return null;
+  const w1 = Math.max(1, existingWeight);
+  const w2 = Math.max(1, Math.min(MAX_SAMPLE_WEIGHT_MS, incomingWeight));
+  const combined = new Array<number>(existing.length);
+  for (let i = 0; i < existing.length; i += 1) {
+    combined[i] = existing[i] * w1 + incoming[i] * w2;
+  }
+  return normalizeEmbedding(combined);
+}
+
+// ---------------------------------------------------------------------------
+// Optimal 1-to-1 rectangular max-score assignment (Hungarian algorithm)
+// ---------------------------------------------------------------------------
+
+/**
+ * Given a `rows × cols` matrix of scores, returns an array of length `rows`
+ * where `result[r]` is the assigned column index (0..cols-1) or `-1` if
+ * unassigned. Maximizes the total score across a 1-to-1 matching.
+ */
+export function hungarianMaxAssignment(
+  scores: readonly (readonly number[])[],
+): number[] {
+  const rows = scores.length;
+  if (rows === 0) return [];
+  const cols = scores[0]?.length ?? 0;
+  if (cols === 0) return new Array(rows).fill(-1);
+
+  const n = Math.max(rows, cols);
+  let maxScore = 0;
+  for (let r = 0; r < rows; r += 1) {
+    for (let c = 0; c < cols; c += 1) {
+      const s = scores[r][c];
+      if (Number.isFinite(s) && s > maxScore) maxScore = s;
+    }
+  }
+  // Convert maximization to non-negative minimization on an n×n square matrix.
+  // Dummy rows/cols get cost = maxScore (equivalent to score 0).
+  const cost: number[][] = Array.from({ length: n }, (_, r) =>
+    Array.from({ length: n }, (_, c) => {
+      if (r >= rows || c >= cols) return maxScore;
+      const s = scores[r][c];
+      return Number.isFinite(s) ? maxScore - s : maxScore + 1e6;
+    }),
+  );
+
+  // Classic O(n^3) Kuhn-Munkres (1-indexed potentials u, v, matching p, way).
+  const u = new Float64Array(n + 1);
+  const v = new Float64Array(n + 1);
+  const p = new Int32Array(n + 1);
+  const way = new Int32Array(n + 1);
+
+  for (let i = 1; i <= n; i += 1) {
+    p[0] = i;
+    let j0 = 0;
+    const minv = new Float64Array(n + 1).fill(Number.POSITIVE_INFINITY);
+    const used = new Uint8Array(n + 1);
+    do {
+      used[j0] = 1;
+      const i0 = p[j0];
+      let delta = Number.POSITIVE_INFINITY;
+      let j1 = 0;
+      for (let j = 1; j <= n; j += 1) {
+        if (used[j]) continue;
+        const cur = cost[i0 - 1][j - 1] - u[i0] - v[j];
+        if (cur < minv[j]) {
+          minv[j] = cur;
+          way[j] = j0;
+        }
+        if (minv[j] < delta) {
+          delta = minv[j];
+          j1 = j;
+        }
+      }
+      for (let j = 0; j <= n; j += 1) {
+        if (used[j]) {
+          u[p[j]] += delta;
+          v[j] -= delta;
+        } else {
+          minv[j] -= delta;
+        }
+      }
+      j0 = j1;
+    } while (p[j0] !== 0);
+    do {
+      const j1 = way[j0];
+      p[j0] = p[j1];
+      j0 = j1;
+    } while (j0 !== 0);
+  }
+
+  const assign = new Array<number>(rows).fill(-1);
+  for (let j = 1; j <= n; j += 1) {
+    const r = p[j] - 1;
+    const c = j - 1;
+    if (r >= 0 && r < rows && c < cols) {
+      assign[r] = c;
+    }
+  }
+  return assign;
+}
+
+// ---------------------------------------------------------------------------
+// Pure Layer 1 (Voiceprints) & Layer 2 (Calendar 1-on-1) matching
+// ---------------------------------------------------------------------------
+
+export interface ClusterEmbeddingInput {
+  label: string;
+  embedding: Float32Array;
+  speechMs: number;
+}
+
+export interface VoiceprintEntry {
+  id: string;
+  displayName: string;
+  nameNorm: string;
+  embedding: Float32Array;
+  sampleCount: number;
+  totalSpeechMs: number;
+}
+
+export interface VoiceprintMatchDecision {
+  label: string;
+  displayName: string;
+  rawCosine: number;
+  boostedScore: number;
+  margin: number;
+  decision: "auto" | "suggest";
+}
+
+function namesMatchPerson(a: string, b: string): boolean {
+  const na = normalizeName(a);
+  const nb = normalizeName(b);
+  if (!na || !nb) return false;
+  if (na === nb) return true;
+  // Match first-name-only voiceprint against full calendar name (or vice versa)
+  // only when the single-word name has >= 3 characters.
+  const aParts = na.split(" ");
+  const bParts = nb.split(" ");
+  if (aParts.length === 1 && aParts[0].length >= 3 && bParts[0] === aParts[0]) {
+    return true;
+  }
+  if (bParts.length === 1 && bParts[0].length >= 3 && aParts[0] === bParts[0]) {
+    return true;
+  }
+  return false;
+}
+
+export function matchVoiceprints(input: {
+  clusters: readonly ClusterEmbeddingInput[];
+  voiceprints: readonly VoiceprintEntry[];
+  attendeeNames: readonly string[];
+  folderRegularNames: readonly string[];
+  ownerName?: string | null;
+}): VoiceprintMatchDecision[] {
+  const eligibleClusters = input.clusters.filter(
+    (c) => c.speechMs >= MIN_MATCH_SPEECH_MS && c.embedding.length > 0,
+  );
+  const ownerNorm = input.ownerName ? normalizeName(input.ownerName) : "";
+  const eligibleVoiceprints = input.voiceprints.filter((vp) => {
+    if (vp.embedding.length === 0) return false;
+    if (ownerNorm && namesMatchPerson(vp.displayName, ownerNorm)) return false;
+    return true;
+  });
+  if (eligibleClusters.length === 0 || eligibleVoiceprints.length === 0) {
+    return [];
+  }
+
+  const rawMatrix: number[][] = [];
+  const boostedMatrix: number[][] = [];
+  for (const cluster of eligibleClusters) {
+    const rawRow: number[] = [];
+    const boostRow: number[] = [];
+    for (const vp of eligibleVoiceprints) {
+      const raw = cosineSimilarity(cluster.embedding, vp.embedding);
+      let boost = 0;
+      if (
+        input.attendeeNames.some((n) => namesMatchPerson(n, vp.displayName))
+      ) {
+        boost += CALENDAR_ATTENDEE_BOOST;
+      }
+      if (
+        input.folderRegularNames.some((n) =>
+          namesMatchPerson(n, vp.displayName),
+        )
+      ) {
+        boost += FOLDER_REGULAR_BOOST;
+      }
+      rawRow.push(raw);
+      // Only let positive scores compete in Hungarian assignment.
+      boostRow.push(raw >= VOICEPRINT_SUGGEST_THRESHOLD ? raw + boost : -1);
+    }
+    rawMatrix.push(rawRow);
+    boostedMatrix.push(boostRow);
+  }
+
+  const assignedCols = hungarianMaxAssignment(boostedMatrix);
+  const decisions: VoiceprintMatchDecision[] = [];
+
+  for (let r = 0; r < eligibleClusters.length; r += 1) {
+    const col = assignedCols[r];
+    if (col < 0) continue;
+    const raw = rawMatrix[r][col];
+    const boosted = boostedMatrix[r][col];
+    if (raw < VOICEPRINT_SUGGEST_THRESHOLD) continue;
+
+    // Margin against the strongest alternative voiceprint for this cluster.
+    let secondBest = -1;
+    for (let c = 0; c < eligibleVoiceprints.length; c += 1) {
+      if (c === col) continue;
+      const alt =
+        boostedMatrix[r][c] > -1 ? boostedMatrix[r][c] : rawMatrix[r][c];
+      if (alt > secondBest) secondBest = alt;
+    }
+    const margin = secondBest <= -1 ? 1 : boosted - secondBest;
+    const isAuto =
+      raw >= VOICEPRINT_AUTO_RAW_THRESHOLD &&
+      boosted >= VOICEPRINT_AUTO_BOOSTED_THRESHOLD &&
+      margin >= VOICEPRINT_AUTO_MARGIN;
+
+    decisions.push({
+      label: eligibleClusters[r].label,
+      displayName: eligibleVoiceprints[col].displayName,
+      rawCosine: raw,
+      boostedScore: boosted,
+      margin,
+      decision: isAuto ? "auto" : "suggest",
+    });
+  }
+
+  return decisions;
+}
+
+/**
+ * Layer 2: deterministic 1-on-1 calendar match.
+ * Returns the single attendee name when there is exactly 1 distinct `Them`
+ * label and exactly 1 non-owner calendar attendee.
+ */
+export function matchCalendarOneOnOne(input: {
+  allThemLabels: readonly string[];
+  attendeeNames: readonly string[];
+  ownerName?: string | null;
+}): { label: string; displayName: string } | null {
+  if (input.allThemLabels.length !== 1) return null;
+  const ownerNorm = input.ownerName ? normalizeName(input.ownerName) : "";
+  const seen = new Set<string>();
+  const others: string[] = [];
+  for (const raw of input.attendeeNames) {
+    const trimmed = raw.trim();
+    const norm = normalizeName(trimmed);
+    if (!norm || seen.has(norm)) continue;
+    if (ownerNorm && namesMatchPerson(trimmed, ownerNorm)) continue;
+    seen.add(norm);
+    others.push(trimmed);
+  }
+  if (others.length !== 1) return null;
+  return { label: input.allThemLabels[0], displayName: others[0] };
+}
+
+// ---------------------------------------------------------------------------
+// SQLite persistence & orchestration
+// ---------------------------------------------------------------------------
+
+export function saveMeetingSpeakerEmbeddings(
+  db: DatabaseSync,
+  meetingId: string,
+  entries: readonly {
+    label: string;
+    embedding: Float32Array;
+    speechMs: number;
+  }[],
+  now = Date.now(),
+): void {
+  const clear = db.prepare(
+    "DELETE FROM meeting_speaker_embeddings WHERE meeting_id = ?",
+  );
+  const insert = db.prepare(
+    `INSERT INTO meeting_speaker_embeddings
+       (meeting_id, speaker_label, embedding, speech_ms, created_at)
+     VALUES (?, ?, ?, ?, ?)`,
+  );
+  withTransaction(db, () => {
+    clear.run(meetingId);
+    for (const e of entries) {
+      insert.run(
+        meetingId,
+        e.label,
+        encodeEmbedding(e.embedding),
+        Math.max(0, Math.round(e.speechMs)),
+        now,
+      );
+    }
+  });
+}
+
+/**
+ * Enroll or update a person's cross-meeting voiceprint from a confirmed
+ * speaker in `meetingId` (including any clusters merged into `label`).
+ * Safe no-op if the meeting has no stored cluster embedding or too little speech.
+ */
+export function enrollSpeakerVoiceprint(
+  db: DatabaseSync,
+  meetingId: string,
+  label: string,
+  displayName: string,
+  now = Date.now(),
+): boolean {
+  const trimmed = displayName.trim();
+  const nameNorm = normalizeName(trimmed);
+  if (!nameNorm) return false;
+
+  // Include `label` itself plus any labels merged into it.
+  const mergedRows = db
+    .prepare(
+      `SELECT speaker_label FROM meeting_speakers
+       WHERE meeting_id = ? AND merged_into = ?`,
+    )
+    .all(meetingId, label) as unknown as { speaker_label: string }[];
+  const labels = [label, ...mergedRows.map((r) => r.speaker_label)];
+  const placeholders = labels.map(() => "?").join(", ");
+
+  const embRows = db
+    .prepare(
+      `SELECT embedding, speech_ms FROM meeting_speaker_embeddings
+       WHERE meeting_id = ? AND speaker_label IN (${placeholders})`,
+    )
+    .all(meetingId, ...labels) as unknown as {
+    embedding: Uint8Array;
+    speech_ms: number;
+  }[];
+  if (embRows.length === 0) return false;
+
+  let combined: Float32Array | null = null;
+  let totalSpeechMs = 0;
+  for (const row of embRows) {
+    const vec = decodeEmbedding(row.embedding);
+    if (!vec) continue;
+    const ms = Math.max(0, row.speech_ms);
+    if (combined === null) {
+      combined = vec;
+      totalSpeechMs = ms;
+    } else {
+      const merged = mergeEmbeddings(combined, totalSpeechMs, vec, ms);
+      if (merged) {
+        combined = merged;
+        totalSpeechMs += ms;
+      }
+    }
+  }
+  if (!combined || totalSpeechMs < MIN_ENROLL_SPEECH_MS) return false;
+
+  const existing = db
+    .prepare(
+      `SELECT id, embedding, sample_count, total_speech_ms
+       FROM speaker_voiceprints WHERE name_norm = ?`,
+    )
+    .get(nameNorm) as
+    | {
+        id: string;
+        embedding: Uint8Array;
+        sample_count: number;
+        total_speech_ms: number;
+      }
+    | undefined;
+
+  if (existing) {
+    const prevVec = decodeEmbedding(existing.embedding);
+    const updated = prevVec
+      ? mergeEmbeddings(
+          prevVec,
+          Math.min(existing.total_speech_ms, MAX_SAMPLE_WEIGHT_MS * 4),
+          combined,
+          totalSpeechMs,
+        )
+      : combined;
+    if (!updated) return false;
+    db.prepare(
+      `UPDATE speaker_voiceprints
+       SET display_name = ?, embedding = ?, sample_count = sample_count + 1,
+           total_speech_ms = total_speech_ms + ?, updated_at = ?
+       WHERE id = ?`,
+    ).run(
+      trimmed,
+      encodeEmbedding(updated),
+      Math.round(totalSpeechMs),
+      now,
+      existing.id,
+    );
+  } else {
+    db.prepare(
+      `INSERT INTO speaker_voiceprints
+         (id, display_name, name_norm, embedding, sample_count, total_speech_ms, updated_at, created_at)
+       VALUES (?, ?, ?, ?, 1, ?, ?, ?)`,
+    ).run(
+      randomUUID(),
+      trimmed,
+      nameNorm,
+      encodeEmbedding(combined),
+      Math.round(totalSpeechMs),
+      now,
+      now,
+    );
+  }
+  return true;
+}
+
+export interface AutoSpeakerIdSummary {
+  autoApplied: {
+    label: string;
+    displayName: string;
+    source: AutoSpeakerSource;
+    confidence: number;
+  }[];
+  suggested: { label: string; displayName: string; confidence: number }[];
+}
+
+/**
+ * Run Layers 1 (Voiceprints) and 2 (Calendar 1-on-1) on a meeting right after
+ * diarization. Never overwrites human-confirmed speakers (`confirmed_at IS NOT NULL`).
+ */
+export function runAutoSpeakerId(
+  db: DatabaseSync,
+  meetingId: string,
+  now = Date.now(),
+): AutoSpeakerIdSummary {
+  const result: AutoSpeakerIdSummary = { autoApplied: [], suggested: [] };
+  const meeting = db
+    .prepare(
+      "SELECT id, folder_id, calendar_attendees FROM meetings WHERE id = ?",
+    )
+    .get(meetingId) as
+    | {
+        id: string;
+        folder_id: string | null;
+        calendar_attendees: string | null;
+      }
+    | undefined;
+  if (!meeting) return result;
+
+  const ownerRow = db
+    .prepare("SELECT value FROM settings WHERE key = ?")
+    .get(SETTINGS_KEYS.ownerName) as { value: string } | undefined;
+  const ownerName = ownerRow?.value?.trim() || null;
+
+  const attendeeNames = parseAttendees({
+    calendar_attendees: meeting.calendar_attendees,
+  })
+    .map((a) => a.name)
+    .filter((n) => n.trim().length > 0);
+
+  const distinctLabels = (
+    db
+      .prepare(
+        `SELECT DISTINCT speaker_label FROM meeting_segments
+         WHERE meeting_id = ? AND source = 'system' AND speaker_label IS NOT NULL`,
+      )
+      .all(meetingId) as unknown as { speaker_label: string }[]
+  ).map((r) => r.speaker_label);
+  if (distinctLabels.length === 0) return result;
+
+  const confirmedRows = db
+    .prepare(
+      `SELECT speaker_label FROM meeting_speakers
+       WHERE meeting_id = ? AND confirmed_at IS NOT NULL`,
+    )
+    .all(meetingId) as unknown as { speaker_label: string }[];
+  const confirmedSet = new Set(confirmedRows.map((r) => r.speaker_label));
+
+  // Folder regulars: confirmed speaker names from other meetings in the same folder.
+  const folderRegularNames: string[] = meeting.folder_id
+    ? (
+        db
+          .prepare(
+            `SELECT DISTINCT ms.display_name
+             FROM meeting_speakers ms
+             JOIN meetings m ON m.id = ms.meeting_id
+             WHERE m.folder_id = ? AND m.id != ?
+               AND ms.display_name IS NOT NULL AND trim(ms.display_name) != ''
+               AND ms.confirmed_at IS NOT NULL`,
+          )
+          .all(meeting.folder_id, meetingId) as unknown as {
+          display_name: string;
+        }[]
+      ).map((r) => r.display_name)
+    : [];
+
+  const autoAppliedLabels = new Set<string>();
+
+  // --- Layer 1: Voiceprints ---
+  const clusterRows = db
+    .prepare(
+      `SELECT speaker_label, embedding, speech_ms
+       FROM meeting_speaker_embeddings WHERE meeting_id = ?`,
+    )
+    .all(meetingId) as unknown as {
+    speaker_label: string;
+    embedding: Uint8Array;
+    speech_ms: number;
+  }[];
+
+  const clusters: ClusterEmbeddingInput[] = [];
+  for (const row of clusterRows) {
+    if (confirmedSet.has(row.speaker_label)) continue;
+    const vec = decodeEmbedding(row.embedding);
+    if (!vec) continue;
+    clusters.push({
+      label: row.speaker_label,
+      embedding: vec,
+      speechMs: row.speech_ms,
+    });
+  }
+
+  const vpRows = db
+    .prepare(
+      `SELECT id, display_name, name_norm, embedding, sample_count, total_speech_ms
+       FROM speaker_voiceprints`,
+    )
+    .all() as unknown as {
+    id: string;
+    display_name: string;
+    name_norm: string;
+    embedding: Uint8Array;
+    sample_count: number;
+    total_speech_ms: number;
+  }[];
+  const voiceprints: VoiceprintEntry[] = [];
+  for (const r of vpRows) {
+    const vec = decodeEmbedding(r.embedding);
+    if (!vec) continue;
+    voiceprints.push({
+      id: r.id,
+      displayName: r.display_name,
+      nameNorm: r.name_norm,
+      embedding: vec,
+      sampleCount: r.sample_count,
+      totalSpeechMs: r.total_speech_ms,
+    });
+  }
+
+  const vpMatches = matchVoiceprints({
+    clusters,
+    voiceprints,
+    attendeeNames,
+    folderRegularNames,
+    ownerName,
+  });
+
+  // --- Layer 2: Deterministic Calendar 1-on-1 ---
+  const cal1on1 =
+    distinctLabels.length === 1 && !confirmedSet.has(distinctLabels[0])
+      ? matchCalendarOneOnOne({
+          allThemLabels: distinctLabels,
+          attendeeNames,
+          ownerName,
+        })
+      : null;
+
+  const upsertAuto = db.prepare(
+    `INSERT INTO meeting_speakers
+       (meeting_id, speaker_label, display_name, auto_assigned, auto_source, auto_confidence, updated_at)
+     VALUES (?, ?, ?, 1, ?, ?, ?)
+     ON CONFLICT(meeting_id, speaker_label) DO UPDATE SET
+       display_name = excluded.display_name,
+       auto_assigned = 1,
+       auto_source = excluded.auto_source,
+       auto_confidence = excluded.auto_confidence,
+       updated_at = excluded.updated_at
+     WHERE meeting_speakers.confirmed_at IS NULL`,
+  );
+
+  const upsertSuggest = db.prepare(
+    `INSERT INTO meeting_speakers
+       (meeting_id, speaker_label, suggested_name, suggested_evidence, suggested_kind, updated_at)
+     VALUES (?, ?, ?, ?, 'name', ?)
+     ON CONFLICT(meeting_id, speaker_label) DO UPDATE SET
+       suggested_name = excluded.suggested_name,
+       suggested_evidence = excluded.suggested_evidence,
+       suggested_kind = 'name',
+       updated_at = excluded.updated_at
+     WHERE meeting_speakers.confirmed_at IS NULL
+       AND (meeting_speakers.display_name IS NULL OR meeting_speakers.auto_assigned = 1)`,
+  );
+
+  withTransaction(db, () => {
+    for (const m of vpMatches) {
+      if (m.decision === "auto") {
+        upsertAuto.run(
+          meetingId,
+          m.label,
+          m.displayName,
+          "voiceprint",
+          Math.round(m.rawCosine * 1000) / 1000,
+          now,
+        );
+        autoAppliedLabels.add(m.label);
+        result.autoApplied.push({
+          label: m.label,
+          displayName: m.displayName,
+          source: "voiceprint",
+          confidence: m.rawCosine,
+        });
+      } else {
+        const pct = Math.round(m.rawCosine * 100);
+        upsertSuggest.run(
+          meetingId,
+          m.label,
+          m.displayName,
+          `Voice match (${pct}%)`,
+          now,
+        );
+        result.suggested.push({
+          label: m.label,
+          displayName: m.displayName,
+          confidence: m.rawCosine,
+        });
+      }
+    }
+
+    if (cal1on1 && !autoAppliedLabels.has(cal1on1.label)) {
+      upsertAuto.run(
+        meetingId,
+        cal1on1.label,
+        cal1on1.displayName,
+        "calendar_1on1",
+        1.0,
+        now,
+      );
+      autoAppliedLabels.add(cal1on1.label);
+      result.autoApplied.push({
+        label: cal1on1.label,
+        displayName: cal1on1.displayName,
+        source: "calendar_1on1",
+        confidence: 1.0,
+      });
+    }
+  });
+
+  if (result.autoApplied.length > 0 || result.suggested.length > 0) {
+    log.info(
+      `meeting ${meetingId}: auto speaker id applied=${result.autoApplied.length} suggested=${result.suggested.length}`,
+    );
+  }
+  return result;
+}

@@ -136,10 +136,10 @@ describe("candidate lines (4.3.2)", () => {
       preparedWith(segs),
       IDENTIFY_MAX_INPUT_TOKENS,
     );
-    expect(lines.map((l) => l.id)).toEqual(["s0", "s2"]); // "Me" lines are out
+    expect(lines.map((l) => l.id)).toEqual(["s0", "s1", "s2"]); // "Me" lines stay for addressed-as cues
     expect(stats).toMatchObject({
-      poolLines: 2,
-      selectedLines: 2,
+      poolLines: 3,
+      selectedLines: 3,
       droppedByBudget: 0,
     });
   });
@@ -259,11 +259,9 @@ describe("identifySpeakers in the graph", () => {
     expect(row.suggested_name).toBe("Morgan Ellis");
     expect(row.display_name).toBeNull();
     expect(row.confirmed_at).toBeNull();
-    // 10.5.4: no attendee name or email in any recorded request.
+    // Emails never appear in any recorded request; attendee names stay scoped to identifySpeakers.
     for (const req of r.requests) {
-      expect(`${req.system}\n${req.user}`).not.toMatch(
-        /Jordan|Casey|Riley|example\.test/,
-      );
+      expect(`${req.system}\n${req.user}`).not.toMatch(/example\.test/);
     }
   });
 
@@ -323,15 +321,14 @@ describe("identifySpeakers in the graph", () => {
     );
   });
 
-  it("a segmentId the call did not show is dropped as unknown_segment (a Me line is never shown)", async () => {
+  it("a segmentId the call did not show is dropped as unknown_segment", async () => {
     const f = seedFixtureMeeting({
       chunks: 1,
       speakers: 3,
       selfIntroduction: true,
     });
-    const meLine = f.segments.find((s) => s.source === "mic");
     const r = await run(f, () =>
-      speakers(proposal(meLine?.id as string, "We should look", "2", "Ana")),
+      speakers(proposal("not-a-shown-segment", "We should look", "2", "Ana")),
     );
     expect(r.finalState.verify?.verdicts[0]).toMatchObject({
       status: "dropped",

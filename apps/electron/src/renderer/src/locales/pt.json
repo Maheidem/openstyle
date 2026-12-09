@@ -1786,7 +1786,12 @@
     "pauseFailed": "A gravação não pausou. Tente de novo.",
     "resumeFailed": "O microfone não iniciou de novo. Verifique o microfone e selecione Retomar. Você também pode parar a gravação. O áudio gravado até agora está salvo.",
     "autoTitleLabel": "Título automático",
-    "autoTitleHint": "Depois do Resumo, dá um título curto a uma reunião sem título ou com nome de arquivo. Um título que você digitou não muda."
+    "autoTitleHint": "Depois do Resumo, dá um título curto a uma reunião sem título ou com nome de arquivo. Um título que você digitou não muda.",
+    "speakerAuto": "Auto",
+    "speakerAutoVoice": "Identificado automaticamente por voz ({{pct}}%)",
+    "speakerAutoCalendar": "Identificado automaticamente pelo calendário (1-on-1)",
+    "speakerConfirm": "Confirmar",
+    "speakerUndo": "Desfazer"
   },
   "help": {
     "hotkeys": {
