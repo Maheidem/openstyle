@@ -1,5 +1,15 @@
 # Changelog
 
+## 3.3.0-alpha.1
+
+### New Features ✨
+
+- (meetings) 3-layer automatic speaker identification (voiceprints, calendar 1-on-1, upgraded LLM) by @Maheidem in [#477](https://github.com/Maheidem/openstyle/pull/477)
+
+### Documentation 📚
+
+- (site) Refresh landing page design, copy, and 3.2.0 captures by @Maheidem in [#476](https://github.com/Maheidem/openstyle/pull/476)
+
 ## 3.2.0
 
 - No documented changes.
