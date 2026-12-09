@@ -485,7 +485,13 @@ def load_dflash2_draft(
         from huggingface_hub import snapshot_download
 
         offline = os.environ.get("HF_HUB_OFFLINE", "").strip().lower() in ("1", "true", "yes")
-        path = Path(snapshot_download(repo_id=str(model_path), local_files_only=offline))
+        path = Path(
+            snapshot_download(
+                repo_id=str(model_path),
+                local_files_only=offline,
+                allow_patterns=["*.json", "*.safetensors"],
+            )
+        )
     cfg = DFlash2Config.from_dict(
         json.loads((path / "config.json").read_text(encoding="utf-8"))
     )
@@ -830,9 +836,12 @@ def dflash2_stream_generate(
     def _emit(tok_id: int, finish_reason: str | None = None) -> Any:
         nonlocal gen_tokens
         gen_tokens += 1
-        detokenizer.add_token(tok_id)
-        if finish_reason is not None:
+        if finish_reason == "stop":
             detokenizer.finalize()
+        else:
+            detokenizer.add_token(tok_id)
+            if finish_reason is not None:
+                detokenizer.finalize()
         piece = detokenizer.last_segment
         elapsed = max(time.perf_counter() - t_gen_start, 1e-6)
         return SimpleNamespace(
