@@ -18,6 +18,11 @@ import {
   matchAllUnnamedMeetings,
 } from "../lib/meetings/people-insights.js";
 import {
+  dismissPersonDossierItem,
+  generatePersonDossier,
+  savePersonDossierNotes,
+} from "../lib/meetings/person-dossier.js";
+import {
   clearVoiceprints,
   deleteVoiceprint,
   listVoiceprints,
@@ -63,6 +68,15 @@ const assignClusterSchema = z.object({
     )
     .min(1)
     .max(200),
+});
+
+const dossierNotesSchema = z.object({
+  userNotes: z.string().max(4000),
+});
+
+const dossierDismissSchema = z.object({
+  section: z.enum(["expertise", "style", "openLoopsTheirs", "openLoopsYours"]),
+  itemId: z.string().min(1),
 });
 
 const voiceprints = new Hono()
@@ -138,6 +152,42 @@ const voiceprints = new Hono()
     if (!detail) return c.json({ error: "Voiceprint not found" }, 404);
     return c.json(detail);
   })
+  .post("/:id/dossier/refresh", async (c) => {
+    const id = c.req.param("id");
+    try {
+      const dossier = await generatePersonDossier(getDb(), id, { force: true });
+      if (!dossier) return c.json({ error: "Voiceprint not found" }, 404);
+      return c.json({ dossier });
+    } catch (err) {
+      return c.json(
+        {
+          error:
+            err instanceof Error
+              ? err.message
+              : "Failed to generate person dossier",
+        },
+        503,
+      );
+    }
+  })
+  .patch("/:id/dossier/notes", zValidator("json", dossierNotesSchema), (c) => {
+    const id = c.req.param("id");
+    const { userNotes } = c.req.valid("json");
+    const dossier = savePersonDossierNotes(getDb(), id, userNotes);
+    if (!dossier) return c.json({ error: "Voiceprint not found" }, 404);
+    return c.json({ dossier });
+  })
+  .post(
+    "/:id/dossier/dismiss",
+    zValidator("json", dossierDismissSchema),
+    (c) => {
+      const id = c.req.param("id");
+      const { section, itemId } = c.req.valid("json");
+      const dossier = dismissPersonDossierItem(getDb(), id, section, itemId);
+      if (!dossier) return c.json({ error: "Dossier not found" }, 404);
+      return c.json({ dossier });
+    },
+  )
   .get("/:id/audio", (c) => {
     const id = c.req.param("id");
     const clip = extractVoiceprintAudioClip(getDb(), id);

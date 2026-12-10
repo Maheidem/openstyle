@@ -39,6 +39,8 @@ export function EnhanceStep({
   counter,
   enabled,
   onToggle,
+  peopleAutoEnabled = true,
+  onTogglePeopleAuto,
   download,
   onBack,
   onContinue,
@@ -47,6 +49,8 @@ export function EnhanceStep({
   counter: { index: number; total: number };
   enabled: boolean;
   onToggle: (on: boolean) => void;
+  peopleAutoEnabled?: boolean;
+  onTogglePeopleAuto?: (on: boolean) => void;
   /** The text model that Continue downloads, when none is set. Null otherwise. */
   download: { name: string; size: string } | null;
   onBack: () => void;
@@ -112,6 +116,25 @@ export function EnhanceStep({
           </div>
         )}
       </div>
+      {onTogglePeopleAuto && (
+        <div className="border-border bg-card/70 mt-3 flex items-center justify-between gap-4 rounded-[12px] border px-5 py-3.5">
+          <div className="min-w-0">
+            <div className="text-foreground text-[13.5px] font-medium">
+              Identify people & build living profiles
+            </div>
+            <div className="text-muted-foreground mt-0.5 text-[12px] leading-snug">
+              Learns local voiceprints and incrementally updates each person's
+              dossier after meetings. Private on your Mac.
+            </div>
+          </div>
+          <Switch
+            checked={peopleAutoEnabled}
+            onCheckedChange={onTogglePeopleAuto}
+            aria-label="Identify people and build living profiles"
+            data-testid="onboarding-people-auto-switch"
+          />
+        </div>
+      )}
       <div className="mt-6 flex items-center justify-between gap-3">
         <Button variant="outline" onClick={onBack} disabled={busy}>
           {t("common.back")}

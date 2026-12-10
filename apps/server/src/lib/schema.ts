@@ -11,7 +11,7 @@ const DEFAULT_CLOUD_URL = "https://service.freestylevoice.com";
 // reports 26). Migrations only run while currentVersion < SCHEMA_VERSION, so a
 // fork migration numbered below that is silently skipped for anyone arriving
 // from upstream. Keep this above the highest upstream version we have seen.
-const SCHEMA_VERSION = 63;
+const SCHEMA_VERSION = 64;
 
 // Legacy default format-rule patterns (used only by pre-v12 migrations below):
 // domain/phrase entries match as substrings of url+title+app; bare words match
@@ -1688,6 +1688,27 @@ function applyMigrations(db: DatabaseSync, currentVersion: number): void {
         "ALTER TABLE meeting_speaker_embeddings ADD COLUMN enrolled_at INTEGER",
       );
     }
+  }
+
+  if (currentVersion < 64 && tableExists(db, "speaker_voiceprints")) {
+    // Living Person Dossier (specs/people-dossier.md): incremental grounded
+    // profile per voiceprint, with user-pinned notes and dismissed item keys.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS person_dossiers (
+        voiceprint_id TEXT PRIMARY KEY REFERENCES speaker_voiceprints(id) ON DELETE CASCADE,
+        input_hash TEXT NOT NULL DEFAULT '',
+        role_summary TEXT NOT NULL DEFAULT '',
+        expertise_json TEXT NOT NULL DEFAULT '[]',
+        style_json TEXT NOT NULL DEFAULT '[]',
+        open_loops_theirs_json TEXT NOT NULL DEFAULT '[]',
+        open_loops_yours_json TEXT NOT NULL DEFAULT '[]',
+        user_notes TEXT NOT NULL DEFAULT '',
+        dismissed_keys_json TEXT NOT NULL DEFAULT '[]',
+        meeting_count_processed INTEGER NOT NULL DEFAULT 0,
+        generated_at INTEGER,
+        updated_at INTEGER NOT NULL
+      )
+    `);
   }
 
   // Upsert schema version

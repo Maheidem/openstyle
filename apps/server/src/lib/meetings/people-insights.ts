@@ -8,6 +8,7 @@ import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { readWavInfo, sliceWav, wavDurationMs } from "../audio/wav.js";
 import { withTransaction } from "../db.js";
+import { type PersonDossierView, readPersonDossier } from "./person-dossier.js";
 import {
   cosineSimilarity,
   decodeEmbedding,
@@ -144,6 +145,7 @@ export interface PersonDetail {
     similarity: number;
     kind: "likely_duplicate" | "similar_voice";
   }[];
+  dossier: PersonDossierView | null;
 }
 
 interface VpDbRow {
@@ -709,6 +711,7 @@ export function getPersonDetail(
       .sort((a, b) => b.meetingCount - a.meetingCount),
     meetings,
     similarPeople,
+    dossier: readPersonDossier(db, id),
   };
 }
 

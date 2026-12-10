@@ -56,6 +56,12 @@ export const SETTINGS_KEYS = {
    */
   calendarEnabled: "calendar_enabled",
   meetingDiarizationEnabled: "meeting_diarization_enabled",
+  /**
+   * Living Person Dossier (specs/people-dossier.md): automatically identify
+   * speakers and incrementally update local person dossiers after meetings.
+   * ON by default (absent = true).
+   */
+  peopleDossierAutoEnabled: "people_dossier_auto_enabled",
   meetingEnhanceAutoRun: "meeting_enhance_auto_run",
   /**
    * Project memory (issue #234, specs/local-semantic-search.md 8.4): Summary

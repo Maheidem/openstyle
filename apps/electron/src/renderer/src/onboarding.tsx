@@ -76,6 +76,9 @@ export default function OnboardingPage(): React.JSX.Element | null {
         storedOwnerName={settings[SETTINGS_KEYS.ownerName] ?? ""}
         storedHotkey={settings[SETTINGS_KEYS.hotkey]}
         storedEnhance={settings[SETTINGS_KEYS.meetingEnhanceAutoRun] === "true"}
+        storedPeopleAuto={
+          settings[SETTINGS_KEYS.peopleDossierAutoEnabled] !== "false"
+        }
         storedLanguages={storedLanguages(settings)}
       />
     );
@@ -88,6 +91,9 @@ export default function OnboardingPage(): React.JSX.Element | null {
       storedOwnerName={settings[SETTINGS_KEYS.ownerName] ?? ""}
       storedHotkey={settings[SETTINGS_KEYS.hotkey]}
       storedEnhance={false}
+      storedPeopleAuto={
+        settings[SETTINGS_KEYS.peopleDossierAutoEnabled] !== "false"
+      }
       storedLanguages={[]}
     />
   );
@@ -111,6 +117,7 @@ function OnboardingFlow({
   storedOwnerName,
   storedHotkey,
   storedEnhance,
+  storedPeopleAuto,
   storedLanguages: savedLanguages,
   replay = false,
 }: {
@@ -120,6 +127,7 @@ function OnboardingFlow({
   storedHotkey: string | undefined;
   /** Setup again: the saved state of the auto Enhance setting. */
   storedEnhance: boolean;
+  storedPeopleAuto: boolean;
   /** Setup again: the saved language list. */
   storedLanguages: string[];
   /** Setup again: change nothing until the user saves at the end. */
@@ -152,6 +160,10 @@ function OnboardingFlow({
   const [enhance, setEnhance] = useState<boolean | null>(
     replay ? storedEnhance : (saved.draft.enhance ?? null),
   );
+  const [peopleAuto, setPeopleAuto] = useState<boolean | null>(
+    replay ? storedPeopleAuto : null,
+  );
+  const peopleAutoOn = peopleAuto ?? storedPeopleAuto;
   const [dictated, setDictated] = useState(false);
   const [commitError, setCommitError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -319,6 +331,10 @@ function OnboardingFlow({
         SETTINGS_KEYS.meetingEnhanceAutoRun,
         enhanceOn ? "true" : "false",
       );
+      await putSetting(
+        SETTINGS_KEYS.peopleDossierAutoEnabled,
+        peopleAutoOn ? "true" : "false",
+      );
       await putSetting(SETTINGS_KEYS.meetingEnhancePromptSeen, "true");
       go(nextStep(step, flow), { ...draftNow(), enhance: enhanceOn });
     } catch {
@@ -354,6 +370,12 @@ function OnboardingFlow({
       }
       if (ownerName !== null && ownerName !== storedOwnerName) {
         await putSetting(SETTINGS_KEYS.ownerName, ownerName);
+      }
+      if (peopleAuto !== null && peopleAuto !== storedPeopleAuto) {
+        await putSetting(
+          SETTINGS_KEYS.peopleDossierAutoEnabled,
+          peopleAuto ? "true" : "false",
+        );
       }
       if (enhance !== null && enhance !== storedEnhance) {
         if (enhance && !hasTextModel && models.textSource === "keep") {
@@ -599,6 +621,8 @@ function OnboardingFlow({
             counter={counter}
             enabled={enhanceOn}
             onToggle={setEnhance}
+            peopleAutoEnabled={peopleAutoOn}
+            onTogglePeopleAuto={setPeopleAuto}
             download={enhanceDownload}
             busy={busy}
             onBack={() => go(prevStep(step, flow))}
