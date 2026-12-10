@@ -122,7 +122,7 @@
       "optional": "Facultatif",
       "notNowDesc": "Nettoyage, Améliorer et Poser une question ont besoin d'un modèle de texte. Vous pouvez en ajouter un à l'étape 6 ou plus tard.",
       "textMeta": "Fonctionne sur ce Mac. Privé. {{size}}",
-      "qwenWarning": "Qwen3 ne couvre pas toutes les langues choisies. Whisper comprend 99 langues.",
+      "qwenWarning": "Cohere ne couvre pas toutes les langues choisies. Whisper comprend 99 langues.",
       "diskWarning": "Espace disque insuffisant. Il faut {{need}}. Vous avez {{have}}.",
       "testing": "Test en cours...",
       "testConnection": "Tester la connexion",

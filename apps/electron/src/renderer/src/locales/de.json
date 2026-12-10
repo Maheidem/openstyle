@@ -122,7 +122,7 @@
       "optional": "Optional",
       "notNowDesc": "Bereinigung, Verbessern und Fragen brauchen ein Textmodell. Sie können es in Schritt 6 oder später hinzufügen.",
       "textMeta": "Läuft auf diesem Mac. Privat. {{size}}",
-      "qwenWarning": "Qwen3 deckt nicht alle gewählten Sprachen ab. Whisper versteht 99 Sprachen.",
+      "qwenWarning": "Cohere deckt nicht alle gewählten Sprachen ab. Whisper versteht 99 Sprachen.",
       "diskWarning": "Nicht genug Speicherplatz. Sie brauchen {{need}}. Sie haben {{have}}.",
       "testing": "Test läuft...",
       "testConnection": "Verbindung testen",

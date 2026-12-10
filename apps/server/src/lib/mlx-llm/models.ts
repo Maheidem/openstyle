@@ -26,6 +26,7 @@ import {
 } from "../mlx-asr/runtime.js";
 import { getDefaultModels } from "../providers.js";
 import {
+  GIB,
   getMlxLlmModel,
   MLX_LLM_ALLOW_PATTERNS,
   MLX_LLM_MODELS,
@@ -90,10 +91,22 @@ function fitContext(): FitContext {
   return { ...fitMachine(workerCap), localAsr: isLocalAsrSelected() };
 }
 
+/**
+ * RAM-tier recommended local LLM id:
+ * - 16 GiB+ Macs: SenseNova-Loop 9B (+ DFlash2) — runs well (~6.0 GiB peak, 87-90 tok/s)
+ * - 8 GiB Macs:   Gemma 4 E2B — compact fallback that never shows "Won't fit"
+ */
+export function recommendedMlxLlmId(ramBytes: number): string {
+  return ramBytes >= 16 * GIB
+    ? "sensenova-loop-9b-4bit"
+    : "gemma-4-e2b-qat-4bit";
+}
+
 function baseState(
   def: MlxLlmModelDef,
   ctx: FitContext,
 ): Omit<MlxLlmModelState, "status"> {
+  const recId = recommendedMlxLlmId(ctx.ramBytes);
   return {
     model: def.id,
     hfId: def.hfId,
@@ -102,13 +115,13 @@ function baseState(
     sizeBytes: def.sizeBytes,
     contextTokens: def.contextTokens,
     maxOutputTokens: def.maxOutputTokens,
-    recommended: def.recommended === true,
+    recommended: def.id === recId,
     fit: computeMlxLlmFit({
       peakBytes: def.peakBytes,
       ramBytes: ctx.ramBytes,
       gpuCapBytes: ctx.gpuCapBytes,
       localAsr: ctx.localAsr,
-      // Owner rule (2026-10-26): the default model always stays usable.
+      // Owner rule (2026-10-26): the compact fallback model always stays usable on 8 GB Macs.
       neverWontFit: def.recommended === true,
     }),
   };
@@ -282,13 +295,21 @@ export function mlxLlmDeleteBlocker(modelId: string): DeleteBlocker | null {
  * when it is on disk and is not the deleted model.
  */
 function llmFallbackFor(modelId: string): DefaultFallback | null {
-  const def = MLX_LLM_MODELS.find((m) => m.recommended);
-  if (!def || def.id === modelId || !isMlxLlmModelDownloaded(def)) return null;
-  return {
-    provider: MLX_LLM_PROVIDER_ID,
-    modelId: `${MLX_LLM_PROVIDER_ID}/${def.id}`,
-    modelName: def.displayName,
-  };
+  const recId = recommendedMlxLlmId(fitContext().ramBytes);
+  const candidates = [
+    getMlxLlmModel(recId),
+    MLX_LLM_MODELS.find((m) => m.recommended),
+  ];
+  for (const def of candidates) {
+    if (def && def.id !== modelId && isMlxLlmModelDownloaded(def)) {
+      return {
+        provider: MLX_LLM_PROVIDER_ID,
+        modelId: `${MLX_LLM_PROVIDER_ID}/${def.id}`,
+        modelName: def.displayName,
+      };
+    }
+  }
+  return null;
 }
 
 export async function deleteMlxLlmModel(modelId: string): Promise<boolean> {

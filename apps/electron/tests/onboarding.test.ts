@@ -132,14 +132,14 @@ test("recommended local path: welcome to ready", async () => {
   // Step 2: Model. One recommendation, one button with the total size.
   await expectStep(page, 2);
   await expect(page.getByTestId("onboarding-rec-voice")).toHaveText(
-    "Qwen3 Fast",
+    "Cohere Transcribe 2",
   );
   await expect(page.getByTestId("onboarding-rec-text")).toHaveText(
-    "Gemma 4 E2B",
+    "SenseNova-Loop 9B",
   );
   const button = page.getByTestId("onboarding-model-continue");
-  // 1,010,773,761 (voice) + 174,000,000 (MLX worker) + 4,361,680,121 (text).
-  await expect(button).toContainText("Download 5.5 GB and continue");
+  // 2,569,740,387 (voice) + 174,000,000 (MLX worker) + 7,006,506,413 (text).
+  await expect(button).toContainText("Download 9.8 GB and continue");
   await shoot(page, "03-model-recommended");
   // The page open did not save a default model (the old auto-save is gone).
   expect(await configured(app)).toEqual([]);
@@ -153,18 +153,18 @@ test("recommended local path: welcome to ready", async () => {
     saved.find((m) => m.type === "voice" && m.is_default === 1),
   ).toMatchObject({
     provider: "local-mlx",
-    model_id: "local-mlx/qwen3-0.6b-8bit",
+    model_id: "local-mlx/cohere-transcribe-2.0-8bit",
   });
   expect(
     saved.find((m) => m.type === "llm" && m.is_default === 1),
   ).toMatchObject({
     provider: "local-mlx-llm",
-    model_id: "local-mlx-llm/gemma-4-e2b-qat-4bit",
+    model_id: "local-mlx-llm/sensenova-loop-9b-4bit",
   });
   expect(fakes.downloads).toEqual(
     expect.arrayContaining([
-      "mlx-asr:qwen3-0.6b-8bit",
-      "mlx-llm:gemma-4-e2b-qat-4bit",
+      "mlx-asr:cohere-transcribe-2.0-8bit",
+      "mlx-llm:sensenova-loop-9b-4bit",
     ]),
   );
   // The reconcile step on the real server did not flip MLX to Whisper.
@@ -181,7 +181,7 @@ test("recommended local path: welcome to ready", async () => {
     "Installing the helper engine",
   );
   await expect(page.getByTestId("onboarding-footer-text")).toContainText(
-    "Downloading Qwen3 Fast",
+    "Downloading Cohere Transcribe 2",
     { timeout: 15_000 },
   );
 
@@ -239,7 +239,7 @@ test("recommended local path: welcome to ready", async () => {
   await expect(page.getByText("We will enhance your meetings.")).toBeVisible();
   await expect(page.getByTestId("onboarding-enhance-clean")).toBeVisible();
   await expect(page.getByTestId("onboarding-enhance-sub")).toContainText(
-    "After each meeting, Openstyle tidies the transcript.",
+    "After each meeting, Openstyle cleans up the transcript,",
   );
   await shoot(page, "09-enhance-on");
   await enhanceSwitch.click();
@@ -289,10 +289,10 @@ test("recommended local path: welcome to ready", async () => {
   // disk (audit P14). The Cleanup side is off, but it still names its model.
   const pair = page
     .locator("section")
-    .filter({ hasText: "Qwen3 Fast" })
+    .filter({ hasText: "Cohere Transcribe 2" })
     .first();
-  await expect(pair).toContainText("Qwen3 Fast", { timeout: 15_000 });
-  await expect(pair).toContainText("Gemma 4 E2B");
+  await expect(pair).toContainText("Cohere Transcribe 2", { timeout: 15_000 });
+  await expect(pair).toContainText("SenseNova-Loop 9B");
   await expect(pair.getByText("None selected")).toHaveCount(0);
   await shoot(page, "12-models-page");
 });
@@ -340,9 +340,9 @@ test("voice local and text cloud, permissions refused", async () => {
   );
   await shoot(page, "04c-model-key-works");
   // The total counts the voice model and the helper engine only:
-  // 1,010,773,761 + 174,000,000 = 1.2 GB. The cloud model adds 0.
+  // 2,569,740,387 + 174,000,000 = 2.7 GB. The cloud model adds 0.
   const button = page.getByTestId("onboarding-model-continue");
-  await expect(button).toContainText("Download 1.2 GB and continue");
+  await expect(button).toContainText("Download 2.7 GB and continue");
   // The test did not save the key.
   expect(
     (await serverGet<{ provider: string }[]>(app, "/api/keys")).body,
@@ -361,7 +361,7 @@ test("voice local and text cloud, permissions refused", async () => {
     model_id: "claude-haiku-4-5",
     is_default: 1,
   });
-  expect(fakes.downloads).toEqual(["mlx-asr:qwen3-0.6b-8bit"]);
+  expect(fakes.downloads).toEqual(["mlx-asr:cohere-transcribe-2.0-8bit"]);
   expect(
     (await serverGet<{ provider: string }[]>(app, "/api/keys")).body.map(
       (k) => k.provider,
@@ -634,14 +634,14 @@ test("the tray popover offers Finish setup while onboarding is open", async () =
 test("low disk space shows a warning and keeps the choice open", async () => {
   session = await launch(newProfile());
   const { page, fakes } = session;
-  // 5.5 GB download needs 8.3 GB of room. 6 GB is free.
+  // 9.8 GB download needs 14.6 GB of room. 6 GB is free.
   fakes.setFreeDisk(6 * 1000 ** 3);
   await page.reload();
   await page.getByTestId("onboarding-start").click();
   await page.getByRole("button", { name: "Continue" }).click();
   await expectStep(page, 2);
   await expect(page.getByTestId("onboarding-disk-warning")).toContainText(
-    "Not enough disk space. You need 8.3 GB. You have 6.0 GB.",
+    "Not enough disk space. You need 14.6 GB. You have 6.0 GB.",
   );
   await expect(page.getByTestId("onboarding-model-continue")).toBeEnabled();
   await shoot(page, "03b-model-low-disk");

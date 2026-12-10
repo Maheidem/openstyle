@@ -11,7 +11,7 @@ import {
 import {
   type DownloadPlan,
   type DownloadSummary,
-  languageOutsideQwen,
+  languageOutsideCohere,
   lowDisk,
   ONBOARDING_VOICE_MODELS,
   planDownload,
@@ -77,7 +77,7 @@ export interface OnboardingModels {
   voiceItems: VoiceItem[];
   /** The text models of the catalog (empty when this Mac cannot run MLX). */
   llmItems: LocalLlmItem[];
-  qwenLanguages: string[] | null;
+  cohereLanguages: string[] | null;
   recommendedVoice: VoiceItem | undefined;
   recommendedText: LocalLlmItem | null;
 
@@ -229,10 +229,10 @@ export function useOnboardingModels(
     [llmQuery.data, defaultLlm],
   );
 
-  const qwenDef = mlxStatus?.modelDefinitions.find(
-    (d) => d.id === "qwen3-0.6b-8bit",
+  const cohereDef = mlxStatus?.modelDefinitions.find(
+    (d) => d.id === "cohere-transcribe-2.0-8bit",
   ) as { languages?: string[] } | undefined;
-  const qwenLanguages = qwenDef?.languages ?? null;
+  const cohereLanguages = cohereDef?.languages ?? null;
   // MLX is usable on this Mac when it runs now or the worker can be installed.
   const mlxUsable =
     !!profile?.appleSilicon &&
@@ -243,7 +243,7 @@ export function useOnboardingModels(
     languages,
     appleSilicon: mlxUsable,
     ramBytes: profile?.ramBytes ?? null,
-    qwenLanguages,
+    cohereLanguages,
   });
   const recommendedVoice = voiceItems.find(
     (v) =>
@@ -283,10 +283,10 @@ export function useOnboardingModels(
     mlxWorkerBytes: profile?.mlxWorkerBytes ?? 0,
   });
   const diskWarning = lowDisk(plan, profile?.freeDiskBytes ?? null);
-  const qwenWarning = languageOutsideQwen({
+  const qwenWarning = languageOutsideCohere({
     pick: voiceSource === "mac" ? (voicePick ?? recVoicePick) : null,
     languages,
-    qwenLanguages,
+    cohereLanguages,
   });
 
   const needsKey = (r: RemoteSource): boolean =>
@@ -609,7 +609,7 @@ export function useOnboardingModels(
     servers,
     voiceItems,
     llmItems,
-    qwenLanguages,
+    cohereLanguages,
     recommendedVoice,
     recommendedText,
     voiceSource,
