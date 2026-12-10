@@ -758,3 +758,210 @@ export function runAutoSpeakerId(
   }
   return result;
 }
+
+// ---------------------------------------------------------------------------
+// Voiceprint management CRUD (People page)
+// ---------------------------------------------------------------------------
+
+export interface VoiceprintSummary {
+  id: string;
+  displayName: string;
+  sampleCount: number;
+  totalSpeechMs: number;
+  meetingCount: number;
+  updatedAt: number;
+  createdAt: number;
+}
+
+interface VoiceprintFullRow {
+  id: string;
+  display_name: string;
+  name_norm: string;
+  embedding: Uint8Array;
+  sample_count: number;
+  total_speech_ms: number;
+  updated_at: number;
+  created_at: number;
+}
+
+function meetingCountByNameNorm(db: DatabaseSync): Map<string, number> {
+  const rows = db
+    .prepare(
+      `SELECT display_name, meeting_id
+       FROM meeting_speakers
+       WHERE display_name IS NOT NULL AND TRIM(display_name) != ''`,
+    )
+    .all() as { display_name: string; meeting_id: string }[];
+  const byNorm = new Map<string, Set<string>>();
+  for (const r of rows) {
+    const norm = normalizeName(r.display_name);
+    if (!norm) continue;
+    let set = byNorm.get(norm);
+    if (!set) {
+      set = new Set<string>();
+      byNorm.set(norm, set);
+    }
+    set.add(r.meeting_id);
+  }
+  const counts = new Map<string, number>();
+  for (const [k, set] of byNorm) counts.set(k, set.size);
+  return counts;
+}
+
+function toSummary(
+  row: Omit<VoiceprintFullRow, "embedding">,
+  counts: Map<string, number>,
+): VoiceprintSummary {
+  return {
+    id: row.id,
+    displayName: row.display_name,
+    sampleCount: row.sample_count,
+    totalSpeechMs: row.total_speech_ms,
+    meetingCount: counts.get(row.name_norm) ?? 0,
+    updatedAt: row.updated_at,
+    createdAt: row.created_at,
+  };
+}
+
+export function listVoiceprints(db: DatabaseSync): VoiceprintSummary[] {
+  const rows = db
+    .prepare(
+      `SELECT id, display_name, name_norm, sample_count, total_speech_ms, updated_at, created_at
+       FROM speaker_voiceprints
+       ORDER BY updated_at DESC, display_name COLLATE NOCASE ASC`,
+    )
+    .all() as Omit<VoiceprintFullRow, "embedding">[];
+  if (rows.length === 0) return [];
+  const counts = meetingCountByNameNorm(db);
+  return rows.map((r) => toSummary(r, counts));
+}
+
+export type RenameVoiceprintResult =
+  | { ok: true; voiceprint: VoiceprintSummary }
+  | { ok: false; reason: "not_found" | "empty" }
+  | { ok: false; reason: "conflict"; existingId: string };
+
+export function renameVoiceprint(
+  db: DatabaseSync,
+  id: string,
+  newName: string,
+): RenameVoiceprintResult {
+  const trimmed = newName.trim();
+  const norm = normalizeName(trimmed);
+  if (!norm) return { ok: false, reason: "empty" };
+
+  const existing = db
+    .prepare(
+      `SELECT id, display_name, name_norm, sample_count, total_speech_ms, updated_at, created_at
+       FROM speaker_voiceprints WHERE id = ?`,
+    )
+    .get(id) as Omit<VoiceprintFullRow, "embedding"> | undefined;
+  if (!existing) return { ok: false, reason: "not_found" };
+
+  const collision = db
+    .prepare(
+      `SELECT id FROM speaker_voiceprints WHERE name_norm = ? AND id != ?`,
+    )
+    .get(norm, id) as { id: string } | undefined;
+  if (collision) {
+    return { ok: false, reason: "conflict", existingId: collision.id };
+  }
+
+  const now = Date.now();
+  db.prepare(
+    `UPDATE speaker_voiceprints
+     SET display_name = ?, name_norm = ?, updated_at = ?
+     WHERE id = ?`,
+  ).run(trimmed, norm, now, id);
+
+  const counts = meetingCountByNameNorm(db);
+  return {
+    ok: true,
+    voiceprint: toSummary(
+      {
+        ...existing,
+        display_name: trimmed,
+        name_norm: norm,
+        updated_at: now,
+      },
+      counts,
+    ),
+  };
+}
+
+export type MergeVoiceprintsResult =
+  | { ok: true; voiceprint: VoiceprintSummary }
+  | { ok: false; reason: "same_id" | "not_found" | "corrupt_embedding" };
+
+export function mergeVoiceprints(
+  db: DatabaseSync,
+  sourceId: string,
+  targetId: string,
+): MergeVoiceprintsResult {
+  if (sourceId === targetId) return { ok: false, reason: "same_id" };
+
+  const fetch = db.prepare(
+    `SELECT id, display_name, name_norm, embedding, sample_count, total_speech_ms, updated_at, created_at
+     FROM speaker_voiceprints WHERE id = ?`,
+  );
+  const source = fetch.get(sourceId) as VoiceprintFullRow | undefined;
+  const target = fetch.get(targetId) as VoiceprintFullRow | undefined;
+  if (!source || !target) return { ok: false, reason: "not_found" };
+
+  const srcVec = decodeEmbedding(source.embedding);
+  const tgtVec = decodeEmbedding(target.embedding);
+  if (!srcVec || !tgtVec) return { ok: false, reason: "corrupt_embedding" };
+
+  const mergedVec = mergeEmbeddings(
+    tgtVec,
+    Math.max(1, target.total_speech_ms),
+    srcVec,
+    Math.max(1, source.total_speech_ms),
+  );
+  if (!mergedVec) return { ok: false, reason: "corrupt_embedding" };
+
+  const now = Date.now();
+  const nextSamples = target.sample_count + source.sample_count;
+  const nextSpeechMs = target.total_speech_ms + source.total_speech_ms;
+
+  withTransaction(db, () => {
+    db.prepare(
+      `UPDATE speaker_voiceprints
+       SET embedding = ?, sample_count = ?, total_speech_ms = ?, updated_at = ?
+       WHERE id = ?`,
+    ).run(
+      encodeEmbedding(mergedVec),
+      nextSamples,
+      nextSpeechMs,
+      now,
+      target.id,
+    );
+    db.prepare(`DELETE FROM speaker_voiceprints WHERE id = ?`).run(source.id);
+  });
+
+  const counts = meetingCountByNameNorm(db);
+  return {
+    ok: true,
+    voiceprint: toSummary(
+      {
+        ...target,
+        sample_count: nextSamples,
+        total_speech_ms: nextSpeechMs,
+        updated_at: now,
+      },
+      counts,
+    ),
+  };
+}
+
+export function deleteVoiceprint(db: DatabaseSync, id: string): boolean {
+  const res = db
+    .prepare(`DELETE FROM speaker_voiceprints WHERE id = ?`)
+    .run(id);
+  return Number(res.changes) > 0;
+}
+
+export function clearVoiceprints(db: DatabaseSync): number {
+  const res = db.prepare(`DELETE FROM speaker_voiceprints`).run();
+  return Number(res.changes);
+}

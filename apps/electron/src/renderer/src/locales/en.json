@@ -1176,7 +1176,8 @@
       "meetings": "Meetings",
       "import": "Import",
       "ask": "Ask",
-      "modelsMissing": "Not downloaded: {{count}}"
+      "modelsMissing": "Not downloaded: {{count}}",
+      "people": "People"
     },
     "githubRepo": "GitHub repo"
   },

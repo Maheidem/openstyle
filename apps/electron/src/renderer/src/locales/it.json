@@ -1024,7 +1024,8 @@
       "meetings": "Riunioni",
       "import": "Importa",
       "ask": "Chiedi",
-      "modelsMissing": "Non scaricati: {{count}}"
+      "modelsMissing": "Non scaricati: {{count}}",
+      "people": "Persone"
     },
     "githubRepo": "Repository GitHub"
   },

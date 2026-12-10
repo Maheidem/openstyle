@@ -28,6 +28,7 @@ const HelpPage = lazy(() => import("@renderer/pages/help"));
 const ImportPage = lazy(() => import("@renderer/pages/import"));
 const ModelsPage = lazy(() => import("@renderer/pages/models"));
 const AskPage = lazy(() => import("@renderer/pages/ask"));
+const PeoplePage = lazy(() => import("@renderer/pages/people"));
 const MeetingsPage = lazy(() => import("@renderer/pages/meetings"));
 const SettingsPage = lazy(() => import("@renderer/pages/settings"));
 const TonePage = lazy(() => import("@renderer/pages/tone"));
@@ -107,6 +108,7 @@ function mount(): void {
                         <Route element={<PagePad />}>
                           <Route path="/meetings" element={<MeetingsPage />} />
                           <Route path="/ask" element={<AskPage />} />
+                          <Route path="/people" element={<PeoplePage />} />
                           <Route path="/import" element={<ImportPage />} />
                           <Route path="/settings" element={<SettingsPage />} />
                           <Route
