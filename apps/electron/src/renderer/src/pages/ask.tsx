@@ -58,6 +58,7 @@ export default function AskPage(): React.JSX.Element {
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const linkedThread = params.get("thread");
+  const initialQuery = params.get("q");
 
   const { data: settings } = useQuery(settingsQueryOptions());
   const enabled = settings?.[SETTINGS_KEYS.meetingChatEnabled] === "true";
@@ -66,16 +67,30 @@ export default function AskPage(): React.JSX.Element {
   const { data: meetingList } = useMeetingsList(enabled);
   const meetings = useMemo(() => meetingList ?? [], [meetingList]);
 
-  const [pick, setPick] = useState<Pick>(remembered);
+  const [pick, setPick] = useState<Pick>(() =>
+    initialQuery
+      ? { kind: "all", folderId: null, meetingId: null }
+      : remembered,
+  );
   // The thread to open first, from "Open in Ask" of the bubble. The URL has
   // it once; the page keeps it in state, so a later pick does not reuse it.
   const [firstThread, setFirstThread] = useState<string | null>(null);
+  const [firstDraft, setFirstDraft] = useState<string | null>(initialQuery);
   const [resolved, setResolved] = useState(linkedThread === null);
   const choose = (next: Pick): void => {
     remembered = next;
     setPick(next);
     setFirstThread(null);
+    setFirstDraft(null);
   };
+
+  useEffect(() => {
+    if (!initialQuery) return;
+    remembered = { kind: "all", folderId: null, meetingId: null };
+    setPick({ kind: "all", folderId: null, meetingId: null });
+    setFirstDraft(initialQuery);
+    setParams({}, { replace: true });
+  }, [initialQuery, setParams]);
 
   useEffect(() => {
     if (!linkedThread) return;
@@ -249,13 +264,14 @@ export default function AskPage(): React.JSX.Element {
             </div>
             {resolved && scope ? (
               <AskPanel
-                key={`${pick.kind}:${pick.folderId ?? ""}:${pick.meetingId ?? ""}:${firstThread ?? ""}`}
+                key={`${pick.kind}:${pick.folderId ?? ""}:${pick.meetingId ?? ""}:${firstThread ?? ""}:${firstDraft ?? ""}`}
                 scope={scope}
                 scopeText={scopeText}
                 strings={strings}
                 actions={actions}
                 threads="list"
                 initialThreadId={firstThread}
+                initialDraft={firstDraft}
                 folderName={folderName}
               />
             ) : (

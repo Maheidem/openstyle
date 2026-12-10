@@ -3,20 +3,66 @@ import { Hono } from "hono";
 import { z } from "zod";
 import { getDb } from "../lib/db.js";
 import {
+  cancelLibraryScan,
+  getLibraryScanStatus,
+  startLibraryScan,
+} from "../lib/meetings/library-scan.js";
+import {
+  assignUnknownCluster,
+  confirmSpeakerMatch,
+  dismissSpeakerSuggestion,
+  extractSpeakerAudioClip,
+  extractVoiceprintAudioClip,
+  getPeopleOverview,
+  getPersonDetail,
+  matchAllUnnamedMeetings,
+} from "../lib/meetings/people-insights.js";
+import {
   clearVoiceprints,
   deleteVoiceprint,
   listVoiceprints,
   mergeVoiceprints,
   renameVoiceprint,
+  updateVoiceprintAliases,
+  type VoiceprintSummary,
 } from "../lib/meetings/speaker-auto-id.js";
 
-const renameBodySchema = z.object({
-  displayName: z.string().trim().min(1).max(120),
-});
+const patchVoiceprintSchema = z
+  .object({
+    displayName: z.string().trim().min(1).max(120).optional(),
+    aliases: z.array(z.string().trim().min(1).max(120)).max(20).optional(),
+  })
+  .refine((v) => v.displayName !== undefined || v.aliases !== undefined, {
+    message: "Provide displayName or aliases",
+  });
 
 const mergeBodySchema = z.object({
   sourceId: z.string().min(1),
   targetId: z.string().min(1),
+});
+
+const confirmSpeakerSchema = z.object({
+  meetingId: z.string().min(1),
+  speakerLabel: z.string().min(1),
+  displayName: z.string().trim().min(1).max(120),
+});
+
+const dismissSuggestionSchema = z.object({
+  meetingId: z.string().min(1),
+  speakerLabel: z.string().min(1),
+});
+
+const assignClusterSchema = z.object({
+  displayName: z.string().trim().min(1).max(120),
+  appearances: z
+    .array(
+      z.object({
+        meetingId: z.string().min(1),
+        speakerLabel: z.string().min(1),
+      }),
+    )
+    .min(1)
+    .max(200),
 });
 
 const voiceprints = new Hono()
@@ -24,24 +70,20 @@ const voiceprints = new Hono()
     const items = listVoiceprints(getDb());
     return c.json({ voiceprints: items });
   })
-  .patch("/:id", zValidator("json", renameBodySchema), (c) => {
-    const id = c.req.param("id");
-    const { displayName } = c.req.valid("json");
-    const res = renameVoiceprint(getDb(), id, displayName);
-    if (res.ok) return c.json({ voiceprint: res.voiceprint });
-    if (res.reason === "not_found") {
-      return c.json({ error: "Voiceprint not found" }, 404);
-    }
-    if (res.reason === "conflict") {
-      return c.json(
-        {
-          error: "A voiceprint with that name already exists",
-          existingId: res.existingId,
-        },
-        409,
-      );
-    }
-    return c.json({ error: "Display name cannot be empty" }, 400);
+  .get("/overview", (c) => {
+    return c.json(getPeopleOverview(getDb()));
+  })
+  .get("/scan/status", (c) => {
+    return c.json(getLibraryScanStatus());
+  })
+  .post("/scan", (c) => {
+    return c.json(startLibraryScan(), 202);
+  })
+  .post("/scan/cancel", (c) => {
+    return c.json(cancelLibraryScan());
+  })
+  .post("/match-all", (c) => {
+    return c.json(matchAllUnnamedMeetings(getDb()));
   })
   .post("/merge", zValidator("json", mergeBodySchema), (c) => {
     const { sourceId, targetId } = c.req.valid("json");
@@ -51,6 +93,96 @@ const voiceprints = new Hono()
       return c.json({ error: "Voiceprint not found" }, 404);
     }
     return c.json({ error: "Cannot merge these voiceprints" }, 400);
+  })
+  .post("/confirm-speaker", zValidator("json", confirmSpeakerSchema), (c) => {
+    const body = c.req.valid("json");
+    const res = confirmSpeakerMatch(getDb(), body);
+    if (!res.ok) {
+      return c.json({ error: "Meeting not found or invalid name" }, 404);
+    }
+    return c.json(res);
+  })
+  .post(
+    "/dismiss-suggestion",
+    zValidator("json", dismissSuggestionSchema),
+    (c) => {
+      const body = c.req.valid("json");
+      const dismissed = dismissSpeakerSuggestion(getDb(), body);
+      return c.json({ dismissed });
+    },
+  )
+  .post("/assign-cluster", zValidator("json", assignClusterSchema), (c) => {
+    const body = c.req.valid("json");
+    const res = assignUnknownCluster(getDb(), body);
+    return c.json(res);
+  })
+  .get("/speaker-audio/:meetingId/:speakerLabel", (c) => {
+    const meetingId = c.req.param("meetingId");
+    const speakerLabel = c.req.param("speakerLabel");
+    const clip = extractSpeakerAudioClip(getDb(), meetingId, speakerLabel);
+    if (!clip) {
+      return c.json({ error: "Audio sample unavailable" }, 404);
+    }
+    return new Response(new Uint8Array(clip), {
+      status: 200,
+      headers: {
+        "Content-Type": "audio/wav",
+        "Content-Length": String(clip.byteLength),
+        "Cache-Control": "no-store",
+      },
+    });
+  })
+  .get("/:id/detail", (c) => {
+    const id = c.req.param("id");
+    const detail = getPersonDetail(getDb(), id);
+    if (!detail) return c.json({ error: "Voiceprint not found" }, 404);
+    return c.json(detail);
+  })
+  .get("/:id/audio", (c) => {
+    const id = c.req.param("id");
+    const clip = extractVoiceprintAudioClip(getDb(), id);
+    if (!clip) {
+      return c.json({ error: "Audio sample unavailable" }, 404);
+    }
+    return new Response(new Uint8Array(clip), {
+      status: 200,
+      headers: {
+        "Content-Type": "audio/wav",
+        "Content-Length": String(clip.byteLength),
+        "Cache-Control": "no-store",
+      },
+    });
+  })
+  .patch("/:id", zValidator("json", patchVoiceprintSchema), (c) => {
+    const id = c.req.param("id");
+    const { displayName, aliases } = c.req.valid("json");
+    const db = getDb();
+    let latest: VoiceprintSummary | null = null;
+    if (displayName !== undefined) {
+      const res = renameVoiceprint(db, id, displayName);
+      if (!res.ok) {
+        if (res.reason === "not_found") {
+          return c.json({ error: "Voiceprint not found" }, 404);
+        }
+        if (res.reason === "conflict") {
+          return c.json(
+            {
+              error: "A voiceprint with that name already exists",
+              existingId: res.existingId,
+            },
+            409,
+          );
+        }
+        return c.json({ error: "Display name cannot be empty" }, 400);
+      }
+      latest = res.voiceprint;
+    }
+    if (aliases !== undefined) {
+      const updated = updateVoiceprintAliases(db, id, aliases);
+      if (!updated) return c.json({ error: "Voiceprint not found" }, 404);
+      latest = updated;
+    }
+    return c.json({ voiceprint: latest });
   })
   .delete("/:id", (c) => {
     const id = c.req.param("id");

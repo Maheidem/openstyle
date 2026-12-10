@@ -11,7 +11,7 @@ const DEFAULT_CLOUD_URL = "https://service.freestylevoice.com";
 // reports 26). Migrations only run while currentVersion < SCHEMA_VERSION, so a
 // fork migration numbered below that is silently skipped for anyone arriving
 // from upstream. Keep this above the highest upstream version we have seen.
-const SCHEMA_VERSION = 62;
+const SCHEMA_VERSION = 63;
 
 // Legacy default format-rule patterns (used only by pre-v12 migrations below):
 // domain/phrase entries match as substrings of url+title+app; bare words match
@@ -1669,6 +1669,25 @@ function applyMigrations(db: DatabaseSync, currentVersion: number): void {
         created_at INTEGER NOT NULL
       );
     `);
+  }
+
+  if (currentVersion < 63) {
+    if (
+      tableExists(db, "speaker_voiceprints") &&
+      !hasColumn(db, "speaker_voiceprints", "aliases_json")
+    ) {
+      db.exec(
+        "ALTER TABLE speaker_voiceprints ADD COLUMN aliases_json TEXT NOT NULL DEFAULT '[]'",
+      );
+    }
+    if (
+      tableExists(db, "meeting_speaker_embeddings") &&
+      !hasColumn(db, "meeting_speaker_embeddings", "enrolled_at")
+    ) {
+      db.exec(
+        "ALTER TABLE meeting_speaker_embeddings ADD COLUMN enrolled_at INTEGER",
+      );
+    }
   }
 
   // Upsert schema version

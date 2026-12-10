@@ -52,6 +52,46 @@ export type AutoSpeakerSource = "voiceprint" | "calendar_1on1";
 // Pure vector math & encoding
 // ---------------------------------------------------------------------------
 
+export function parseAliases(raw: string | null | undefined): string[] {
+  if (!raw) return [];
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const seen = new Set<string>();
+    const out: string[] = [];
+    for (const item of parsed) {
+      if (typeof item !== "string") continue;
+      const trimmed = item.trim();
+      const norm = normalizeName(trimmed);
+      if (!norm || seen.has(norm)) continue;
+      seen.add(norm);
+      out.push(trimmed);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
+export function cleanAliases(
+  aliases: readonly string[],
+  excludeDisplayName?: string,
+): string[] {
+  const excludeNorm = excludeDisplayName
+    ? normalizeName(excludeDisplayName)
+    : "";
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const item of aliases) {
+    const trimmed = item.trim();
+    const norm = normalizeName(trimmed);
+    if (!norm || norm === excludeNorm || seen.has(norm)) continue;
+    seen.add(norm);
+    out.push(trimmed);
+  }
+  return out;
+}
+
 export function normalizeName(name: string): string {
   return name.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
 }
@@ -230,6 +270,7 @@ export interface VoiceprintEntry {
   id: string;
   displayName: string;
   nameNorm: string;
+  aliases?: string[];
   embedding: Float32Array;
   sampleCount: number;
   totalSpeechMs: number;
@@ -262,6 +303,19 @@ function namesMatchPerson(a: string, b: string): boolean {
   return false;
 }
 
+function voiceprintMatchesName(
+  vp: Pick<VoiceprintEntry, "displayName" | "aliases">,
+  candidate: string,
+): boolean {
+  if (namesMatchPerson(vp.displayName, candidate)) return true;
+  if (vp.aliases) {
+    for (const alias of vp.aliases) {
+      if (namesMatchPerson(alias, candidate)) return true;
+    }
+  }
+  return false;
+}
+
 export function matchVoiceprints(input: {
   clusters: readonly ClusterEmbeddingInput[];
   voiceprints: readonly VoiceprintEntry[];
@@ -275,7 +329,7 @@ export function matchVoiceprints(input: {
   const ownerNorm = input.ownerName ? normalizeName(input.ownerName) : "";
   const eligibleVoiceprints = input.voiceprints.filter((vp) => {
     if (vp.embedding.length === 0) return false;
-    if (ownerNorm && namesMatchPerson(vp.displayName, ownerNorm)) return false;
+    if (ownerNorm && voiceprintMatchesName(vp, ownerNorm)) return false;
     return true;
   });
   if (eligibleClusters.length === 0 || eligibleVoiceprints.length === 0) {
@@ -290,16 +344,10 @@ export function matchVoiceprints(input: {
     for (const vp of eligibleVoiceprints) {
       const raw = cosineSimilarity(cluster.embedding, vp.embedding);
       let boost = 0;
-      if (
-        input.attendeeNames.some((n) => namesMatchPerson(n, vp.displayName))
-      ) {
+      if (input.attendeeNames.some((n) => voiceprintMatchesName(vp, n))) {
         boost += CALENDAR_ATTENDEE_BOOST;
       }
-      if (
-        input.folderRegularNames.some((n) =>
-          namesMatchPerson(n, vp.displayName),
-        )
-      ) {
+      if (input.folderRegularNames.some((n) => voiceprintMatchesName(vp, n))) {
         boost += FOLDER_REGULAR_BOOST;
       }
       rawRow.push(raw);
@@ -517,6 +565,14 @@ export function enrollSpeakerVoiceprint(
       now,
     );
   }
+  const markEnrolled = db.prepare(
+    `UPDATE meeting_speaker_embeddings
+     SET enrolled_at = ?
+     WHERE meeting_id = ? AND speaker_label = ?`,
+  );
+  for (const l of labels) {
+    markEnrolled.run(now, meetingId, l);
+  }
   return true;
 }
 
@@ -628,13 +684,14 @@ export function runAutoSpeakerId(
 
   const vpRows = db
     .prepare(
-      `SELECT id, display_name, name_norm, embedding, sample_count, total_speech_ms
+      `SELECT id, display_name, name_norm, aliases_json, embedding, sample_count, total_speech_ms
        FROM speaker_voiceprints`,
     )
     .all() as unknown as {
     id: string;
     display_name: string;
     name_norm: string;
+    aliases_json?: string | null;
     embedding: Uint8Array;
     sample_count: number;
     total_speech_ms: number;
@@ -647,6 +704,7 @@ export function runAutoSpeakerId(
       id: r.id,
       displayName: r.display_name,
       nameNorm: r.name_norm,
+      aliases: parseAliases(r.aliases_json),
       embedding: vec,
       sampleCount: r.sample_count,
       totalSpeechMs: r.total_speech_ms,
@@ -766,6 +824,7 @@ export function runAutoSpeakerId(
 export interface VoiceprintSummary {
   id: string;
   displayName: string;
+  aliases: string[];
   sampleCount: number;
   totalSpeechMs: number;
   meetingCount: number;
@@ -777,6 +836,7 @@ interface VoiceprintFullRow {
   id: string;
   display_name: string;
   name_norm: string;
+  aliases_json: string;
   embedding: Uint8Array;
   sample_count: number;
   total_speech_ms: number;
@@ -812,9 +872,11 @@ function toSummary(
   row: Omit<VoiceprintFullRow, "embedding">,
   counts: Map<string, number>,
 ): VoiceprintSummary {
+  const aliases = parseAliases(row.aliases_json);
   return {
     id: row.id,
     displayName: row.display_name,
+    aliases,
     sampleCount: row.sample_count,
     totalSpeechMs: row.total_speech_ms,
     meetingCount: counts.get(row.name_norm) ?? 0,
@@ -826,7 +888,7 @@ function toSummary(
 export function listVoiceprints(db: DatabaseSync): VoiceprintSummary[] {
   const rows = db
     .prepare(
-      `SELECT id, display_name, name_norm, sample_count, total_speech_ms, updated_at, created_at
+      `SELECT id, display_name, name_norm, aliases_json, sample_count, total_speech_ms, updated_at, created_at
        FROM speaker_voiceprints
        ORDER BY updated_at DESC, display_name COLLATE NOCASE ASC`,
     )
@@ -852,7 +914,7 @@ export function renameVoiceprint(
 
   const existing = db
     .prepare(
-      `SELECT id, display_name, name_norm, sample_count, total_speech_ms, updated_at, created_at
+      `SELECT id, display_name, name_norm, aliases_json, sample_count, total_speech_ms, updated_at, created_at
        FROM speaker_voiceprints WHERE id = ?`,
     )
     .get(id) as Omit<VoiceprintFullRow, "embedding"> | undefined;
@@ -868,11 +930,16 @@ export function renameVoiceprint(
   }
 
   const now = Date.now();
+  const cleanedAliases = cleanAliases(
+    parseAliases(existing.aliases_json),
+    trimmed,
+  );
+  const aliasesJson = JSON.stringify(cleanedAliases);
   db.prepare(
     `UPDATE speaker_voiceprints
-     SET display_name = ?, name_norm = ?, updated_at = ?
+     SET display_name = ?, name_norm = ?, aliases_json = ?, updated_at = ?
      WHERE id = ?`,
-  ).run(trimmed, norm, now, id);
+  ).run(trimmed, norm, aliasesJson, now, id);
 
   const counts = meetingCountByNameNorm(db);
   return {
@@ -882,11 +949,37 @@ export function renameVoiceprint(
         ...existing,
         display_name: trimmed,
         name_norm: norm,
+        aliases_json: aliasesJson,
         updated_at: now,
       },
       counts,
     ),
   };
+}
+
+export function updateVoiceprintAliases(
+  db: DatabaseSync,
+  id: string,
+  aliases: readonly string[],
+): VoiceprintSummary | null {
+  const existing = db
+    .prepare(
+      `SELECT id, display_name, name_norm, aliases_json, sample_count, total_speech_ms, updated_at, created_at
+       FROM speaker_voiceprints WHERE id = ?`,
+    )
+    .get(id) as Omit<VoiceprintFullRow, "embedding"> | undefined;
+  if (!existing) return null;
+  const cleaned = cleanAliases(aliases, existing.display_name);
+  const aliasesJson = JSON.stringify(cleaned);
+  const now = Date.now();
+  db.prepare(
+    `UPDATE speaker_voiceprints SET aliases_json = ?, updated_at = ? WHERE id = ?`,
+  ).run(aliasesJson, now, id);
+  const counts = meetingCountByNameNorm(db);
+  return toSummary(
+    { ...existing, aliases_json: aliasesJson, updated_at: now },
+    counts,
+  );
 }
 
 export type MergeVoiceprintsResult =
@@ -901,7 +994,7 @@ export function mergeVoiceprints(
   if (sourceId === targetId) return { ok: false, reason: "same_id" };
 
   const fetch = db.prepare(
-    `SELECT id, display_name, name_norm, embedding, sample_count, total_speech_ms, updated_at, created_at
+    `SELECT id, display_name, name_norm, aliases_json, embedding, sample_count, total_speech_ms, updated_at, created_at
      FROM speaker_voiceprints WHERE id = ?`,
   );
   const source = fetch.get(sourceId) as VoiceprintFullRow | undefined;
@@ -923,14 +1016,24 @@ export function mergeVoiceprints(
   const now = Date.now();
   const nextSamples = target.sample_count + source.sample_count;
   const nextSpeechMs = target.total_speech_ms + source.total_speech_ms;
+  const mergedAliases = cleanAliases(
+    [
+      ...parseAliases(target.aliases_json),
+      ...parseAliases(source.aliases_json),
+      source.display_name,
+    ],
+    target.display_name,
+  );
+  const aliasesJson = JSON.stringify(mergedAliases);
 
   withTransaction(db, () => {
     db.prepare(
       `UPDATE speaker_voiceprints
-       SET embedding = ?, sample_count = ?, total_speech_ms = ?, updated_at = ?
+       SET embedding = ?, aliases_json = ?, sample_count = ?, total_speech_ms = ?, updated_at = ?
        WHERE id = ?`,
     ).run(
       encodeEmbedding(mergedVec),
+      aliasesJson,
       nextSamples,
       nextSpeechMs,
       now,
@@ -945,6 +1048,7 @@ export function mergeVoiceprints(
     voiceprint: toSummary(
       {
         ...target,
+        aliases_json: aliasesJson,
         sample_count: nextSamples,
         total_speech_ms: nextSpeechMs,
         updated_at: now,
