@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.3.0-alpha.4
+
+### New Features ✨
+
+- People v3 — Living Person Dossier + automatic onboarding opt-in by @Maheidem in [#484](https://github.com/Maheidem/openstyle/pull/484)
+- People v2 (detail pane, audio clips, metrics, aliases, library scan, recurring unknowns) by @Maheidem in [#483](https://github.com/Maheidem/openstyle/pull/483)
+
+### Bug Fixes 🐛
+
+- (mlx) Pin mlx-metal wheel to macosx_14_0_arm64 so worker runs on macOS 14–27 by @Maheidem in [#485](https://github.com/Maheidem/openstyle/pull/485)
+
 ## 3.3.0-alpha.3
 
 ### New Features ✨
