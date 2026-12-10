@@ -3,7 +3,7 @@ import type { LocalLlmItem } from "./models";
 import {
   type DownloadLine,
   GIB,
-  languageOutsideQwen,
+  languageOutsideCohere,
   lowDisk,
   minutesLeft,
   nextStep,
@@ -17,19 +17,32 @@ import {
   summarizeDownloads,
 } from "./onboarding";
 
-const QWEN = ["en", "es", "fr", "de", "pt", "ja", "zh", "nl"];
+const COHERE = ["en", "es", "fr", "de", "pt", "ja", "zh", "nl"];
 
 describe("recommendVoice", () => {
-  const mac = { appleSilicon: true, ramBytes: 16 * GIB, qwenLanguages: QWEN };
+  const mac = {
+    appleSilicon: true,
+    ramBytes: 16 * GIB,
+    cohereLanguages: COHERE,
+  };
 
-  it("picks Qwen3 Fast when every language is in the Qwen3 set", () => {
+  it("picks Cohere Full on 16 GiB+ Macs when every language is in the Cohere set", () => {
     expect(recommendVoice({ ...mac, languages: ["en", "pt"] })).toEqual({
       engine: "mlx",
-      defId: "qwen3-0.6b-8bit",
+      defId: "cohere-transcribe-2.0-8bit",
     });
   });
 
-  it("picks Whisper Balanced when one language is outside the Qwen3 set", () => {
+  it("picks Cohere Nano on 8 GiB Macs when every language is in the Cohere set", () => {
+    expect(
+      recommendVoice({ ...mac, ramBytes: 8 * GIB, languages: ["en", "pt"] }),
+    ).toEqual({
+      engine: "mlx",
+      defId: "cohere-transcribe-2.0-nano-8bit",
+    });
+  });
+
+  it("picks Whisper Balanced when one language is outside the Cohere set", () => {
     expect(recommendVoice({ ...mac, languages: ["en", "uk"] })).toEqual({
       engine: "whisper",
       defId: "small-q5_1",
@@ -45,49 +58,59 @@ describe("recommendVoice", () => {
       recommendVoice({
         ...mac,
         appleSilicon: false,
-        qwenLanguages: null,
+        cohereLanguages: null,
         languages: ["en"],
       }).engine,
     ).toBe("whisper");
   });
 
-  it("picks Whisper Balanced below 8 GiB of RAM, and Qwen3 at exactly 8 GiB", () => {
+  it("picks Whisper Balanced below 8 GiB of RAM, and Cohere Nano at exactly 8 GiB", () => {
     expect(
       recommendVoice({ ...mac, ramBytes: 4 * GIB, languages: ["en"] }).engine,
     ).toBe("whisper");
     expect(
-      recommendVoice({ ...mac, ramBytes: 8 * GIB, languages: ["en"] }).engine,
-    ).toBe("mlx");
+      recommendVoice({ ...mac, ramBytes: 8 * GIB, languages: ["en"] }),
+    ).toEqual({
+      engine: "mlx",
+      defId: "cohere-transcribe-2.0-nano-8bit",
+    });
   });
 
-  it("does not read a missing profile as a Qwen3 Mac", () => {
+  it("does not read a missing profile as a Cohere Mac", () => {
     expect(
       recommendVoice({ ...mac, ramBytes: null, languages: ["en"] }).engine,
     ).toBe("whisper");
   });
 });
 
-describe("languageOutsideQwen", () => {
-  it("warns for a Qwen3 pick with a language outside the set", () => {
-    const pick = { engine: "mlx", defId: "qwen3-0.6b-8bit" } as const;
+describe("languageOutsideCohere", () => {
+  it("warns for a Cohere pick with a language outside the set", () => {
+    const pick = {
+      engine: "mlx",
+      defId: "cohere-transcribe-2.0-8bit",
+    } as const;
     expect(
-      languageOutsideQwen({
+      languageOutsideCohere({
         pick,
         languages: ["en", "uk"],
-        qwenLanguages: QWEN,
+        cohereLanguages: COHERE,
       }),
     ).toBe(true);
     expect(
-      languageOutsideQwen({ pick, languages: ["en"], qwenLanguages: QWEN }),
+      languageOutsideCohere({
+        pick,
+        languages: ["en"],
+        cohereLanguages: COHERE,
+      }),
     ).toBe(false);
   });
 
   it("never warns for Whisper", () => {
     expect(
-      languageOutsideQwen({
+      languageOutsideCohere({
         pick: { engine: "whisper", defId: "small-q5_1" },
         languages: ["uk"],
-        qwenLanguages: QWEN,
+        cohereLanguages: COHERE,
       }),
     ).toBe(false);
   });

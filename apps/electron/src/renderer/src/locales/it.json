@@ -122,7 +122,7 @@
       "optional": "Facoltativo",
       "notNowDesc": "Pulizia, Migliora e Chiedi richiedono un modello di testo. Puoi aggiungerlo al passo 6 o più tardi.",
       "textMeta": "Funziona su questo Mac. Privato. {{size}}",
-      "qwenWarning": "Qwen3 non copre tutte le lingue che hai scelto. Whisper capisce 99 lingue.",
+      "qwenWarning": "Cohere non copre tutte le lingue che hai scelto. Whisper capisce 99 lingue.",
       "diskWarning": "Spazio su disco insufficiente. Servono {{need}}. Hai {{have}}.",
       "testing": "Test in corso...",
       "testConnection": "Verifica connessione",

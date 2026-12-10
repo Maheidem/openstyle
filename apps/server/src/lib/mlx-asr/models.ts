@@ -689,8 +689,9 @@ const ASR_JOB_KINDS: ReadonlySet<MeetingJobKind> = new Set([
   "retry-failed",
 ]);
 
-/** The recommended voice model on a Mac that runs MLX. */
-const RECOMMENDED_MLX_VOICE_ID = "qwen3-0.6b-8bit";
+/** The recommended voice model on a Mac that runs MLX (16 GB+ Full, 8 GB Nano). */
+const RECOMMENDED_MLX_VOICE_FULL_ID = "cohere-transcribe-2.0-8bit";
+const RECOMMENDED_MLX_VOICE_NANO_ID = "cohere-transcribe-2.0-nano-8bit";
 
 /**
  * Why `modelId` cannot be deleted now, or null. A download must be
@@ -714,13 +715,20 @@ export function mlxDeleteBlocker(modelId: string): DeleteBlocker | null {
  * default, when it is on disk and is not the deleted model.
  */
 function voiceFallbackFor(modelId: string): DefaultFallback | null {
-  const def = getMlxAsrModel(RECOMMENDED_MLX_VOICE_ID);
-  if (!def || def.id === modelId || !isMlxModelDownloaded(def)) return null;
-  return {
-    provider: MLX_ASR_PROVIDER_ID,
-    modelId: `${MLX_ASR_PROVIDER_ID}/${def.id}`,
-    modelName: def.displayName,
-  };
+  for (const id of [
+    RECOMMENDED_MLX_VOICE_FULL_ID,
+    RECOMMENDED_MLX_VOICE_NANO_ID,
+  ]) {
+    const def = getMlxAsrModel(id);
+    if (def && def.id !== modelId && isMlxModelDownloaded(def)) {
+      return {
+        provider: MLX_ASR_PROVIDER_ID,
+        modelId: `${MLX_ASR_PROVIDER_ID}/${def.id}`,
+        modelName: def.displayName,
+      };
+    }
+  }
+  return null;
 }
 
 export function deleteMlxModel(modelId: string): boolean {

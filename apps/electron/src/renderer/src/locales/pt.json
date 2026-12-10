@@ -122,7 +122,7 @@
       "optional": "Opcional",
       "notNowDesc": "Limpeza, Aprimorar e Perguntar precisam de um modelo de texto. Você pode adicionar um no passo 6 ou depois.",
       "textMeta": "Funciona neste Mac. Privado. {{size}}",
-      "qwenWarning": "O Qwen3 não cobre todos os idiomas que você escolheu. O Whisper entende 99 idiomas.",
+      "qwenWarning": "O Cohere não cobre todos os idiomas que você escolheu. O Whisper entende 99 idiomas.",
       "diskWarning": "Não há espaço suficiente no disco. Você precisa de {{need}}. Você tem {{have}}.",
       "testing": "Testando...",
       "testConnection": "Testar conexão",
@@ -210,7 +210,7 @@
     },
     "name": {
       "title": "Qual é o seu nome?",
-      "desc": "A transcrição de reuniões usa seu nome para escrevê-lo certo. Ele fica neste Mac. Você pode mudá-lo em Configurações.",
+      "desc": "Usado para identificar sua voz como Eu, escrever seu nome corretamente e ajudar o Openstyle a identificar participantes automaticamente nas reuniões. Fica só neste Mac.",
       "placeholder": "Seu nome completo",
       "skip": "Pular"
     },
@@ -218,7 +218,7 @@
       "switch": "Aprimorar",
       "headOn": "Vamos aprimorar suas reuniões.",
       "headOff": "Aprimorar está desligado.",
-      "subOn": "Depois de cada reunião, o Openstyle organiza a transcrição. Ele não muda o que foi dito.",
+      "subOn": "Após cada reunião, o Openstyle limpa a transcrição, identifica os participantes (aprendendo voiceprints localmente), resume decisões e alimenta o Ask.",
       "subOff": "As transcrições de reuniões ficam como estão. Você pode ligar Aprimorar depois em Configurações.",
       "subDownload": "O Openstyle baixa {{name}} ({{size}}) quando você continua.",
       "raw": "Transcrição bruta",

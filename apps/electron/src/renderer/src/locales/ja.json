@@ -122,7 +122,7 @@
       "optional": "任意",
       "notNowDesc": "クリーンアップ、強化、質問にはテキストモデルが必要です。ステップ 6 またはあとで追加できます。",
       "textMeta": "この Mac で動作します。プライベートです。{{size}}",
-      "qwenWarning": "Qwen3 は選んだ言語のすべてには対応していません。Whisper は 99 言語に対応しています。",
+      "qwenWarning": "Cohere は選んだ言語のすべてには対応していません。Whisper は 99 言語に対応しています。",
       "diskWarning": "ディスクの空き容量が足りません。{{need}} が必要です。空きは {{have}} です。",
       "testing": "テスト中...",
       "testConnection": "接続をテスト",

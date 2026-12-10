@@ -1153,7 +1153,7 @@ describe("downloadHfSnapshot at a pinned revision (built-in embedding model)", (
 });
 
 describe("delete of the voice model in use", () => {
-  const FAST = "qwen3-0.6b-8bit";
+  const FAST = "cohere-transcribe-2.0-8bit";
   const PRO = "qwen3-1.7b-8bit";
   let cacheDir = "";
   const originalCache = process.env.HUGGINGFACE_HUB_CACHE;

@@ -124,7 +124,7 @@
       "optional": "Optional",
       "notNowDesc": "Cleanup, Enhance and Ask need a text model. You can add one in step 6 or later.",
       "textMeta": "Runs on this Mac. Private. {{size}}",
-      "qwenWarning": "Qwen3 does not cover every language you picked. Whisper understands 99 languages.",
+      "qwenWarning": "Cohere does not cover every language you picked. Whisper understands 99 languages.",
       "diskWarning": "Not enough disk space. You need {{need}}. You have {{have}}.",
       "testing": "Testing...",
       "testConnection": "Test connection",
@@ -212,7 +212,7 @@
     },
     "name": {
       "title": "What is your name?",
-      "desc": "Meeting transcripts use it to spell your name right. It stays on this Mac. You can change it in Settings.",
+      "desc": "Used to label your voice as Me, spell your name right, and help Openstyle automatically identify speakers in meetings. Stays on this Mac.",
       "placeholder": "Your full name",
       "skip": "Skip"
     },
@@ -220,7 +220,7 @@
       "switch": "Enhance",
       "headOn": "We will enhance your meetings.",
       "headOff": "Enhance is off.",
-      "subOn": "After each meeting, Openstyle tidies the transcript. It does not change what was said.",
+      "subOn": "After each meeting, Openstyle cleans up the transcript, identifies speakers (learning voiceprints locally), summarizes decisions, and powers Ask.",
       "subOff": "Meeting transcripts stay as they are. You can turn Enhance on later in Settings.",
       "subDownload": "Openstyle downloads {{name}} ({{size}}) when you continue.",
       "raw": "Raw transcript",

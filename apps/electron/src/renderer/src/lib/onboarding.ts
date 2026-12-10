@@ -5,15 +5,25 @@ import type { LocalLlmItem, MlxLlmFit, VoiceItem } from "./models";
 
 export const GIB = 1024 ** 3;
 
-/** The voice model that fits a Mac with Apple silicon and 8 GiB of RAM or more. */
-export const VOICE_QWEN = { engine: "mlx", defId: "qwen3-0.6b-8bit" } as const;
+/** The voice model for Macs with Apple silicon and 16 GiB+ RAM. */
+export const VOICE_COHERE_FULL = {
+  engine: "mlx",
+  defId: "cohere-transcribe-2.0-8bit",
+} as const;
+/** The voice model for Macs with Apple silicon and 8 GiB RAM. */
+export const VOICE_COHERE_NANO = {
+  engine: "mlx",
+  defId: "cohere-transcribe-2.0-nano-8bit",
+} as const;
 /** The voice model for every other case. It covers 99 languages. */
 export const VOICE_WHISPER = {
   engine: "whisper",
   defId: "small-q5_1",
 } as const;
-/** The smallest RAM that the Qwen3 pick needs. */
-export const QWEN_MIN_RAM_BYTES = 8 * GIB;
+/** The smallest RAM that Cohere Nano needs. */
+export const COHERE_MIN_RAM_BYTES = 8 * GIB;
+/** The smallest RAM that Cohere Full needs. */
+export const COHERE_FULL_MIN_RAM_BYTES = 16 * GIB;
 /** Free disk space needed, as a factor of the download size. */
 export const DISK_HEADROOM = 1.5;
 
@@ -22,8 +32,8 @@ export const ONBOARDING_VOICE_MODELS: ReadonlyArray<{
   engine: "mlx" | "whisper";
   defId: string;
 }> = [
-  VOICE_QWEN,
-  { engine: "mlx", defId: "qwen3-1.7b-8bit" },
+  VOICE_COHERE_FULL,
+  VOICE_COHERE_NANO,
   VOICE_WHISPER,
   { engine: "whisper", defId: "large" },
 ];
@@ -41,45 +51,47 @@ export interface SystemProfile {
 export type VoicePick = { engine: "mlx" | "whisper"; defId: string };
 
 /**
- * The voice model rule. Qwen3 Fast when the Mac has Apple silicon and 8 GiB of
- * RAM or more, and every picked language is one that Qwen3 covers. Whisper
- * Balanced in every other case, also for auto-detect (an empty list).
- * `qwenLanguages` comes from the status of the server. It is null when the
- * server does not list the model (no Apple silicon).
+ * The voice model rule by RAM tier:
+ * - Apple Silicon + 16 GiB+ RAM + languages covered by Cohere -> Cohere Transcribe 2 (Full)
+ * - Apple Silicon + 8 GiB RAM + languages covered by Cohere -> Cohere Transcribe 2 Nano
+ * - Every other case (Intel, <8 GiB, auto-detect, or language outside Cohere) -> Whisper Balanced
  */
 export function recommendVoice(input: {
   languages: readonly string[];
   appleSilicon: boolean;
   ramBytes: number | null;
-  qwenLanguages: readonly string[] | null;
+  cohereLanguages: readonly string[] | null;
 }): VoicePick {
-  const { languages, appleSilicon, ramBytes, qwenLanguages } = input;
+  const { languages, appleSilicon, ramBytes, cohereLanguages } = input;
   const covered =
     languages.length > 0 &&
-    !!qwenLanguages &&
-    languages.every((code) => qwenLanguages.includes(code));
+    !!cohereLanguages &&
+    languages.every((code) => cohereLanguages.includes(code));
   if (
     appleSilicon &&
     ramBytes != null &&
-    ramBytes >= QWEN_MIN_RAM_BYTES &&
+    ramBytes >= COHERE_MIN_RAM_BYTES &&
     covered
   ) {
-    return VOICE_QWEN;
+    return ramBytes >= COHERE_FULL_MIN_RAM_BYTES
+      ? VOICE_COHERE_FULL
+      : VOICE_COHERE_NANO;
   }
   return VOICE_WHISPER;
 }
 
-/** True when the voice model is a Qwen3 model and a picked language is outside its set. */
-export function languageOutsideQwen(input: {
+/** True when the voice model is a Cohere model and a picked language is outside its set. */
+export function languageOutsideCohere(input: {
   pick: VoicePick | null;
   languages: readonly string[];
-  qwenLanguages: readonly string[] | null;
+  cohereLanguages: readonly string[] | null;
 }): boolean {
-  const { pick, languages, qwenLanguages } = input;
-  if (pick?.engine !== "mlx" || !pick.defId.startsWith("qwen3")) return false;
-  if (!qwenLanguages) return false;
+  const { pick, languages, cohereLanguages } = input;
+  if (pick?.engine !== "mlx" || !pick.defId.startsWith("cohere-")) return false;
+  if (!cohereLanguages) return false;
   return (
-    languages.length === 0 || languages.some((c) => !qwenLanguages.includes(c))
+    languages.length === 0 ||
+    languages.some((c) => !cohereLanguages.includes(c))
   );
 }
 
