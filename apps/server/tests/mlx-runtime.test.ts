@@ -112,7 +112,7 @@ function deriveBundledVersion(): string {
   );
   return createHash("sha256")
     .update(
-      "pyinstaller=6.22.3;mlx-audio=0.6.10;mlx=0.32.5;mlx-metal=0.32.5;huggingface_hub=1.33.0;transformers>=5.18;mlx-lm=0.32.2;llguidance=1.9.1;mlx-vlm=0.8.4;bundle=onedir",
+      "pyinstaller=6.22.3;mlx-audio=0.6.10;mlx=0.32.5;mlx-metal=0.32.5;mlx-metal-platform=macosx_14_0_arm64;huggingface_hub=1.33.0;transformers>=5.18;mlx-lm=0.32.2;llguidance=1.9.1;mlx-vlm=0.8.4;bundle=onedir",
     )
     .update("\0")
     .update(script)
@@ -753,6 +753,7 @@ describe("MLX worker build spec", () => {
       `mlx-audio=${pin("MLX_AUDIO_VERSION")}`,
       `mlx=${pin("MLX_VERSION")}`,
       `mlx-metal=${pin("MLX_METAL_VERSION")}`,
+      `mlx-metal-platform=${pin("MLX_METAL_PLATFORM")}`,
       `huggingface_hub=${pin("HUGGINGFACE_HUB_VERSION")}`,
       `transformers${pin("TRANSFORMERS_SPEC")}`,
       `mlx-lm=${pin("MLX_LM_VERSION")}`,
