@@ -11,6 +11,10 @@ PYINSTALLER_VERSION="${PYINSTALLER_VERSION:-6.22.3}"
 MLX_AUDIO_VERSION="${MLX_AUDIO_VERSION:-0.6.10}"
 MLX_VERSION="${MLX_VERSION:-0.32.5}"
 MLX_METAL_VERSION="${MLX_METAL_VERSION:-0.32.5}"
+# Pin mlx-metal to macosx_14_0_arm64 (matches Electron's LSMinimumSystemVersion 14.0).
+# Without this, building on macOS 27 pulls mlx_metal-*-macosx_27_0_arm64.whl whose
+# mlx.metallib targets air64_v28-apple-macosx27.0.0 and crashes on macOS 14/15/26.
+MLX_METAL_PLATFORM="${MLX_METAL_PLATFORM:-macosx_14_0_arm64}"
 HUGGINGFACE_HUB_VERSION="${HUGGINGFACE_HUB_VERSION:-1.33.0}"
 # LLM mode (--llm, specs/local-mlx-llm.md section 2): mlx-lm runs the model and llguidance forces
 # strict JSON. mlx-lm 0.31.x crashes at import with transformers>=5.14 (mlx-lm#1458); 0.32.0 fixed it.
@@ -56,6 +60,19 @@ rm -rf "${VENV_DIR}"
   "llguidance==${LLGUIDANCE_VERSION}" \
   "mlx-vlm==${MLX_VLM_VERSION}"
 
+# Replace mlx-metal with the macosx_14_0_arm64 wheel so the bundled mlx.metallib
+# runs on macOS 14, 15, 26, and 27 regardless of the build host's macOS version.
+METAL_WHEEL_DIR="$(mktemp -d)"
+trap 'rm -rf "${METAL_WHEEL_DIR}"' EXIT
+"${VENV_DIR}/bin/python" -m pip download \
+  --platform "${MLX_METAL_PLATFORM}" \
+  --only-binary=:all: \
+  --no-deps \
+  -d "${METAL_WHEEL_DIR}" \
+  "mlx-metal==${MLX_METAL_VERSION}"
+"${VENV_DIR}/bin/python" -m pip install --no-deps --force-reinstall "${METAL_WHEEL_DIR}"/mlx_metal-*.whl
+rm -rf "${METAL_WHEEL_DIR}"
+
 rm -rf "${ROOT_DIR}/build/mlx_asr_worker" "${DIST_DIR}/mlx_asr_worker"
 "${VENV_DIR}/bin/pyinstaller" \
   --clean \
@@ -82,6 +99,19 @@ rm -rf "${ROOT_DIR}/build/mlx_asr_worker" "${DIST_DIR}/mlx_asr_worker"
   --distpath "${DIST_DIR}" \
   --workpath "${ROOT_DIR}/build/mlx_asr_worker" \
   "${ROOT_DIR}/scripts/mlx_asr_server.py"
+
+# Guard: verify bundled mlx.metallib does not target macOS 26/27 only.
+METALLIB_PATH="$(find "${DIST_DIR}/mlx_asr_worker" -name 'mlx.metallib' | head -n 1)"
+if [ -z "${METALLIB_PATH}" ]; then
+  echo "ERROR: mlx.metallib not found in ${DIST_DIR}/mlx_asr_worker" >&2
+  exit 1
+fi
+if strings "${METALLIB_PATH}" | grep -qE 'air64[^[:space:]]*macosx(26|27)\.'; then
+  echo "ERROR: ${METALLIB_PATH} targets macOS 26/27 and will crash on older macOS!" >&2
+  strings "${METALLIB_PATH}" | grep -E 'air64[^[:space:]]*macosx' | head -n 5 >&2
+  exit 1
+fi
+echo "Verified ${METALLIB_PATH} Metal target compatibility (${MLX_METAL_PLATFORM})"
 
 # PyInstaller emits many nested .dylib/.so files. Without a consistent signature,
 # macOS blocks loading libpython (Team ID mismatch), which breaks Qwen in packaged
