@@ -239,7 +239,7 @@ test("recommended local path: welcome to ready", async () => {
   await expect(page.getByText("We will enhance your meetings.")).toBeVisible();
   await expect(page.getByTestId("onboarding-enhance-clean")).toBeVisible();
   await expect(page.getByTestId("onboarding-enhance-sub")).toContainText(
-    "After each meeting, Openstyle tidies the transcript.",
+    "After each meeting, Openstyle cleans up the transcript,",
   );
   await shoot(page, "09-enhance-on");
   await enhanceSwitch.click();
