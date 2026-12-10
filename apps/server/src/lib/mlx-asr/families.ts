@@ -21,7 +21,7 @@
  * change.
  */
 export const FAMILIES_FOR_WORKER_SPEC =
-  "pyinstaller=6.22.3;mlx-audio=0.6.10;mlx=0.32.5;mlx-metal=0.32.5;huggingface_hub=1.33.0;transformers>=5.18;mlx-lm=0.32.2;llguidance=1.9.1;mlx-vlm=0.8.4;bundle=onedir";
+  "pyinstaller=6.22.3;mlx-audio=0.6.10;mlx=0.32.5;mlx-metal=0.32.5;mlx-metal-platform=macosx_14_0_arm64;huggingface_hub=1.33.0;transformers>=5.18;mlx-lm=0.32.2;llguidance=1.9.1;mlx-vlm=0.8.4;bundle=onedir";
 
 /**
  * A file that a family needs next to its weights. A plain name must be in the
