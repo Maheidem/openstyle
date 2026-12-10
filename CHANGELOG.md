@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.3.0-alpha.3
+
+### New Features ✨
+
+- (onboarding) RAM-tier model recommendations (Cohere + SenseNova-Loop 9B) and v3.3 copy by @Maheidem in [#481](https://github.com/Maheidem/openstyle/pull/481)
+- Add People page to manage local voiceprints by @Maheidem in [#482](https://github.com/Maheidem/openstyle/pull/482)
+
 ## 3.3.0-alpha.2
 
 ### New Features ✨
