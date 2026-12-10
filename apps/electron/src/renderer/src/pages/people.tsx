@@ -1,6 +1,8 @@
+import { SETTINGS_KEYS } from "@shared/settings-keys";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertTriangle,
+  BookUser,
   Check,
   ExternalLink,
   Folder,
@@ -23,7 +25,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import { Switch } from "../components/ui/switch";
 import { apiFetch } from "../lib/api";
+import { settingsQueryOptions } from "../lib/query";
 import { cn } from "../lib/utils";
 
 // ---------------------------------------------------------------------------
@@ -110,6 +114,37 @@ interface PersonMeetingEntry {
   hasAudio: boolean;
 }
 
+type DossierSection =
+  | "expertise"
+  | "style"
+  | "openLoopsTheirs"
+  | "openLoopsYours";
+
+interface PersonDossierCitation {
+  meetingId: string;
+  title: string;
+  startedAt: number;
+}
+
+interface PersonDossierItemView {
+  id: string;
+  text: string;
+  citations: PersonDossierCitation[];
+}
+
+interface PersonDossierView {
+  voiceprintId: string;
+  roleSummary: string;
+  expertise: PersonDossierItemView[];
+  style: PersonDossierItemView[];
+  openLoopsTheirs: PersonDossierItemView[];
+  openLoopsYours: PersonDossierItemView[];
+  userNotes: string;
+  meetingCountProcessed: number;
+  generatedAt: number | null;
+  updatedAt: number;
+}
+
 interface PersonDetail {
   id: string;
   displayName: string;
@@ -135,6 +170,7 @@ interface PersonDetail {
     similarity: number;
     kind: "likely_duplicate" | "similar_voice";
   }[];
+  dossier: PersonDossierView | null;
 }
 
 interface LibraryScanStatus {
@@ -327,10 +363,33 @@ export default function PeoplePage(): React.JSX.Element {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [clusterNames, setClusterNames] = useState<Record<string, string>>({});
+  const [notesDraft, setNotesDraft] = useState("");
+  const [notesDirty, setNotesDirty] = useState(false);
   const [banner, setBanner] = useState<{
     tone: "ok" | "error";
     text: string;
   } | null>(null);
+
+  const { data: settings } = useQuery(settingsQueryOptions());
+  const autoProfilesEnabled =
+    settings?.[SETTINGS_KEYS.peopleDossierAutoEnabled] !== "false";
+
+  const toggleAutoProfilesMutation = useMutation({
+    mutationFn: async (enabled: boolean) => {
+      const res = await apiFetch(
+        `/api/settings/${SETTINGS_KEYS.peopleDossierAutoEnabled}`,
+        {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ value: enabled ? "true" : "false" }),
+        },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    },
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["settings"] });
+    },
+  });
 
   const { data: overview, isLoading } = useQuery({
     queryKey: OVERVIEW_KEY,
@@ -391,6 +450,82 @@ export default function PeoplePage(): React.JSX.Element {
     queryKey: DETAIL_KEY(selectedId ?? ""),
     queryFn: () => fetchDetail(selectedId!),
     enabled: Boolean(selectedId),
+  });
+
+  useEffect(() => {
+    setNotesDraft(detail?.dossier?.userNotes ?? "");
+    setNotesDirty(false);
+  }, [detail?.dossier?.userNotes]);
+
+  const refreshDossierMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiFetch(
+        `/api/voiceprints/${encodeURIComponent(id)}/dossier/refresh`,
+        { method: "POST" },
+      );
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || `HTTP ${res.status}`);
+      }
+      return res.json();
+    },
+    onSuccess: (_data, id) => {
+      setBanner({ tone: "ok", text: "Living dossier updated." });
+      void queryClient.invalidateQueries({ queryKey: DETAIL_KEY(id) });
+    },
+    onError: (err: Error) => setBanner({ tone: "error", text: err.message }),
+  });
+
+  const saveNotesMutation = useMutation({
+    mutationFn: async ({
+      id,
+      userNotes,
+    }: {
+      id: string;
+      userNotes: string;
+    }) => {
+      const res = await apiFetch(
+        `/api/voiceprints/${encodeURIComponent(id)}/dossier/notes`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ userNotes }),
+        },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+    onSuccess: (_data, vars) => {
+      setNotesDirty(false);
+      void queryClient.invalidateQueries({ queryKey: DETAIL_KEY(vars.id) });
+    },
+    onError: (err: Error) => setBanner({ tone: "error", text: err.message }),
+  });
+
+  const dismissDossierItemMutation = useMutation({
+    mutationFn: async ({
+      id,
+      section,
+      itemId,
+    }: {
+      id: string;
+      section: DossierSection;
+      itemId: string;
+    }) => {
+      const res = await apiFetch(
+        `/api/voiceprints/${encodeURIComponent(id)}/dossier/dismiss`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ section, itemId }),
+        },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+    onSuccess: (_data, vars) => {
+      void queryClient.invalidateQueries({ queryKey: DETAIL_KEY(vars.id) });
+    },
   });
 
   const refreshAll = useCallback(() => {
@@ -638,6 +773,14 @@ export default function PeoplePage(): React.JSX.Element {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
+          <div className="border-border/60 bg-card/50 mr-1 flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px]">
+            <span className="text-muted-foreground">Auto profiles</span>
+            <Switch
+              checked={autoProfilesEnabled}
+              onCheckedChange={(on) => toggleAutoProfilesMutation.mutate(on)}
+              aria-label="Automatically update living person profiles"
+            />
+          </div>
           {isScanning ? (
             <Button
               size="sm"
@@ -1366,6 +1509,336 @@ export default function PeoplePage(): React.JSX.Element {
                       First: {formatDate(detail.firstSeenAt)}
                     </div>
                   ) : null}
+                </div>
+              </div>
+
+              {/* Living Dossier */}
+              <div className="border-border/60 bg-card/40 space-y-4 rounded-xl border p-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <BookUser className="text-primary h-4 w-4" />
+                    <h3 className="text-foreground text-[14px] font-semibold">
+                      Living dossier
+                    </h3>
+                    {detail.dossier?.generatedAt ? (
+                      <span className="text-muted-foreground text-[11.5px]">
+                        · Updated {formatDate(detail.dossier.generatedAt)}
+                      </span>
+                    ) : null}
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    className="h-7 text-[12px]"
+                    disabled={refreshDossierMutation.isPending}
+                    onClick={() => refreshDossierMutation.mutate(detail.id)}
+                  >
+                    {refreshDossierMutation.isPending ? (
+                      <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />
+                    ) : (
+                      <Sparkles className="mr-1.5 h-3 w-3" />
+                    )}
+                    {detail.dossier?.generatedAt
+                      ? "Refresh dossier"
+                      : "Build dossier"}
+                  </Button>
+                </div>
+
+                {!detail.dossier?.generatedAt ? (
+                  <p className="text-muted-foreground text-[12.5px]">
+                    No profile generated yet. Click{" "}
+                    <strong className="text-foreground">Build dossier</strong>{" "}
+                    (or wait for the next summarized meeting) to distill role,
+                    expertise, style, and open loops from their meetings.
+                  </p>
+                ) : (
+                  <div className="space-y-4">
+                    {detail.dossier.roleSummary ? (
+                      <p className="text-foreground/90 text-[13px] leading-relaxed">
+                        {detail.dossier.roleSummary}
+                      </p>
+                    ) : null}
+
+                    {/* Open Loops (2 columns) */}
+                    {detail.dossier.openLoopsTheirs.length > 0 ||
+                    detail.dossier.openLoopsYours.length > 0 ? (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <div className="border-border/50 bg-background/40 rounded-lg border p-3">
+                          <div className="text-muted-foreground mb-1.5 text-[11px] font-medium uppercase tracking-wider">
+                            Their commitments
+                          </div>
+                          {detail.dossier.openLoopsTheirs.length === 0 ? (
+                            <p className="text-muted-foreground text-[12px]">
+                              None tracked.
+                            </p>
+                          ) : (
+                            <ul className="space-y-1.5">
+                              {detail.dossier.openLoopsTheirs.map((item) => (
+                                <li
+                                  key={item.id}
+                                  className="group flex items-start justify-between gap-2 text-[12.5px]"
+                                >
+                                  <div className="min-w-0">
+                                    <span className="text-foreground">
+                                      {item.text}
+                                    </span>
+                                    {item.citations.length > 0 ? (
+                                      <div className="mt-0.5 flex flex-wrap gap-1">
+                                        {item.citations.map((c) => (
+                                          <button
+                                            key={c.meetingId}
+                                            type="button"
+                                            onClick={() =>
+                                              navigate(
+                                                `/meetings?id=${encodeURIComponent(c.meetingId)}`,
+                                              )
+                                            }
+                                            className="bg-muted text-muted-foreground hover:text-foreground rounded px-1.5 py-0.5 text-[10.5px] transition-colors"
+                                          >
+                                            {c.title}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    ) : null}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    title="Dismiss item"
+                                    className="text-muted-foreground hover:text-foreground mt-0.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                                    onClick={() =>
+                                      dismissDossierItemMutation.mutate({
+                                        id: detail.id,
+                                        section: "openLoopsTheirs",
+                                        itemId: item.id,
+                                      })
+                                    }
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+
+                        <div className="border-border/50 bg-background/40 rounded-lg border p-3">
+                          <div className="text-muted-foreground mb-1.5 text-[11px] font-medium uppercase tracking-wider">
+                            Your commitments to them
+                          </div>
+                          {detail.dossier.openLoopsYours.length === 0 ? (
+                            <p className="text-muted-foreground text-[12px]">
+                              None tracked.
+                            </p>
+                          ) : (
+                            <ul className="space-y-1.5">
+                              {detail.dossier.openLoopsYours.map((item) => (
+                                <li
+                                  key={item.id}
+                                  className="group flex items-start justify-between gap-2 text-[12.5px]"
+                                >
+                                  <div className="min-w-0">
+                                    <span className="text-foreground">
+                                      {item.text}
+                                    </span>
+                                    {item.citations.length > 0 ? (
+                                      <div className="mt-0.5 flex flex-wrap gap-1">
+                                        {item.citations.map((c) => (
+                                          <button
+                                            key={c.meetingId}
+                                            type="button"
+                                            onClick={() =>
+                                              navigate(
+                                                `/meetings?id=${encodeURIComponent(c.meetingId)}`,
+                                              )
+                                            }
+                                            className="bg-muted text-muted-foreground hover:text-foreground rounded px-1.5 py-0.5 text-[10.5px] transition-colors"
+                                          >
+                                            {c.title}
+                                          </button>
+                                        ))}
+                                      </div>
+                                    ) : null}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    title="Dismiss item"
+                                    className="text-muted-foreground hover:text-foreground mt-0.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                                    onClick={() =>
+                                      dismissDossierItemMutation.mutate({
+                                        id: detail.id,
+                                        section: "openLoopsYours",
+                                        itemId: item.id,
+                                      })
+                                    }
+                                  >
+                                    <X className="h-3 w-3" />
+                                  </button>
+                                </li>
+                              ))}
+                            </ul>
+                          )}
+                        </div>
+                      </div>
+                    ) : null}
+
+                    {/* Expertise & Style */}
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <div className="text-muted-foreground mb-1.5 text-[11px] font-medium uppercase tracking-wider">
+                          Expertise & ownership
+                        </div>
+                        {detail.dossier.expertise.length === 0 ? (
+                          <p className="text-muted-foreground text-[12px]">
+                            No areas captured yet.
+                          </p>
+                        ) : (
+                          <ul className="space-y-1.5">
+                            {detail.dossier.expertise.map((item) => (
+                              <li
+                                key={item.id}
+                                className="group flex items-start justify-between gap-2 text-[12.5px]"
+                              >
+                                <div className="min-w-0">
+                                  <span className="text-foreground">
+                                    {item.text}
+                                  </span>
+                                  {item.citations.length > 0 ? (
+                                    <div className="mt-0.5 flex flex-wrap gap-1">
+                                      {item.citations.map((c) => (
+                                        <button
+                                          key={c.meetingId}
+                                          type="button"
+                                          onClick={() =>
+                                            navigate(
+                                              `/meetings?id=${encodeURIComponent(c.meetingId)}`,
+                                            )
+                                          }
+                                          className="bg-muted text-muted-foreground hover:text-foreground rounded px-1.5 py-0.5 text-[10.5px] transition-colors"
+                                        >
+                                          {c.title}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  ) : null}
+                                </div>
+                                <button
+                                  type="button"
+                                  title="Dismiss item"
+                                  className="text-muted-foreground hover:text-foreground mt-0.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                                  onClick={() =>
+                                    dismissDossierItemMutation.mutate({
+                                      id: detail.id,
+                                      section: "expertise",
+                                      itemId: item.id,
+                                    })
+                                  }
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+
+                      <div>
+                        <div className="text-muted-foreground mb-1.5 text-[11px] font-medium uppercase tracking-wider">
+                          Style & preferences
+                        </div>
+                        {detail.meetingCount < 2 ? (
+                          <p className="text-muted-foreground text-[12px]">
+                            Unlocks automatically after 2+ meetings (avoids
+                            guessing from a single call).
+                          </p>
+                        ) : detail.dossier.style.length === 0 ? (
+                          <p className="text-muted-foreground text-[12px]">
+                            No recurring patterns yet.
+                          </p>
+                        ) : (
+                          <ul className="space-y-1.5">
+                            {detail.dossier.style.map((item) => (
+                              <li
+                                key={item.id}
+                                className="group flex items-start justify-between gap-2 text-[12.5px]"
+                              >
+                                <div className="min-w-0">
+                                  <span className="text-foreground">
+                                    {item.text}
+                                  </span>
+                                  {item.citations.length > 0 ? (
+                                    <div className="mt-0.5 flex flex-wrap gap-1">
+                                      {item.citations.map((c) => (
+                                        <button
+                                          key={c.meetingId}
+                                          type="button"
+                                          onClick={() =>
+                                            navigate(
+                                              `/meetings?id=${encodeURIComponent(c.meetingId)}`,
+                                            )
+                                          }
+                                          className="bg-muted text-muted-foreground hover:text-foreground rounded px-1.5 py-0.5 text-[10.5px] transition-colors"
+                                        >
+                                          {c.title}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  ) : null}
+                                </div>
+                                <button
+                                  type="button"
+                                  title="Dismiss item"
+                                  className="text-muted-foreground hover:text-foreground mt-0.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
+                                  onClick={() =>
+                                    dismissDossierItemMutation.mutate({
+                                      id: detail.id,
+                                      section: "style",
+                                      itemId: item.id,
+                                    })
+                                  }
+                                >
+                                  <X className="h-3 w-3" />
+                                </button>
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {/* User Pinned Notes (never overwritten by AI) */}
+                <div className="border-border/50 border-t pt-3">
+                  <div className="mb-1.5 flex items-center justify-between">
+                    <span className="text-muted-foreground text-[11px] font-medium uppercase tracking-wider">
+                      Your pinned notes (never overwritten by AI)
+                    </span>
+                    {notesDirty ? (
+                      <Button
+                        size="sm"
+                        className="h-6 px-2.5 text-[11.5px]"
+                        disabled={saveNotesMutation.isPending}
+                        onClick={() =>
+                          saveNotesMutation.mutate({
+                            id: detail.id,
+                            userNotes: notesDraft,
+                          })
+                        }
+                      >
+                        Save notes
+                      </Button>
+                    ) : null}
+                  </div>
+                  <textarea
+                    value={notesDraft}
+                    onChange={(e) => {
+                      setNotesDraft(e.target.value);
+                      setNotesDirty(true);
+                    }}
+                    placeholder="Add personal context, timezone, preferences…"
+                    rows={2}
+                    className="border-border/60 bg-background/60 text-foreground placeholder:text-muted-foreground/70 w-full resize-y rounded-lg border px-3 py-2 text-[12.5px] focus:outline-none"
+                  />
                 </div>
               </div>
 

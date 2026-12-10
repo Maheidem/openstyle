@@ -113,6 +113,11 @@ export const SETTINGS_CATALOG: Readonly<Record<string, SettingEntry>> = {
     type: "boolean",
     description: "Find the speakers after a meeting transcription.",
   },
+  [K.peopleDossierAutoEnabled]: {
+    type: "boolean",
+    description:
+      "Automatically identify speakers and incrementally update local person dossiers after meetings.",
+  },
   [K.meetingEnhanceAutoRun]: {
     type: "boolean",
     description: "Run Enhance and Summarize after each meeting transcription.",

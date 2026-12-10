@@ -4,6 +4,7 @@ import { withTransaction } from "../../../db.js";
 import type { NewLink } from "../../../llm/recorder.js";
 import { notifyMeetingChanged } from "../../../search/notify.js";
 import { scheduleFolderCuration } from "../../folder-standing.js";
+import { schedulePersonDossierRefreshForMeeting } from "../../person-dossier.js";
 import { saveMeetingSummary } from "../../summary-store.js";
 import { writeTranscriptMarkdown } from "../../transcript-io.js";
 import type { WorkflowDeps } from "../context.js";
@@ -266,6 +267,7 @@ export function makeSaveNode(deps: WorkflowDeps) {
           .prepare("SELECT folder_id FROM meetings WHERE id = ?")
           .get(meetingId) as { folder_id: string | null } | undefined;
         scheduleFolderCuration(folderRow?.folder_id ?? null);
+        schedulePersonDossierRefreshForMeeting(meetingId);
       } else {
         r.sw3 = "failed";
         r.failures.push(saveFailure(null, "SW3 failed twice"));
