@@ -26,6 +26,7 @@ import system from "./system.js";
 import transcribe, { transcribePreWarmRoute } from "./transcribe.js";
 import transcribeFile from "./transcribe-file.js";
 import vocabulary from "./vocabulary.js";
+import voiceprints from "./voiceprints.js";
 import whisper from "./whisper.js";
 
 const clientLog = createAppLogger("renderer");
@@ -61,6 +62,7 @@ const apiRouter = new Hono()
   .route("/search", search)
   .route("/dismissed-notifications", dismissedNotifications)
   .route("/vocabulary", vocabulary)
+  .route("/voiceprints", voiceprints)
   .route("/post-process", postProcessRoute)
   .route("/whisper", whisper)
   .route("/mlx-asr", mlxAsr)

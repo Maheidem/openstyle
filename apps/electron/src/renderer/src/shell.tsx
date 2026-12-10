@@ -21,6 +21,7 @@ import {
   MessageSquareText,
   Settings,
   Upload,
+  Users,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -73,6 +74,12 @@ const STATIC_NAV: {
     icon: MessageSquareText,
     shortcut: "4",
     labelKey: "shell.nav.ask",
+  },
+  {
+    to: "/people",
+    icon: Users,
+    shortcut: "5",
+    labelKey: "shell.nav.people",
   },
   {
     to: "/import",
@@ -211,6 +218,7 @@ export default function AppShell(): React.JSX.Element {
       STATIC_NAV.filter(
         (item) =>
           (item.to !== "/meetings" || meetingsEnabled) &&
+          (item.to !== "/people" || meetingsEnabled) &&
           (item.to !== "/ask" || askEnabled),
       ).map((item, idx) => ({
         ...item,

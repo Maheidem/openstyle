@@ -1022,7 +1022,8 @@
       "meetings": "ミーティング",
       "import": "インポート",
       "ask": "質問",
-      "modelsMissing": "未ダウンロード: {{count}}"
+      "modelsMissing": "未ダウンロード: {{count}}",
+      "people": "人物"
     },
     "githubRepo": "GitHubリポジトリ"
   },
