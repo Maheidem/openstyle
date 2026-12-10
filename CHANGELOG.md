@@ -1,5 +1,18 @@
 # Changelog
 
+## 3.3.0-alpha.2
+
+### New Features ✨
+
+- (mlx) Auto-download DFlash2 draft + JSON grammar speculative decoding by @Maheidem in [#479](https://github.com/Maheidem/openstyle/pull/479)
+
+### Internal Changes 🔧
+
+#### Mlx
+
+- Sub-10GB super-optimizations (PLD, Gemma 4 E4B Assistant, Shared-Prefix Summarize) by @Maheidem in [#480](https://github.com/Maheidem/openstyle/pull/480)
+- Optimize SenseNova-Loop 9B (2x2 Sinkhorn, drop vision, prefix cache, DFlash2) by @Maheidem in [#478](https://github.com/Maheidem/openstyle/pull/478)
+
 ## 3.3.0-alpha.1
 
 ### New Features ✨
