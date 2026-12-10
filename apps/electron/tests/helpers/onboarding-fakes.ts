@@ -15,33 +15,19 @@ import { embeddedServerUrl } from "./e2e-app";
 // ---------------------------------------------------------------------------
 
 const GIB = 1024 ** 3;
-const QWEN_LANGUAGES = [
+const COHERE_LANGUAGES = [
   "ar",
-  "cs",
-  "da",
   "de",
   "el",
   "en",
   "es",
-  "fa",
-  "fi",
   "fr",
-  "hi",
-  "hu",
-  "id",
   "it",
   "ja",
   "ko",
-  "mk",
-  "ms",
   "nl",
   "pl",
   "pt",
-  "ro",
-  "ru",
-  "sv",
-  "th",
-  "tr",
   "vi",
   "zh",
 ];
@@ -53,7 +39,7 @@ interface Item {
 }
 
 export interface OnboardingFakes {
-  /** The download calls that the renderer made, such as "mlx-asr:qwen3-0.6b-8bit". */
+  /** The download calls that the renderer made, such as "mlx-asr:cohere-transcribe-2.0-8bit". */
   downloads: string[];
   /** The keys that the test of a key got, as "provider:key". */
   keyTests: string[];
@@ -84,12 +70,12 @@ export async function installOnboardingFakes(
   options: { cloud?: boolean } = {},
 ): Promise<OnboardingFakes> {
   const items: Record<string, Item> = {
-    "mlx-asr:qwen3-0.6b-8bit": { phase: "idle", ticks: 0 },
-    "mlx-asr:qwen3-1.7b-8bit": { phase: "idle", ticks: 0 },
+    "mlx-asr:cohere-transcribe-2.0-8bit": { phase: "idle", ticks: 0 },
+    "mlx-asr:cohere-transcribe-2.0-nano-8bit": { phase: "idle", ticks: 0 },
     "whisper:small-q5_1": { phase: "idle", ticks: 0 },
     "whisper:large": { phase: "idle", ticks: 0 },
+    "mlx-llm:sensenova-loop-9b-4bit": { phase: "idle", ticks: 0 },
     "mlx-llm:gemma-4-e2b-qat-4bit": { phase: "idle", ticks: 0 },
-    "mlx-llm:gemma-4-e4b-qat-4bit": { phase: "idle", ticks: 0 },
   };
   let rejectKey = false;
   let offlineKey = false;
@@ -154,14 +140,14 @@ export async function installOnboardingFakes(
   ) => ({
     id,
     hfId: `fake/${id}`,
-    family: "qwen3-asr",
+    family: "cohere-asr-v2",
     displayName: name,
     sizeBytes: size,
     ramRequired: ram,
     speed,
     quality,
     quantized: true,
-    languages: QWEN_LANGUAGES,
+    languages: COHERE_LANGUAGES,
   });
 
   await page.route(/\/api\/system\/profile/, (route) =>
@@ -172,8 +158,8 @@ export async function installOnboardingFakes(
       freeDiskBytes: freeDisk,
       mlxWorkerBytes: 174_000_000,
       voiceFit: {
-        "local-mlx/qwen3-0.6b-8bit": "runs_well",
-        "local-mlx/qwen3-1.7b-8bit": "runs_well",
+        "local-mlx/cohere-transcribe-2.0-8bit": "runs_well",
+        "local-mlx/cohere-transcribe-2.0-nano-8bit": "runs_well",
         "local-whisper/small-q5_1": "runs_well",
         "local-whisper/large": "tight",
       },
@@ -182,8 +168,8 @@ export async function installOnboardingFakes(
 
   await page.route(/\/api\/mlx-asr\/status/, (route) => {
     const models = [
-      ["qwen3-0.6b-8bit", 1_010_773_761],
-      ["qwen3-1.7b-8bit", 2_467_859_030],
+      ["cohere-transcribe-2.0-8bit", 2_569_740_387],
+      ["cohere-transcribe-2.0-nano-8bit", 566_713_935],
     ] as const;
     return cors(route, {
       platformSupported: true,
@@ -204,19 +190,19 @@ export async function installOnboardingFakes(
       })),
       modelDefinitions: [
         mlxDef(
-          "qwen3-0.6b-8bit",
-          "Qwen3 Fast",
-          1_010_773_761,
-          "~1.5 GB",
+          "cohere-transcribe-2.0-8bit",
+          "Cohere Transcribe 2",
+          2_569_740_387,
+          "~5 GB",
           "Fast",
-          "Better",
+          "High",
         ),
         mlxDef(
-          "qwen3-1.7b-8bit",
-          "Qwen3 Pro",
-          2_467_859_030,
+          "cohere-transcribe-2.0-nano-8bit",
+          "Cohere Transcribe 2 Nano",
+          566_713_935,
           "~3 GB",
-          "Medium",
+          "Very Fast",
           "High",
         ),
       ],
@@ -258,8 +244,14 @@ export async function installOnboardingFakes(
 
   await page.route(/\/api\/mlx-llm\/status/, (route) => {
     const defs = [
-      ["gemma-4-e2b-qat-4bit", "Gemma 4 E2B", 4_361_680_121, true],
-      ["gemma-4-e4b-qat-4bit", "Gemma 4 E4B", 6_830_817_013, false],
+      [
+        "sensenova-loop-9b-4bit",
+        "SenseNova-Loop 9B",
+        7_006_506_413,
+        "sensenova_loop",
+        true,
+      ],
+      ["gemma-4-e2b-qat-4bit", "Gemma 4 E2B", 4_361_680_121, "gemma4", false],
     ] as const;
     return cors(route, {
       platformSupported: true,
@@ -272,16 +264,16 @@ export async function installOnboardingFakes(
       },
       keepAliveMinutes: 5,
       keepReady: {},
-      models: defs.map(([id, name, size, recommended]) => ({
+      models: defs.map(([id, name, size, family, recommended]) => ({
         model: id,
         hfId: `fake/${id}`,
         displayName: name,
-        family: "gemma4",
+        family,
         sizeBytes: size,
         contextTokens: 32768,
         maxOutputTokens: 8192,
         recommended,
-        fit: { label: recommended ? "runs_well" : "tight" },
+        fit: { label: "runs_well" },
         ...state(`mlx-llm:${id}`, size),
       })),
       worker: null,
