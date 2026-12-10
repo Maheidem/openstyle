@@ -222,7 +222,7 @@ export default function AppShell(): React.JSX.Element {
           (item.to !== "/ask" || askEnabled),
       ).map((item, idx) => ({
         ...item,
-        shortcut: String(idx + 1),
+        shortcut: idx < 9 ? String(idx + 1) : undefined,
         ...(item.to === "/settings/models" ? { badge: missingCount } : {}),
       })),
     [meetingsEnabled, askEnabled, missingCount],

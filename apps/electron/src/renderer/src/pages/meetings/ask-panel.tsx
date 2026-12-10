@@ -120,6 +120,7 @@ export interface AskPanelProps {
   actions: CiteActions;
   threads: "select" | "list";
   initialThreadId?: string | null;
+  initialDraft?: string | null;
   folderName?: (id: string) => string | null;
 }
 
@@ -138,6 +139,7 @@ export function AskPanel({
   actions: baseActions,
   threads: threadsMode,
   initialThreadId = null,
+  initialDraft = null,
   folderName,
 }: AskPanelProps): React.JSX.Element {
   const { t, i18n } = useTranslation();
@@ -157,13 +159,13 @@ export function AskPanel({
   };
 
   const [selected, setSelectedState] = useState<string | null>(
-    () => initialThreadId ?? readSelectedThread(key),
+    () => initialThreadId ?? (initialDraft ? "new" : readSelectedThread(key)),
   );
   const setSelected = (v: string | null): void => {
     rememberSelectedThread(key, v);
     setSelectedState(v);
   };
-  const [input, setInput] = useState("");
+  const [input, setInput] = useState(() => initialDraft ?? "");
   const [pending, setPending] = useState<string | null>(null);
   const [widening, setWidening] = useState(false);
   const [stream, setStream] = useState<LiveStreamState | null>(null);
