@@ -66,18 +66,40 @@ export function computeMergeHints(speakers: SpeakerRow[]): Map<string, string> {
   return hints;
 }
 
-/** Names only: never fall back to attendee email addresses. */
+/**
+ * Names only: never fall back to raw attendee email addresses.
+ * When `knownPeople` is provided, any attendee name (or email) matching a
+ * known person's alias is resolved to their canonical `displayName` so
+ * merged emails like `filip.srezoski@symphony.is` don't duplicate `Filip Srezoski`.
+ */
 export function attendeeNameOptions(
   calendar: CalendarEvent | null | undefined,
+  knownPeople?: readonly { displayName: string; aliases: readonly string[] }[],
 ): string[] {
+  const aliasToCanonical = new Map<string, string>();
+  for (const person of knownPeople ?? []) {
+    const canonical = person.displayName.trim();
+    if (!canonical) continue;
+    aliasToCanonical.set(canonical.toLowerCase(), canonical);
+    for (const alias of person.aliases) {
+      const a = alias.trim().toLowerCase();
+      if (a && !aliasToCanonical.has(a)) aliasToCanonical.set(a, canonical);
+    }
+  }
+
   const seen = new Set<string>();
   const names: string[] = [];
   for (const attendee of calendar?.attendees ?? []) {
-    const name = attendee.name.trim();
-    const key = name.toLowerCase();
-    if (!name || seen.has(key)) continue;
+    const rawName = attendee.name.trim();
+    const emailKey = attendee.email?.trim().toLowerCase() ?? "";
+    const resolved =
+      (rawName ? aliasToCanonical.get(rawName.toLowerCase()) : undefined) ??
+      (emailKey ? aliasToCanonical.get(emailKey) : undefined) ??
+      rawName;
+    const key = resolved.toLowerCase();
+    if (!resolved || seen.has(key)) continue;
     seen.add(key);
-    names.push(name);
+    names.push(resolved);
   }
   return names;
 }

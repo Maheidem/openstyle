@@ -526,23 +526,31 @@ export function dismissedNotificationsQueryOptions() {
   };
 }
 
+export interface KnownPersonOption {
+  displayName: string;
+  aliases: string[];
+}
+
 /**
- * Known people display names from `GET /api/voiceprints`, used for speaker
- * rename autocomplete even when a meeting has no linked calendar event.
+ * Known people display names & aliases from `GET /api/voiceprints`, used for
+ * speaker rename autocomplete and canonicalizing calendar email aliases.
  */
 export function voiceprintNamesQueryOptions() {
   return queryOptions({
     queryKey: queryKeys.voiceprintNames,
     staleTime: 60_000,
-    queryFn: async (): Promise<string[]> => {
+    queryFn: async (): Promise<KnownPersonOption[]> => {
       const res = await getClient().api.voiceprints.$get();
       if (!res.ok) return [];
       const data = (await res.json()) as {
-        voiceprints?: Array<{ displayName: string }>;
+        voiceprints?: Array<{ displayName: string; aliases?: string[] }>;
       };
       return (data.voiceprints ?? [])
-        .map((v) => v.displayName.trim())
-        .filter(Boolean);
+        .map((v) => ({
+          displayName: v.displayName.trim(),
+          aliases: (v.aliases ?? []).map((a) => a.trim()).filter(Boolean),
+        }))
+        .filter((v) => v.displayName.length > 0);
     },
   });
 }

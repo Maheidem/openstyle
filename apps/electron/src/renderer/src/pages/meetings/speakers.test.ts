@@ -47,4 +47,18 @@ describe("attendeeNameOptions", () => {
     expect(names).toEqual(["Alice"]);
     expect(names.join(" ")).not.toContain("private@example.com");
   });
+
+  it("resolves calendar email aliases to the canonical known person name without duplicates", () => {
+    const cal = calendarWithNames([
+      "filip.srezoski@symphony.is",
+      "Filip Srezoski",
+    ]);
+    const names = attendeeNameOptions(cal, [
+      {
+        displayName: "Filip Srezoski",
+        aliases: ["filip.srezoski@symphony.is"],
+      },
+    ]);
+    expect(names).toEqual(["Filip Srezoski"]);
+  });
 });
