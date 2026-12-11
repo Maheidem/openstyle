@@ -6,17 +6,26 @@
 import { closeSync, existsSync, openSync } from "node:fs";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
+import { createAppLogger } from "@openstyle/utils";
 import { readWavInfo, sliceWav, wavDurationMs } from "../audio/wav.js";
-import { withTransaction } from "../db.js";
+import { getDb, withTransaction } from "../db.js";
+import {
+  persistClusterEmbeddings,
+  runDiarizerWithEmbeddings,
+} from "./diarize.js";
 import { type PersonDossierView, readPersonDossier } from "./person-dossier.js";
 import {
   cosineSimilarity,
   decodeEmbedding,
   enrollSpeakerVoiceprint,
+  getOwnerIdentity,
   normalizeName,
   parseAliases,
   runAutoSpeakerId,
 } from "./speaker-auto-id.js";
+
+const log = createAppLogger("people-insights");
+const MIC_WAV = "mic.wav";
 
 const SYSTEM_WAV = "system.wav";
 const SIMILAR_VOICE_THRESHOLD = 0.65;
@@ -46,6 +55,7 @@ export interface EnrichedVoiceprintSummary {
   id: string;
   displayName: string;
   aliases: string[];
+  isOwner: boolean;
   sampleCount: number;
   totalSpeechMs: number;
   meetingCount: number;
@@ -124,6 +134,7 @@ export interface PersonDetail {
   id: string;
   displayName: string;
   aliases: string[];
+  isOwner: boolean;
   sampleCount: number;
   totalSpeechMs: number;
   strength: VoiceprintStrength;
@@ -153,6 +164,7 @@ interface VpDbRow {
   display_name: string;
   name_norm: string;
   aliases_json: string;
+  is_owner: number;
   embedding: Uint8Array;
   sample_count: number;
   total_speech_ms: number;
@@ -217,6 +229,32 @@ function loadAllSpeakerMeetingJoins(db: DatabaseSync): SpeakerMeetingJoinRow[] {
     .all() as unknown as SpeakerMeetingJoinRow[];
 }
 
+function canonicalPair(aId: string, bId: string): [string, string] {
+  return aId < bId ? [aId, bId] : [bId, aId];
+}
+
+function loadDismissedPairSet(db: DatabaseSync): Set<string> {
+  const rows = db
+    .prepare(`SELECT vp_a, vp_b FROM voiceprint_pair_dismissals`)
+    .all() as unknown as { vp_a: string; vp_b: string }[];
+  return new Set(rows.map((r) => `${r.vp_a}\0${r.vp_b}`));
+}
+
+export function dismissDuplicatePair(
+  db: DatabaseSync,
+  aId: string,
+  bId: string,
+  now = Date.now(),
+): boolean {
+  if (!aId || !bId || aId === bId) return false;
+  const [vpA, vpB] = canonicalPair(aId, bId);
+  db.prepare(
+    `INSERT OR IGNORE INTO voiceprint_pair_dismissals (vp_a, vp_b, created_at)
+     VALUES (?, ?, ?)`,
+  ).run(vpA, vpB, now);
+  return true;
+}
+
 export function findSimilarVoiceprintPairs(
   rows: readonly {
     id: string;
@@ -224,6 +262,7 @@ export function findSimilarVoiceprintPairs(
     aliases: string[];
     embedding: Float32Array;
   }[],
+  dismissedPairs?: ReadonlySet<string>,
 ): SimilarVoiceprintPair[] {
   const pairs: SimilarVoiceprintPair[] = [];
   for (let i = 0; i < rows.length; i += 1) {
@@ -232,6 +271,10 @@ export function findSimilarVoiceprintPairs(
     for (let j = i + 1; j < rows.length; j += 1) {
       const b = rows[j];
       if (!b) continue;
+      if (dismissedPairs) {
+        const [vpA, vpB] = canonicalPair(a.id, b.id);
+        if (dismissedPairs.has(`${vpA}\0${vpB}`)) continue;
+      }
       const sim = cosineSimilarity(a.embedding, b.embedding);
       if (sim < SIMILAR_VOICE_THRESHOLD) continue;
       const aLower = a.displayName.toLowerCase();
@@ -413,17 +456,40 @@ export function listPendingSuggestions(
     auto_source: string | null;
   }[];
 
-  return rows.map((r) => ({
-    meetingId: r.meeting_id,
-    meetingTitle: r.meeting_title || "Untitled meeting",
-    startedAt: r.started_at,
-    folderName: r.folder_name,
-    speakerLabel: r.speaker_label,
-    suggestedName: r.suggested_name,
-    confidence: r.auto_confidence,
-    source: r.auto_source,
-    hasAudio: hasSystemWav(r.audio_dir),
-  }));
+  const owner = getOwnerIdentity(db);
+  const ownerNorms = new Set(
+    owner.allNames.map((n) => normalizeName(n)).filter(Boolean),
+  );
+  const ownerFirstWords = new Set(
+    owner.allNames
+      .map((n) => normalizeName(n).split(" ")[0] ?? "")
+      .filter((w) => w.length >= 3),
+  );
+
+  return rows
+    .filter((r) => {
+      const hasMic = Boolean(
+        r.audio_dir && existsSync(join(r.audio_dir, MIC_WAV)),
+      );
+      if (!hasMic || ownerNorms.size === 0) return true;
+      const sn = normalizeName(r.suggested_name);
+      if (ownerNorms.has(sn)) return false;
+      const parts = sn.split(" ");
+      if (parts.length === 1 && ownerFirstWords.has(parts[0] ?? ""))
+        return false;
+      return true;
+    })
+    .map((r) => ({
+      meetingId: r.meeting_id,
+      meetingTitle: r.meeting_title || "Untitled meeting",
+      startedAt: r.started_at,
+      folderName: r.folder_name,
+      speakerLabel: r.speaker_label,
+      suggestedName: r.suggested_name,
+      confidence: r.auto_confidence,
+      source: r.auto_source,
+      hasAudio: hasSystemWav(r.audio_dir),
+    }));
 }
 
 export function countUnindexedMeetings(db: DatabaseSync): number {
@@ -448,12 +514,14 @@ export function countUnindexedMeetings(db: DatabaseSync): number {
 export function getPeopleOverview(db: DatabaseSync): PeopleOverview {
   const vpRows = db
     .prepare(
-      `SELECT id, display_name, name_norm, aliases_json, embedding, sample_count, total_speech_ms, updated_at, created_at
+      `SELECT id, display_name, name_norm, aliases_json, COALESCE(is_owner, 0) AS is_owner, embedding, sample_count, total_speech_ms, updated_at, created_at
        FROM speaker_voiceprints
-       ORDER BY updated_at DESC, display_name COLLATE NOCASE ASC`,
+       ORDER BY COALESCE(is_owner, 0) DESC, updated_at DESC, display_name COLLATE NOCASE ASC`,
     )
     .all() as unknown as VpDbRow[];
 
+  const owner = getOwnerIdentity(db);
+  const dismissedPairs = loadDismissedPairSet(db);
   const joins = loadAllSpeakerMeetingJoins(db);
   const decoded: {
     id: string;
@@ -464,6 +532,7 @@ export function getPeopleOverview(db: DatabaseSync): PeopleOverview {
 
   const voiceprints: EnrichedVoiceprintSummary[] = vpRows.map((row) => {
     const aliases = parseAliases(row.aliases_json);
+    const isOwner = row.is_owner === 1 || owner.voiceprintId === row.id;
     const vec = decodeEmbedding(row.embedding);
     if (vec) {
       decoded.push({
@@ -496,6 +565,7 @@ export function getPeopleOverview(db: DatabaseSync): PeopleOverview {
       id: row.id,
       displayName: row.display_name,
       aliases,
+      isOwner,
       sampleCount: row.sample_count,
       totalSpeechMs: row.total_speech_ms,
       meetingCount: meetingIds.size,
@@ -508,9 +578,11 @@ export function getPeopleOverview(db: DatabaseSync): PeopleOverview {
     };
   });
 
+  voiceprints.sort((a, b) => Number(b.isOwner) - Number(a.isOwner));
+
   return {
     voiceprints,
-    similarPairs: findSimilarVoiceprintPairs(decoded),
+    similarPairs: findSimilarVoiceprintPairs(decoded, dismissedPairs),
     pendingSuggestions: listPendingSuggestions(db),
     recurringUnknowns: findRecurringUnknownVoices(db),
     unindexedMeetingCount: countUnindexedMeetings(db),
@@ -523,11 +595,15 @@ export function getPersonDetail(
 ): PersonDetail | null {
   const row = db
     .prepare(
-      `SELECT id, display_name, name_norm, aliases_json, embedding, sample_count, total_speech_ms, updated_at, created_at
+      `SELECT id, display_name, name_norm, aliases_json, COALESCE(is_owner, 0) AS is_owner, embedding, sample_count, total_speech_ms, updated_at, created_at
        FROM speaker_voiceprints WHERE id = ?`,
     )
     .get(id) as unknown as VpDbRow | undefined;
   if (!row) return null;
+
+  const owner = getOwnerIdentity(db);
+  const isOwner = row.is_owner === 1 || owner.voiceprintId === row.id;
+  const dismissedPairs = loadDismissedPairSet(db);
 
   const aliases = parseAliases(row.aliases_json);
   const nameSet = voiceprintNameSet(row.display_name, aliases);
@@ -663,6 +739,8 @@ export function getPersonDetail(
       "id" | "display_name" | "aliases_json" | "embedding"
     >[];
     for (const o of others) {
+      const [vpA, vpB] = canonicalPair(id, o.id);
+      if (dismissedPairs.has(`${vpA}\0${vpB}`)) continue;
       const vec = decodeEmbedding(o.embedding);
       if (!vec) continue;
       const sim = cosineSimilarity(selfVec, vec);
@@ -689,6 +767,7 @@ export function getPersonDetail(
     id: row.id,
     displayName: row.display_name,
     aliases,
+    isOwner,
     sampleCount: row.sample_count,
     totalSpeechMs: row.total_speech_ms,
     strength: voiceprintStrength(row.total_speech_ms),
@@ -799,18 +878,70 @@ export function extractVoiceprintAudioClip(
   return null;
 }
 
+const inFlightIndexJobs = new Set<string>();
+
+function queueOnDemandMeetingIndex(
+  meetingId: string,
+  audioDir: string,
+  durationMs: number,
+  speakerLabel: string,
+  displayName: string,
+): boolean {
+  if (inFlightIndexJobs.has(meetingId)) return true;
+  inFlightIndexJobs.add(meetingId);
+  void (async () => {
+    try {
+      const out = await runDiarizerWithEmbeddings(audioDir, durationMs);
+      if (out && Object.keys(out.embeddings).length > 0) {
+        persistClusterEmbeddings(meetingId, out.segments, out.embeddings);
+        enrollSpeakerVoiceprint(getDb(), meetingId, speakerLabel, displayName);
+      }
+    } catch (err) {
+      log.warn(
+        `on-demand voiceprint index failed for meeting ${meetingId}: ${String(err)}`,
+      );
+    } finally {
+      inFlightIndexJobs.delete(meetingId);
+    }
+  })();
+  return true;
+}
+
 export function confirmSpeakerMatch(
   db: DatabaseSync,
   input: { meetingId: string; speakerLabel: string; displayName: string },
   now = Date.now(),
-): { ok: boolean; enrolled: boolean } {
+): {
+  ok: boolean;
+  enrolled: boolean;
+  indexingQueued: boolean;
+  hasAudio: boolean;
+} {
   const trimmed = input.displayName.trim();
-  if (!trimmed) return { ok: false, enrolled: false };
+  if (!trimmed) {
+    return {
+      ok: false,
+      enrolled: false,
+      indexingQueued: false,
+      hasAudio: false,
+    };
+  }
 
-  const exists = db
-    .prepare(`SELECT id FROM meetings WHERE id = ?`)
-    .get(input.meetingId) as { id: string } | undefined;
-  if (!exists) return { ok: false, enrolled: false };
+  const meeting = db
+    .prepare(
+      `SELECT id, audio_dir, COALESCE(duration_ms, 0) AS duration_ms FROM meetings WHERE id = ?`,
+    )
+    .get(input.meetingId) as
+    | { id: string; audio_dir: string | null; duration_ms: number }
+    | undefined;
+  if (!meeting) {
+    return {
+      ok: false,
+      enrolled: false,
+      indexingQueued: false,
+      hasAudio: false,
+    };
+  }
 
   withTransaction(db, () => {
     db.prepare(
@@ -833,7 +964,18 @@ export function confirmSpeakerMatch(
     trimmed,
     now,
   );
-  return { ok: true, enrolled };
+  const hasAudio = hasSystemWav(meeting.audio_dir);
+  let indexingQueued = false;
+  if (!enrolled && hasAudio && meeting.audio_dir) {
+    indexingQueued = queueOnDemandMeetingIndex(
+      input.meetingId,
+      meeting.audio_dir,
+      meeting.duration_ms,
+      input.speakerLabel,
+      trimmed,
+    );
+  }
+  return { ok: true, enrolled, indexingQueued, hasAudio };
 }
 
 export function dismissSpeakerSuggestion(

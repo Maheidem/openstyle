@@ -1647,6 +1647,12 @@ export function MeetingDetailView({
                   ?.text ?? "")
               : ""
           }
+          segmentEnhancedText={
+            inspector.kind === "segment"
+              ? ((transcript ?? []).find((s) => s.id === inspector.segmentId)
+                  ?.enhancedText ?? null)
+              : null
+          }
           currentSuggestion={
             inspector.kind === "speaker"
               ? (speakersData?.speakers.find((s) => s.label === inspector.label)

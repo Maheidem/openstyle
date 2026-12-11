@@ -22,7 +22,11 @@ import {
   type StepSchema,
 } from "../llm/gateway.js";
 import { resolveCallProfile } from "../llm/model-profiles.js";
-import { normalizeName, parseAliases } from "./speaker-auto-id.js";
+import {
+  getOwnerIdentity,
+  normalizeName,
+  parseAliases,
+} from "./speaker-auto-id.js";
 
 const log = createAppLogger("person-dossier");
 
@@ -275,6 +279,46 @@ export function savePersonDossierNotes(
   return readPersonDossier(db, voiceprintId);
 }
 
+export function editPersonDossierItem(
+  db: DatabaseSync,
+  voiceprintId: string,
+  section: DossierSection,
+  itemId: string,
+  newText: string,
+  now = Date.now(),
+): PersonDossierView | null {
+  const trimmed = newText.replace(/\s+/g, " ").trim().slice(0, 240);
+  if (!trimmed) return null;
+  const row = db
+    .prepare(`SELECT * FROM person_dossiers WHERE voiceprint_id = ?`)
+    .get(voiceprintId) as unknown as DossierDbRow | undefined;
+  if (!row) return null;
+
+  const colMap: Record<DossierSection, keyof DossierDbRow> = {
+    expertise: "expertise_json",
+    style: "style_json",
+    openLoopsTheirs: "open_loops_theirs_json",
+    openLoopsYours: "open_loops_yours_json",
+  };
+  const col = colMap[section];
+  const current = parseStoredItems(row[col] as string);
+  let changed = false;
+  const nextItems = current.map((it) => {
+    if (it.id !== itemId) return it;
+    changed = true;
+    return { ...it, text: trimmed };
+  });
+  if (!changed) return rowToView(db, row);
+
+  db.prepare(
+    `UPDATE person_dossiers
+     SET ${col} = ?, updated_at = ?
+     WHERE voiceprint_id = ?`,
+  ).run(JSON.stringify(nextItems), now, voiceprintId);
+
+  return readPersonDossier(db, voiceprintId);
+}
+
 export function dismissPersonDossierItem(
   db: DatabaseSync,
   voiceprintId: string,
@@ -324,6 +368,7 @@ interface PersonDossierPromptInput {
   displayName: string;
   aliases: string[];
   ownerName: string | null;
+  ownerAliases: string[];
   meetingCount: number;
   meetingIdByAlias: Map<string, string>;
   lines: string[];
@@ -355,10 +400,9 @@ export function buildPersonDossierInput(
   ]);
   nameSet.delete("");
 
-  const ownerRow = db
-    .prepare(`SELECT value FROM settings WHERE key = ?`)
-    .get(SETTINGS_KEYS.ownerName) as { value: string } | undefined;
-  const ownerName = ownerRow?.value?.trim() || null;
+  const owner = getOwnerIdentity(db);
+  const ownerName = owner.displayName;
+  const ownerAliases = owner.aliases;
 
   const speakerRows = db
     .prepare(
@@ -472,6 +516,7 @@ export function buildPersonDossierInput(
     displayName: vp.display_name,
     aliases,
     ownerName,
+    ownerAliases,
     meetingCount: allMeetings.length,
     meetingIdByAlias,
     lines,
@@ -480,8 +525,12 @@ export function buildPersonDossierInput(
 }
 
 function buildSystemPrompt(input: PersonDossierPromptInput): string {
+  const ownerAliasText =
+    input.ownerAliases.length > 0
+      ? ` (also referred to as ${input.ownerAliases.join(", ")})`
+      : "";
   const ownerNote = input.ownerName
-    ? `The user (recording owner) is "${input.ownerName}".`
+    ? `The user (recording owner / 'Me') is "${input.ownerName}"${ownerAliasText}.`
     : "The user is the recording owner ('Me').";
   const styleRule =
     input.meetingCount >= 2
@@ -495,11 +544,12 @@ Return JSON with five fields:
 1. "role_summary": 1-2 short sentences describing who ${input.displayName} is, their role/context, and the projects/folders they work on. Empty string if unknown.
 2. "expertise": up to ${MAX_ITEMS_PER_SECTION} short bullets of topics, systems, or areas ${input.displayName} owns or demonstrates deep knowledge in.
 ${styleRule}
-4. "open_loops_theirs": up to ${MAX_ITEMS_PER_SECTION} active commitments, action items, or follow-ups that ${input.displayName} owes or is working on (drop items clearly completed in newer meetings).
-5. "open_loops_yours": up to ${MAX_ITEMS_PER_SECTION} active commitments, deliverables, or follow-ups that the user owes to ${input.displayName}.
+4. "open_loops_theirs": up to ${MAX_ITEMS_PER_SECTION} active commitments, action items, or follow-ups where ${input.displayName} is EXPLICITLY the owner/assignee (never copy general team tasks or other participants' tasks; drop items completed in newer meetings).
+5. "open_loops_yours": up to ${MAX_ITEMS_PER_SECTION} active commitments, deliverables, or follow-ups that the user ('Me' / ${input.ownerName ?? "owner"}) EXPLICITLY owes to ${input.displayName}.
 
 Strict rules:
 - Use ONLY facts present in the notes. Never invent traits, roles, or tasks.
+- Ignore obvious speech-to-text noise or garbled proper nouns if unclear.
 - Every item in expertise, style, open_loops_theirs, and open_loops_yours MUST cite one or more meeting tags in "sources" (e.g. ["M1", "M2"]).
 - Keep each bullet under 24 words. Return [] for sections without clear evidence.`;
 }

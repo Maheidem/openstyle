@@ -10,6 +10,7 @@ import {
 import {
   assignUnknownCluster,
   confirmSpeakerMatch,
+  dismissDuplicatePair,
   dismissSpeakerSuggestion,
   extractSpeakerAudioClip,
   extractVoiceprintAudioClip,
@@ -19,6 +20,7 @@ import {
 } from "../lib/meetings/people-insights.js";
 import {
   dismissPersonDossierItem,
+  editPersonDossierItem,
   generatePersonDossier,
   savePersonDossierNotes,
 } from "../lib/meetings/person-dossier.js";
@@ -28,6 +30,7 @@ import {
   listVoiceprints,
   mergeVoiceprints,
   renameVoiceprint,
+  setOwnerVoiceprint,
   updateVoiceprintAliases,
   type VoiceprintSummary,
 } from "../lib/meetings/speaker-auto-id.js";
@@ -77,6 +80,21 @@ const dossierNotesSchema = z.object({
 const dossierDismissSchema = z.object({
   section: z.enum(["expertise", "style", "openLoopsTheirs", "openLoopsYours"]),
   itemId: z.string().min(1),
+});
+
+const dossierEditSchema = z.object({
+  section: z.enum(["expertise", "style", "openLoopsTheirs", "openLoopsYours"]),
+  itemId: z.string().min(1),
+  text: z.string().trim().min(1).max(240),
+});
+
+const dismissDuplicateSchema = z.object({
+  aId: z.string().min(1),
+  bId: z.string().min(1),
+});
+
+const setOwnerSchema = z.object({
+  isOwner: z.boolean().optional(),
 });
 
 const voiceprints = new Hono()
@@ -130,6 +148,15 @@ const voiceprints = new Hono()
     const res = assignUnknownCluster(getDb(), body);
     return c.json(res);
   })
+  .post(
+    "/dismiss-duplicate",
+    zValidator("json", dismissDuplicateSchema),
+    (c) => {
+      const { aId, bId } = c.req.valid("json");
+      const dismissed = dismissDuplicatePair(getDb(), aId, bId);
+      return c.json({ dismissed });
+    },
+  )
   .get("/speaker-audio/:meetingId/:speakerLabel", (c) => {
     const meetingId = c.req.param("meetingId");
     const speakerLabel = c.req.param("speakerLabel");
@@ -175,6 +202,20 @@ const voiceprints = new Hono()
     const { userNotes } = c.req.valid("json");
     const dossier = savePersonDossierNotes(getDb(), id, userNotes);
     if (!dossier) return c.json({ error: "Voiceprint not found" }, 404);
+    return c.json({ dossier });
+  })
+  .post("/:id/set-owner", zValidator("json", setOwnerSchema), (c) => {
+    const id = c.req.param("id");
+    const { isOwner = true } = c.req.valid("json");
+    const ok = setOwnerVoiceprint(getDb(), id, isOwner);
+    if (!ok) return c.json({ error: "Voiceprint not found" }, 404);
+    return c.json({ ok: true, isOwner });
+  })
+  .post("/:id/dossier/edit", zValidator("json", dossierEditSchema), (c) => {
+    const id = c.req.param("id");
+    const { section, itemId, text } = c.req.valid("json");
+    const dossier = editPersonDossierItem(getDb(), id, section, itemId, text);
+    if (!dossier) return c.json({ error: "Dossier not found" }, 404);
     return c.json({ dossier });
   })
   .post(
