@@ -621,6 +621,23 @@ export function matchCalendarOneOnOne(input: {
 // SQLite persistence & orchestration
 // ---------------------------------------------------------------------------
 
+/** Load speaker labels marked as non-speech/noise for `meetingId`. */
+export function loadNoiseSpeakerLabels(
+  db: DatabaseSync,
+  meetingId: string,
+): Set<string> {
+  try {
+    const rows = db
+      .prepare(
+        `SELECT speaker_label FROM meeting_speaker_noise WHERE meeting_id = ?`,
+      )
+      .all(meetingId) as unknown as { speaker_label: string }[];
+    return new Set(rows.map((r) => r.speaker_label));
+  } catch {
+    return new Set();
+  }
+}
+
 export function saveMeetingSpeakerEmbeddings(
   db: DatabaseSync,
   meetingId: string,
@@ -631,6 +648,7 @@ export function saveMeetingSpeakerEmbeddings(
   }[],
   now = Date.now(),
 ): void {
+  const noiseLabels = loadNoiseSpeakerLabels(db, meetingId);
   const clear = db.prepare(
     "DELETE FROM meeting_speaker_embeddings WHERE meeting_id = ?",
   );
@@ -642,6 +660,7 @@ export function saveMeetingSpeakerEmbeddings(
   withTransaction(db, () => {
     clear.run(meetingId);
     for (const e of entries) {
+      if (noiseLabels.has(e.label)) continue;
       insert.run(
         meetingId,
         e.label,
@@ -1083,6 +1102,8 @@ export function runAutoSpeakerId(
     .map((a) => a.name)
     .filter((n) => n.trim().length > 0);
 
+  const noiseLabels = loadNoiseSpeakerLabels(db, meetingId);
+
   const distinctLabels = (
     db
       .prepare(
@@ -1090,7 +1111,9 @@ export function runAutoSpeakerId(
          WHERE meeting_id = ? AND source = 'system' AND speaker_label IS NOT NULL`,
       )
       .all(meetingId) as unknown as { speaker_label: string }[]
-  ).map((r) => r.speaker_label);
+  )
+    .map((r) => r.speaker_label)
+    .filter((l) => !noiseLabels.has(l));
   if (distinctLabels.length === 0) return result;
 
   const confirmedRows = db
@@ -1136,6 +1159,7 @@ export function runAutoSpeakerId(
   const clusters: ClusterEmbeddingInput[] = [];
   for (const row of clusterRows) {
     if (confirmedSet.has(row.speaker_label)) continue;
+    if (noiseLabels.has(row.speaker_label)) continue;
     const vec = decodeEmbedding(row.embedding);
     if (!vec) continue;
     clusters.push({

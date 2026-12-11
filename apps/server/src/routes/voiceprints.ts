@@ -16,6 +16,7 @@ import {
   extractVoiceprintAudioClip,
   getPeopleOverview,
   getPersonDetail,
+  markSpeakersAsNoise,
   matchAllUnnamedMeetings,
   unassignSpeakerMatch,
 } from "../lib/meetings/people-insights.js";
@@ -67,6 +68,18 @@ const unassignSpeakerSchema = z.object({
   speakerLabel: z.string().min(1),
   voiceprintId: z.string().min(1).optional(),
   reject: z.boolean().optional(),
+});
+
+const markNoiseSchema = z.object({
+  appearances: z
+    .array(
+      z.object({
+        meetingId: z.string().min(1),
+        speakerLabel: z.string().min(1),
+      }),
+    )
+    .min(1)
+    .max(200),
 });
 
 const assignClusterSchema = z.object({
@@ -155,6 +168,11 @@ const voiceprints = new Hono()
   .post("/unassign-speaker", zValidator("json", unassignSpeakerSchema), (c) => {
     const body = c.req.valid("json");
     const res = unassignSpeakerMatch(getDb(), body);
+    return c.json(res);
+  })
+  .post("/mark-noise", zValidator("json", markNoiseSchema), (c) => {
+    const { appearances } = c.req.valid("json");
+    const res = markSpeakersAsNoise(getDb(), appearances);
     return c.json(res);
   })
   .post("/assign-cluster", zValidator("json", assignClusterSchema), (c) => {

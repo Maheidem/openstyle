@@ -2061,7 +2061,9 @@
       "confirmedOutlier": "Salvato come \"{{name}}\" per questa riunione (voce troppo diversa dall'impronta vocale, impronta non modificata).",
       "confirmedGenericRole": "Salvato come \"{{name}}\" per questa riunione (i ruoli generici non vengono salvati come impronte vocali).",
       "unassignedRebuilt": "Rimosso da questa persona e impronta vocale ricalcolata.",
-      "unassigned": "Rimosso da questa persona (non verrà più suggerito per questo parlante)."
+      "unassigned": "Rimosso da questa persona (non verrà più suggerito per questo parlante).",
+      "markedNoise": "Segnato come rumore/nessuna voce ed escluso dalle future identificazioni.",
+      "markedNoiseRebuilt": "Segnato come rumore/nessuna voce, escluso dalle future identificazioni e impronte vocali ricalcolate."
     },
     "title": "Persone",
     "subtitle": "Impronte vocali locali, metriche degli interlocutori e riconoscimento tra riunioni. Tutto resta privato sul tuo Mac.",
@@ -2196,6 +2198,10 @@
       "statusSuggestedPct": "Suggerito · {{pct}}%",
       "statusSuggested": "Suggerito",
       "notThisPerson": "Non è questa persona"
+    },
+    "noise": {
+      "button": "Nessuna voce",
+      "tooltip": "Nessuna voce / rumore — scarta definitivamente questo cluster e ricalcola le impronte vocali interessate"
     }
   }
 }

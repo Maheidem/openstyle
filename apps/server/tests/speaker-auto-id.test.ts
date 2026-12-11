@@ -2,7 +2,11 @@ import { DatabaseSync } from "node:sqlite";
 import { SETTINGS_KEYS } from "@openstyle/validations";
 import { describe, expect, it } from "vitest";
 import { parseDiarizerStdout } from "../src/lib/meetings/diarize.js";
-import { unassignSpeakerMatch } from "../src/lib/meetings/people-insights.js";
+import {
+  markSpeakersAsNoise,
+  unassignSpeakerMatch,
+  wavPcm16Rms,
+} from "../src/lib/meetings/people-insights.js";
 import {
   cosineSimilarity,
   decodeEmbedding,
@@ -690,5 +694,84 @@ describe("Voiceprint hygiene, outlier guard, negative feedback & rebuild", () =>
     const reb = rebuildVoiceprintFromConfirmedMeetings(db, tgt.id);
     expect(reb.rebuilt).toBe(true);
     expect(reb.sampleCount).toBe(2);
+  });
+
+  it("marks noise clusters permanently, deletes embeddings, rebuilds voiceprints, and blocks re-indexing", () => {
+    const db = makeDb();
+    const now = Date.now();
+    const realVec = makeVec(601);
+    const noiseVec = perturbVec(realVec, makeVec(602), 0.1);
+    db.prepare(
+      `INSERT INTO meetings (id, title, started_at, status, created_at)
+       VALUES ('m1', 'Real Call', ?, 'transcribed', ?),
+              ('m2', 'Noisy Call', ?, 'transcribed', ?)`,
+    ).run(now, now, now, now);
+    db.prepare(
+      `INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, status, speaker_label)
+       VALUES ('ns1', 'm1', 'system', 0, 0, 40000, 'Real speech', 'ok', '1'),
+              ('ns2', 'm2', 'system', 0, 0, 40000, 'Oh oh', 'ok', '1')`,
+    ).run();
+    saveMeetingSpeakerEmbeddings(db, "m1", [
+      { label: "1", embedding: realVec, speechMs: 40_000 },
+    ]);
+    saveMeetingSpeakerEmbeddings(db, "m2", [
+      { label: "1", embedding: noiseVec, speechMs: 40_000 },
+    ]);
+
+    patchMeetingSpeaker(db, "m1", "1", { displayName: "Milana" });
+    patchMeetingSpeaker(db, "m2", "1", { displayName: "Milana" });
+
+    // Mark m2/1 as noise -> deletes embedding, clears speaker, rebuilds Milana to 1 sample!
+    const res = markSpeakersAsNoise(
+      db,
+      [{ meetingId: "m2", speakerLabel: "1" }],
+      now + 500,
+    );
+    expect(res).toEqual({ ok: true, markedCount: 1, rebuiltVoiceprints: 1 });
+
+    const remainingEmb = db
+      .prepare(
+        "SELECT COUNT(*) AS c FROM meeting_speaker_embeddings WHERE meeting_id = 'm2' AND speaker_label = '1'",
+      )
+      .get() as { c: number };
+    expect(remainingEmb.c).toBe(0);
+
+    const vp = db
+      .prepare(
+        "SELECT embedding, sample_count FROM speaker_voiceprints WHERE name_norm = 'milana'",
+      )
+      .get() as { embedding: Uint8Array; sample_count: number };
+    expect(vp.sample_count).toBe(1);
+    expect(
+      cosineSimilarity(decodeEmbedding(vp.embedding)!, realVec),
+    ).toBeGreaterThan(0.999);
+
+    // Future re-index (saveMeetingSpeakerEmbeddings) MUST skip noise-marked label!
+    saveMeetingSpeakerEmbeddings(db, "m2", [
+      { label: "1", embedding: noiseVec, speechMs: 40_000 },
+    ]);
+    const afterReindex = db
+      .prepare(
+        "SELECT COUNT(*) AS c FROM meeting_speaker_embeddings WHERE meeting_id = 'm2' AND speaker_label = '1'",
+      )
+      .get() as { c: number };
+    expect(afterReindex.c).toBe(0);
+
+    // And runAutoSpeakerId must never match it.
+    const rerun = runAutoSpeakerId(db, "m2", now + 1000);
+    expect(rerun.autoApplied).toEqual([]);
+    expect(rerun.suggested).toEqual([]);
+  });
+
+  it("computes PCM16 RMS accurately to distinguish silence from speech", () => {
+    const silent = new Uint8Array(44 + 3200);
+    expect(wavPcm16Rms(silent)).toBe(0);
+
+    const loud = new Uint8Array(44 + 3200);
+    const dv = new DataView(loud.buffer);
+    for (let off = 44; off + 1 < loud.byteLength; off += 2) {
+      dv.setInt16(off, 2000, true);
+    }
+    expect(wavPcm16Rms(loud)).toBeCloseTo(2000, 0);
   });
 });
