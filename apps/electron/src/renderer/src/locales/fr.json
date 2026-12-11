@@ -1799,7 +1799,9 @@
     "speakerAutoVoice": "Identifié automatiquement par la voix ({{pct}} %)",
     "speakerAutoCalendar": "Identifié automatiquement via le calendrier (1-à-1)",
     "speakerConfirm": "Confirmer",
-    "speakerUndo": "Annuler"
+    "speakerUndo": "Annuler",
+    "playSegment": "Écouter ce passage",
+    "stopSegment": "Arrêter la lecture"
   },
   "help": {
     "hotkeys": {

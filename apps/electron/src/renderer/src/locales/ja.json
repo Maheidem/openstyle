@@ -1771,7 +1771,9 @@
     "speakerAutoVoice": "音声により自動一致 ({{pct}}%)",
     "speakerAutoCalendar": "カレンダーの1対1予定から自動一致",
     "speakerConfirm": "確定",
-    "speakerUndo": "取り消す"
+    "speakerUndo": "取り消す",
+    "playSegment": "この箇所を再生",
+    "stopSegment": "再生を停止"
   },
   "help": {
     "hotkeys": {

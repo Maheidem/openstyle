@@ -2129,7 +2129,9 @@
       "local": "local",
       "server": "seu próprio servidor",
       "cloud": "nuvem"
-    }
+    },
+    "playSegment": "Ouvir este trecho",
+    "stopSegment": "Parar reprodução"
   },
   "help": {
     "hotkeys": {

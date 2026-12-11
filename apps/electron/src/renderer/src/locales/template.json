@@ -2087,7 +2087,9 @@
     "speakerAutoVoice": "Auto-matched by voice ({{pct}}%)",
     "speakerAutoCalendar": "Auto-matched from calendar 1-on-1",
     "speakerConfirm": "Confirm",
-    "speakerUndo": "Undo"
+    "speakerUndo": "Undo",
+    "playSegment": "Play this segment",
+    "stopSegment": "Stop playback"
   },
   "help": {
     "hotkeys": {
