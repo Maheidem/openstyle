@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.3.0-alpha.7
+
+### New Features ✨
+
+- (meetings) Click-to-play audio clip on transcript segments by @Maheidem in [#490](https://github.com/Maheidem/openstyle/pull/490)
+- (people) No speech/Noise dismissal, auto-rebuild & RMS-aware audio preview by @Maheidem in [#489](https://github.com/Maheidem/openstyle/pull/489)
+
 ## 3.3.0-alpha.6
 
 ### New Features ✨
