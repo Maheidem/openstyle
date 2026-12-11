@@ -189,5 +189,24 @@ describe("person-dossier", () => {
     expect(det.dossier?.userNotes).toBe("Updated note");
     expect(det.dossier?.style).toHaveLength(1);
     expect(readPersonDossier(db, "vp-1")?.userNotes).toBe("Updated note");
+
+    // Inline edit a dossier item via POST /:id/dossier/edit
+    const styleId = second!.style[0]!.id;
+    const editRes = await app.request("/api/voiceprints/vp-1/dossier/edit", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        section: "style",
+        itemId: styleId,
+        text: "Direct, concise, prefers bullets",
+      }),
+    });
+    expect(editRes.status).toBe(200);
+    const edited = (await editRes.json()) as {
+      dossier: { style: Array<{ id: string; text: string }> };
+    };
+    expect(edited.dossier.style[0]?.text).toBe(
+      "Direct, concise, prefers bullets",
+    );
   });
 });

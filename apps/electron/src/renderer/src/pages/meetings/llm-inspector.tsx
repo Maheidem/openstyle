@@ -456,11 +456,12 @@ function StepCallView({
   );
 }
 
-/** The edit of one segment: the call that produced it, or `noRecord` (8.12). */
+/** The edit of one segment: the call that produced it, a built-in rule diff, or `noRecord` (8.12). */
 function SegmentView({
   meetingId,
   segmentId,
   segmentText,
+  enhancedText,
   callId,
   polling,
   onSelectCall,
@@ -468,6 +469,7 @@ function SegmentView({
   meetingId: string;
   segmentId: string;
   segmentText: string;
+  enhancedText?: string | null;
   callId: number | null;
   polling: boolean;
   onSelectCall: (callId: number) => void;
@@ -492,6 +494,35 @@ function SegmentView({
   const producing = producingCall(query.data.calls, segmentId);
   const shownId = callId ?? producing?.id ?? null;
   if (shownId === null) {
+    if (enhancedText && segmentText && enhancedText !== segmentText) {
+      return (
+        <div
+          className="flex flex-col gap-2.5 text-[12px]"
+          data-testid="meetings-inspector-builtin-rule"
+        >
+          <p className="text-muted-foreground m-0">
+            Cleaned by built-in rule (no LLM call — e.g. stutter or repeat
+            cleanup).
+          </p>
+          <div className="bg-muted/40 border-border/60 flex flex-col gap-2 rounded-md border p-2.5">
+            <div>
+              <div className="text-muted-foreground mb-0.5 text-[10px] font-medium uppercase tracking-wider">
+                Original
+              </div>
+              <p className="text-muted-foreground m-0 line-through">
+                {segmentText}
+              </p>
+            </div>
+            <div>
+              <div className="text-muted-foreground mb-0.5 text-[10px] font-medium uppercase tracking-wider">
+                Enhanced
+              </div>
+              <p className="text-foreground m-0">{enhancedText}</p>
+            </div>
+          </div>
+        </div>
+      );
+    }
     return (
       <p
         className="text-muted-foreground m-0 text-[12px]"
@@ -777,6 +808,7 @@ export function LlmInspectorPanel({
   onClose,
   polling,
   segmentText,
+  segmentEnhancedText,
   currentSuggestion,
   summary,
 }: {
@@ -788,6 +820,8 @@ export function LlmInspectorPanel({
   polling: boolean;
   /** The raw text of the clicked segment (Change block). */
   segmentText: string;
+  /** The enhanced text of the clicked segment, if edited. */
+  segmentEnhancedText?: string | null;
   /** The current suggestion of the inspected speaker label ("Current" mark). */
   currentSuggestion: string | null;
   summary: InspectorSummaryInfo | null;
@@ -877,6 +911,7 @@ export function LlmInspectorPanel({
         meetingId={meetingId}
         segmentId={target.segmentId}
         segmentText={segmentText}
+        enhancedText={segmentEnhancedText}
         callId={open?.kind === "call" ? open.callId : null}
         polling={polling}
         onSelectCall={openCall}

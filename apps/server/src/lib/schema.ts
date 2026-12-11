@@ -11,7 +11,7 @@ const DEFAULT_CLOUD_URL = "https://service.freestylevoice.com";
 // reports 26). Migrations only run while currentVersion < SCHEMA_VERSION, so a
 // fork migration numbered below that is silently skipped for anyone arriving
 // from upstream. Keep this above the highest upstream version we have seen.
-const SCHEMA_VERSION = 64;
+const SCHEMA_VERSION = 65;
 
 // Legacy default format-rule patterns (used only by pre-v12 migrations below):
 // domain/phrase entries match as substrings of url+title+app; bare words match
@@ -1707,6 +1707,23 @@ function applyMigrations(db: DatabaseSync, currentVersion: number): void {
         meeting_count_processed INTEGER NOT NULL DEFAULT 0,
         generated_at INTEGER,
         updated_at INTEGER NOT NULL
+      )
+    `);
+  }
+
+  if (currentVersion < 65 && tableExists(db, "speaker_voiceprints")) {
+    // People v3.1: owner ("Me") voiceprint flag + dismissed duplicate pairs.
+    if (!hasColumn(db, "speaker_voiceprints", "is_owner")) {
+      db.exec(
+        "ALTER TABLE speaker_voiceprints ADD COLUMN is_owner INTEGER NOT NULL DEFAULT 0",
+      );
+    }
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS voiceprint_pair_dismissals (
+        vp_a TEXT NOT NULL REFERENCES speaker_voiceprints(id) ON DELETE CASCADE,
+        vp_b TEXT NOT NULL REFERENCES speaker_voiceprints(id) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (vp_a, vp_b)
       )
     `);
   }

@@ -339,10 +339,42 @@ describe("/api/voiceprints", () => {
     const ovAfter = (await (
       await app.request("/api/voiceprints/overview")
     ).json()) as {
+      voiceprints: Array<{ id: string; isOwner: boolean }>;
+      similarPairs: unknown[];
       pendingSuggestions: unknown[];
       recurringUnknowns: unknown[];
     };
     expect(ovAfter.pendingSuggestions).toHaveLength(0);
     expect(ovAfter.recurringUnknowns).toHaveLength(0);
+    expect(ovAfter.similarPairs).toHaveLength(1);
+
+    // 6. Dismiss duplicate pair -> disappears from overview
+    const dismissDupRes = await app.request(
+      "/api/voiceprints/dismiss-duplicate",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ aId: "vp-m1", bId: "vp-m2" }),
+      },
+    );
+    expect(dismissDupRes.status).toBe(200);
+
+    // 7. Mark vp-m2 as owner ("Me") -> pinned first in overview
+    const ownerRes = await app.request("/api/voiceprints/vp-m2/set-owner", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ isOwner: true }),
+    });
+    expect(ownerRes.status).toBe(200);
+
+    const ovFinal = (await (
+      await app.request("/api/voiceprints/overview")
+    ).json()) as {
+      voiceprints: Array<{ id: string; isOwner: boolean }>;
+      similarPairs: unknown[];
+    };
+    expect(ovFinal.similarPairs).toHaveLength(0);
+    expect(ovFinal.voiceprints[0]?.id).toBe("vp-m2");
+    expect(ovFinal.voiceprints[0]?.isOwner).toBe(true);
   });
 });

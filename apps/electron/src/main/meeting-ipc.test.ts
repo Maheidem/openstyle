@@ -12,7 +12,7 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@electron-toolkit/preload", () => ({ electronAPI: {} }));
 vi.mock("electron", () => ({
   app: { getPath: () => "/unused" },
-  shell: { showItemInFolder: vi.fn() },
+  shell: { openPath: vi.fn(async () => "") },
   ipcMain: {
     handle: (name: string, handler: (...args: unknown[]) => unknown) =>
       mocks.handlers.set(name, handler),

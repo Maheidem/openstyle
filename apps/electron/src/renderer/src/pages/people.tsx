@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   BookUser,
   Check,
+  CheckCircle2,
   ExternalLink,
   Folder,
   GitMerge,
@@ -18,6 +19,7 @@ import {
   Sparkles,
   Square,
   Trash2,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
@@ -40,6 +42,7 @@ interface EnrichedVoiceprint {
   id: string;
   displayName: string;
   aliases: string[];
+  isOwner: boolean;
   sampleCount: number;
   totalSpeechMs: number;
   meetingCount: number;
@@ -149,6 +152,7 @@ interface PersonDetail {
   id: string;
   displayName: string;
   aliases: string[];
+  isOwner: boolean;
   sampleCount: number;
   totalSpeechMs: number;
   strength: VoiceprintStrength;
@@ -344,6 +348,133 @@ function useAudioPreview() {
 }
 
 // ---------------------------------------------------------------------------
+// Dossier Item List (shared across Open Loops, Expertise, and Style)
+// ---------------------------------------------------------------------------
+
+function DossierItemList({
+  items,
+  section,
+  editingKey,
+  draft,
+  isSaving,
+  onStartEdit,
+  onChangeDraft,
+  onCancelEdit,
+  onSaveEdit,
+  onDismiss,
+  onOpenMeeting,
+}: {
+  items: PersonDossierItemView[];
+  section: DossierSection;
+  editingKey: string | null;
+  draft: string;
+  isSaving: boolean;
+  onStartEdit: (key: string, currentText: string) => void;
+  onChangeDraft: (text: string) => void;
+  onCancelEdit: () => void;
+  onSaveEdit: (section: DossierSection, itemId: string, text: string) => void;
+  onDismiss: (section: DossierSection, itemId: string) => void;
+  onOpenMeeting: (meetingId: string) => void;
+}) {
+  return (
+    <ul className="space-y-2.5">
+      {items.map((item) => {
+        const key = `${section}:${item.id}`;
+        const isEditing = editingKey === key;
+        return (
+          <li
+            key={item.id}
+            className="group flex items-start justify-between gap-2 text-[14px] leading-snug"
+          >
+            <div className="min-w-0 flex-1">
+              {isEditing ? (
+                <form
+                  className="flex items-center gap-1.5"
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const trimmed = draft.trim();
+                    if (!trimmed) return;
+                    onSaveEdit(section, item.id, trimmed);
+                  }}
+                >
+                  <Input
+                    value={draft}
+                    onChange={(e) => onChangeDraft(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape") onCancelEdit();
+                    }}
+                    autoFocus
+                    className="h-8 text-[13.5px]"
+                  />
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    type="submit"
+                    className="h-8 w-8 shrink-0"
+                    disabled={!draft.trim() || isSaving}
+                    title="Save"
+                  >
+                    <Check className="h-3.5 w-3.5" />
+                  </Button>
+                  <Button
+                    size="icon"
+                    variant="ghost"
+                    type="button"
+                    className="h-8 w-8 shrink-0"
+                    onClick={onCancelEdit}
+                    title="Cancel"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </Button>
+                </form>
+              ) : (
+                <>
+                  <span className="text-foreground">{item.text}</span>
+                  {item.citations.length > 0 ? (
+                    <div className="mt-1 flex flex-wrap gap-1.5">
+                      {item.citations.map((c) => (
+                        <button
+                          key={c.meetingId}
+                          type="button"
+                          onClick={() => onOpenMeeting(c.meetingId)}
+                          className="bg-muted text-muted-foreground hover:text-foreground rounded px-2 py-0.5 text-[11.5px] transition-colors"
+                        >
+                          {c.title}
+                        </button>
+                      ))}
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </div>
+            {!isEditing ? (
+              <div className="mt-0.5 flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
+                <button
+                  type="button"
+                  title="Edit item"
+                  className="text-muted-foreground hover:text-foreground p-0.5"
+                  onClick={() => onStartEdit(key, item.text)}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  title="Dismiss item"
+                  className="text-muted-foreground hover:text-foreground p-0.5"
+                  onClick={() => onDismiss(section, item.id)}
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            ) : null}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Main Page
 // ---------------------------------------------------------------------------
 
@@ -351,6 +482,11 @@ export default function PeoplePage(): React.JSX.Element {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const player = useAudioPreview();
+
+  const [activeTab, setActiveTab] = useState<"people" | "review">("people");
+  const [reviewSection, setReviewSection] = useState<
+    "duplicates" | "suggested" | "unknowns"
+  >("duplicates");
 
   const [search, setSearch] = useState("");
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -363,6 +499,14 @@ export default function PeoplePage(): React.JSX.Element {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [confirmClearAll, setConfirmClearAll] = useState(false);
   const [clusterNames, setClusterNames] = useState<Record<string, string>>({});
+  const [editingSuggestionKey, setEditingSuggestionKey] = useState<
+    string | null
+  >(null);
+  const [suggestionDraft, setSuggestionDraft] = useState("");
+  const [editingDossierKey, setEditingDossierKey] = useState<string | null>(
+    null,
+  );
+  const [dossierItemDraft, setDossierItemDraft] = useState("");
   const [notesDraft, setNotesDraft] = useState("");
   const [notesDirty, setNotesDirty] = useState(false);
   const [banner, setBanner] = useState<{
@@ -455,7 +599,28 @@ export default function PeoplePage(): React.JSX.Element {
   useEffect(() => {
     setNotesDraft(detail?.dossier?.userNotes ?? "");
     setNotesDirty(false);
+    setEditingDossierKey(null);
   }, [detail?.dossier?.userNotes]);
+
+  const refreshAll = useCallback(() => {
+    void queryClient.invalidateQueries({ queryKey: OVERVIEW_KEY });
+    if (selectedId) {
+      void queryClient.invalidateQueries({ queryKey: DETAIL_KEY(selectedId) });
+    }
+  }, [queryClient, selectedId]);
+
+  // Reset per-person transient UI when switching selection
+  const selectPerson = (id: string) => {
+    setSelectedId(id);
+    setEditingName(false);
+    setAddingAlias(false);
+    setAliasDraft("");
+    setMergeOpen(false);
+    setConfirmDelete(false);
+    setEditingDossierKey(null);
+  };
+
+  // --- Mutations ---
 
   const refreshDossierMutation = useMutation({
     mutationFn: async (id: string) => {
@@ -528,24 +693,79 @@ export default function PeoplePage(): React.JSX.Element {
     },
   });
 
-  const refreshAll = useCallback(() => {
-    void queryClient.invalidateQueries({ queryKey: OVERVIEW_KEY });
-    if (selectedId) {
-      void queryClient.invalidateQueries({ queryKey: DETAIL_KEY(selectedId) });
-    }
-  }, [queryClient, selectedId]);
+  const editDossierItemMutation = useMutation({
+    mutationFn: async ({
+      id,
+      section,
+      itemId,
+      text,
+    }: {
+      id: string;
+      section: DossierSection;
+      itemId: string;
+      text: string;
+    }) => {
+      const res = await apiFetch(
+        `/api/voiceprints/${encodeURIComponent(id)}/dossier/edit`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ section, itemId, text }),
+        },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return res.json();
+    },
+    onSuccess: (_data, vars) => {
+      setEditingDossierKey(null);
+      void queryClient.invalidateQueries({ queryKey: DETAIL_KEY(vars.id) });
+    },
+    onError: (err: Error) => setBanner({ tone: "error", text: err.message }),
+  });
 
-  // Reset per-person transient UI when switching selection
-  const selectPerson = (id: string) => {
-    setSelectedId(id);
-    setEditingName(false);
-    setAddingAlias(false);
-    setAliasDraft("");
-    setMergeOpen(false);
-    setConfirmDelete(false);
-  };
+  const setOwnerMutation = useMutation({
+    mutationFn: async ({ id, isOwner }: { id: string; isOwner: boolean }) => {
+      const res = await apiFetch(
+        `/api/voiceprints/${encodeURIComponent(id)}/set-owner`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ isOwner }),
+        },
+      );
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return { id, isOwner };
+    },
+    onSuccess: ({ isOwner }) => {
+      setBanner({
+        tone: "ok",
+        text: isOwner
+          ? "Marked as your profile (Me). Live meetings won't suggest your name for other speakers."
+          : "Removed Me marker from this profile.",
+      });
+      refreshAll();
+    },
+    onError: (err: Error) => setBanner({ tone: "error", text: err.message }),
+  });
 
-  // --- Mutations ---
+  const dismissDuplicateMutation = useMutation({
+    mutationFn: async ({
+      sourceId,
+      targetId,
+    }: {
+      sourceId: string;
+      targetId: string;
+    }) => {
+      const res = await apiFetch("/api/voiceprints/dismiss-duplicate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ sourceId, targetId }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    },
+    onSuccess: () => refreshAll(),
+    onError: (err: Error) => setBanner({ tone: "error", text: err.message }),
+  });
 
   const scanMutation = useMutation({
     mutationFn: async () => {
@@ -697,8 +917,28 @@ export default function PeoplePage(): React.JSX.Element {
         body: JSON.stringify(body),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return (await res.json()) as {
+        ok: boolean;
+        enrolled?: boolean;
+        indexingStarted?: boolean;
+      };
     },
-    onSuccess: () => refreshAll(),
+    onSuccess: (data, vars) => {
+      setEditingSuggestionKey(null);
+      if (data.indexingStarted) {
+        setBanner({
+          tone: "ok",
+          text: `Confirmed "${vars.displayName}" — extracting voiceprint in the background…`,
+        });
+        setTimeout(() => refreshAll(), 4000);
+      } else if (data.enrolled) {
+        setBanner({
+          tone: "ok",
+          text: `Confirmed "${vars.displayName}" and updated voiceprint.`,
+        });
+      }
+      refreshAll();
+    },
     onError: (err: Error) => setBanner({ tone: "error", text: err.message }),
   });
 
@@ -758,22 +998,51 @@ export default function PeoplePage(): React.JSX.Element {
   const unindexedCount = overview?.unindexedMeetingCount ?? 0;
   const isScanning = scanStatus?.status === "running";
 
+  const totalReviewCount =
+    duplicatePairs.length +
+    pendingSuggestions.length +
+    recurringUnknowns.length;
+
+  const openReviewTab = () => {
+    setActiveTab("review");
+    if (reviewSection === "duplicates" && duplicatePairs.length === 0) {
+      if (pendingSuggestions.length > 0) setReviewSection("suggested");
+      else if (recurringUnknowns.length > 0) setReviewSection("unknowns");
+    } else if (
+      reviewSection === "suggested" &&
+      pendingSuggestions.length === 0
+    ) {
+      if (duplicatePairs.length > 0) setReviewSection("duplicates");
+      else if (recurringUnknowns.length > 0) setReviewSection("unknowns");
+    } else if (reviewSection === "unknowns" && recurringUnknowns.length === 0) {
+      if (duplicatePairs.length > 0) setReviewSection("duplicates");
+      else if (pendingSuggestions.length > 0) setReviewSection("suggested");
+    }
+  };
+
   return (
     <div className="flex h-full flex-col overflow-hidden">
+      {/* Shared datalist for autocomplete on Suggested [Change] & Unknown voices */}
+      <datalist id="people-known-names">
+        {voiceprints.map((vp) => (
+          <option key={vp.id} value={vp.displayName} />
+        ))}
+      </datalist>
+
       {/* Top header */}
-      <div className="border-border/50 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-6 py-4">
+      <div className="border-border/50 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-6 pt-4 pb-3">
         <div>
           <h1 className="text-foreground text-[22px] font-semibold tracking-tight">
             People
           </h1>
-          <p className="text-muted-foreground text-[12.5px]">
+          <p className="text-muted-foreground text-[13px]">
             Local voiceprints, speaker metrics, and cross-meeting matching.
             Everything stays private on your Mac.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="border-border/60 bg-card/50 mr-1 flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12px]">
+        <div className="mr-8 flex flex-wrap items-center gap-2">
+          <div className="border-border/60 bg-card/50 flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12.5px]">
             <span className="text-muted-foreground">Auto profiles</span>
             <Switch
               checked={autoProfilesEnabled}
@@ -802,7 +1071,7 @@ export default function PeoplePage(): React.JSX.Element {
               <Sparkles className="mr-1.5 h-3.5 w-3.5" />
               Scan library
               {unindexedCount > 0 ? (
-                <span className="bg-primary/15 text-primary ml-1.5 rounded-full px-1.5 py-0.2 text-[10.5px] font-medium tabular-nums">
+                <span className="bg-primary/15 text-primary ml-1.5 rounded-full px-1.5 py-0.2 text-[11px] font-medium tabular-nums">
                   {unindexedCount}
                 </span>
               ) : null}
@@ -826,43 +1095,59 @@ export default function PeoplePage(): React.JSX.Element {
               Match unnamed
             </Button>
           ) : null}
-
-          {voiceprints.length > 0 ? (
-            confirmClearAll ? (
-              <div className="flex items-center gap-1.5">
-                <Button
-                  size="sm"
-                  variant="destructive"
-                  disabled={clearAllMutation.isPending}
-                  onClick={() => clearAllMutation.mutate()}
-                >
-                  Confirm clear
-                </Button>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  onClick={() => setConfirmClearAll(false)}
-                >
-                  Cancel
-                </Button>
-              </div>
-            ) : (
-              <Button
-                size="sm"
-                variant="ghost"
-                className="text-muted-foreground hover:text-destructive"
-                onClick={() => setConfirmClearAll(true)}
-              >
-                Clear all
-              </Button>
-            )
-          ) : null}
         </div>
+      </div>
+
+      {/* Primary View Tabs: People | Review */}
+      <div className="border-border/50 bg-background/60 flex shrink-0 items-center gap-1 border-b px-6">
+        <button
+          type="button"
+          onClick={() => setActiveTab("people")}
+          className={cn(
+            "relative flex items-center gap-2 px-3 py-2.5 text-[13.5px] font-medium transition-colors",
+            activeTab === "people"
+              ? "text-foreground"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <span>People</span>
+          <span className="bg-muted text-muted-foreground rounded-full px-1.5 py-0.2 text-[11px] tabular-nums">
+            {voiceprints.length}
+          </span>
+          {activeTab === "people" ? (
+            <span className="bg-primary absolute right-2 bottom-0 left-2 h-0.5 rounded-full" />
+          ) : null}
+        </button>
+
+        <button
+          type="button"
+          onClick={openReviewTab}
+          className={cn(
+            "relative flex items-center gap-2 px-3 py-2.5 text-[13.5px] font-medium transition-colors",
+            activeTab === "review"
+              ? "text-foreground"
+              : "text-muted-foreground hover:text-foreground",
+          )}
+        >
+          <span>Review</span>
+          {totalReviewCount > 0 ? (
+            <span className="rounded-full bg-amber-500/15 px-1.5 py-0.2 text-[11px] font-medium text-amber-600 tabular-nums dark:text-amber-400">
+              {totalReviewCount}
+            </span>
+          ) : (
+            <span className="bg-muted text-muted-foreground rounded-full px-1.5 py-0.2 text-[11px] tabular-nums">
+              0
+            </span>
+          )}
+          {activeTab === "review" ? (
+            <span className="bg-primary absolute right-2 bottom-0 left-2 h-0.5 rounded-full" />
+          ) : null}
+        </button>
       </div>
 
       {/* Live Scan Progress Bar */}
       {isScanning && scanStatus ? (
-        <div className="border-border/50 bg-primary/5 flex shrink-0 items-center justify-between gap-4 border-b px-6 py-2.5 text-[12.5px]">
+        <div className="border-border/50 bg-primary/5 flex shrink-0 items-center justify-between gap-4 border-b px-6 py-2.5 text-[13px]">
           <div className="flex min-w-0 items-center gap-2.5">
             <Loader2 className="text-primary h-4 w-4 shrink-0 animate-spin" />
             <span className="text-foreground truncate font-medium">
@@ -873,7 +1158,7 @@ export default function PeoplePage(): React.JSX.Element {
                   : "Matching unnamed speakers across meetings…"}
             </span>
           </div>
-          <span className="text-muted-foreground shrink-0 text-[11.5px] tabular-nums">
+          <span className="text-muted-foreground shrink-0 text-[12px] tabular-nums">
             {scanStatus.indexedMeetings} indexed ·{" "}
             {scanStatus.enrolledVoiceprints} learned
           </span>
@@ -884,7 +1169,7 @@ export default function PeoplePage(): React.JSX.Element {
       {banner || player.audioError ? (
         <div
           className={cn(
-            "flex shrink-0 items-center justify-between gap-3 border-b px-6 py-2 text-[12.5px]",
+            "flex shrink-0 items-center justify-between gap-3 border-b px-6 py-2 text-[13px]",
             banner?.tone === "error" || player.audioError
               ? "border-destructive/30 bg-destructive/10 text-destructive"
               : "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
@@ -901,151 +1186,351 @@ export default function PeoplePage(): React.JSX.Element {
         </div>
       ) : null}
 
-      {/* Smart Action Strips: Duplicates / Suggestions / Recurring Unknowns */}
-      {duplicatePairs.length > 0 ||
-      pendingSuggestions.length > 0 ||
-      recurringUnknowns.length > 0 ? (
-        <div className="border-border/50 bg-muted/20 max-h-[220px] shrink-0 space-y-2 overflow-y-auto border-b px-6 py-3">
-          {/* Possible Duplicates */}
-          {duplicatePairs.map((pair) => (
-            <div
-              key={`${pair.sourceId}-${pair.targetId}`}
-              className="border-amber-500/25 bg-amber-500/8 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[12.5px]"
-            >
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                <span>
-                  <strong className="text-foreground">{pair.sourceName}</strong>{" "}
-                  and{" "}
-                  <strong className="text-foreground">{pair.targetName}</strong>{" "}
-                  sound{" "}
-                  <span className="font-medium tabular-nums">
-                    {Math.round(pair.similarity * 100)}%
-                  </span>{" "}
-                  alike — possible duplicate.
-                </span>
-              </div>
-              <Button
-                size="sm"
-                variant="outline"
-                className="h-7 text-[12px]"
-                disabled={mergeMutation.isPending}
-                onClick={() =>
-                  mergeMutation.mutate({
-                    sourceId: pair.targetId,
-                    targetId: pair.sourceId,
-                  })
-                }
-              >
-                <GitMerge className="mr-1.5 h-3 w-3" />
-                Merge into {pair.sourceName}
-              </Button>
-            </div>
-          ))}
+      {/* Tab Body */}
+      {activeTab === "review" ? (
+        /* Full-height Review Queue */
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+          <div className="border-border/40 bg-muted/20 flex shrink-0 flex-wrap items-center gap-2 border-b px-6 py-3">
+            {(
+              [
+                {
+                  id: "duplicates",
+                  label: "Duplicates",
+                  count: duplicatePairs.length,
+                },
+                {
+                  id: "suggested",
+                  label: "Suggested",
+                  count: pendingSuggestions.length,
+                },
+                {
+                  id: "unknowns",
+                  label: "Unknown voices",
+                  count: recurringUnknowns.length,
+                },
+              ] as const
+            ).map((pill) => {
+              const active = reviewSection === pill.id;
+              return (
+                <button
+                  key={pill.id}
+                  type="button"
+                  onClick={() => setReviewSection(pill.id)}
+                  className={cn(
+                    "flex items-center gap-2 rounded-full border px-3.5 py-1.5 text-[13px] font-medium transition-colors",
+                    active
+                      ? "border-primary/40 bg-primary/12 text-foreground"
+                      : "border-border/60 bg-card/50 text-muted-foreground hover:text-foreground",
+                  )}
+                >
+                  <span>{pill.label}</span>
+                  <span
+                    className={cn(
+                      "rounded-full px-1.5 py-0.2 text-[11px] tabular-nums",
+                      active
+                        ? "bg-primary/20 text-primary"
+                        : "bg-muted text-muted-foreground",
+                    )}
+                  >
+                    {pill.count}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
 
-          {/* Pending Suggestions Queue */}
-          {pendingSuggestions.length > 0 ? (
-            <div className="border-border/60 bg-card/60 rounded-lg border px-3 py-2">
-              <div className="text-muted-foreground mb-1.5 text-[11px] font-medium uppercase tracking-wider">
-                Suggested matches waiting ({pendingSuggestions.length})
-              </div>
-              <div className="space-y-1.5">
-                {pendingSuggestions.slice(0, 5).map((s) => {
-                  const playKey = `sug:${s.meetingId}:${s.speakerLabel}`;
-                  const isPlaying = player.playingKey === playKey;
-                  const isLoadingClip = player.loadingKey === playKey;
-                  return (
-                    <div
-                      key={playKey}
-                      className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
-                    >
-                      <div className="flex min-w-0 items-center gap-2">
-                        {s.hasAudio ? (
+          <div className="flex-1 overflow-y-auto px-6 py-5">
+            <div className="mx-auto max-w-4xl space-y-3">
+              {totalReviewCount === 0 ? (
+                <div className="text-muted-foreground flex flex-col items-center justify-center py-20 text-center">
+                  <CheckCircle2 className="mb-3 h-9 w-9 text-emerald-500/70" />
+                  <p className="text-foreground text-[15px] font-medium">
+                    All caught up!
+                  </p>
+                  <p className="mt-1 text-[13.5px]">
+                    No duplicate voiceprints, pending suggestions, or recurring
+                    unnamed voices to review.
+                  </p>
+                </div>
+              ) : reviewSection === "duplicates" ? (
+                duplicatePairs.length === 0 ? (
+                  <p className="text-muted-foreground py-12 text-center text-[13.5px]">
+                    No possible duplicate voiceprints detected.
+                  </p>
+                ) : (
+                  duplicatePairs.map((pair) => {
+                    const srcKey = `dup:${pair.sourceId}`;
+                    const tgtKey = `dup:${pair.targetId}`;
+                    return (
+                      <div
+                        key={`${pair.sourceId}-${pair.targetId}`}
+                        className="border-amber-500/25 bg-amber-500/6 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-[13.5px]"
+                      >
+                        <div className="flex flex-wrap items-center gap-2">
+                          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
                           <Button
                             size="icon"
-                            variant="ghost"
-                            className="h-6 w-6 shrink-0"
-                            title="Listen to sample"
+                            variant="outline"
+                            className="h-7 w-7 shrink-0"
+                            title={`Listen to ${pair.sourceName}`}
                             onClick={() =>
                               void player.toggle(
-                                playKey,
-                                `/api/voiceprints/speaker-audio/${encodeURIComponent(s.meetingId)}/${encodeURIComponent(s.speakerLabel)}`,
+                                srcKey,
+                                `/api/voiceprints/${encodeURIComponent(pair.sourceId)}/audio`,
                               )
                             }
                           >
-                            {isLoadingClip ? (
-                              <Loader2 className="h-3 w-3 animate-spin" />
-                            ) : isPlaying ? (
+                            {player.loadingKey === srcKey ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : player.playingKey === srcKey ? (
                               <Square className="h-3 w-3 fill-current" />
                             ) : (
                               <Play className="h-3 w-3 fill-current" />
                             )}
                           </Button>
-                        ) : null}
-                        <span className="text-muted-foreground shrink-0 text-[11.5px]">
-                          {s.speakerLabel}
-                        </span>
-                        <span className="text-muted-foreground">→</span>
-                        <strong className="text-foreground truncate">
-                          {s.suggestedName}
-                        </strong>
-                        {s.confidence !== null ? (
-                          <span className="bg-muted text-muted-foreground rounded px-1.5 py-0.5 text-[10.5px] tabular-nums">
-                            {Math.round(s.confidence * 100)}%
+                          <strong className="text-foreground">
+                            {pair.sourceName}
+                          </strong>
+                          <span className="text-muted-foreground">and</span>
+                          <Button
+                            size="icon"
+                            variant="outline"
+                            className="h-7 w-7 shrink-0"
+                            title={`Listen to ${pair.targetName}`}
+                            onClick={() =>
+                              void player.toggle(
+                                tgtKey,
+                                `/api/voiceprints/${encodeURIComponent(pair.targetId)}/audio`,
+                              )
+                            }
+                          >
+                            {player.loadingKey === tgtKey ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : player.playingKey === tgtKey ? (
+                              <Square className="h-3 w-3 fill-current" />
+                            ) : (
+                              <Play className="h-3 w-3 fill-current" />
+                            )}
+                          </Button>
+                          <strong className="text-foreground">
+                            {pair.targetName}
+                          </strong>
+                          <span className="bg-amber-500/15 rounded-full px-2 py-0.5 text-[12px] font-medium text-amber-700 tabular-nums dark:text-amber-300">
+                            {Math.round(pair.similarity * 100)}% alike
                           </span>
-                        ) : null}
-                        <span className="text-muted-foreground truncate text-[11.5px]">
-                          in {s.meetingTitle}
-                          {s.folderName ? ` · ${s.folderName}` : ""}
-                        </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 text-[12.5px]"
+                            disabled={mergeMutation.isPending}
+                            onClick={() =>
+                              mergeMutation.mutate({
+                                sourceId: pair.targetId,
+                                targetId: pair.sourceId,
+                              })
+                            }
+                          >
+                            <GitMerge className="mr-1.5 h-3.5 w-3.5" />
+                            Merge into {pair.sourceName}
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="ghost"
+                            className="text-muted-foreground h-8 text-[12.5px]"
+                            disabled={dismissDuplicateMutation.isPending}
+                            onClick={() =>
+                              dismissDuplicateMutation.mutate({
+                                sourceId: pair.sourceId,
+                                targetId: pair.targetId,
+                              })
+                            }
+                          >
+                            Not same person
+                          </Button>
+                        </div>
                       </div>
-                      <div className="flex shrink-0 items-center gap-1">
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          className="h-6 px-2 text-[11.5px]"
-                          disabled={confirmSpeakerMutation.isPending}
-                          onClick={() =>
-                            confirmSpeakerMutation.mutate({
-                              meetingId: s.meetingId,
-                              speakerLabel: s.speakerLabel,
-                              displayName: s.suggestedName,
-                            })
-                          }
-                        >
-                          <Check className="mr-1 h-3 w-3" />
-                          Confirm
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="text-muted-foreground h-6 w-6"
-                          title="Dismiss suggestion"
-                          onClick={() =>
-                            dismissSuggestionMutation.mutate({
-                              meetingId: s.meetingId,
-                              speakerLabel: s.speakerLabel,
-                            })
-                          }
-                        >
-                          <X className="h-3 w-3" />
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          ) : null}
+                    );
+                  })
+                )
+              ) : reviewSection === "suggested" ? (
+                pendingSuggestions.length === 0 ? (
+                  <p className="text-muted-foreground py-12 text-center text-[13.5px]">
+                    No suggested speaker matches waiting.
+                  </p>
+                ) : (
+                  pendingSuggestions.map((s) => {
+                    const playKey = `sug:${s.meetingId}:${s.speakerLabel}`;
+                    const isPlaying = player.playingKey === playKey;
+                    const isLoadingClip = player.loadingKey === playKey;
+                    const isEditing = editingSuggestionKey === playKey;
+                    return (
+                      <div
+                        key={playKey}
+                        className="border-border/60 bg-card/50 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-[13.5px]"
+                      >
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          {s.hasAudio ? (
+                            <Button
+                              size="icon"
+                              variant="outline"
+                              className="h-8 w-8 shrink-0"
+                              title="Listen to sample"
+                              onClick={() =>
+                                void player.toggle(
+                                  playKey,
+                                  `/api/voiceprints/speaker-audio/${encodeURIComponent(s.meetingId)}/${encodeURIComponent(s.speakerLabel)}`,
+                                )
+                              }
+                            >
+                              {isLoadingClip ? (
+                                <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                              ) : isPlaying ? (
+                                <Square className="h-3 w-3 fill-current" />
+                              ) : (
+                                <Play className="h-3 w-3 fill-current" />
+                              )}
+                            </Button>
+                          ) : null}
+                          <div className="min-w-0">
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <span className="text-muted-foreground text-[12.5px]">
+                                {s.speakerLabel}
+                              </span>
+                              <span className="text-muted-foreground">→</span>
+                              <strong className="text-foreground">
+                                {s.suggestedName}
+                              </strong>
+                              {s.confidence !== null ? (
+                                <span className="bg-muted text-muted-foreground rounded px-1.5 py-0.5 text-[11.5px] tabular-nums">
+                                  {Math.round(s.confidence * 100)}%
+                                </span>
+                              ) : null}
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                navigate(
+                                  `/meetings?id=${encodeURIComponent(s.meetingId)}`,
+                                )
+                              }
+                              className="text-muted-foreground hover:text-foreground mt-0.5 block truncate text-left text-[12.5px] hover:underline"
+                            >
+                              {s.meetingTitle}
+                              {s.folderName ? ` · ${s.folderName}` : ""} ·{" "}
+                              {formatDate(s.startedAt)}
+                            </button>
+                          </div>
+                        </div>
 
-          {/* Recurring Unknown Voices */}
-          {recurringUnknowns.length > 0 ? (
-            <div className="border-border/60 bg-card/60 rounded-lg border px-3 py-2">
-              <div className="text-muted-foreground mb-1.5 text-[11px] font-medium uppercase tracking-wider">
-                Recurring unnamed voices ({recurringUnknowns.length})
-              </div>
-              <div className="space-y-2">
-                {recurringUnknowns.slice(0, 4).map((cluster) => {
+                        {isEditing ? (
+                          <form
+                            className="flex shrink-0 items-center gap-1.5"
+                            onSubmit={(e) => {
+                              e.preventDefault();
+                              const trimmed = suggestionDraft.trim();
+                              if (!trimmed) return;
+                              confirmSpeakerMutation.mutate({
+                                meetingId: s.meetingId,
+                                speakerLabel: s.speakerLabel,
+                                displayName: trimmed,
+                              });
+                            }}
+                          >
+                            <Input
+                              list="people-known-names"
+                              value={suggestionDraft}
+                              onChange={(e) =>
+                                setSuggestionDraft(e.target.value)
+                              }
+                              onKeyDown={(e) => {
+                                if (e.key === "Escape") {
+                                  setEditingSuggestionKey(null);
+                                }
+                              }}
+                              placeholder="Correct person name…"
+                              autoFocus
+                              className="h-8 w-48 text-[13px]"
+                            />
+                            <Button
+                              size="sm"
+                              type="submit"
+                              className="h-8 px-3 text-[12.5px]"
+                              disabled={
+                                !suggestionDraft.trim() ||
+                                confirmSpeakerMutation.isPending
+                              }
+                            >
+                              Save
+                            </Button>
+                            <Button
+                              size="icon"
+                              type="button"
+                              variant="ghost"
+                              className="h-8 w-8"
+                              onClick={() => setEditingSuggestionKey(null)}
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </Button>
+                          </form>
+                        ) : (
+                          <div className="flex shrink-0 items-center gap-1.5">
+                            <Button
+                              size="sm"
+                              variant="secondary"
+                              className="h-8 px-3 text-[12.5px]"
+                              disabled={confirmSpeakerMutation.isPending}
+                              onClick={() =>
+                                confirmSpeakerMutation.mutate({
+                                  meetingId: s.meetingId,
+                                  speakerLabel: s.speakerLabel,
+                                  displayName: s.suggestedName,
+                                })
+                              }
+                            >
+                              <Check className="mr-1 h-3.5 w-3.5" />
+                              Confirm
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              className="h-8 px-2.5 text-[12.5px]"
+                              title="Assign to a different person"
+                              onClick={() => {
+                                setEditingSuggestionKey(playKey);
+                                setSuggestionDraft("");
+                              }}
+                            >
+                              <Pencil className="mr-1 h-3 w-3" />
+                              Change
+                            </Button>
+                            <Button
+                              size="icon"
+                              variant="ghost"
+                              className="text-muted-foreground h-8 w-8"
+                              title="Dismiss suggestion"
+                              onClick={() =>
+                                dismissSuggestionMutation.mutate({
+                                  meetingId: s.meetingId,
+                                  speakerLabel: s.speakerLabel,
+                                })
+                              }
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </Button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })
+                )
+              ) : recurringUnknowns.length === 0 ? (
+                <p className="text-muted-foreground py-12 text-center text-[13.5px]">
+                  No recurring unnamed voices detected.
+                </p>
+              ) : (
+                recurringUnknowns.map((cluster) => {
                   const firstWithAudio = cluster.appearances.find(
                     (a) => a.hasAudio,
                   );
@@ -1056,14 +1541,14 @@ export default function PeoplePage(): React.JSX.Element {
                   return (
                     <div
                       key={cluster.clusterId}
-                      className="flex flex-wrap items-center justify-between gap-2 text-[12.5px]"
+                      className="border-border/60 bg-card/50 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-[13.5px]"
                     >
-                      <div className="flex min-w-0 items-center gap-2">
+                      <div className="flex min-w-0 items-center gap-3">
                         {firstWithAudio ? (
                           <Button
                             size="icon"
                             variant="outline"
-                            className="h-7 w-7 shrink-0"
+                            className="h-8 w-8 shrink-0"
                             title="Listen to this voice"
                             onClick={() =>
                               void player.toggle(
@@ -1082,19 +1567,19 @@ export default function PeoplePage(): React.JSX.Element {
                           </Button>
                         ) : null}
                         <div className="min-w-0">
-                          <span className="text-foreground font-medium">
+                          <div className="text-foreground font-medium">
                             Unknown voice · {cluster.meetingCount} meetings
-                          </span>
-                          <span className="text-muted-foreground ml-2 text-[11.5px]">
+                          </div>
+                          <div className="text-muted-foreground mt-0.5 text-[12.5px]">
                             {formatSpeechDuration(cluster.totalSpeechMs)}
                             {cluster.folderNames.length > 0
                               ? ` · ${cluster.folderNames.join(", ")}`
                               : ""}
-                          </span>
+                          </div>
                         </div>
                       </div>
                       <form
-                        className="flex shrink-0 items-center gap-1.5"
+                        className="flex shrink-0 items-center gap-2"
                         onSubmit={(e) => {
                           e.preventDefault();
                           const trimmed = draft.trim();
@@ -1110,6 +1595,7 @@ export default function PeoplePage(): React.JSX.Element {
                         }}
                       >
                         <Input
+                          list="people-known-names"
                           value={draft}
                           onChange={(e) =>
                             setClusterNames((prev) => ({
@@ -1118,12 +1604,12 @@ export default function PeoplePage(): React.JSX.Element {
                             }))
                           }
                           placeholder="Who is this?"
-                          className="h-7 w-40 text-[12px]"
+                          className="h-8 w-48 text-[13px]"
                         />
                         <Button
                           size="sm"
                           type="submit"
-                          className="h-7 px-2.5 text-[12px]"
+                          className="h-8 px-3 text-[12.5px]"
                           disabled={
                             !draft.trim() || assignClusterMutation.isPending
                           }
@@ -1133,1015 +1619,1054 @@ export default function PeoplePage(): React.JSX.Element {
                       </form>
                     </div>
                   );
-                })}
-              </div>
-            </div>
-          ) : null}
-        </div>
-      ) : null}
-
-      {/* Master-Detail Body */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        {/* Left Rail: People List */}
-        <div className="border-border/50 flex w-[300px] shrink-0 flex-col border-r">
-          <div className="border-border/40 border-b p-3">
-            <div className="relative">
-              <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2" />
-              <Input
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Search people, emails, folders…"
-                className="h-8 pl-8 text-[12.5px]"
-              />
+                })
+              )}
             </div>
           </div>
-
-          <div className="flex-1 overflow-y-auto p-2">
-            {isLoading ? (
-              <div className="text-muted-foreground px-3 py-8 text-center text-[12.5px]">
-                Loading voiceprints…
-              </div>
-            ) : filtered.length === 0 ? (
-              <div className="px-3 py-10 text-center">
-                <Users className="text-muted-foreground/50 mx-auto mb-2.5 h-7 w-7" />
-                <p className="text-foreground text-[13px] font-medium">
-                  {voiceprints.length === 0
-                    ? "No voiceprints yet"
-                    : "No matching people"}
-                </p>
-                <p className="text-muted-foreground mt-1 text-[12px]">
-                  {voiceprints.length === 0
-                    ? unindexedCount > 0
-                      ? `Click "Scan library" to learn voices from your ${unindexedCount} existing meetings.`
-                      : "Confirm a speaker's name in any meeting to start learning their voice."
-                    : "Try a different search term."}
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-0.5">
-                {filtered.map((vp) => {
-                  const active = vp.id === selectedId;
-                  const sm = strengthMeta(vp.strength);
-                  return (
-                    <button
-                      key={vp.id}
-                      type="button"
-                      onClick={() => selectPerson(vp.id)}
-                      className={cn(
-                        "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left transition-colors",
-                        active
-                          ? "bg-accent text-accent-foreground"
-                          : "hover:bg-muted/50 text-foreground",
-                      )}
-                    >
-                      <div className="bg-muted text-foreground/80 relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-[11px] font-semibold">
-                        {initials(vp.displayName)}
-                        <span
-                          title={`Voiceprint strength: ${sm.label}`}
-                          className={cn(
-                            "ring-background absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2",
-                            sm.dotClass,
-                          )}
-                        />
-                      </div>
-                      <div className="min-w-0 flex-1">
-                        <div className="truncate text-[13px] font-medium">
-                          {vp.displayName}
-                        </div>
-                        <div className="text-muted-foreground flex items-center gap-1.5 truncate text-[11px]">
-                          <span>
-                            {vp.meetingCount}{" "}
-                            {vp.meetingCount === 1 ? "meeting" : "meetings"}
-                          </span>
-                          <span>·</span>
-                          <span>{formatSpeechDuration(vp.totalSpeechMs)}</span>
-                        </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-          </div>
         </div>
+      ) : (
+        /* Master-Detail People Tab */
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {/* Left Rail: People List */}
+          <div className="border-border/50 flex w-[310px] shrink-0 flex-col border-r">
+            <div className="border-border/40 border-b p-3">
+              <div className="relative">
+                <Search className="text-muted-foreground pointer-events-none absolute top-1/2 left-2.5 h-3.5 w-3.5 -translate-y-1/2" />
+                <Input
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                  placeholder="Search people, emails, folders…"
+                  className="h-8.5 pl-8 text-[13px]"
+                />
+              </div>
+            </div>
 
-        {/* Right Pane: Person Detail */}
-        <div className="flex-1 overflow-y-auto px-7 py-6">
-          {!selectedId ? (
-            <div className="text-muted-foreground flex h-full flex-col items-center justify-center text-center text-[13px]">
-              <Users className="mb-3 h-8 w-8 opacity-40" />
-              <p>
-                Select a person to inspect their voiceprint, audio sample, and
-                meetings.
-              </p>
-            </div>
-          ) : detailLoading || !detail ? (
-            <div className="text-muted-foreground py-12 text-center text-[13px]">
-              Loading details…
-            </div>
-          ) : (
-            <div className="mx-auto max-w-3xl space-y-6">
-              {/* Person Header */}
-              <div className="flex flex-wrap items-start justify-between gap-4">
-                <div className="flex min-w-0 items-center gap-3.5">
-                  <div className="bg-muted text-foreground flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[15px] font-semibold">
-                    {initials(detail.displayName)}
-                  </div>
-                  <div className="min-w-0">
-                    {editingName ? (
-                      <form
-                        className="flex items-center gap-1.5"
-                        onSubmit={(e) => {
-                          e.preventDefault();
-                          const trimmed = nameDraft.trim();
-                          if (!trimmed) return;
-                          patchMutation.mutate({
-                            id: detail.id,
-                            displayName: trimmed,
-                          });
-                        }}
-                      >
-                        <Input
-                          value={nameDraft}
-                          onChange={(e) => setNameDraft(e.target.value)}
-                          autoFocus
-                          className="h-8 w-64 text-[14px]"
-                        />
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          type="submit"
-                          className="h-8 w-8"
-                          disabled={patchMutation.isPending}
-                        >
-                          <Check className="h-4 w-4" />
-                        </Button>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          type="button"
-                          className="h-8 w-8"
-                          onClick={() => setEditingName(false)}
-                        >
-                          <X className="h-4 w-4" />
-                        </Button>
-                      </form>
-                    ) : (
-                      <div className="flex items-center gap-2">
-                        <h2 className="text-foreground truncate text-[20px] font-semibold tracking-tight">
-                          {detail.displayName}
-                        </h2>
-                        <Button
-                          size="icon"
-                          variant="ghost"
-                          className="text-muted-foreground h-7 w-7"
-                          title="Rename"
-                          onClick={() => {
-                            setNameDraft(detail.displayName);
-                            setEditingName(true);
-                          }}
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </Button>
-                      </div>
-                    )}
-                    <div className="mt-1 flex flex-wrap items-center gap-2 text-[12px]">
-                      <span
+            <div className="flex-1 overflow-y-auto p-2">
+              {isLoading ? (
+                <div className="text-muted-foreground px-3 py-8 text-center text-[13px]">
+                  Loading voiceprints…
+                </div>
+              ) : filtered.length === 0 ? (
+                <div className="px-3 py-10 text-center">
+                  <Users className="text-muted-foreground/50 mx-auto mb-2.5 h-7 w-7" />
+                  <p className="text-foreground text-[13.5px] font-medium">
+                    {voiceprints.length === 0
+                      ? "No voiceprints yet"
+                      : "No matching people"}
+                  </p>
+                  <p className="text-muted-foreground mt-1 text-[12.5px]">
+                    {voiceprints.length === 0
+                      ? unindexedCount > 0
+                        ? `Click "Scan library" to learn voices from your ${unindexedCount} existing meetings.`
+                        : "Confirm a speaker's name in any meeting to start learning their voice."
+                      : "Try a different search term."}
+                  </p>
+                </div>
+              ) : (
+                <div className="space-y-0.5">
+                  {filtered.map((vp) => {
+                    const active = vp.id === selectedId;
+                    const sm = strengthMeta(vp.strength);
+                    return (
+                      <button
+                        key={vp.id}
+                        type="button"
+                        onClick={() => selectPerson(vp.id)}
                         className={cn(
-                          "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium",
-                          strengthMeta(detail.strength).badgeClass,
+                          "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left transition-colors",
+                          active
+                            ? "bg-accent text-accent-foreground"
+                            : "hover:bg-muted/50 text-foreground",
                         )}
                       >
-                        <Mic className="h-3 w-3" />
-                        {strengthMeta(detail.strength).label} voiceprint
-                      </span>
-                      <span className="text-muted-foreground">
-                        {detail.sampleCount}{" "}
-                        {detail.sampleCount === 1 ? "sample" : "samples"} ·
-                        Updated {formatDate(detail.updatedAt)}
-                      </span>
-                    </div>
-                  </div>
+                        <div className="bg-muted text-foreground/80 relative flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-full text-[11.5px] font-semibold">
+                          {initials(vp.displayName)}
+                          <span
+                            title={`Voiceprint strength: ${sm.label}`}
+                            className={cn(
+                              "ring-background absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2",
+                              sm.dotClass,
+                            )}
+                          />
+                        </div>
+                        <div className="min-w-0 flex-1">
+                          <div className="flex items-center gap-1.5">
+                            <span className="truncate text-[13.5px] font-medium">
+                              {vp.displayName}
+                            </span>
+                            {vp.isOwner ? (
+                              <span className="bg-primary/15 text-primary shrink-0 rounded-full px-1.5 py-0.2 text-[10.5px] font-medium">
+                                Me
+                              </span>
+                            ) : null}
+                          </div>
+                          <div className="text-muted-foreground flex items-center gap-1.5 truncate text-[12px]">
+                            <span>
+                              {vp.meetingCount}{" "}
+                              {vp.meetingCount === 1 ? "meeting" : "meetings"}
+                            </span>
+                            <span>·</span>
+                            <span>
+                              {formatSpeechDuration(vp.totalSpeechMs)}
+                            </span>
+                          </div>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
+              )}
+            </div>
 
-                {/* Primary Actions */}
-                <div className="flex flex-wrap items-center gap-2">
-                  {detail.hasAudioSample ? (
+            {/* Left Rail Footer: Clear all (safely away from window controls) */}
+            {voiceprints.length > 0 ? (
+              <div className="border-border/40 flex shrink-0 items-center justify-between border-t px-3 py-2">
+                {confirmClearAll ? (
+                  <div className="flex w-full items-center justify-between gap-1.5">
                     <Button
                       size="sm"
-                      variant={
-                        player.playingKey === `vp:${detail.id}`
-                          ? "secondary"
-                          : "default"
-                      }
-                      onClick={() =>
-                        void player.toggle(
-                          `vp:${detail.id}`,
-                          `/api/voiceprints/${encodeURIComponent(detail.id)}/audio`,
-                        )
-                      }
+                      variant="destructive"
+                      className="h-7 text-[12px]"
+                      disabled={clearAllMutation.isPending}
+                      onClick={() => clearAllMutation.mutate()}
                     >
-                      {player.loadingKey === `vp:${detail.id}` ? (
-                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-                      ) : player.playingKey === `vp:${detail.id}` ? (
-                        <Square className="mr-1.5 h-3 w-3 fill-current" />
-                      ) : (
-                        <Play className="mr-1.5 h-3 w-3 fill-current" />
-                      )}
-                      {player.playingKey === `vp:${detail.id}`
-                        ? "Stop"
-                        : "Listen to voice"}
+                      Confirm clear all
                     </Button>
-                  ) : null}
-
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() =>
-                      navigate(
-                        `/ask?q=${encodeURIComponent(`What have we discussed with ${detail.displayName} recently, and what are any open action items?`)}`,
-                      )
-                    }
-                  >
-                    <MessageSquareText className="mr-1.5 h-3.5 w-3.5" />
-                    Ask about {detail.displayName.split(/[\s@]/)[0]}
-                  </Button>
-
-                  {voiceprints.length > 1 ? (
-                    <Button
-                      size="icon"
-                      variant="outline"
-                      className="h-8 w-8"
-                      title="Merge into another person"
-                      onClick={() => {
-                        const firstOther = voiceprints.find(
-                          (v) => v.id !== detail.id,
-                        );
-                        setMergeTargetId(firstOther?.id ?? "");
-                        setMergeOpen((v) => !v);
-                        setConfirmDelete(false);
-                      }}
-                    >
-                      <GitMerge className="h-3.5 w-3.5" />
-                    </Button>
-                  ) : null}
-
-                  {confirmDelete ? (
-                    <div className="flex items-center gap-1">
-                      <Button
-                        size="sm"
-                        variant="destructive"
-                        className="h-8 text-[12px]"
-                        disabled={deleteMutation.isPending}
-                        onClick={() => deleteMutation.mutate(detail.id)}
-                      >
-                        Delete
-                      </Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        className="h-8 text-[12px]"
-                        onClick={() => setConfirmDelete(false)}
-                      >
-                        Cancel
-                      </Button>
-                    </div>
-                  ) : (
-                    <Button
-                      size="icon"
-                      variant="ghost"
-                      className="text-muted-foreground hover:text-destructive h-8 w-8"
-                      title="Delete voiceprint"
-                      onClick={() => {
-                        setConfirmDelete(true);
-                        setMergeOpen(false);
-                      }}
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </Button>
-                  )}
-                </div>
-              </div>
-
-              {/* Inline Merge Picker */}
-              {mergeOpen ? (
-                <div className="border-border/60 bg-muted/30 flex flex-wrap items-center gap-2 rounded-lg border px-3.5 py-2.5 text-[12.5px]">
-                  <span className="text-muted-foreground">
-                    Merge <strong>{detail.displayName}</strong> into:
-                  </span>
-                  <select
-                    value={mergeTargetId}
-                    onChange={(e) => setMergeTargetId(e.target.value)}
-                    className="border-border bg-background text-foreground h-7 rounded-md border px-2 text-[12.5px]"
-                  >
-                    {voiceprints
-                      .filter((v) => v.id !== detail.id)
-                      .map((v) => (
-                        <option key={v.id} value={v.id}>
-                          {v.displayName}
-                        </option>
-                      ))}
-                  </select>
-                  <Button
-                    size="sm"
-                    className="h-7 text-[12px]"
-                    disabled={!mergeTargetId || mergeMutation.isPending}
-                    onClick={() =>
-                      mergeMutation.mutate({
-                        sourceId: detail.id,
-                        targetId: mergeTargetId,
-                      })
-                    }
-                  >
-                    Merge
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    className="h-7 text-[12px]"
-                    onClick={() => setMergeOpen(false)}
-                  >
-                    Cancel
-                  </Button>
-                </div>
-              ) : null}
-
-              {/* Metrics Grid */}
-              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-                <div className="border-border/60 bg-card/50 rounded-xl border px-3.5 py-3">
-                  <div className="text-muted-foreground text-[11px] uppercase tracking-wider">
-                    Speaking time
-                  </div>
-                  <div className="text-foreground mt-1 text-[18px] font-semibold tabular-nums">
-                    {formatSpeechDuration(detail.totalSpeechMs)}
-                  </div>
-                </div>
-                <div className="border-border/60 bg-card/50 rounded-xl border px-3.5 py-3">
-                  <div className="text-muted-foreground text-[11px] uppercase tracking-wider">
-                    Meetings
-                  </div>
-                  <div className="text-foreground mt-1 text-[18px] font-semibold tabular-nums">
-                    {detail.meetingCount}
-                  </div>
-                  <div className="text-muted-foreground text-[11px]">
-                    {detail.confirmedCount} confirmed · {detail.autoCount} auto
-                  </div>
-                </div>
-                <div className="border-border/60 bg-card/50 rounded-xl border px-3.5 py-3">
-                  <div className="text-muted-foreground text-[11px] uppercase tracking-wider">
-                    Avg talk share
-                  </div>
-                  <div className="text-foreground mt-1 text-[18px] font-semibold tabular-nums">
-                    {detail.avgSharePct !== null
-                      ? `${detail.avgSharePct}%`
-                      : "—"}
-                  </div>
-                </div>
-                <div className="border-border/60 bg-card/50 rounded-xl border px-3.5 py-3">
-                  <div className="text-muted-foreground text-[11px] uppercase tracking-wider">
-                    Last seen
-                  </div>
-                  <div className="text-foreground mt-1 text-[14px] font-semibold">
-                    {formatDate(detail.lastSeenAt)}
-                  </div>
-                  {detail.firstSeenAt ? (
-                    <div className="text-muted-foreground text-[11px]">
-                      First: {formatDate(detail.firstSeenAt)}
-                    </div>
-                  ) : null}
-                </div>
-              </div>
-
-              {/* Living Dossier */}
-              <div className="border-border/60 bg-card/40 space-y-4 rounded-xl border p-4">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2">
-                    <BookUser className="text-primary h-4 w-4" />
-                    <h3 className="text-foreground text-[14px] font-semibold">
-                      Living dossier
-                    </h3>
-                    {detail.dossier?.generatedAt ? (
-                      <span className="text-muted-foreground text-[11.5px]">
-                        · Updated {formatDate(detail.dossier.generatedAt)}
-                      </span>
-                    ) : null}
-                  </div>
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    className="h-7 text-[12px]"
-                    disabled={refreshDossierMutation.isPending}
-                    onClick={() => refreshDossierMutation.mutate(detail.id)}
-                  >
-                    {refreshDossierMutation.isPending ? (
-                      <Loader2 className="mr-1.5 h-3 w-3 animate-spin" />
-                    ) : (
-                      <Sparkles className="mr-1.5 h-3 w-3" />
-                    )}
-                    {detail.dossier?.generatedAt
-                      ? "Refresh dossier"
-                      : "Build dossier"}
-                  </Button>
-                </div>
-
-                {!detail.dossier?.generatedAt ? (
-                  <p className="text-muted-foreground text-[12.5px]">
-                    No profile generated yet. Click{" "}
-                    <strong className="text-foreground">Build dossier</strong>{" "}
-                    (or wait for the next summarized meeting) to distill role,
-                    expertise, style, and open loops from their meetings.
-                  </p>
-                ) : (
-                  <div className="space-y-4">
-                    {detail.dossier.roleSummary ? (
-                      <p className="text-foreground/90 text-[13px] leading-relaxed">
-                        {detail.dossier.roleSummary}
-                      </p>
-                    ) : null}
-
-                    {/* Open Loops (2 columns) */}
-                    {detail.dossier.openLoopsTheirs.length > 0 ||
-                    detail.dossier.openLoopsYours.length > 0 ? (
-                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                        <div className="border-border/50 bg-background/40 rounded-lg border p-3">
-                          <div className="text-muted-foreground mb-1.5 text-[11px] font-medium uppercase tracking-wider">
-                            Their commitments
-                          </div>
-                          {detail.dossier.openLoopsTheirs.length === 0 ? (
-                            <p className="text-muted-foreground text-[12px]">
-                              None tracked.
-                            </p>
-                          ) : (
-                            <ul className="space-y-1.5">
-                              {detail.dossier.openLoopsTheirs.map((item) => (
-                                <li
-                                  key={item.id}
-                                  className="group flex items-start justify-between gap-2 text-[12.5px]"
-                                >
-                                  <div className="min-w-0">
-                                    <span className="text-foreground">
-                                      {item.text}
-                                    </span>
-                                    {item.citations.length > 0 ? (
-                                      <div className="mt-0.5 flex flex-wrap gap-1">
-                                        {item.citations.map((c) => (
-                                          <button
-                                            key={c.meetingId}
-                                            type="button"
-                                            onClick={() =>
-                                              navigate(
-                                                `/meetings?id=${encodeURIComponent(c.meetingId)}`,
-                                              )
-                                            }
-                                            className="bg-muted text-muted-foreground hover:text-foreground rounded px-1.5 py-0.5 text-[10.5px] transition-colors"
-                                          >
-                                            {c.title}
-                                          </button>
-                                        ))}
-                                      </div>
-                                    ) : null}
-                                  </div>
-                                  <button
-                                    type="button"
-                                    title="Dismiss item"
-                                    className="text-muted-foreground hover:text-foreground mt-0.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-                                    onClick={() =>
-                                      dismissDossierItemMutation.mutate({
-                                        id: detail.id,
-                                        section: "openLoopsTheirs",
-                                        itemId: item.id,
-                                      })
-                                    }
-                                  >
-                                    <X className="h-3 w-3" />
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-
-                        <div className="border-border/50 bg-background/40 rounded-lg border p-3">
-                          <div className="text-muted-foreground mb-1.5 text-[11px] font-medium uppercase tracking-wider">
-                            Your commitments to them
-                          </div>
-                          {detail.dossier.openLoopsYours.length === 0 ? (
-                            <p className="text-muted-foreground text-[12px]">
-                              None tracked.
-                            </p>
-                          ) : (
-                            <ul className="space-y-1.5">
-                              {detail.dossier.openLoopsYours.map((item) => (
-                                <li
-                                  key={item.id}
-                                  className="group flex items-start justify-between gap-2 text-[12.5px]"
-                                >
-                                  <div className="min-w-0">
-                                    <span className="text-foreground">
-                                      {item.text}
-                                    </span>
-                                    {item.citations.length > 0 ? (
-                                      <div className="mt-0.5 flex flex-wrap gap-1">
-                                        {item.citations.map((c) => (
-                                          <button
-                                            key={c.meetingId}
-                                            type="button"
-                                            onClick={() =>
-                                              navigate(
-                                                `/meetings?id=${encodeURIComponent(c.meetingId)}`,
-                                              )
-                                            }
-                                            className="bg-muted text-muted-foreground hover:text-foreground rounded px-1.5 py-0.5 text-[10.5px] transition-colors"
-                                          >
-                                            {c.title}
-                                          </button>
-                                        ))}
-                                      </div>
-                                    ) : null}
-                                  </div>
-                                  <button
-                                    type="button"
-                                    title="Dismiss item"
-                                    className="text-muted-foreground hover:text-foreground mt-0.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-                                    onClick={() =>
-                                      dismissDossierItemMutation.mutate({
-                                        id: detail.id,
-                                        section: "openLoopsYours",
-                                        itemId: item.id,
-                                      })
-                                    }
-                                  >
-                                    <X className="h-3 w-3" />
-                                  </button>
-                                </li>
-                              ))}
-                            </ul>
-                          )}
-                        </div>
-                      </div>
-                    ) : null}
-
-                    {/* Expertise & Style */}
-                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                      <div>
-                        <div className="text-muted-foreground mb-1.5 text-[11px] font-medium uppercase tracking-wider">
-                          Expertise & ownership
-                        </div>
-                        {detail.dossier.expertise.length === 0 ? (
-                          <p className="text-muted-foreground text-[12px]">
-                            No areas captured yet.
-                          </p>
-                        ) : (
-                          <ul className="space-y-1.5">
-                            {detail.dossier.expertise.map((item) => (
-                              <li
-                                key={item.id}
-                                className="group flex items-start justify-between gap-2 text-[12.5px]"
-                              >
-                                <div className="min-w-0">
-                                  <span className="text-foreground">
-                                    {item.text}
-                                  </span>
-                                  {item.citations.length > 0 ? (
-                                    <div className="mt-0.5 flex flex-wrap gap-1">
-                                      {item.citations.map((c) => (
-                                        <button
-                                          key={c.meetingId}
-                                          type="button"
-                                          onClick={() =>
-                                            navigate(
-                                              `/meetings?id=${encodeURIComponent(c.meetingId)}`,
-                                            )
-                                          }
-                                          className="bg-muted text-muted-foreground hover:text-foreground rounded px-1.5 py-0.5 text-[10.5px] transition-colors"
-                                        >
-                                          {c.title}
-                                        </button>
-                                      ))}
-                                    </div>
-                                  ) : null}
-                                </div>
-                                <button
-                                  type="button"
-                                  title="Dismiss item"
-                                  className="text-muted-foreground hover:text-foreground mt-0.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-                                  onClick={() =>
-                                    dismissDossierItemMutation.mutate({
-                                      id: detail.id,
-                                      section: "expertise",
-                                      itemId: item.id,
-                                    })
-                                  }
-                                >
-                                  <X className="h-3 w-3" />
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-
-                      <div>
-                        <div className="text-muted-foreground mb-1.5 text-[11px] font-medium uppercase tracking-wider">
-                          Style & preferences
-                        </div>
-                        {detail.meetingCount < 2 ? (
-                          <p className="text-muted-foreground text-[12px]">
-                            Unlocks automatically after 2+ meetings (avoids
-                            guessing from a single call).
-                          </p>
-                        ) : detail.dossier.style.length === 0 ? (
-                          <p className="text-muted-foreground text-[12px]">
-                            No recurring patterns yet.
-                          </p>
-                        ) : (
-                          <ul className="space-y-1.5">
-                            {detail.dossier.style.map((item) => (
-                              <li
-                                key={item.id}
-                                className="group flex items-start justify-between gap-2 text-[12.5px]"
-                              >
-                                <div className="min-w-0">
-                                  <span className="text-foreground">
-                                    {item.text}
-                                  </span>
-                                  {item.citations.length > 0 ? (
-                                    <div className="mt-0.5 flex flex-wrap gap-1">
-                                      {item.citations.map((c) => (
-                                        <button
-                                          key={c.meetingId}
-                                          type="button"
-                                          onClick={() =>
-                                            navigate(
-                                              `/meetings?id=${encodeURIComponent(c.meetingId)}`,
-                                            )
-                                          }
-                                          className="bg-muted text-muted-foreground hover:text-foreground rounded px-1.5 py-0.5 text-[10.5px] transition-colors"
-                                        >
-                                          {c.title}
-                                        </button>
-                                      ))}
-                                    </div>
-                                  ) : null}
-                                </div>
-                                <button
-                                  type="button"
-                                  title="Dismiss item"
-                                  className="text-muted-foreground hover:text-foreground mt-0.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100"
-                                  onClick={() =>
-                                    dismissDossierItemMutation.mutate({
-                                      id: detail.id,
-                                      section: "style",
-                                      itemId: item.id,
-                                    })
-                                  }
-                                >
-                                  <X className="h-3 w-3" />
-                                </button>
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* User Pinned Notes (never overwritten by AI) */}
-                <div className="border-border/50 border-t pt-3">
-                  <div className="mb-1.5 flex items-center justify-between">
-                    <span className="text-muted-foreground text-[11px] font-medium uppercase tracking-wider">
-                      Your pinned notes (never overwritten by AI)
-                    </span>
-                    {notesDirty ? (
-                      <Button
-                        size="sm"
-                        className="h-6 px-2.5 text-[11.5px]"
-                        disabled={saveNotesMutation.isPending}
-                        onClick={() =>
-                          saveNotesMutation.mutate({
-                            id: detail.id,
-                            userNotes: notesDraft,
-                          })
-                        }
-                      >
-                        Save notes
-                      </Button>
-                    ) : null}
-                  </div>
-                  <textarea
-                    value={notesDraft}
-                    onChange={(e) => {
-                      setNotesDraft(e.target.value);
-                      setNotesDirty(true);
-                    }}
-                    placeholder="Add personal context, timezone, preferences…"
-                    rows={2}
-                    className="border-border/60 bg-background/60 text-foreground placeholder:text-muted-foreground/70 w-full resize-y rounded-lg border px-3 py-2 text-[12.5px] focus:outline-none"
-                  />
-                </div>
-              </div>
-
-              {/* Aliases / Calendar Emails */}
-              <div className="border-border/60 bg-card/40 rounded-xl border p-4">
-                <div className="mb-2 flex items-center justify-between">
-                  <div>
-                    <h3 className="text-foreground text-[13px] font-semibold">
-                      Aliases & calendar emails
-                    </h3>
-                    <p className="text-muted-foreground text-[11.5px]">
-                      Link emails or nicknames so Calendar invites automatically
-                      boost matching for this person.
-                    </p>
-                  </div>
-                  {!addingAlias ? (
                     <Button
                       size="sm"
                       variant="ghost"
                       className="h-7 text-[12px]"
-                      onClick={() => setAddingAlias(true)}
+                      onClick={() => setConfirmClearAll(false)}
                     >
-                      <Plus className="mr-1 h-3.5 w-3.5" />
-                      Add alias
+                      Cancel
                     </Button>
-                  ) : null}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-1.5">
-                  {detail.aliases.length === 0 && !addingAlias ? (
-                    <span className="text-muted-foreground text-[12px]">
-                      No aliases linked yet.
-                    </span>
-                  ) : null}
-                  {detail.aliases.map((alias) => (
-                    <span
-                      key={alias}
-                      className="border-border/60 bg-muted/60 text-foreground inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px]"
-                    >
-                      {alias}
-                      <button
-                        type="button"
-                        className="text-muted-foreground hover:text-foreground"
-                        title={`Remove ${alias}`}
-                        onClick={() =>
-                          patchMutation.mutate({
-                            id: detail.id,
-                            aliases: detail.aliases.filter((a) => a !== alias),
-                          })
-                        }
-                      >
-                        <X className="h-3 w-3" />
-                      </button>
-                    </span>
-                  ))}
-                  {addingAlias ? (
-                    <form
-                      className="flex items-center gap-1.5"
-                      onSubmit={(e) => {
-                        e.preventDefault();
-                        const trimmed = aliasDraft.trim();
-                        if (!trimmed) return;
-                        patchMutation.mutate({
-                          id: detail.id,
-                          aliases: [...detail.aliases, trimmed],
-                        });
-                      }}
-                    >
-                      <Input
-                        value={aliasDraft}
-                        onChange={(e) => setAliasDraft(e.target.value)}
-                        placeholder="name@company.com"
-                        autoFocus
-                        className="h-7 w-52 text-[12px]"
-                      />
-                      <Button
-                        size="sm"
-                        type="submit"
-                        className="h-7 px-2.5 text-[12px]"
-                        disabled={!aliasDraft.trim() || patchMutation.isPending}
-                      >
-                        Add
-                      </Button>
-                      <Button
-                        size="sm"
-                        type="button"
-                        variant="ghost"
-                        className="h-7 px-2 text-[12px]"
-                        onClick={() => {
-                          setAddingAlias(false);
-                          setAliasDraft("");
-                        }}
-                      >
-                        Cancel
-                      </Button>
-                    </form>
-                  ) : null}
-                </div>
-              </div>
-
-              {/* Folders */}
-              {detail.folders.length > 0 ? (
-                <div>
-                  <h3 className="text-muted-foreground mb-2 text-[11.5px] font-medium uppercase tracking-wider">
-                    Folders
-                  </h3>
-                  <div className="flex flex-wrap gap-2">
-                    {detail.folders.map((f) => (
-                      <span
-                        key={f.id}
-                        className="border-border/60 bg-card/60 text-foreground inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-[12px]"
-                      >
-                        <Folder className="text-muted-foreground h-3.5 w-3.5" />
-                        {f.name}
-                        <span className="text-muted-foreground tabular-nums">
-                          ({f.meetingCount})
-                        </span>
-                      </span>
-                    ))}
                   </div>
-                </div>
-              ) : null}
+                ) : (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    className="text-muted-foreground hover:text-destructive h-7 px-2 text-[12px]"
+                    onClick={() => setConfirmClearAll(true)}
+                  >
+                    <Trash2 className="mr-1.5 h-3 w-3" />
+                    Clear all voiceprints
+                  </Button>
+                )}
+              </div>
+            ) : null}
+          </div>
 
-              {/* Similar / Confusable Voices */}
-              {detail.similarPeople.length > 0 ? (
-                <div>
-                  <h3 className="text-muted-foreground mb-2 text-[11.5px] font-medium uppercase tracking-wider">
-                    Acoustically similar voices
-                  </h3>
-                  <div className="space-y-1.5">
-                    {detail.similarPeople.map((sp) => (
-                      <div
-                        key={sp.id}
-                        className="border-border/60 bg-card/50 flex items-center justify-between gap-2 rounded-lg border px-3 py-2 text-[12.5px]"
-                      >
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            className="text-foreground font-medium hover:underline"
-                            onClick={() => selectPerson(sp.id)}
+          {/* Right Pane: Person Detail */}
+          <div className="flex-1 overflow-y-auto px-8 py-6">
+            {!selectedId ? (
+              <div className="text-muted-foreground flex h-full flex-col items-center justify-center text-center text-[14px]">
+                <Users className="mb-3 h-8 w-8 opacity-40" />
+                <p>
+                  Select a person to inspect their voiceprint, audio sample, and
+                  meetings.
+                </p>
+              </div>
+            ) : detailLoading || !detail ? (
+              <div className="text-muted-foreground py-12 text-center text-[14px]">
+                Loading details…
+              </div>
+            ) : (
+              <div className="mx-auto max-w-4xl space-y-6">
+                {/* Person Header */}
+                <div className="flex flex-wrap items-start justify-between gap-4">
+                  <div className="flex min-w-0 items-center gap-3.5">
+                    <div className="bg-muted text-foreground flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-[15px] font-semibold">
+                      {initials(detail.displayName)}
+                    </div>
+                    <div className="min-w-0">
+                      {editingName ? (
+                        <form
+                          className="flex items-center gap-1.5"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            const trimmed = nameDraft.trim();
+                            if (!trimmed) return;
+                            patchMutation.mutate({
+                              id: detail.id,
+                              displayName: trimmed,
+                            });
+                          }}
+                        >
+                          <Input
+                            value={nameDraft}
+                            onChange={(e) => setNameDraft(e.target.value)}
+                            autoFocus
+                            className="h-8.5 w-64 text-[14.5px]"
+                          />
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            type="submit"
+                            className="h-8 w-8"
+                            disabled={patchMutation.isPending}
                           >
-                            {sp.displayName}
-                          </button>
-                          <span className="bg-muted text-muted-foreground rounded px-1.5 py-0.5 text-[11px] tabular-nums">
-                            {Math.round(sp.similarity * 100)}% match
-                          </span>
-                          {sp.kind === "likely_duplicate" ? (
-                            <span className="text-amber-600 dark:text-amber-400 text-[11.5px]">
-                              Likely duplicate
+                            <Check className="h-4 w-4" />
+                          </Button>
+                          <Button
+                            size="icon"
+                            variant="ghost"
+                            type="button"
+                            className="h-8 w-8"
+                            onClick={() => setEditingName(false)}
+                          >
+                            <X className="h-4 w-4" />
+                          </Button>
+                        </form>
+                      ) : (
+                        <div className="flex items-center gap-2">
+                          <h2 className="text-foreground truncate text-[22px] font-semibold tracking-tight">
+                            {detail.displayName}
+                          </h2>
+                          {detail.isOwner ? (
+                            <span className="bg-primary/15 text-primary rounded-full px-2 py-0.5 text-[11.5px] font-medium">
+                              Me
                             </span>
                           ) : null}
-                        </div>
-                        {sp.kind === "likely_duplicate" ? (
                           <Button
-                            size="sm"
-                            variant="outline"
-                            className="h-7 text-[12px]"
-                            onClick={() =>
-                              mergeMutation.mutate({
-                                sourceId: sp.id,
-                                targetId: detail.id,
-                              })
-                            }
+                            size="icon"
+                            variant="ghost"
+                            className="text-muted-foreground h-7 w-7"
+                            title="Rename"
+                            onClick={() => {
+                              setNameDraft(detail.displayName);
+                              setEditingName(true);
+                            }}
                           >
-                            <GitMerge className="mr-1 h-3 w-3" />
-                            Merge
+                            <Pencil className="h-3.5 w-3.5" />
                           </Button>
-                        ) : null}
+                        </div>
+                      )}
+                      <div className="mt-1 flex flex-wrap items-center gap-2 text-[12.5px]">
+                        <span
+                          className={cn(
+                            "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11.5px] font-medium",
+                            strengthMeta(detail.strength).badgeClass,
+                          )}
+                        >
+                          <Mic className="h-3 w-3" />
+                          {strengthMeta(detail.strength).label} voiceprint
+                        </span>
+                        <span className="text-muted-foreground">
+                          {detail.sampleCount}{" "}
+                          {detail.sampleCount === 1 ? "sample" : "samples"} ·
+                          Updated {formatDate(detail.updatedAt)}
+                        </span>
                       </div>
-                    ))}
+                    </div>
+                  </div>
+
+                  {/* Primary Actions */}
+                  <div className="flex flex-wrap items-center gap-2">
+                    {detail.hasAudioSample ? (
+                      <Button
+                        size="sm"
+                        variant={
+                          player.playingKey === `vp:${detail.id}`
+                            ? "secondary"
+                            : "default"
+                        }
+                        onClick={() =>
+                          void player.toggle(
+                            `vp:${detail.id}`,
+                            `/api/voiceprints/${encodeURIComponent(detail.id)}/audio`,
+                          )
+                        }
+                      >
+                        {player.loadingKey === `vp:${detail.id}` ? (
+                          <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                        ) : player.playingKey === `vp:${detail.id}` ? (
+                          <Square className="mr-1.5 h-3 w-3 fill-current" />
+                        ) : (
+                          <Play className="mr-1.5 h-3 w-3 fill-current" />
+                        )}
+                        {player.playingKey === `vp:${detail.id}`
+                          ? "Stop"
+                          : "Listen to voice"}
+                      </Button>
+                    ) : null}
+
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() =>
+                        navigate(
+                          `/ask?q=${encodeURIComponent(`What have we discussed with ${detail.displayName} recently, and what are any open action items?`)}`,
+                        )
+                      }
+                    >
+                      <MessageSquareText className="mr-1.5 h-3.5 w-3.5" />
+                      Ask about {detail.displayName.split(/[\s@]/)[0]}
+                    </Button>
+
+                    <Button
+                      size="sm"
+                      variant={detail.isOwner ? "secondary" : "outline"}
+                      disabled={setOwnerMutation.isPending}
+                      title={
+                        detail.isOwner
+                          ? "Unmark as your profile"
+                          : "Mark this profile as you (Me) so live meetings won't suggest your name for other speakers"
+                      }
+                      onClick={() =>
+                        setOwnerMutation.mutate({
+                          id: detail.id,
+                          isOwner: !detail.isOwner,
+                        })
+                      }
+                    >
+                      <UserCheck className="mr-1.5 h-3.5 w-3.5" />
+                      {detail.isOwner ? "That's me" : "This is me"}
+                    </Button>
+
+                    {voiceprints.length > 1 ? (
+                      <Button
+                        size="icon"
+                        variant="outline"
+                        className="h-8 w-8"
+                        title="Merge into another person"
+                        onClick={() => {
+                          const firstOther = voiceprints.find(
+                            (v) => v.id !== detail.id,
+                          );
+                          setMergeTargetId(firstOther?.id ?? "");
+                          setMergeOpen((v) => !v);
+                          setConfirmDelete(false);
+                        }}
+                      >
+                        <GitMerge className="h-3.5 w-3.5" />
+                      </Button>
+                    ) : null}
+
+                    {confirmDelete ? (
+                      <div className="flex items-center gap-1">
+                        <Button
+                          size="sm"
+                          variant="destructive"
+                          className="h-8 text-[12.5px]"
+                          disabled={deleteMutation.isPending}
+                          onClick={() => deleteMutation.mutate(detail.id)}
+                        >
+                          Delete
+                        </Button>
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          className="h-8 text-[12.5px]"
+                          onClick={() => setConfirmDelete(false)}
+                        >
+                          Cancel
+                        </Button>
+                      </div>
+                    ) : (
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        className="text-muted-foreground hover:text-destructive h-8 w-8"
+                        title="Delete voiceprint"
+                        onClick={() => {
+                          setConfirmDelete(true);
+                          setMergeOpen(false);
+                        }}
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </Button>
+                    )}
                   </div>
                 </div>
-              ) : null}
 
-              {/* Meetings List */}
-              <div>
-                <h3 className="text-muted-foreground mb-2 text-[11.5px] font-medium uppercase tracking-wider">
-                  Meetings ({detail.meetings.length})
-                </h3>
-                {detail.meetings.length === 0 ? (
-                  <p className="text-muted-foreground text-[12.5px]">
-                    No meetings linked to this name yet.
-                  </p>
-                ) : (
-                  <div className="border-border/60 divide-border/50 bg-card/40 divide-y rounded-xl border">
-                    {detail.meetings.map((m) => {
-                      const playKey = `mtg:${m.id}:${m.speakerLabel}`;
-                      const isPlaying = player.playingKey === playKey;
-                      const isLoadingClip = player.loadingKey === playKey;
-                      return (
-                        <div
-                          key={`${m.id}-${m.speakerLabel}`}
-                          className="flex flex-wrap items-center justify-between gap-3 px-4 py-3"
-                        >
-                          <div className="flex min-w-0 items-center gap-2.5">
-                            {m.hasAudio ? (
-                              <Button
-                                size="icon"
-                                variant="ghost"
-                                className="h-7 w-7 shrink-0"
-                                title="Play speaker clip from this meeting"
-                                onClick={() =>
-                                  void player.toggle(
-                                    playKey,
-                                    `/api/voiceprints/speaker-audio/${encodeURIComponent(m.id)}/${encodeURIComponent(m.speakerLabel)}`,
-                                  )
-                                }
-                              >
-                                {isLoadingClip ? (
-                                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                                ) : isPlaying ? (
-                                  <Square className="h-3 w-3 fill-current" />
-                                ) : (
-                                  <Play className="h-3 w-3 fill-current" />
-                                )}
-                              </Button>
-                            ) : null}
-                            <div className="min-w-0">
-                              <button
-                                type="button"
-                                onClick={() =>
-                                  navigate(
-                                    `/meetings?id=${encodeURIComponent(m.id)}`,
-                                  )
-                                }
-                                className="text-foreground group flex items-center gap-1.5 text-left text-[13.5px] font-medium hover:underline"
-                              >
-                                <span className="truncate">{m.title}</span>
-                                <ExternalLink className="text-muted-foreground h-3 w-3 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
-                              </button>
-                              <div className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px]">
-                                <span>{formatDate(m.startedAt)}</span>
-                                {m.folderName ? (
-                                  <>
-                                    <span>·</span>
-                                    <span>{m.folderName}</span>
-                                  </>
-                                ) : null}
-                                <span>·</span>
-                                <span>{m.speakerLabel}</span>
-                                {m.speechMs > 0 ? (
-                                  <>
-                                    <span>·</span>
-                                    <span>
-                                      {formatSpeechDuration(m.speechMs)}
-                                      {m.sharePct !== null
-                                        ? ` (${m.sharePct}%)`
-                                        : ""}
-                                    </span>
-                                  </>
-                                ) : null}
-                              </div>
+                {/* Inline Merge Picker */}
+                {mergeOpen ? (
+                  <div className="border-border/60 bg-muted/30 flex flex-wrap items-center gap-2 rounded-lg border px-4 py-3 text-[13px]">
+                    <span className="text-muted-foreground">
+                      Merge <strong>{detail.displayName}</strong> into:
+                    </span>
+                    <select
+                      value={mergeTargetId}
+                      onChange={(e) => setMergeTargetId(e.target.value)}
+                      className="border-border bg-background text-foreground h-8 rounded-md border px-2 text-[13px]"
+                    >
+                      {voiceprints
+                        .filter((v) => v.id !== detail.id)
+                        .map((v) => (
+                          <option key={v.id} value={v.id}>
+                            {v.displayName}
+                          </option>
+                        ))}
+                    </select>
+                    <Button
+                      size="sm"
+                      className="h-8 text-[12.5px]"
+                      disabled={!mergeTargetId || mergeMutation.isPending}
+                      onClick={() =>
+                        mergeMutation.mutate({
+                          sourceId: detail.id,
+                          targetId: mergeTargetId,
+                        })
+                      }
+                    >
+                      Merge
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      className="h-8 text-[12.5px]"
+                      onClick={() => setMergeOpen(false)}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                ) : null}
+
+                {/* Metrics Grid */}
+                <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                  <div className="border-border/60 bg-card/50 rounded-xl border px-4 py-3.5">
+                    <div className="text-muted-foreground text-[11.5px] uppercase tracking-wider">
+                      Speaking time
+                    </div>
+                    <div className="text-foreground mt-1 text-[20px] font-semibold tabular-nums">
+                      {formatSpeechDuration(detail.totalSpeechMs)}
+                    </div>
+                  </div>
+                  <div className="border-border/60 bg-card/50 rounded-xl border px-4 py-3.5">
+                    <div className="text-muted-foreground text-[11.5px] uppercase tracking-wider">
+                      Meetings
+                    </div>
+                    <div className="text-foreground mt-1 text-[20px] font-semibold tabular-nums">
+                      {detail.meetingCount}
+                    </div>
+                    <div className="text-muted-foreground text-[12px]">
+                      {detail.confirmedCount} confirmed · {detail.autoCount}{" "}
+                      auto
+                    </div>
+                  </div>
+                  <div className="border-border/60 bg-card/50 rounded-xl border px-4 py-3.5">
+                    <div className="text-muted-foreground text-[11.5px] uppercase tracking-wider">
+                      Avg talk share
+                    </div>
+                    <div className="text-foreground mt-1 text-[20px] font-semibold tabular-nums">
+                      {detail.avgSharePct !== null
+                        ? `${detail.avgSharePct}%`
+                        : "—"}
+                    </div>
+                  </div>
+                  <div className="border-border/60 bg-card/50 rounded-xl border px-4 py-3.5">
+                    <div className="text-muted-foreground text-[11.5px] uppercase tracking-wider">
+                      Last seen
+                    </div>
+                    <div className="text-foreground mt-1 text-[16px] font-semibold">
+                      {formatDate(detail.lastSeenAt)}
+                    </div>
+                    {detail.firstSeenAt ? (
+                      <div className="text-muted-foreground text-[12px]">
+                        First: {formatDate(detail.firstSeenAt)}
+                      </div>
+                    ) : null}
+                  </div>
+                </div>
+
+                {/* Living Dossier */}
+                <div className="border-border/60 bg-card/40 space-y-5 rounded-xl border p-5">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-2">
+                      <BookUser className="text-primary h-4.5 w-4.5" />
+                      <h3 className="text-foreground text-[16px] font-semibold">
+                        Living dossier
+                      </h3>
+                      {detail.dossier?.generatedAt ? (
+                        <span className="text-muted-foreground text-[12.5px]">
+                          · Updated {formatDate(detail.dossier.generatedAt)}
+                        </span>
+                      ) : null}
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      className="h-8 text-[12.5px]"
+                      disabled={refreshDossierMutation.isPending}
+                      onClick={() => refreshDossierMutation.mutate(detail.id)}
+                    >
+                      {refreshDossierMutation.isPending ? (
+                        <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                      ) : (
+                        <Sparkles className="mr-1.5 h-3.5 w-3.5" />
+                      )}
+                      {detail.dossier?.generatedAt
+                        ? "Refresh dossier"
+                        : "Build dossier"}
+                    </Button>
+                  </div>
+
+                  {!detail.dossier?.generatedAt ? (
+                    <p className="text-muted-foreground text-[14px] leading-relaxed">
+                      No profile generated yet. Click{" "}
+                      <strong className="text-foreground">Build dossier</strong>{" "}
+                      (or wait for the next summarized meeting) to distill role,
+                      expertise, style, and open loops from their meetings.
+                    </p>
+                  ) : (
+                    <div className="space-y-5">
+                      {detail.dossier.roleSummary ? (
+                        <p className="text-foreground/95 text-[14.5px] leading-relaxed">
+                          {detail.dossier.roleSummary}
+                        </p>
+                      ) : null}
+
+                      {/* Open Loops (2 columns) */}
+                      {detail.dossier.openLoopsTheirs.length > 0 ||
+                      detail.dossier.openLoopsYours.length > 0 ? (
+                        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                          <div className="border-border/50 bg-background/40 rounded-lg border p-4">
+                            <div className="text-muted-foreground mb-2.5 text-[12px] font-medium uppercase tracking-wider">
+                              Their commitments
                             </div>
+                            {detail.dossier.openLoopsTheirs.length === 0 ? (
+                              <p className="text-muted-foreground text-[13.5px]">
+                                None tracked.
+                              </p>
+                            ) : (
+                              <DossierItemList
+                                items={detail.dossier.openLoopsTheirs}
+                                section="openLoopsTheirs"
+                                editingKey={editingDossierKey}
+                                draft={dossierItemDraft}
+                                isSaving={editDossierItemMutation.isPending}
+                                onStartEdit={(k, text) => {
+                                  setEditingDossierKey(k);
+                                  setDossierItemDraft(text);
+                                }}
+                                onChangeDraft={setDossierItemDraft}
+                                onCancelEdit={() => setEditingDossierKey(null)}
+                                onSaveEdit={(section, itemId, text) =>
+                                  editDossierItemMutation.mutate({
+                                    id: detail.id,
+                                    section,
+                                    itemId,
+                                    text,
+                                  })
+                                }
+                                onDismiss={(section, itemId) =>
+                                  dismissDossierItemMutation.mutate({
+                                    id: detail.id,
+                                    section,
+                                    itemId,
+                                  })
+                                }
+                                onOpenMeeting={(meetingId) =>
+                                  navigate(
+                                    `/meetings?id=${encodeURIComponent(meetingId)}`,
+                                  )
+                                }
+                              />
+                            )}
                           </div>
 
-                          <div className="flex shrink-0 items-center gap-2">
-                            {m.status === "confirmed" ? (
-                              <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-300">
-                                Confirmed
-                              </span>
-                            ) : m.status === "auto" ? (
-                              <span className="rounded-full bg-sky-500/12 px-2 py-0.5 text-[11px] font-medium text-sky-700 dark:text-sky-300">
-                                {m.source === "calendar_1on1"
-                                  ? "Calendar 1:1"
-                                  : m.confidence !== null
-                                    ? `Auto · ${Math.round(m.confidence * 100)}%`
-                                    : "Auto"}
-                              </span>
+                          <div className="border-border/50 bg-background/40 rounded-lg border p-4">
+                            <div className="text-muted-foreground mb-2.5 text-[12px] font-medium uppercase tracking-wider">
+                              Your commitments to them
+                            </div>
+                            {detail.dossier.openLoopsYours.length === 0 ? (
+                              <p className="text-muted-foreground text-[13.5px]">
+                                None tracked.
+                              </p>
                             ) : (
-                              <div className="flex items-center gap-1.5">
-                                <span className="rounded-full bg-amber-500/12 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                                  {m.confidence !== null
-                                    ? `Suggested · ${Math.round(m.confidence * 100)}%`
-                                    : "Suggested"}
-                                </span>
-                                <Button
-                                  size="sm"
-                                  variant="secondary"
-                                  className="h-6 px-2 text-[11px]"
-                                  disabled={confirmSpeakerMutation.isPending}
-                                  onClick={() =>
-                                    confirmSpeakerMutation.mutate({
-                                      meetingId: m.id,
-                                      speakerLabel: m.speakerLabel,
-                                      displayName: detail.displayName,
-                                    })
-                                  }
-                                >
-                                  Confirm
-                                </Button>
-                              </div>
+                              <DossierItemList
+                                items={detail.dossier.openLoopsYours}
+                                section="openLoopsYours"
+                                editingKey={editingDossierKey}
+                                draft={dossierItemDraft}
+                                isSaving={editDossierItemMutation.isPending}
+                                onStartEdit={(k, text) => {
+                                  setEditingDossierKey(k);
+                                  setDossierItemDraft(text);
+                                }}
+                                onChangeDraft={setDossierItemDraft}
+                                onCancelEdit={() => setEditingDossierKey(null)}
+                                onSaveEdit={(section, itemId, text) =>
+                                  editDossierItemMutation.mutate({
+                                    id: detail.id,
+                                    section,
+                                    itemId,
+                                    text,
+                                  })
+                                }
+                                onDismiss={(section, itemId) =>
+                                  dismissDossierItemMutation.mutate({
+                                    id: detail.id,
+                                    section,
+                                    itemId,
+                                  })
+                                }
+                                onOpenMeeting={(meetingId) =>
+                                  navigate(
+                                    `/meetings?id=${encodeURIComponent(meetingId)}`,
+                                  )
+                                }
+                              />
                             )}
                           </div>
                         </div>
-                      );
-                    })}
+                      ) : null}
+
+                      {/* Expertise & Style */}
+                      <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                        <div>
+                          <div className="text-muted-foreground mb-2.5 text-[12px] font-medium uppercase tracking-wider">
+                            Expertise & ownership
+                          </div>
+                          {detail.dossier.expertise.length === 0 ? (
+                            <p className="text-muted-foreground text-[13.5px]">
+                              No areas captured yet.
+                            </p>
+                          ) : (
+                            <DossierItemList
+                              items={detail.dossier.expertise}
+                              section="expertise"
+                              editingKey={editingDossierKey}
+                              draft={dossierItemDraft}
+                              isSaving={editDossierItemMutation.isPending}
+                              onStartEdit={(k, text) => {
+                                setEditingDossierKey(k);
+                                setDossierItemDraft(text);
+                              }}
+                              onChangeDraft={setDossierItemDraft}
+                              onCancelEdit={() => setEditingDossierKey(null)}
+                              onSaveEdit={(section, itemId, text) =>
+                                editDossierItemMutation.mutate({
+                                  id: detail.id,
+                                  section,
+                                  itemId,
+                                  text,
+                                })
+                              }
+                              onDismiss={(section, itemId) =>
+                                dismissDossierItemMutation.mutate({
+                                  id: detail.id,
+                                  section,
+                                  itemId,
+                                })
+                              }
+                              onOpenMeeting={(meetingId) =>
+                                navigate(
+                                  `/meetings?id=${encodeURIComponent(meetingId)}`,
+                                )
+                              }
+                            />
+                          )}
+                        </div>
+
+                        <div>
+                          <div className="text-muted-foreground mb-2.5 text-[12px] font-medium uppercase tracking-wider">
+                            Style & preferences
+                          </div>
+                          {detail.meetingCount < 2 ? (
+                            <p className="text-muted-foreground text-[13.5px]">
+                              Unlocks automatically after 2+ meetings (avoids
+                              guessing from a single call).
+                            </p>
+                          ) : detail.dossier.style.length === 0 ? (
+                            <p className="text-muted-foreground text-[13.5px]">
+                              No recurring patterns yet.
+                            </p>
+                          ) : (
+                            <DossierItemList
+                              items={detail.dossier.style}
+                              section="style"
+                              editingKey={editingDossierKey}
+                              draft={dossierItemDraft}
+                              isSaving={editDossierItemMutation.isPending}
+                              onStartEdit={(k, text) => {
+                                setEditingDossierKey(k);
+                                setDossierItemDraft(text);
+                              }}
+                              onChangeDraft={setDossierItemDraft}
+                              onCancelEdit={() => setEditingDossierKey(null)}
+                              onSaveEdit={(section, itemId, text) =>
+                                editDossierItemMutation.mutate({
+                                  id: detail.id,
+                                  section,
+                                  itemId,
+                                  text,
+                                })
+                              }
+                              onDismiss={(section, itemId) =>
+                                dismissDossierItemMutation.mutate({
+                                  id: detail.id,
+                                  section,
+                                  itemId,
+                                })
+                              }
+                              onOpenMeeting={(meetingId) =>
+                                navigate(
+                                  `/meetings?id=${encodeURIComponent(meetingId)}`,
+                                )
+                              }
+                            />
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* User Pinned Notes (never overwritten by AI) */}
+                  <div className="border-border/50 border-t pt-4">
+                    <div className="mb-2 flex items-center justify-between">
+                      <span className="text-muted-foreground text-[12px] font-medium uppercase tracking-wider">
+                        Your pinned notes (never overwritten by AI)
+                      </span>
+                      {notesDirty ? (
+                        <Button
+                          size="sm"
+                          className="h-7 px-3 text-[12px]"
+                          disabled={saveNotesMutation.isPending}
+                          onClick={() =>
+                            saveNotesMutation.mutate({
+                              id: detail.id,
+                              userNotes: notesDraft,
+                            })
+                          }
+                        >
+                          Save notes
+                        </Button>
+                      ) : null}
+                    </div>
+                    <textarea
+                      value={notesDraft}
+                      onChange={(e) => {
+                        setNotesDraft(e.target.value);
+                        setNotesDirty(true);
+                      }}
+                      placeholder="Add personal context, timezone, preferences…"
+                      rows={2}
+                      className="border-border/60 bg-background/60 text-foreground placeholder:text-muted-foreground/70 w-full resize-y rounded-lg border px-3.5 py-2.5 text-[13.5px] focus:outline-none"
+                    />
                   </div>
-                )}
+                </div>
+
+                {/* Aliases / Calendar Emails */}
+                <div className="border-border/60 bg-card/40 rounded-xl border p-5">
+                  <div className="mb-2.5 flex items-center justify-between">
+                    <div>
+                      <h3 className="text-foreground text-[14.5px] font-semibold">
+                        Aliases & calendar emails
+                      </h3>
+                      <p className="text-muted-foreground text-[12.5px]">
+                        Link emails or nicknames so Calendar invites
+                        automatically boost matching for this person.
+                      </p>
+                    </div>
+                    {!addingAlias ? (
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="h-8 text-[12.5px]"
+                        onClick={() => setAddingAlias(true)}
+                      >
+                        <Plus className="mr-1 h-3.5 w-3.5" />
+                        Add alias
+                      </Button>
+                    ) : null}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    {detail.aliases.length === 0 && !addingAlias ? (
+                      <span className="text-muted-foreground text-[13px]">
+                        No aliases linked yet.
+                      </span>
+                    ) : null}
+                    {detail.aliases.map((alias) => (
+                      <span
+                        key={alias}
+                        className="border-border/60 bg-muted/60 text-foreground inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-[13px]"
+                      >
+                        {alias}
+                        <button
+                          type="button"
+                          className="text-muted-foreground hover:text-foreground"
+                          title={`Remove ${alias}`}
+                          onClick={() =>
+                            patchMutation.mutate({
+                              id: detail.id,
+                              aliases: detail.aliases.filter(
+                                (a) => a !== alias,
+                              ),
+                            })
+                          }
+                        >
+                          <X className="h-3.5 w-3.5" />
+                        </button>
+                      </span>
+                    ))}
+                    {addingAlias ? (
+                      <form
+                        className="flex items-center gap-1.5"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          const trimmed = aliasDraft.trim();
+                          if (!trimmed) return;
+                          patchMutation.mutate({
+                            id: detail.id,
+                            aliases: [...detail.aliases, trimmed],
+                          });
+                        }}
+                      >
+                        <Input
+                          value={aliasDraft}
+                          onChange={(e) => setAliasDraft(e.target.value)}
+                          placeholder="name@company.com"
+                          autoFocus
+                          className="h-8 w-56 text-[13px]"
+                        />
+                        <Button
+                          size="sm"
+                          type="submit"
+                          className="h-8 px-3 text-[12.5px]"
+                          disabled={
+                            !aliasDraft.trim() || patchMutation.isPending
+                          }
+                        >
+                          Add
+                        </Button>
+                        <Button
+                          size="sm"
+                          type="button"
+                          variant="ghost"
+                          className="h-8 px-2.5 text-[12.5px]"
+                          onClick={() => {
+                            setAddingAlias(false);
+                            setAliasDraft("");
+                          }}
+                        >
+                          Cancel
+                        </Button>
+                      </form>
+                    ) : null}
+                  </div>
+                </div>
+
+                {/* Folders */}
+                {detail.folders.length > 0 ? (
+                  <div>
+                    <h3 className="text-muted-foreground mb-2 text-[12px] font-medium uppercase tracking-wider">
+                      Folders
+                    </h3>
+                    <div className="flex flex-wrap gap-2">
+                      {detail.folders.map((f) => (
+                        <span
+                          key={f.id}
+                          className="border-border/60 bg-card/60 text-foreground inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-[13px]"
+                        >
+                          <Folder className="text-muted-foreground h-3.5 w-3.5" />
+                          {f.name}
+                          <span className="text-muted-foreground tabular-nums">
+                            ({f.meetingCount})
+                          </span>
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                {/* Similar / Confusable Voices */}
+                {detail.similarPeople.length > 0 ? (
+                  <div>
+                    <h3 className="text-muted-foreground mb-2 text-[12px] font-medium uppercase tracking-wider">
+                      Acoustically similar voices
+                    </h3>
+                    <div className="space-y-2">
+                      {detail.similarPeople.map((sp) => (
+                        <div
+                          key={sp.id}
+                          className="border-border/60 bg-card/50 flex items-center justify-between gap-2 rounded-lg border px-4 py-2.5 text-[13.5px]"
+                        >
+                          <div className="flex items-center gap-2">
+                            <button
+                              type="button"
+                              className="text-foreground font-medium hover:underline"
+                              onClick={() => selectPerson(sp.id)}
+                            >
+                              {sp.displayName}
+                            </button>
+                            <span className="bg-muted text-muted-foreground rounded px-2 py-0.5 text-[12px] tabular-nums">
+                              {Math.round(sp.similarity * 100)}% match
+                            </span>
+                            {sp.kind === "likely_duplicate" ? (
+                              <span className="text-[12px] text-amber-600 dark:text-amber-400">
+                                Likely duplicate
+                              </span>
+                            ) : null}
+                          </div>
+                          {sp.kind === "likely_duplicate" ? (
+                            <div className="flex items-center gap-1.5">
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                className="h-7.5 text-[12.5px]"
+                                onClick={() =>
+                                  mergeMutation.mutate({
+                                    sourceId: sp.id,
+                                    targetId: detail.id,
+                                  })
+                                }
+                              >
+                                <GitMerge className="mr-1 h-3 w-3" />
+                                Merge
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="ghost"
+                                className="text-muted-foreground h-7.5 text-[12.5px]"
+                                onClick={() =>
+                                  dismissDuplicateMutation.mutate({
+                                    sourceId: detail.id,
+                                    targetId: sp.id,
+                                  })
+                                }
+                              >
+                                Not same person
+                              </Button>
+                            </div>
+                          ) : null}
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                ) : null}
+
+                {/* Meetings List */}
+                <div>
+                  <h3 className="text-muted-foreground mb-2 text-[12px] font-medium uppercase tracking-wider">
+                    Meetings ({detail.meetings.length})
+                  </h3>
+                  {detail.meetings.length === 0 ? (
+                    <p className="text-muted-foreground text-[13.5px]">
+                      No meetings linked to this name yet.
+                    </p>
+                  ) : (
+                    <div className="border-border/60 divide-border/50 bg-card/40 divide-y rounded-xl border">
+                      {detail.meetings.map((m) => {
+                        const playKey = `mtg:${m.id}:${m.speakerLabel}`;
+                        const isPlaying = player.playingKey === playKey;
+                        const isLoadingClip = player.loadingKey === playKey;
+                        return (
+                          <div
+                            key={`${m.id}-${m.speakerLabel}`}
+                            className="flex flex-wrap items-center justify-between gap-3 px-4 py-3.5"
+                          >
+                            <div className="flex min-w-0 items-center gap-3">
+                              {m.hasAudio ? (
+                                <Button
+                                  size="icon"
+                                  variant="ghost"
+                                  className="h-7.5 w-7.5 shrink-0"
+                                  title="Play speaker clip from this meeting"
+                                  onClick={() =>
+                                    void player.toggle(
+                                      playKey,
+                                      `/api/voiceprints/speaker-audio/${encodeURIComponent(m.id)}/${encodeURIComponent(m.speakerLabel)}`,
+                                    )
+                                  }
+                                >
+                                  {isLoadingClip ? (
+                                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                                  ) : isPlaying ? (
+                                    <Square className="h-3 w-3 fill-current" />
+                                  ) : (
+                                    <Play className="h-3 w-3 fill-current" />
+                                  )}
+                                </Button>
+                              ) : null}
+                              <div className="min-w-0">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    navigate(
+                                      `/meetings?id=${encodeURIComponent(m.id)}`,
+                                    )
+                                  }
+                                  className="text-foreground group flex items-center gap-1.5 text-left text-[14px] font-medium hover:underline"
+                                >
+                                  <span className="truncate">{m.title}</span>
+                                  <ExternalLink className="text-muted-foreground h-3.5 w-3.5 shrink-0 opacity-0 transition-opacity group-hover:opacity-100" />
+                                </button>
+                                <div className="text-muted-foreground mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12.5px]">
+                                  <span>{formatDate(m.startedAt)}</span>
+                                  {m.folderName ? (
+                                    <>
+                                      <span>·</span>
+                                      <span>{m.folderName}</span>
+                                    </>
+                                  ) : null}
+                                  <span>·</span>
+                                  <span>{m.speakerLabel}</span>
+                                  {m.speechMs > 0 ? (
+                                    <>
+                                      <span>·</span>
+                                      <span>
+                                        {formatSpeechDuration(m.speechMs)}
+                                        {m.sharePct !== null
+                                          ? ` (${m.sharePct}%)`
+                                          : ""}
+                                      </span>
+                                    </>
+                                  ) : null}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-2">
+                              {m.status === "confirmed" ? (
+                                <span className="rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[12px] font-medium text-emerald-700 dark:text-emerald-300">
+                                  Confirmed
+                                </span>
+                              ) : m.status === "auto" ? (
+                                <span className="rounded-full bg-sky-500/12 px-2.5 py-0.5 text-[12px] font-medium text-sky-700 dark:text-sky-300">
+                                  {m.source === "calendar_1on1"
+                                    ? "Calendar 1:1"
+                                    : m.confidence !== null
+                                      ? `Auto · ${Math.round(m.confidence * 100)}%`
+                                      : "Auto"}
+                                </span>
+                              ) : (
+                                <div className="flex items-center gap-1.5">
+                                  <span className="rounded-full bg-amber-500/12 px-2.5 py-0.5 text-[12px] font-medium text-amber-700 dark:text-amber-300">
+                                    {m.confidence !== null
+                                      ? `Suggested · ${Math.round(m.confidence * 100)}%`
+                                      : "Suggested"}
+                                  </span>
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    className="h-7 px-2.5 text-[12px]"
+                                    disabled={confirmSpeakerMutation.isPending}
+                                    onClick={() =>
+                                      confirmSpeakerMutation.mutate({
+                                        meetingId: m.id,
+                                        speakerLabel: m.speakerLabel,
+                                        displayName: detail.displayName,
+                                      })
+                                    }
+                                  >
+                                    Confirm
+                                  </Button>
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
-            </div>
-          )}
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

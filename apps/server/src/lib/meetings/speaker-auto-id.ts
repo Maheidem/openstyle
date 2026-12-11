@@ -13,6 +13,8 @@
  */
 
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { createAppLogger } from "@openstyle/utils";
 import { SETTINGS_KEYS } from "@openstyle/validations";
@@ -316,20 +318,137 @@ function voiceprintMatchesName(
   return false;
 }
 
+export interface OwnerIdentity {
+  voiceprintId: string | null;
+  displayName: string | null;
+  aliases: string[];
+  allNames: string[];
+}
+
+export function getOwnerIdentity(db: DatabaseSync): OwnerIdentity {
+  const ownerVp = db
+    .prepare(
+      `SELECT id, display_name, aliases_json
+       FROM speaker_voiceprints
+       WHERE is_owner = 1
+       LIMIT 1`,
+    )
+    .get() as
+    | { id: string; display_name: string; aliases_json: string }
+    | undefined;
+
+  const settingRow = db
+    .prepare("SELECT value FROM settings WHERE key = ?")
+    .get(SETTINGS_KEYS.ownerName) as { value: string } | undefined;
+  const settingName = settingRow?.value?.trim() || null;
+
+  if (ownerVp) {
+    const aliases = parseAliases(ownerVp.aliases_json);
+    const allNames = cleanAliases([
+      ownerVp.display_name,
+      ...aliases,
+      ...(settingName ? [settingName] : []),
+    ]);
+    return {
+      voiceprintId: ownerVp.id,
+      displayName: ownerVp.display_name,
+      aliases,
+      allNames,
+    };
+  }
+
+  // Fallback: match owner_name setting against existing voiceprint if any.
+  if (settingName) {
+    const norm = normalizeName(settingName);
+    const matched = db
+      .prepare(
+        `SELECT id, display_name, aliases_json FROM speaker_voiceprints WHERE name_norm = ?`,
+      )
+      .get(norm) as
+      | { id: string; display_name: string; aliases_json: string }
+      | undefined;
+    if (matched) {
+      const aliases = parseAliases(matched.aliases_json);
+      return {
+        voiceprintId: matched.id,
+        displayName: matched.display_name,
+        aliases,
+        allNames: cleanAliases([matched.display_name, ...aliases, settingName]),
+      };
+    }
+    return {
+      voiceprintId: null,
+      displayName: settingName,
+      aliases: [],
+      allNames: [settingName],
+    };
+  }
+
+  return { voiceprintId: null, displayName: null, aliases: [], allNames: [] };
+}
+
+export function setOwnerVoiceprint(
+  db: DatabaseSync,
+  id: string,
+  isOwner = true,
+): boolean {
+  const vp = db
+    .prepare(`SELECT id, display_name FROM speaker_voiceprints WHERE id = ?`)
+    .get(id) as { id: string; display_name: string } | undefined;
+  if (!vp) return false;
+
+  withTransaction(db, () => {
+    if (isOwner) {
+      db.prepare(
+        `UPDATE speaker_voiceprints SET is_owner = 0 WHERE is_owner != 0`,
+      ).run();
+      db.prepare(
+        `UPDATE speaker_voiceprints SET is_owner = 1 WHERE id = ?`,
+      ).run(id);
+      const cur = db
+        .prepare("SELECT value FROM settings WHERE key = ?")
+        .get(SETTINGS_KEYS.ownerName) as { value: string } | undefined;
+      if (!cur?.value?.trim()) {
+        db.prepare(
+          `INSERT INTO settings (key, value) VALUES (?, ?)
+           ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+        ).run(SETTINGS_KEYS.ownerName, vp.display_name);
+      }
+    } else {
+      db.prepare(
+        `UPDATE speaker_voiceprints SET is_owner = 0 WHERE id = ?`,
+      ).run(id);
+    }
+  });
+  return true;
+}
+
 export function matchVoiceprints(input: {
   clusters: readonly ClusterEmbeddingInput[];
   voiceprints: readonly VoiceprintEntry[];
   attendeeNames: readonly string[];
   folderRegularNames: readonly string[];
   ownerName?: string | null;
+  ownerNames?: readonly string[];
+  includeOwner?: boolean;
 }): VoiceprintMatchDecision[] {
   const eligibleClusters = input.clusters.filter(
     (c) => c.speechMs >= MIN_MATCH_SPEECH_MS && c.embedding.length > 0,
   );
-  const ownerNorm = input.ownerName ? normalizeName(input.ownerName) : "";
+  const allOwnerNames = [
+    ...(input.ownerName ? [input.ownerName] : []),
+    ...(input.ownerNames ?? []),
+  ]
+    .map((n) => n.trim())
+    .filter(Boolean);
   const eligibleVoiceprints = input.voiceprints.filter((vp) => {
     if (vp.embedding.length === 0) return false;
-    if (ownerNorm && voiceprintMatchesName(vp, ownerNorm)) return false;
+    if (
+      !input.includeOwner &&
+      allOwnerNames.some((on) => voiceprintMatchesName(vp, on))
+    ) {
+      return false;
+    }
     return true;
   });
   if (eligibleClusters.length === 0 || eligibleVoiceprints.length === 0) {
@@ -529,27 +648,35 @@ export function enrollSpeakerVoiceprint(
 
   if (existing) {
     const prevVec = decodeEmbedding(existing.embedding);
-    const updated = prevVec
-      ? mergeEmbeddings(
-          prevVec,
-          Math.min(existing.total_speech_ms, MAX_SAMPLE_WEIGHT_MS * 4),
-          combined,
-          totalSpeechMs,
-        )
-      : combined;
-    if (!updated) return false;
-    db.prepare(
-      `UPDATE speaker_voiceprints
-       SET display_name = ?, embedding = ?, sample_count = sample_count + 1,
-           total_speech_ms = total_speech_ms + ?, updated_at = ?
-       WHERE id = ?`,
-    ).run(
-      trimmed,
-      encodeEmbedding(updated),
-      Math.round(totalSpeechMs),
-      now,
-      existing.id,
-    );
+    // Avoid double-counting a pre-v63 meeting whose exact embedding is already
+    // represented in the voiceprint centroid.
+    const alreadyRepresented =
+      prevVec !== null &&
+      existing.sample_count >= 1 &&
+      cosineSimilarity(prevVec, combined) >= 0.995;
+    if (!alreadyRepresented) {
+      const updated = prevVec
+        ? mergeEmbeddings(
+            prevVec,
+            Math.min(existing.total_speech_ms, MAX_SAMPLE_WEIGHT_MS * 4),
+            combined,
+            totalSpeechMs,
+          )
+        : combined;
+      if (!updated) return false;
+      db.prepare(
+        `UPDATE speaker_voiceprints
+         SET display_name = ?, embedding = ?, sample_count = sample_count + 1,
+             total_speech_ms = total_speech_ms + ?, updated_at = ?
+         WHERE id = ?`,
+      ).run(
+        trimmed,
+        encodeEmbedding(updated),
+        Math.round(totalSpeechMs),
+        now,
+        existing.id,
+      );
+    }
   } else {
     db.prepare(
       `INSERT INTO speaker_voiceprints
@@ -598,21 +725,26 @@ export function runAutoSpeakerId(
   const result: AutoSpeakerIdSummary = { autoApplied: [], suggested: [] };
   const meeting = db
     .prepare(
-      "SELECT id, folder_id, calendar_attendees FROM meetings WHERE id = ?",
+      "SELECT id, folder_id, calendar_attendees, audio_dir FROM meetings WHERE id = ?",
     )
     .get(meetingId) as
     | {
         id: string;
         folder_id: string | null;
         calendar_attendees: string | null;
+        audio_dir: string | null;
       }
     | undefined;
   if (!meeting) return result;
 
-  const ownerRow = db
-    .prepare("SELECT value FROM settings WHERE key = ?")
-    .get(SETTINGS_KEYS.ownerName) as { value: string } | undefined;
-  const ownerName = ownerRow?.value?.trim() || null;
+  const owner = getOwnerIdentity(db);
+  const ownerName = owner.displayName;
+  // Imported meetings have system.wav only (no mic.wav), so the owner can be
+  // one of the system-channel speakers. Live recordings have a dedicated mic.wav.
+  const isImportedNoMic =
+    Boolean(meeting.audio_dir) &&
+    existsSync(join(meeting.audio_dir!, "system.wav")) &&
+    !existsSync(join(meeting.audio_dir!, "mic.wav"));
 
   const attendeeNames = parseAttendees({
     calendar_attendees: meeting.calendar_attendees,
@@ -717,6 +849,8 @@ export function runAutoSpeakerId(
     attendeeNames,
     folderRegularNames,
     ownerName,
+    ownerNames: owner.allNames,
+    includeOwner: isImportedNoMic,
   });
 
   // --- Layer 2: Deterministic Calendar 1-on-1 ---

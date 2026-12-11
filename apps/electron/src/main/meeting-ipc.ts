@@ -175,7 +175,11 @@ export function registerMeetingIpc({
       const root = resolve(join(app.getPath("userData"), MEETINGS_DIR_NAME));
       if (!dir.startsWith(root + sep)) return false;
       if (!existsSync(dir)) return false;
-      shell.showItemInFolder(dir);
+      const errMsg = await shell.openPath(dir);
+      if (errMsg) {
+        log.error(`Failed to open meeting folder ${id}: ${errMsg}`);
+        return false;
+      }
       return true;
     } catch (err) {
       log.error(`Failed to reveal meeting ${id} in Finder: ${String(err)}`);
