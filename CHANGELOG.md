@@ -1,5 +1,12 @@
 # Changelog
 
+## 3.3.0-alpha.5
+
+### New Features ✨
+
+- (i18n) People, onboarding & inspector i18n + 100% Pt-BR parity by @Maheidem in [#487](https://github.com/Maheidem/openstyle/pull/487)
+- (people) People v3.1 UI, owner identity, dossier edit, inspector & folder fixes by @Maheidem in [#486](https://github.com/Maheidem/openstyle/pull/486)
+
 ## 3.3.0-alpha.4
 
 ### New Features ✨
