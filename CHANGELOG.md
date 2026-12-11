@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.3.0-alpha.6
+
+### New Features ✨
+
+- (people) Voiceprint hygiene, negative feedback, rebuild on edit/merge & speaker autocomplete by @Maheidem in [#488](https://github.com/Maheidem/openstyle/pull/488)
+
 ## 3.3.0-alpha.5
 
 ### New Features ✨
