@@ -26,7 +26,7 @@ import {
   TabsList,
   TabsTrigger,
 } from "@renderer/components/ui/tabs";
-import { getClient } from "@renderer/lib/api";
+import { apiFetch, getClient } from "@renderer/lib/api";
 import {
   formatClockDuration,
   formatClockMs,
@@ -52,10 +52,13 @@ import {
   Download,
   Ellipsis,
   FolderOpen,
+  Loader2,
   NotebookPen,
+  Play,
   RefreshCw,
   ScanSearch,
   Sparkles,
+  Square,
   Trash2,
   UserCog,
   Users,
@@ -115,6 +118,76 @@ const menuClass =
 const itemClass =
   "focus:bg-accent flex cursor-default items-center gap-2 rounded-md px-2 py-1.5 text-[12.5px] outline-none data-disabled:opacity-50 [&>svg]:size-3.5 [&>svg]:shrink-0 [&>svg]:text-muted-foreground";
 
+/**
+ * Lightweight single-segment audio clip player for the transcript view.
+ * Clicking a sentence (or its timestamp) plays just that segment's WAV slice
+ * and stops automatically at the end.
+ */
+function useSegmentAudioPlayer(meetingId: string) {
+  const audioRef = useRef<HTMLAudioElement | null>(null);
+  const urlRef = useRef<string | null>(null);
+  const [playingKey, setPlayingKey] = useState<string | null>(null);
+  const [loadingKey, setLoadingKey] = useState<string | null>(null);
+
+  const stop = useCallback(() => {
+    if (audioRef.current) {
+      audioRef.current.pause();
+      audioRef.current = null;
+    }
+    if (urlRef.current) {
+      URL.revokeObjectURL(urlRef.current);
+      urlRef.current = null;
+    }
+    setPlayingKey(null);
+    setLoadingKey(null);
+  }, []);
+
+  // biome-ignore lint/correctness/useExhaustiveDependencies: stop playback when switching meetings
+  useEffect(() => {
+    stop();
+    return () => stop();
+  }, [meetingId, stop]);
+
+  const toggle = useCallback(
+    async (
+      key: string,
+      seg: { startMs: number; endMs: number; speaker: string },
+    ) => {
+      if (playingKey === key || loadingKey === key) {
+        stop();
+        return;
+      }
+      stop();
+      setLoadingKey(key);
+      try {
+        const source = seg.speaker === "Me" ? "mic" : "system";
+        const res = await apiFetch(
+          `/api/meetings/${encodeURIComponent(meetingId)}/audio-clip?startMs=${Math.max(0, Math.floor(seg.startMs))}&endMs=${Math.max(0, Math.ceil(seg.endMs))}&source=${source}`,
+        );
+        if (!res.ok) {
+          setLoadingKey(null);
+          return;
+        }
+        const blob = await res.blob();
+        const url = URL.createObjectURL(blob);
+        urlRef.current = url;
+        const audio = new Audio(url);
+        audioRef.current = audio;
+        audio.onended = () => stop();
+        audio.onerror = () => stop();
+        setLoadingKey(null);
+        setPlayingKey(key);
+        await audio.play();
+      } catch {
+        stop();
+      }
+    },
+    [loadingKey, meetingId, playingKey, stop],
+  );
+
+  return { playingKey, loadingKey, toggle, stop };
+}
+
 export function MeetingDetailView({
   id,
   onBack,
@@ -173,6 +246,7 @@ export function MeetingDetailView({
   // specs/meeting-folder-batch.md 4: a re-transcribe says what happens to
   // the transcript and to the confirmed speaker names before it starts.
   const [retranscribeConfirmOpen, setRetranscribeConfirmOpen] = useState(false);
+  const segmentPlayer = useSegmentAudioPlayer(id);
   // Per-session viewing preference (Phase C, specs/meeting-transcription-
   // quality.md §6.6), not persisted meeting state — a segment Enhance left
   // unchanged (omitted from its JSON response) still renders correctly in
@@ -1374,6 +1448,11 @@ export function MeetingDetailView({
                   {transcript.map((seg) => {
                     const segKey =
                       seg.id ?? `${seg.speaker}-${seg.startMs}-${seg.endMs}`;
+                    const canPlayAudio = Boolean(meeting.audio_dir);
+                    const isPlaying = segmentPlayer.playingKey === segKey;
+                    const isLoadingAudio = segmentPlayer.loadingKey === segKey;
+                    const onPlayToggle = () =>
+                      void segmentPlayer.toggle(segKey, seg);
                     return (
                       <div
                         key={segKey}
@@ -1413,9 +1492,36 @@ export function MeetingDetailView({
                             onSaved={saveSpeaker}
                           />
                         </span>
+                        {/* biome-ignore lint/a11y/useKeyWithClickEvents: keyboard playback is provided by the adjacent timestamp button */}
                         <p
+                          onClick={
+                            canPlayAudio
+                              ? (e) => {
+                                  if (
+                                    (e.target as HTMLElement).closest(
+                                      '[data-testid="meetings-segment-inspect"]',
+                                    )
+                                  ) {
+                                    return;
+                                  }
+                                  const sel = window.getSelection()?.toString();
+                                  if (sel && sel.trim().length > 0) return;
+                                  onPlayToggle();
+                                }
+                              : undefined
+                          }
+                          title={
+                            canPlayAudio
+                              ? isPlaying
+                                ? t("meetings.stopSegment")
+                                : t("meetings.playSegment")
+                              : undefined
+                          }
                           className={cn(
                             "text-foreground m-0 text-[13.5px] leading-[1.55]",
+                            canPlayAudio &&
+                              "-mx-1.5 cursor-pointer rounded-sm px-1.5 transition-colors hover:bg-muted/40",
+                            isPlaying && "bg-primary/10 ring-1 ring-primary/25",
                             hitSegmentId !== null &&
                               seg.id === hitSegmentId &&
                               "-mx-1 rounded-sm bg-[var(--accent-passive-tint)] px-1",
@@ -1451,9 +1557,42 @@ export function MeetingDetailView({
                             seg.text
                           )}
                         </p>
-                        <span className="mono text-muted-foreground/60 pt-0.5 text-[9px] tabular-nums">
-                          {formatClockMs(seg.startMs)}
-                        </span>
+                        {canPlayAudio ? (
+                          <button
+                            type="button"
+                            data-testid="meetings-segment-play"
+                            onClick={onPlayToggle}
+                            title={
+                              isPlaying
+                                ? t("meetings.stopSegment")
+                                : t("meetings.playSegment")
+                            }
+                            aria-label={
+                              isPlaying
+                                ? t("meetings.stopSegment")
+                                : t("meetings.playSegment")
+                            }
+                            className={cn(
+                              "mono flex cursor-pointer items-center gap-1 self-start rounded px-1 py-0.5 text-[9px] tabular-nums transition-colors",
+                              isPlaying
+                                ? "bg-primary/15 text-primary"
+                                : "text-muted-foreground/60 hover:bg-muted/60 hover:text-foreground",
+                            )}
+                          >
+                            {isLoadingAudio ? (
+                              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                            ) : isPlaying ? (
+                              <Square className="h-2.5 w-2.5 fill-current" />
+                            ) : (
+                              <Play className="h-2.5 w-2.5 fill-current" />
+                            )}
+                            <span>{formatClockMs(seg.startMs)}</span>
+                          </button>
+                        ) : (
+                          <span className="mono text-muted-foreground/60 pt-0.5 text-[9px] tabular-nums">
+                            {formatClockMs(seg.startMs)}
+                          </span>
+                        )}
                       </div>
                     );
                   })}

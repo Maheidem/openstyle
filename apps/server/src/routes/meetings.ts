@@ -2665,6 +2665,73 @@ const meetings = new Hono()
       } satisfies MeetingDetail),
     );
   })
+  // Slice and return a short WAV clip for a single transcript segment so the
+  // renderer can click any phrase to hear that exact moment without loading
+  // the full meeting audio into memory.
+  .get("/:id/audio-clip", (c) => {
+    const id = c.req.param("id");
+    const row = getMeetingRow(id);
+    if (!row?.audio_dir) {
+      return c.json({ error: "Audio unavailable" }, 404);
+    }
+    const rawStart = Number(c.req.query("startMs"));
+    if (!Number.isFinite(rawStart) || rawStart < 0) {
+      return c.json({ error: "Invalid startMs" }, 400);
+    }
+    const rawEndParam = c.req.query("endMs");
+    const rawEnd =
+      rawEndParam !== undefined ? Number(rawEndParam) : rawStart + 8_000;
+    if (!Number.isFinite(rawEnd) || rawEnd < rawStart) {
+      return c.json({ error: "Invalid endMs" }, 400);
+    }
+    const source = c.req.query("source") === "mic" ? "mic" : "system";
+    const primary = join(
+      row.audio_dir,
+      source === "mic" ? MIC_WAV : SYSTEM_WAV,
+    );
+    const fallback = join(
+      row.audio_dir,
+      source === "mic" ? SYSTEM_WAV : MIC_WAV,
+    );
+    const wavPath = existsSync(primary)
+      ? primary
+      : existsSync(fallback)
+        ? fallback
+        : null;
+    if (!wavPath) {
+      return c.json({ error: "Audio file unavailable" }, 404);
+    }
+    const fd = openSync(wavPath, "r");
+    try {
+      const info = readWavInfo(wavPath);
+      const totalMs = wavDurationMs(info);
+      if (totalMs <= 0) {
+        return c.json({ error: "Audio clip empty" }, 404);
+      }
+      const padStart = Math.max(0, Math.floor(rawStart) - 150);
+      const maxEnd = Math.min(totalMs, padStart + 60_000);
+      const padEnd = Math.min(
+        maxEnd,
+        Math.max(padStart + 500, Math.ceil(rawEnd) + 250),
+      );
+      if (padEnd <= padStart) {
+        return c.json({ error: "Audio clip out of range" }, 404);
+      }
+      const clip = sliceWav(fd, info, padStart, padEnd);
+      return new Response(new Uint8Array(clip), {
+        status: 200,
+        headers: {
+          "Content-Type": "audio/wav",
+          "Content-Length": String(clip.byteLength),
+          "Cache-Control": "no-store",
+        },
+      });
+    } catch {
+      return c.json({ error: "Failed to read audio clip" }, 500);
+    } finally {
+      closeSync(fd);
+    }
+  })
   .delete("/:id", (c) => {
     const db = getDb();
     const id = c.req.param("id");

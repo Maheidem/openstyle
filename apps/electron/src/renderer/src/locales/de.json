@@ -1799,7 +1799,9 @@
     "speakerAutoVoice": "Automatisch per Stimme erkannt ({{pct}} %)",
     "speakerAutoCalendar": "Automatisch über Kalender erkannt (1:1)",
     "speakerConfirm": "Bestätigen",
-    "speakerUndo": "Rückgängig"
+    "speakerUndo": "Rückgängig",
+    "playSegment": "Diesen Abschnitt abspielen",
+    "stopSegment": "Wiedergabe stoppen"
   },
   "help": {
     "hotkeys": {
