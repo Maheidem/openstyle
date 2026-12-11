@@ -364,10 +364,9 @@ export function MeetingDetailView({
   const speakersByLabel = new Map(
     (speakersData?.speakers ?? []).map((s) => [s.label, s]),
   );
-  const attendeeNames = attendeeNameOptions(meeting?.calendar);
-  const { data: knownPeopleNames = [] } = useQuery(
-    voiceprintNamesQueryOptions(),
-  );
+  const { data: knownPeople = [] } = useQuery(voiceprintNamesQueryOptions());
+  const attendeeNames = attendeeNameOptions(meeting?.calendar, knownPeople);
+  const knownPeopleNames = knownPeople.map((p) => p.displayName);
   const mergeTargetNameFor = (
     label: string | undefined,
   ): string | undefined => {
