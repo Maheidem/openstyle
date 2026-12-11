@@ -165,8 +165,9 @@ export const SETTINGS_CATALOG: Readonly<Record<string, SettingEntry>> = {
     description: "The recording stops after this many hours.",
   },
   [K.meetingRetentionDays]: {
-    type: "integer",
-    description: "The app deletes meeting audio after this many days.",
+    type: "string",
+    description:
+      'Days before meeting audio is deleted (default 30), or "never" / "0" to keep audio forever.',
   },
   [K.meetingSttModel]: {
     type: "json",

@@ -462,7 +462,10 @@
       "diskUsageDesc": "Wie viel Platz Ihre Besprechungsaudioaufnahmen und lokalen Modelle auf diesem Gerät belegen.",
       "diskUsageLine": "Besprechungsaudio: {{meetings}} · Lokale Modelle: {{models}}",
       "diskUsageLoading": "Besprechungsaudio und lokale Modelle werden gemessen…",
-      "manage": "Verwalten…"
+      "manage": "Verwalten…",
+      "meetingAudioRetention": "Meeting-Audio löschen",
+      "meetingAudioRetentionDesc": "Entfernt aufgenommene WAV-Dateien nach diesem Zeitraum (Transkripte und Zusammenfassungen bleiben erhalten).",
+      "autoDelete90": "Nach 90 Tagen"
     },
     "network": {
       "intro": "Für verwaltete oder Unternehmensnetzwerke. Leiten Sie Modell-Downloads und Cloud-Anfragen über einen Proxy um und vertrauen Sie einer eigenen Zertifizierungsstelle. Leer lassen, um Ihre Systemstandards oder die Standard-Proxy-Umgebungsvariablen zu verwenden.",

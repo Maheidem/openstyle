@@ -2853,6 +2853,23 @@ describe("meeting audio retention sweep", () => {
     expect(purgeExpiredMeetingAudio()).toBe(1);
     expect(existsSync(join(goldDir, "mic.wav"))).toBe(false);
   });
+
+  it("keeps meeting audio forever when meeting_retention_days is 'never' or '0'", async () => {
+    const dir = makeMeetingDir("keep-forever");
+    insertMeeting("keep-forever", "transcribed", dir);
+    const sixtyDaysAgo = Date.now() - 60 * 24 * 60 * 60 * 1000;
+    getDb()
+      .prepare("UPDATE meetings SET created_at = ? WHERE id = 'keep-forever'")
+      .run(sixtyDaysAgo);
+
+    writeSetting("meeting_retention_days", "never");
+    expect(purgeExpiredMeetingAudio()).toBe(0);
+    expect(existsSync(join(dir, "mic.wav"))).toBe(true);
+
+    writeSetting("meeting_retention_days", "0");
+    expect(purgeExpiredMeetingAudio()).toBe(0);
+    expect(existsSync(join(dir, "mic.wav"))).toBe(true);
+  });
 });
 
 describe("DELETE /api/meetings/:id", () => {

@@ -491,7 +491,10 @@
       "autoDeleteDays": "dias",
       "logs": "Logs de diagnóstico",
       "logsDesc": "Os logs do app são salvos em um arquivo no seu dispositivo. Abra a pasta para compartilhá-los ao relatar um problema.",
-      "openLogs": "Abrir pasta de logs"
+      "openLogs": "Abrir pasta de logs",
+      "meetingAudioRetention": "Apagar áudios de reuniões",
+      "meetingAudioRetentionDesc": "Remove os arquivos WAV gravados após este período (transcrições e resumos são mantidos para sempre).",
+      "autoDelete90": "Após 90 dias"
     },
     "network": {
       "intro": "Para redes gerenciadas ou corporativas. Encaminhe os downloads de modelos e as solicitações na nuvem por um proxy e confie em uma autoridade de certificação personalizada. Deixe em branco para usar os padrões do sistema ou as variáveis de ambiente de proxy padrão.",
