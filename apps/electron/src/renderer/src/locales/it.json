@@ -2057,7 +2057,11 @@
       "merged": "Impronte vocali unite.",
       "confirmedIndexing": "Confermato \"{{name}}\" — estrazione dell'impronta vocale in background…",
       "confirmedEnrolled": "Confermato \"{{name}}\" e impronta vocale aggiornata.",
-      "clusterAssigned": "\"{{name}}\" assegnato in {{count}} riunioni e impronta vocale salvata."
+      "clusterAssigned": "\"{{name}}\" assegnato in {{count}} riunioni e impronta vocale salvata.",
+      "confirmedOutlier": "Salvato come \"{{name}}\" per questa riunione (voce troppo diversa dall'impronta vocale, impronta non modificata).",
+      "confirmedGenericRole": "Salvato come \"{{name}}\" per questa riunione (i ruoli generici non vengono salvati come impronte vocali).",
+      "unassignedRebuilt": "Rimosso da questa persona e impronta vocale ricalcolata.",
+      "unassigned": "Rimosso da questa persona (non verrà più suggerito per questo parlante)."
     },
     "title": "Persone",
     "subtitle": "Impronte vocali locali, metriche degli interlocutori e riconoscimento tra riunioni. Tutto resta privato sul tuo Mac.",
@@ -2190,7 +2194,8 @@
       "statusAutoPct": "Auto · {{pct}}%",
       "statusAuto": "Auto",
       "statusSuggestedPct": "Suggerito · {{pct}}%",
-      "statusSuggested": "Suggerito"
+      "statusSuggested": "Suggerito",
+      "notThisPerson": "Non è questa persona"
     }
   }
 }

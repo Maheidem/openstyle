@@ -342,6 +342,7 @@ export function SpeakersDialog({
   onOpenChange,
   data,
   attendeeNames,
+  knownPeopleNames = [],
   onSaved,
   onInspectSpeaker,
 }: {
@@ -353,6 +354,8 @@ export function SpeakersDialog({
    * or not the dialog is open, so the dialog is a consumer, not the owner. */
   data: SpeakersResponse | undefined;
   attendeeNames: string[];
+  /** Known people from People/voiceprints, merged after calendar attendees. */
+  knownPeopleNames?: string[];
   onSaved: () => void;
   /** Advanced mode only. The caller closes this dialog and opens the panel. */
   onInspectSpeaker?: (label: string) => void;
@@ -364,6 +367,7 @@ export function SpeakersDialog({
   const unlabeledCount = data?.unlabeledCount ?? 0;
   const mergeHints = computeMergeHints(speakers);
   const byLabel = new Map(speakers.map((s) => [s.label, s]));
+  const nameSuggestions = mergeNameOptions(attendeeNames, knownPeopleNames);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -375,9 +379,9 @@ export function SpeakersDialog({
           </DialogDescription>
         </DialogHeader>
 
-        {attendeeNames.length > 0 && (
+        {nameSuggestions.length > 0 && (
           <datalist id={attendeeListId}>
-            {attendeeNames.map((name) => (
+            {nameSuggestions.map((name) => (
               <option key={name} value={name} />
             ))}
           </datalist>
@@ -395,7 +399,7 @@ export function SpeakersDialog({
                 meetingId={id}
                 row={row}
                 speakers={speakers}
-                attendeeNames={attendeeNames}
+                attendeeNames={nameSuggestions}
                 attendeeListId={attendeeListId}
                 mergeHintTarget={
                   mergeHints.has(row.label)
@@ -488,6 +492,7 @@ export function SpeakerChip({
   row,
   mergeTargetName,
   attendeeNames,
+  knownPeopleNames = [],
   filledNames,
   open,
   onOpenChange,
@@ -502,6 +507,8 @@ export function SpeakerChip({
    * cached speakers query (undefined when the segment is not merged). */
   mergeTargetName: string | undefined;
   attendeeNames: string[];
+  /** Known people from People/voiceprints, merged after calendar attendees. */
+  knownPeopleNames?: string[];
   /** Confirmed names of other speakers, merged into the dropdown. */
   filledNames: string[];
   open: boolean;
@@ -551,6 +558,7 @@ export function SpeakerChip({
           row={row}
           mergeTargetName={mergeTargetName}
           attendeeNames={attendeeNames}
+          knownPeopleNames={knownPeopleNames}
           filledNames={filledNames}
           onSaved={onSaved}
           onClose={() => onOpenChange(false)}
@@ -566,6 +574,7 @@ function InlineSpeakerEditor({
   row,
   mergeTargetName,
   attendeeNames,
+  knownPeopleNames,
   filledNames,
   onSaved,
   onClose,
@@ -575,6 +584,7 @@ function InlineSpeakerEditor({
   row: SpeakerRow | undefined;
   mergeTargetName: string | undefined;
   attendeeNames: string[];
+  knownPeopleNames: string[];
   /** Confirmed names of other speakers, merged into the dropdown. */
   filledNames: string[];
   onSaved: () => void;
@@ -590,7 +600,12 @@ function InlineSpeakerEditor({
   const listId = useId();
 
   const existingName = existingSpeakerName(row);
-  const options = mergeNameOptions([existingName], attendeeNames, filledNames);
+  const options = mergeNameOptions(
+    [existingName],
+    attendeeNames,
+    knownPeopleNames,
+    filledNames,
+  );
   const placeholder =
     existingName ||
     t(

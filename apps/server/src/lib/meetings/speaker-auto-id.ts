@@ -24,22 +24,34 @@ import { parseAttendees } from "./store.js";
 const log = createAppLogger("speaker-auto-id");
 
 /** Minimum speech duration (ms) for a cluster to enroll or update a voiceprint. */
-export const MIN_ENROLL_SPEECH_MS = 5_000;
+export const MIN_ENROLL_SPEECH_MS = 10_000;
 
-/** Minimum speech duration (ms) for a cluster to be matched against voiceprints. */
-export const MIN_MATCH_SPEECH_MS = 3_000;
+/** Minimum speech duration (ms) for a cluster to be matched (suggest) against voiceprints. */
+export const MIN_MATCH_SPEECH_MS = 8_000;
+
+/** Minimum speech duration (ms) for a cluster to be auto-applied without human review. */
+export const MIN_AUTO_SPEECH_MS = 15_000;
 
 /** Raw cosine similarity threshold for auto-applying a voiceprint match. */
-export const VOICEPRINT_AUTO_RAW_THRESHOLD = 0.68;
+export const VOICEPRINT_AUTO_RAW_THRESHOLD = 0.74;
 
 /** Boosted score threshold for auto-applying a voiceprint match. */
-export const VOICEPRINT_AUTO_BOOSTED_THRESHOLD = 0.7;
+export const VOICEPRINT_AUTO_BOOSTED_THRESHOLD = 0.76;
 
 /** Minimum margin over the 2nd-best candidate for auto-applying. */
-export const VOICEPRINT_AUTO_MARGIN = 0.06;
+export const VOICEPRINT_AUTO_MARGIN = 0.08;
 
 /** Raw cosine similarity threshold for saving a voiceprint suggestion. */
-export const VOICEPRINT_SUGGEST_THRESHOLD = 0.56;
+export const VOICEPRINT_SUGGEST_THRESHOLD = 0.58;
+
+/**
+ * Anti-contamination guard: when updating an already-established voiceprint
+ * (>= OUTLIER_GUARD_MIN_SPEECH_MS), skip blending a newly confirmed sample
+ * whose cosine similarity falls below this threshold so two different voices
+ * (e.g. accidental mis-confirmation) cannot poison a clean voiceprint.
+ */
+export const MIN_ENROLL_COHERENCE_COSINE = 0.5;
+const OUTLIER_GUARD_MIN_SPEECH_MS = 30_000;
 
 /** Bounded contextual boosts added on top of raw cosine similarity. */
 export const CALENDAR_ATTENDEE_BOOST = 0.05;
@@ -47,6 +59,63 @@ export const FOLDER_REGULAR_BOOST = 0.03;
 
 /** Maximum weight given to one meeting's sample when updating a voiceprint. */
 const MAX_SAMPLE_WEIGHT_MS = 120_000;
+
+const GENERIC_ROLE_LABELS = new Set([
+  "candidate",
+  "candidato",
+  "candidata",
+  "interviewer",
+  "entrevistador",
+  "entrevistadora",
+  "speaker",
+  "falante",
+  "host",
+  "anfitriao",
+  "anfitrião",
+  "guest",
+  "convidado",
+  "convidada",
+  "client",
+  "cliente",
+  "participant",
+  "participante",
+  "moderator",
+  "moderador",
+  "presenter",
+  "apresentador",
+  "unknown",
+  "desconhecido",
+  "them",
+  "me",
+  "eu",
+  "user",
+  "usuario",
+  "usuário",
+  "assistant",
+  "assistente",
+  "narrator",
+  "narrador",
+  "recruiter",
+  "recrutador",
+  "person",
+  "pessoa",
+]);
+
+const GENERIC_NUMBERED_ROLE_RE =
+  /^(them|speaker|person|guest|participant|candidate|candidato|falante)\s*#?\d+$/i;
+
+/**
+ * True when `name` is a generic role/placeholder label (e.g. "Candidate",
+ * "Interviewer", "Speaker 1") that should never be enrolled as a cross-meeting
+ * voiceprint because multiple unrelated people share the same label.
+ */
+export function isGenericRoleLabel(name: string): boolean {
+  const norm = normalizeName(name);
+  if (!norm) return true;
+  if (GENERIC_ROLE_LABELS.has(norm)) return true;
+  if (GENERIC_NUMBERED_ROLE_RE.test(norm)) return true;
+  return false;
+}
 
 export type AutoSpeakerSource = "voiceprint" | "calendar_1on1";
 
@@ -431,6 +500,8 @@ export function matchVoiceprints(input: {
   ownerName?: string | null;
   ownerNames?: readonly string[];
   includeOwner?: boolean;
+  /** Rejected `${speakerLabel}\0${voiceprintId}` tuples that must never match. */
+  rejectedPairs?: ReadonlySet<string>;
 }): VoiceprintMatchDecision[] {
   const eligibleClusters = input.clusters.filter(
     (c) => c.speechMs >= MIN_MATCH_SPEECH_MS && c.embedding.length > 0,
@@ -442,7 +513,7 @@ export function matchVoiceprints(input: {
     .map((n) => n.trim())
     .filter(Boolean);
   const eligibleVoiceprints = input.voiceprints.filter((vp) => {
-    if (vp.embedding.length === 0) return false;
+    if (vp.embedding.length === 0 || vp.sampleCount <= 0) return false;
     if (
       !input.includeOwner &&
       allOwnerNames.some((on) => voiceprintMatchesName(vp, on))
@@ -461,6 +532,11 @@ export function matchVoiceprints(input: {
     const rawRow: number[] = [];
     const boostRow: number[] = [];
     for (const vp of eligibleVoiceprints) {
+      if (input.rejectedPairs?.has(`${cluster.label}\0${vp.id}`)) {
+        rawRow.push(-1);
+        boostRow.push(-1);
+        continue;
+      }
       const raw = cosineSimilarity(cluster.embedding, vp.embedding);
       let boost = 0;
       if (input.attendeeNames.some((n) => voiceprintMatchesName(vp, n))) {
@@ -497,6 +573,7 @@ export function matchVoiceprints(input: {
     }
     const margin = secondBest <= -1 ? 1 : boosted - secondBest;
     const isAuto =
+      eligibleClusters[r].speechMs >= MIN_AUTO_SPEECH_MS &&
       raw >= VOICEPRINT_AUTO_RAW_THRESHOLD &&
       boosted >= VOICEPRINT_AUTO_BOOSTED_THRESHOLD &&
       margin >= VOICEPRINT_AUTO_MARGIN;
@@ -576,21 +653,76 @@ export function saveMeetingSpeakerEmbeddings(
   });
 }
 
+export interface EnrollVoiceprintOutcome {
+  enrolled: boolean;
+  reason?:
+    | "empty_name"
+    | "generic_role"
+    | "no_embedding"
+    | "too_short"
+    | "outlier"
+    | "duplicate";
+  voiceprintId?: string;
+}
+
 /**
- * Enroll or update a person's cross-meeting voiceprint from a confirmed
- * speaker in `meetingId` (including any clusters merged into `label`).
- * Safe no-op if the meeting has no stored cluster embedding or too little speech.
+ * Record negative feedback: `(meetingId, speakerLabel)` is NOT `voiceprintId`.
  */
-export function enrollSpeakerVoiceprint(
+export function recordSpeakerRejection(
+  db: DatabaseSync,
+  meetingId: string,
+  speakerLabel: string,
+  voiceprintId: string,
+  now = Date.now(),
+): void {
+  try {
+    db.prepare(
+      `INSERT OR IGNORE INTO speaker_voiceprint_rejections
+         (meeting_id, speaker_label, voiceprint_id, created_at)
+       VALUES (?, ?, ?, ?)`,
+    ).run(meetingId, speakerLabel, voiceprintId, now);
+  } catch {
+    // Table may not exist in older unit-test fixtures that build partial schemas.
+  }
+}
+
+/**
+ * Clear negative feedback when the user explicitly confirms `(meetingId, speakerLabel)`
+ * as `voiceprintId`.
+ */
+export function clearSpeakerRejection(
+  db: DatabaseSync,
+  meetingId: string,
+  speakerLabel: string,
+  voiceprintId: string,
+): void {
+  try {
+    db.prepare(
+      `DELETE FROM speaker_voiceprint_rejections
+       WHERE meeting_id = ? AND speaker_label = ? AND voiceprint_id = ?`,
+    ).run(meetingId, speakerLabel, voiceprintId);
+  } catch {
+    // Ignore if table absent in minimal test schemas.
+  }
+}
+
+/**
+ * Detailed variant of `enrollSpeakerVoiceprint` that also reports why an
+ * enrollment was skipped (generic role, outlier voice, short speech, etc.).
+ */
+export function enrollSpeakerVoiceprintDetailed(
   db: DatabaseSync,
   meetingId: string,
   label: string,
   displayName: string,
   now = Date.now(),
-): boolean {
+): EnrollVoiceprintOutcome {
   const trimmed = displayName.trim();
   const nameNorm = normalizeName(trimmed);
-  if (!nameNorm) return false;
+  if (!nameNorm) return { enrolled: false, reason: "empty_name" };
+  if (isGenericRoleLabel(trimmed)) {
+    return { enrolled: false, reason: "generic_role" };
+  }
 
   // Include `label` itself plus any labels merged into it.
   const mergedRows = db
@@ -611,7 +743,7 @@ export function enrollSpeakerVoiceprint(
     embedding: Uint8Array;
     speech_ms: number;
   }[];
-  if (embRows.length === 0) return false;
+  if (embRows.length === 0) return { enrolled: false, reason: "no_embedding" };
 
   let combined: Float32Array | null = null;
   let totalSpeechMs = 0;
@@ -630,7 +762,9 @@ export function enrollSpeakerVoiceprint(
       }
     }
   }
-  if (!combined || totalSpeechMs < MIN_ENROLL_SPEECH_MS) return false;
+  if (!combined || totalSpeechMs < MIN_ENROLL_SPEECH_MS) {
+    return { enrolled: false, reason: "too_short" };
+  }
 
   const existing = db
     .prepare(
@@ -646,16 +780,39 @@ export function enrollSpeakerVoiceprint(
       }
     | undefined;
 
+  let voiceprintId: string;
   if (existing) {
+    voiceprintId = existing.id;
     const prevVec = decodeEmbedding(existing.embedding);
+    // Anti-contamination outlier guard: if this person already has an
+    // established voiceprint (>= 30s) and the newly confirmed sample sounds
+    // acoustically incompatible (< 0.50 cosine), keep the meeting label intact
+    // but do not blend the outlier into the cross-meeting centroid.
+    if (
+      prevVec !== null &&
+      existing.sample_count >= 1 &&
+      existing.total_speech_ms >= OUTLIER_GUARD_MIN_SPEECH_MS
+    ) {
+      const sim = cosineSimilarity(prevVec, combined);
+      if (sim < MIN_ENROLL_COHERENCE_COSINE) {
+        log.warn(
+          `skipping outlier voiceprint enroll for "${trimmed}" in meeting ${meetingId} (cos=${sim.toFixed(3)} < ${MIN_ENROLL_COHERENCE_COSINE})`,
+        );
+        return { enrolled: false, reason: "outlier", voiceprintId };
+      }
+    }
     // Avoid double-counting a pre-v63 meeting whose exact embedding is already
     // represented in the voiceprint centroid.
     const alreadyRepresented =
       prevVec !== null &&
       existing.sample_count >= 1 &&
       cosineSimilarity(prevVec, combined) >= 0.995;
-    if (!alreadyRepresented) {
-      const updated = prevVec
+    if (alreadyRepresented) {
+      clearSpeakerRejection(db, meetingId, label, existing.id);
+      return { enrolled: true, reason: "duplicate", voiceprintId };
+    }
+    const updated =
+      prevVec && existing.sample_count > 0
         ? mergeEmbeddings(
             prevVec,
             Math.min(existing.total_speech_ms, MAX_SAMPLE_WEIGHT_MS * 4),
@@ -663,27 +820,27 @@ export function enrollSpeakerVoiceprint(
             totalSpeechMs,
           )
         : combined;
-      if (!updated) return false;
-      db.prepare(
-        `UPDATE speaker_voiceprints
-         SET display_name = ?, embedding = ?, sample_count = sample_count + 1,
-             total_speech_ms = total_speech_ms + ?, updated_at = ?
-         WHERE id = ?`,
-      ).run(
-        trimmed,
-        encodeEmbedding(updated),
-        Math.round(totalSpeechMs),
-        now,
-        existing.id,
-      );
-    }
+    if (!updated) return { enrolled: false, reason: "no_embedding" };
+    db.prepare(
+      `UPDATE speaker_voiceprints
+       SET display_name = ?, embedding = ?, sample_count = sample_count + 1,
+           total_speech_ms = total_speech_ms + ?, updated_at = ?
+       WHERE id = ?`,
+    ).run(
+      trimmed,
+      encodeEmbedding(updated),
+      Math.round(totalSpeechMs),
+      now,
+      existing.id,
+    );
   } else {
+    voiceprintId = randomUUID();
     db.prepare(
       `INSERT INTO speaker_voiceprints
          (id, display_name, name_norm, embedding, sample_count, total_speech_ms, updated_at, created_at)
        VALUES (?, ?, ?, ?, 1, ?, ?, ?)`,
     ).run(
-      randomUUID(),
+      voiceprintId,
       trimmed,
       nameNorm,
       encodeEmbedding(combined),
@@ -692,6 +849,7 @@ export function enrollSpeakerVoiceprint(
       now,
     );
   }
+  clearSpeakerRejection(db, meetingId, label, voiceprintId);
   const markEnrolled = db.prepare(
     `UPDATE meeting_speaker_embeddings
      SET enrolled_at = ?
@@ -700,7 +858,180 @@ export function enrollSpeakerVoiceprint(
   for (const l of labels) {
     markEnrolled.run(now, meetingId, l);
   }
-  return true;
+  return { enrolled: true, voiceprintId };
+}
+
+/**
+ * Enroll or update a person's cross-meeting voiceprint from a confirmed
+ * speaker in `meetingId` (including any clusters merged into `label`).
+ * Safe no-op if the meeting has no stored cluster embedding, too little speech,
+ * a generic role label, or an acoustically incompatible outlier voice.
+ */
+export function enrollSpeakerVoiceprint(
+  db: DatabaseSync,
+  meetingId: string,
+  label: string,
+  displayName: string,
+  now = Date.now(),
+): boolean {
+  return enrollSpeakerVoiceprintDetailed(db, meetingId, label, displayName, now)
+    .enrolled;
+}
+
+export interface RebuildVoiceprintResult {
+  rebuilt: boolean;
+  sampleCount: number;
+  totalSpeechMs: number;
+}
+
+/**
+ * Recompute a voiceprint's exact duration-weighted centroid from scratch using
+ * all currently confirmed `meeting_speaker_embeddings` for its name + aliases.
+ * If 0 confirmed embeddings remain, zeroes `sample_count` and `total_speech_ms`
+ * (keeping the profile row so the UI doesn't vanish, while excluding it from
+ * future auto-matching).
+ */
+export function rebuildVoiceprintFromConfirmedMeetings(
+  db: DatabaseSync,
+  voiceprintId: string,
+  now = Date.now(),
+): RebuildVoiceprintResult {
+  const vp = db
+    .prepare(
+      `SELECT id, display_name, name_norm, aliases_json
+       FROM speaker_voiceprints WHERE id = ?`,
+    )
+    .get(voiceprintId) as
+    | {
+        id: string;
+        display_name: string;
+        name_norm: string;
+        aliases_json: string;
+      }
+    | undefined;
+  if (!vp) return { rebuilt: false, sampleCount: 0, totalSpeechMs: 0 };
+
+  const matchNorms = new Set<string>([
+    vp.name_norm,
+    ...parseAliases(vp.aliases_json)
+      .map((a) => normalizeName(a))
+      .filter(Boolean),
+  ]);
+
+  const confirmedSpeakers = db
+    .prepare(
+      `SELECT meeting_id, speaker_label, display_name
+       FROM meeting_speakers
+       WHERE confirmed_at IS NOT NULL
+         AND display_name IS NOT NULL
+         AND TRIM(display_name) != ''`,
+    )
+    .all() as unknown as {
+    meeting_id: string;
+    speaker_label: string;
+    display_name: string;
+  }[];
+
+  const matchingSpeakers = confirmedSpeakers.filter((r) =>
+    matchNorms.has(normalizeName(r.display_name)),
+  );
+
+  // Group embeddings by meeting so each meeting contributes a single
+  // duration-capped sample (avoiding one 60-minute call drowning out five 10m calls).
+  const byMeeting = new Map<string, Set<string>>();
+  for (const s of matchingSpeakers) {
+    let set = byMeeting.get(s.meeting_id);
+    if (!set) {
+      set = new Set<string>();
+      byMeeting.set(s.meeting_id, set);
+    }
+    set.add(s.speaker_label);
+    const merged = db
+      .prepare(
+        `SELECT speaker_label FROM meeting_speakers
+         WHERE meeting_id = ? AND merged_into = ?`,
+      )
+      .all(s.meeting_id, s.speaker_label) as unknown as {
+      speaker_label: string;
+    }[];
+    for (const m of merged) set.add(m.speaker_label);
+  }
+
+  let centroid: Float32Array | null = null;
+  let totalWeight = 0;
+  let totalSpeechMs = 0;
+  let sampleCount = 0;
+
+  for (const [meetingId, labelSet] of byMeeting) {
+    const labels = [...labelSet];
+    const placeholders = labels.map(() => "?").join(", ");
+    const embRows = db
+      .prepare(
+        `SELECT embedding, speech_ms FROM meeting_speaker_embeddings
+         WHERE meeting_id = ? AND speaker_label IN (${placeholders})`,
+      )
+      .all(meetingId, ...labels) as unknown as {
+      embedding: Uint8Array;
+      speech_ms: number;
+    }[];
+
+    let meetingVec: Float32Array | null = null;
+    let meetingSpeechMs = 0;
+    for (const row of embRows) {
+      const vec = decodeEmbedding(row.embedding);
+      if (!vec) continue;
+      const ms = Math.max(0, row.speech_ms);
+      if (meetingVec === null) {
+        meetingVec = vec;
+        meetingSpeechMs = ms;
+      } else {
+        const merged = mergeEmbeddings(meetingVec, meetingSpeechMs, vec, ms);
+        if (merged) {
+          meetingVec = merged;
+          meetingSpeechMs += ms;
+        }
+      }
+    }
+    if (!meetingVec || meetingSpeechMs < MIN_ENROLL_SPEECH_MS) continue;
+
+    const weight = Math.min(meetingSpeechMs, MAX_SAMPLE_WEIGHT_MS);
+    if (centroid === null) {
+      centroid = meetingVec;
+      totalWeight = weight;
+    } else {
+      const merged = mergeEmbeddings(centroid, totalWeight, meetingVec, weight);
+      if (merged) {
+        centroid = merged;
+        totalWeight += weight;
+      }
+    }
+    totalSpeechMs += Math.round(meetingSpeechMs);
+    sampleCount += 1;
+  }
+
+  if (centroid && sampleCount > 0) {
+    db.prepare(
+      `UPDATE speaker_voiceprints
+       SET embedding = ?, sample_count = ?, total_speech_ms = ?, updated_at = ?
+       WHERE id = ?`,
+    ).run(
+      encodeEmbedding(centroid),
+      sampleCount,
+      totalSpeechMs,
+      now,
+      voiceprintId,
+    );
+    return { rebuilt: true, sampleCount, totalSpeechMs };
+  }
+
+  // 0 confirmed embeddings remain: zero sample_count/total_speech_ms so this
+  // profile stops matching until new meetings are confirmed.
+  db.prepare(
+    `UPDATE speaker_voiceprints
+     SET sample_count = 0, total_speech_ms = 0, updated_at = ?
+     WHERE id = ?`,
+  ).run(now, voiceprintId);
+  return { rebuilt: false, sampleCount: 0, totalSpeechMs: 0 };
 }
 
 export interface AutoSpeakerIdSummary {
@@ -843,6 +1174,25 @@ export function runAutoSpeakerId(
     });
   }
 
+  const rejectedPairs = new Set<string>();
+  try {
+    const rejRows = db
+      .prepare(
+        `SELECT speaker_label, voiceprint_id
+         FROM speaker_voiceprint_rejections
+         WHERE meeting_id = ?`,
+      )
+      .all(meetingId) as unknown as {
+      speaker_label: string;
+      voiceprint_id: string;
+    }[];
+    for (const r of rejRows) {
+      rejectedPairs.add(`${r.speaker_label}\0${r.voiceprint_id}`);
+    }
+  } catch {
+    // Table may not exist in partial test fixtures.
+  }
+
   const vpMatches = matchVoiceprints({
     clusters,
     voiceprints,
@@ -851,6 +1201,7 @@ export function runAutoSpeakerId(
     ownerName,
     ownerNames: owner.allNames,
     includeOwner: isImportedNoMic,
+    rejectedPairs,
   });
 
   // --- Layer 2: Deterministic Calendar 1-on-1 ---
@@ -1160,7 +1511,30 @@ export function mergeVoiceprints(
   );
   const aliasesJson = JSON.stringify(mergedAliases);
 
+  let finalSamples = nextSamples;
+  let finalSpeechMs = nextSpeechMs;
+
   withTransaction(db, () => {
+    // Migrate negative feedback rejections from source -> target before deleting source.
+    try {
+      db.prepare(
+        `INSERT OR IGNORE INTO speaker_voiceprint_rejections
+           (meeting_id, speaker_label, voiceprint_id, created_at)
+         SELECT meeting_id, speaker_label, ?, created_at
+         FROM speaker_voiceprint_rejections
+         WHERE voiceprint_id = ?`,
+      ).run(target.id, source.id);
+    } catch {
+      // Ignore if table absent in minimal test schemas.
+    }
+
+    // Unify meeting_speakers rows referencing source's display name to target.
+    db.prepare(
+      `UPDATE meeting_speakers
+       SET display_name = ?, updated_at = ?
+       WHERE LOWER(TRIM(display_name)) = ?`,
+    ).run(target.display_name, now, source.name_norm);
+
     db.prepare(
       `UPDATE speaker_voiceprints
        SET embedding = ?, aliases_json = ?, sample_count = ?, total_speech_ms = ?, updated_at = ?
@@ -1174,6 +1548,21 @@ export function mergeVoiceprints(
       target.id,
     );
     db.prepare(`DELETE FROM speaker_voiceprints WHERE id = ?`).run(source.id);
+
+    // Retrain/rebuild target's centroid cleanly from all confirmed meeting
+    // embeddings when available; otherwise keep the weighted vector average above.
+    const rebuilt = rebuildVoiceprintFromConfirmedMeetings(db, target.id, now);
+    if (rebuilt.rebuilt) {
+      finalSamples = rebuilt.sampleCount;
+      finalSpeechMs = rebuilt.totalSpeechMs;
+    } else {
+      // Restore weighted average metrics when no raw embeddings exist (e.g. legacy rows).
+      db.prepare(
+        `UPDATE speaker_voiceprints
+         SET sample_count = ?, total_speech_ms = ?, updated_at = ?
+         WHERE id = ?`,
+      ).run(nextSamples, nextSpeechMs, now, target.id);
+    }
   });
 
   const counts = meetingCountByNameNorm(db);
@@ -1183,8 +1572,8 @@ export function mergeVoiceprints(
       {
         ...target,
         aliases_json: aliasesJson,
-        sample_count: nextSamples,
-        total_speech_ms: nextSpeechMs,
+        sample_count: finalSamples,
+        total_speech_ms: finalSpeechMs,
         updated_at: now,
       },
       counts,

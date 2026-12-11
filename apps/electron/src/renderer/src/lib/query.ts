@@ -64,6 +64,8 @@ export const queryKeys = {
   diskUsage: ["disk-usage"] as const,
   /** Device-local dismissed-notification keys. */
   dismissedNotifications: ["dismissed-notifications"] as const,
+  /** Known people display names for speaker rename autocomplete (`GET /api/voiceprints`). */
+  voiceprintNames: ["voiceprints", "names"] as const,
 
   meetings: {
     /** Family base — invalidates the list and every detail/transcript. */
@@ -522,6 +524,27 @@ export function dismissedNotificationsQueryOptions() {
       return await res.json();
     },
   };
+}
+
+/**
+ * Known people display names from `GET /api/voiceprints`, used for speaker
+ * rename autocomplete even when a meeting has no linked calendar event.
+ */
+export function voiceprintNamesQueryOptions() {
+  return queryOptions({
+    queryKey: queryKeys.voiceprintNames,
+    staleTime: 60_000,
+    queryFn: async (): Promise<string[]> => {
+      const res = await getClient().api.voiceprints.$get();
+      if (!res.ok) return [];
+      const data = (await res.json()) as {
+        voiceprints?: Array<{ displayName: string }>;
+      };
+      return (data.voiceprints ?? [])
+        .map((v) => v.displayName.trim())
+        .filter(Boolean);
+    },
+  });
 }
 
 /**

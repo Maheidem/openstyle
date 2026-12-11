@@ -2058,7 +2058,11 @@
       "merged": "Stimmprofile zusammengeführt.",
       "confirmedIndexing": "„{{name}}“ bestätigt — Stimmprofil wird im Hintergrund extrahiert…",
       "confirmedEnrolled": "„{{name}}“ bestätigt und Stimmprofil aktualisiert.",
-      "clusterAssigned": "„{{name}}“ in {{count}} Meetings benannt und Stimmprofil gespeichert."
+      "clusterAssigned": "„{{name}}“ in {{count}} Meetings benannt und Stimmprofil gespeichert.",
+      "confirmedOutlier": "Für dieses Meeting als „{{name}}“ gespeichert (Stimme wich zu stark vom Stimmprofil ab, Profil unverändert).",
+      "confirmedGenericRole": "Für dieses Meeting als „{{name}}“ gespeichert (generische Rollen werden nicht als Stimmprofil gespeichert).",
+      "unassignedRebuilt": "Von dieser Person entfernt und Stimmprofil neu berechnet.",
+      "unassigned": "Von dieser Person entfernt (wird für diesen Sprecher nicht erneut vorgeschlagen)."
     },
     "title": "Personen",
     "subtitle": "Lokale Stimmprofile, Sprechmetriken und meetingübergreifende Erkennung. Alles bleibt privat auf deinem Mac.",
@@ -2191,7 +2195,8 @@
       "statusAutoPct": "Auto · {{pct}} %",
       "statusAuto": "Auto",
       "statusSuggestedPct": "Vorgeschlagen · {{pct}} %",
-      "statusSuggested": "Vorgeschlagen"
+      "statusSuggested": "Vorgeschlagen",
+      "notThisPerson": "Nicht diese Person"
     }
   }
 }

@@ -18,9 +18,12 @@ import {
   cosineSimilarity,
   decodeEmbedding,
   enrollSpeakerVoiceprint,
+  enrollSpeakerVoiceprintDetailed,
   getOwnerIdentity,
   normalizeName,
   parseAliases,
+  rebuildVoiceprintFromConfirmedMeetings,
+  recordSpeakerRejection,
   runAutoSpeakerId,
 } from "./speaker-auto-id.js";
 
@@ -907,16 +910,42 @@ function queueOnDemandMeetingIndex(
   return true;
 }
 
-export function confirmSpeakerMatch(
+function findVoiceprintIdByName(
   db: DatabaseSync,
-  input: { meetingId: string; speakerLabel: string; displayName: string },
-  now = Date.now(),
-): {
+  name: string | null | undefined,
+): string | null {
+  if (!name) return null;
+  const norm = normalizeName(name);
+  if (!norm) return null;
+  const direct = db
+    .prepare(`SELECT id FROM speaker_voiceprints WHERE name_norm = ?`)
+    .get(norm) as { id: string } | undefined;
+  if (direct) return direct.id;
+  const all = db
+    .prepare(`SELECT id, aliases_json FROM speaker_voiceprints`)
+    .all() as unknown as { id: string; aliases_json: string }[];
+  for (const row of all) {
+    if (parseAliases(row.aliases_json).some((a) => normalizeName(a) === norm)) {
+      return row.id;
+    }
+  }
+  return null;
+}
+
+export interface ConfirmSpeakerResult {
   ok: boolean;
   enrolled: boolean;
   indexingQueued: boolean;
   hasAudio: boolean;
-} {
+  outlierSkipped?: boolean;
+  genericRoleSkipped?: boolean;
+}
+
+export function confirmSpeakerMatch(
+  db: DatabaseSync,
+  input: { meetingId: string; speakerLabel: string; displayName: string },
+  now = Date.now(),
+): ConfirmSpeakerResult {
   const trimmed = input.displayName.trim();
   if (!trimmed) {
     return {
@@ -943,6 +972,19 @@ export function confirmSpeakerMatch(
     };
   }
 
+  const prevRow = db
+    .prepare(
+      `SELECT display_name, confirmed_at FROM meeting_speakers
+       WHERE meeting_id = ? AND speaker_label = ?`,
+    )
+    .get(input.meetingId, input.speakerLabel) as
+    | { display_name: string | null; confirmed_at: number | null }
+    | undefined;
+  const prevVpId =
+    prevRow?.confirmed_at !== null && prevRow?.display_name
+      ? findVoiceprintIdByName(db, prevRow.display_name)
+      : null;
+
   withTransaction(db, () => {
     db.prepare(
       `INSERT INTO meeting_speakers
@@ -953,20 +995,31 @@ export function confirmSpeakerMatch(
          suggested_name = NULL,
          confirmed_at = excluded.confirmed_at,
          auto_assigned = 0,
+         auto_source = NULL,
+         auto_confidence = NULL,
          updated_at = excluded.updated_at`,
     ).run(input.meetingId, input.speakerLabel, trimmed, now, now);
   });
 
-  const enrolled = enrollSpeakerVoiceprint(
+  const outcome = enrollSpeakerVoiceprintDetailed(
     db,
     input.meetingId,
     input.speakerLabel,
     trimmed,
     now,
   );
+  if (prevVpId && prevVpId !== outcome.voiceprintId) {
+    rebuildVoiceprintFromConfirmedMeetings(db, prevVpId, now);
+  }
+
   const hasAudio = hasSystemWav(meeting.audio_dir);
   let indexingQueued = false;
-  if (!enrolled && hasAudio && meeting.audio_dir) {
+  if (
+    !outcome.enrolled &&
+    outcome.reason === "no_embedding" &&
+    hasAudio &&
+    meeting.audio_dir
+  ) {
     indexingQueued = queueOnDemandMeetingIndex(
       input.meetingId,
       meeting.audio_dir,
@@ -975,20 +1028,102 @@ export function confirmSpeakerMatch(
       trimmed,
     );
   }
-  return { ok: true, enrolled, indexingQueued, hasAudio };
+  return {
+    ok: true,
+    enrolled: outcome.enrolled,
+    indexingQueued,
+    hasAudio,
+    outlierSkipped: outcome.reason === "outlier",
+    genericRoleSkipped: outcome.reason === "generic_role",
+  };
+}
+
+export function unassignSpeakerMatch(
+  db: DatabaseSync,
+  input: {
+    meetingId: string;
+    speakerLabel: string;
+    voiceprintId?: string;
+    reject?: boolean;
+  },
+  now = Date.now(),
+): { ok: boolean; rebuilt: boolean } {
+  const prev = db
+    .prepare(
+      `SELECT display_name, suggested_name, confirmed_at
+       FROM meeting_speakers
+       WHERE meeting_id = ? AND speaker_label = ?`,
+    )
+    .get(input.meetingId, input.speakerLabel) as
+    | {
+        display_name: string | null;
+        suggested_name: string | null;
+        confirmed_at: number | null;
+      }
+    | undefined;
+
+  const vpId =
+    input.voiceprintId ??
+    findVoiceprintIdByName(db, prev?.display_name ?? prev?.suggested_name);
+
+  withTransaction(db, () => {
+    db.prepare(
+      `UPDATE meeting_speakers
+       SET display_name = NULL,
+           suggested_name = NULL,
+           suggested_evidence = NULL,
+           suggested_kind = NULL,
+           confirmed_at = NULL,
+           auto_assigned = 0,
+           auto_source = NULL,
+           auto_confidence = NULL,
+           updated_at = ?
+       WHERE meeting_id = ? AND speaker_label = ?`,
+    ).run(now, input.meetingId, input.speakerLabel);
+
+    if (input.reject !== false && vpId) {
+      recordSpeakerRejection(
+        db,
+        input.meetingId,
+        input.speakerLabel,
+        vpId,
+        now,
+      );
+    }
+  });
+
+  let rebuilt = false;
+  if (vpId && prev?.confirmed_at !== null) {
+    rebuilt = rebuildVoiceprintFromConfirmedMeetings(db, vpId, now).rebuilt;
+  }
+  return { ok: true, rebuilt };
 }
 
 export function dismissSpeakerSuggestion(
   db: DatabaseSync,
   input: { meetingId: string; speakerLabel: string },
+  now = Date.now(),
 ): boolean {
+  const prev = db
+    .prepare(
+      `SELECT suggested_name FROM meeting_speakers
+       WHERE meeting_id = ? AND speaker_label = ? AND confirmed_at IS NULL`,
+    )
+    .get(input.meetingId, input.speakerLabel) as
+    | { suggested_name: string | null }
+    | undefined;
+  const vpId = findVoiceprintIdByName(db, prev?.suggested_name);
+  if (vpId) {
+    recordSpeakerRejection(db, input.meetingId, input.speakerLabel, vpId, now);
+  }
+
   const res = db
     .prepare(
       `UPDATE meeting_speakers
        SET suggested_name = NULL, auto_source = NULL, auto_confidence = NULL, updated_at = ?
        WHERE meeting_id = ? AND speaker_label = ? AND confirmed_at IS NULL`,
     )
-    .run(Date.now(), input.meetingId, input.speakerLabel);
+    .run(now, input.meetingId, input.speakerLabel);
   return Number(res.changes) > 0;
 }
 

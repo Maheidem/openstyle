@@ -2,16 +2,21 @@ import { DatabaseSync } from "node:sqlite";
 import { SETTINGS_KEYS } from "@openstyle/validations";
 import { describe, expect, it } from "vitest";
 import { parseDiarizerStdout } from "../src/lib/meetings/diarize.js";
+import { unassignSpeakerMatch } from "../src/lib/meetings/people-insights.js";
 import {
   cosineSimilarity,
   decodeEmbedding,
   encodeEmbedding,
   enrollSpeakerVoiceprint,
+  enrollSpeakerVoiceprintDetailed,
   hungarianMaxAssignment,
+  isGenericRoleLabel,
   matchCalendarOneOnOne,
   matchVoiceprints,
   mergeEmbeddings,
+  mergeVoiceprints,
   normalizeEmbedding,
+  rebuildVoiceprintFromConfirmedMeetings,
   runAutoSpeakerId,
   saveMeetingSpeakerEmbeddings,
 } from "../src/lib/meetings/speaker-auto-id.js";
@@ -472,5 +477,218 @@ describe("Layer 3: upgraded LLM identifySpeakers & verifyEvidence", () => {
     );
     expect(calProposal.suggestions).toHaveLength(1);
     expect(calProposal.suggestions[0]?.name).toBe("Filip Srezoski");
+  });
+});
+
+describe("Voiceprint hygiene, outlier guard, negative feedback & rebuild", () => {
+  it("blocks generic role labels from creating voiceprints while allowing real names", () => {
+    expect(isGenericRoleLabel("Candidate")).toBe(true);
+    expect(isGenericRoleLabel("candidato")).toBe(true);
+    expect(isGenericRoleLabel("Interviewer")).toBe(true);
+    expect(isGenericRoleLabel("Speaker 1")).toBe(true);
+    expect(isGenericRoleLabel("Them 2")).toBe(true);
+    expect(isGenericRoleLabel("Alexander")).toBe(false);
+    expect(isGenericRoleLabel("Milana")).toBe(false);
+
+    const db = makeDb();
+    const now = Date.now();
+    db.prepare(
+      `INSERT INTO meetings (id, title, started_at, status, created_at)
+       VALUES ('m-cand', 'Interview', ?, 'transcribed', ?)`,
+    ).run(now, now);
+    saveMeetingSpeakerEmbeddings(db, "m-cand", [
+      { label: "1", embedding: makeVec(101), speechMs: 60_000 },
+    ]);
+    const res = enrollSpeakerVoiceprintDetailed(db, "m-cand", "1", "Candidate");
+    expect(res).toEqual({ enrolled: false, reason: "generic_role" });
+    const count = (
+      db.prepare("SELECT COUNT(*) AS c FROM speaker_voiceprints").get() as {
+        c: number;
+      }
+    ).c;
+    expect(count).toBe(0);
+  });
+
+  it("rejects acoustically incompatible outlier samples on established voiceprints", () => {
+    const db = makeDb();
+    const now = Date.now();
+    const realVec = makeVec(201);
+    const otherPersonVec = makeVec(999);
+    db.prepare(
+      `INSERT INTO meetings (id, title, started_at, status, created_at)
+       VALUES ('m-a', 'Call A', ?, 'transcribed', ?),
+              ('m-b', 'Call B', ?, 'transcribed', ?)`,
+    ).run(now, now, now, now);
+    saveMeetingSpeakerEmbeddings(db, "m-a", [
+      { label: "1", embedding: realVec, speechMs: 45_000 },
+    ]);
+    saveMeetingSpeakerEmbeddings(db, "m-b", [
+      { label: "1", embedding: otherPersonVec, speechMs: 25_000 },
+    ]);
+
+    const first = enrollSpeakerVoiceprintDetailed(db, "m-a", "1", "Sovrin");
+    expect(first.enrolled).toBe(true);
+
+    // Enrolling an orthogonal voice under the same name must be skipped!
+    const second = enrollSpeakerVoiceprintDetailed(db, "m-b", "1", "Sovrin");
+    expect(second.enrolled).toBe(false);
+    expect(second.reason).toBe("outlier");
+
+    // Stored embedding stays untouched (cosine ~1.0 with realVec).
+    const row = db
+      .prepare("SELECT embedding, sample_count FROM speaker_voiceprints")
+      .get() as { embedding: Uint8Array; sample_count: number };
+    expect(row.sample_count).toBe(1);
+    expect(
+      cosineSimilarity(decodeEmbedding(row.embedding)!, realVec),
+    ).toBeGreaterThan(0.999);
+  });
+
+  it("requires >= 15s speech for auto-apply while allowing 8-15s to suggest", () => {
+    const v = makeVec(301);
+    const vp = {
+      id: "vp-1",
+      displayName: "Milana",
+      nameNorm: "milana",
+      embedding: v,
+      sampleCount: 2,
+      totalSpeechMs: 120_000,
+    };
+    const shortAuto = matchVoiceprints({
+      clusters: [{ label: "1", embedding: v, speechMs: 10_000 }],
+      voiceprints: [vp],
+      attendeeNames: [],
+      folderRegularNames: [],
+    });
+    expect(shortAuto).toHaveLength(1);
+    expect(shortAuto[0]?.decision).toBe("suggest");
+
+    const longAuto = matchVoiceprints({
+      clusters: [{ label: "1", embedding: v, speechMs: 20_000 }],
+      voiceprints: [vp],
+      attendeeNames: [],
+      folderRegularNames: [],
+    });
+    expect(longAuto).toHaveLength(1);
+    expect(longAuto[0]?.decision).toBe("auto");
+
+    const tinyNoise = matchVoiceprints({
+      clusters: [{ label: "1", embedding: v, speechMs: 5_000 }],
+      voiceprints: [vp],
+      attendeeNames: [],
+      folderRegularNames: [],
+    });
+    expect(tinyNoise).toEqual([]);
+  });
+
+  it("unassigns a speaker, records negative feedback, and rebuilds the voiceprint cleanly", () => {
+    const db = makeDb();
+    const now = Date.now();
+    const v1 = makeVec(401);
+    const v2 = perturbVec(v1, makeVec(402), 0.15);
+    db.prepare(
+      `INSERT INTO meetings (id, title, started_at, status, created_at)
+       VALUES ('m1', 'Good Call', ?, 'transcribed', ?),
+              ('m2', 'Wrong Call', ?, 'transcribed', ?)`,
+    ).run(now, now, now, now);
+    db.prepare(
+      `INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, status, speaker_label)
+       VALUES ('s1', 'm1', 'system', 0, 0, 30000, 'Hi', 'ok', '1'),
+              ('s2', 'm2', 'system', 0, 0, 30000, 'Hey', 'ok', '1')`,
+    ).run();
+    saveMeetingSpeakerEmbeddings(db, "m1", [
+      { label: "1", embedding: v1, speechMs: 30_000 },
+    ]);
+    saveMeetingSpeakerEmbeddings(db, "m2", [
+      { label: "1", embedding: v2, speechMs: 30_000 },
+    ]);
+
+    patchMeetingSpeaker(db, "m1", "1", { displayName: "Alexander" });
+    patchMeetingSpeaker(db, "m2", "1", { displayName: "Alexander" });
+
+    const vp = db
+      .prepare(
+        "SELECT id, sample_count FROM speaker_voiceprints WHERE name_norm = 'alexander'",
+      )
+      .get() as { id: string; sample_count: number };
+    expect(vp.sample_count).toBe(2);
+
+    // Unassign m2 ("Not this person") -> rebuilds voiceprint from m1 only & records rejection!
+    const un = unassignSpeakerMatch(db, {
+      meetingId: "m2",
+      speakerLabel: "1",
+      voiceprintId: vp.id,
+    });
+    expect(un).toEqual({ ok: true, rebuilt: true });
+
+    const after = db
+      .prepare(
+        "SELECT embedding, sample_count FROM speaker_voiceprints WHERE id = ?",
+      )
+      .get(vp.id) as { embedding: Uint8Array; sample_count: number };
+    expect(after.sample_count).toBe(1);
+    expect(
+      cosineSimilarity(decodeEmbedding(after.embedding)!, v1),
+    ).toBeGreaterThan(0.999);
+
+    // Re-running auto-ID on m2 MUST NOT re-suggest or auto-assign Alexander!
+    const rerun = runAutoSpeakerId(db, "m2", now + 1000);
+    expect(rerun.autoApplied).toEqual([]);
+    expect(rerun.suggested).toEqual([]);
+  });
+
+  it("merges voiceprints by unifying meeting_speakers, migrating rejections, and rebuilding centroid", () => {
+    const db = makeDb();
+    const now = Date.now();
+    const v1 = makeVec(501);
+    const v2 = perturbVec(v1, makeVec(502), 0.1);
+    db.prepare(
+      `INSERT INTO meetings (id, title, started_at, status, created_at)
+       VALUES ('m1', 'Call 1', ?, 'transcribed', ?),
+              ('m2', 'Call 2', ?, 'transcribed', ?)`,
+    ).run(now, now, now, now);
+    db.prepare(
+      `INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, status, speaker_label)
+       VALUES ('ms1', 'm1', 'system', 0, 0, 40000, 'Hi', 'ok', '1'),
+              ('ms2', 'm2', 'system', 0, 0, 40000, 'Hey', 'ok', '1')`,
+    ).run();
+    saveMeetingSpeakerEmbeddings(db, "m1", [
+      { label: "1", embedding: v1, speechMs: 40_000 },
+    ]);
+    saveMeetingSpeakerEmbeddings(db, "m2", [
+      { label: "1", embedding: v2, speechMs: 40_000 },
+    ]);
+
+    patchMeetingSpeaker(db, "m1", "1", { displayName: "Ivan" });
+    patchMeetingSpeaker(db, "m2", "1", { displayName: "ivan@symphony.is" });
+
+    const src = db
+      .prepare(
+        "SELECT id FROM speaker_voiceprints WHERE name_norm = 'ivan@symphony.is'",
+      )
+      .get() as { id: string };
+    const tgt = db
+      .prepare("SELECT id FROM speaker_voiceprints WHERE name_norm = 'ivan'")
+      .get() as { id: string };
+
+    const merged = mergeVoiceprints(db, src.id, tgt.id);
+    expect(merged.ok).toBe(true);
+    if (merged.ok) {
+      expect(merged.voiceprint.sampleCount).toBe(2);
+      expect(merged.voiceprint.aliases).toContain("ivan@symphony.is");
+    }
+
+    // m2's meeting_speakers row is now unified to "Ivan"
+    const m2Spk = db
+      .prepare(
+        "SELECT display_name FROM meeting_speakers WHERE meeting_id = 'm2' AND speaker_label = '1'",
+      )
+      .get() as { display_name: string };
+    expect(m2Spk.display_name).toBe("Ivan");
+
+    // Manual rebuild returns the exact same clean count
+    const reb = rebuildVoiceprintFromConfirmedMeetings(db, tgt.id);
+    expect(reb.rebuilt).toBe(true);
+    expect(reb.sampleCount).toBe(2);
   });
 });
