@@ -501,13 +501,12 @@ function SegmentView({
           data-testid="meetings-inspector-builtin-rule"
         >
           <p className="text-muted-foreground m-0">
-            Cleaned by built-in rule (no LLM call — e.g. stutter or repeat
-            cleanup).
+            {t("meetings.inspector.builtInRuleNote")}
           </p>
           <div className="bg-muted/40 border-border/60 flex flex-col gap-2 rounded-md border p-2.5">
             <div>
               <div className="text-muted-foreground mb-0.5 text-[10px] font-medium uppercase tracking-wider">
-                Original
+                {t("meetings.inspector.builtInRuleOriginal")}
               </div>
               <p className="text-muted-foreground m-0 line-through">
                 {segmentText}
@@ -515,7 +514,7 @@ function SegmentView({
             </div>
             <div>
               <div className="text-muted-foreground mb-0.5 text-[10px] font-medium uppercase tracking-wider">
-                Enhanced
+                {t("meetings.inspector.builtInRuleEnhanced")}
               </div>
               <p className="text-foreground m-0">{enhancedText}</p>
             </div>

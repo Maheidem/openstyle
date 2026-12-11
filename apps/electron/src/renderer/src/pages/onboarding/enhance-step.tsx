@@ -120,17 +120,16 @@ export function EnhanceStep({
         <div className="border-border bg-card/70 mt-3 flex items-center justify-between gap-4 rounded-[12px] border px-5 py-3.5">
           <div className="min-w-0">
             <div className="text-foreground text-[13.5px] font-medium">
-              Identify people & build living profiles
+              {t("onboarding.enhance.peopleTitle")}
             </div>
             <div className="text-muted-foreground mt-0.5 text-[12px] leading-snug">
-              Learns local voiceprints and incrementally updates each person's
-              dossier after meetings. Private on your Mac.
+              {t("onboarding.enhance.peopleDesc")}
             </div>
           </div>
           <Switch
             checked={peopleAutoEnabled}
             onCheckedChange={onTogglePeopleAuto}
-            aria-label="Identify people and build living profiles"
+            aria-label={t("onboarding.enhance.peopleAria")}
             data-testid="onboarding-people-auto-switch"
           />
         </div>

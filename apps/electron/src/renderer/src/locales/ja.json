@@ -222,7 +222,10 @@
       "raw": "元の文字起こし",
       "rawText": "えーと それで あの 金曜に出そう あ いや待って 木曜",
       "after": "強化後",
-      "cleanText": "木曜に出しましょう。"
+      "cleanText": "木曜に出しましょう。",
+      "peopleTitle": "話者を識別してプロフィールを自動更新",
+      "peopleDesc": "ローカルで声紋を学習し、会議のたびに各人物のプロフィールを更新します。Mac内で完結し安全です。",
+      "peopleAria": "話者を識別してプロフィールを自動更新"
     },
     "footer": {
       "worker": "ヘルパーエンジンをインストール中",
@@ -1524,7 +1527,10 @@
       },
       "runKind": {
         "title": "タイトル"
-      }
+      },
+      "builtInRuleNote": "組み込みルールで整形されました（LLM呼び出しなし — 言い淀みや繰り返しの除去など）。",
+      "builtInRuleOriginal": "元のテキスト",
+      "builtInRuleEnhanced": "整形後"
     },
     "retranscribeConfirm": {
       "title": "このミーティングをもう一度文字起こししますか？",
@@ -1998,6 +2004,166 @@
       "claude": "追加しました。読み込むには新しい Claude Code セッションを開始してください。",
       "pi": "追加しました。読み込むには pi で /reload を実行してください。",
       "codex": "追加しました。読み込むには新しい Codex セッションを開始してください。"
+    }
+  },
+  "people": {
+    "strength": {
+      "strong": "強い",
+      "good": "良好",
+      "weak": "弱い"
+    },
+    "audio": {
+      "unavailable": "音声クリップを利用できません（録音が削除された可能性があります）。",
+      "playError": "音声クリップを再生できませんでした。",
+      "loadError": "音声サンプルの読み込みに失敗しました。"
+    },
+    "actions": {
+      "save": "保存",
+      "cancel": "キャンセル"
+    },
+    "banner": {
+      "scanComplete": "スキャン完了：{{indexed}}件の会議をインデックス化、{{enrolled}}件の声紋を学習、{{autoMatched}}件を自動一致、{{suggested}}件を提案。",
+      "dossierUpdated": "プロフィールを更新しました。",
+      "markedOwner": "あなたのプロフィール（自分）として設定しました。会議で他の話者にあなたの名前が提案されなくなります。",
+      "unmarkedOwner": "このプロフィールから「自分」の設定を解除しました。",
+      "matchAllComplete": "{{scanned}}件の会議を確認：{{autoApplied}}件を自動一致、{{suggested}}件を提案。",
+      "merged": "声紋を統合しました。",
+      "confirmedIndexing": "「{{name}}」を確認しました — バックグラウンドで声紋を抽出中…",
+      "confirmedEnrolled": "「{{name}}」を確認し、声紋を更新しました。",
+      "clusterAssigned": "{{count}}件の会議で「{{name}}」と名付け、声紋を保存しました。"
+    },
+    "title": "人物",
+    "subtitle": "ローカルの声紋、発話統計、会議をまたいだ話者認識。すべてMac内で安全に管理されます。",
+    "autoProfiles": "自動プロフィール",
+    "autoProfilesAria": "人物プロフィールを自動的に更新する",
+    "cancelScan": "スキャンを中止",
+    "scanLibrary": "ライブラリをスキャン",
+    "scanLibraryTitle": "過去の会議から声紋を抽出し、未設定の話者を照合します",
+    "matchUnnamed": "未設定の話者を照合",
+    "matchUnnamedTitle": "未設定の話者に対して声紋照合を再実行します",
+    "tabs": {
+      "people": "人物",
+      "review": "確認"
+    },
+    "scan": {
+      "indexing": "{{processed}}/{{total}}件の会議をインデックス化中",
+      "indexingWithTitle": "{{processed}}/{{total}}件の会議をインデックス化中 · {{title}}",
+      "enrolling": "確認済みの話者から声紋を学習中…",
+      "matching": "会議をまたいで未設定の話者を照合中…",
+      "summary": "{{indexed}}件インデックス済み · {{enrolled}}件学習済み"
+    },
+    "review": {
+      "duplicates": "重複",
+      "suggested": "提案",
+      "unknowns": "不明な声",
+      "allCaughtUpTitle": "すべて確認済みです！",
+      "allCaughtUpDesc": "重複した声紋、保留中の提案、繰り返し登場する不明な声はありません。",
+      "noDuplicates": "重複の可能性がある声紋は見つかりませんでした。",
+      "listenTo": "{{name}}の声を聴く",
+      "and": "と",
+      "alike": "類似度 {{pct}}%",
+      "mergeInto": "{{name}}に統合",
+      "notSamePerson": "別の人物",
+      "noSuggested": "確認待ちの話者提案はありません。",
+      "listenSample": "サンプルを聴く",
+      "correctNamePlaceholder": "正しい名前を入力…",
+      "confirm": "確認",
+      "change": "変更",
+      "changeTitle": "別の人物に割り当てる",
+      "dismissTitle": "提案を却下",
+      "noUnknowns": "繰り返し登場する不明な声は見つかりませんでした。",
+      "listenVoice": "この声を聴く",
+      "unknownVoiceMeetings": "不明な声 · {{count}}件の会議",
+      "whoIsThisPlaceholder": "これは誰ですか？",
+      "nameAll": "{{count}}件すべてに名前を付ける"
+    },
+    "searchPlaceholder": "人物、メール、フォルダを検索…",
+    "loading": "声紋を読み込み中…",
+    "emptyTitle": "声紋はまだありません",
+    "noMatchTitle": "一致する人物が見つかりません",
+    "emptyScanHint": "「ライブラリをスキャン」をクリックして、既存の{{count}}件の会議から声を学習しましょう。",
+    "emptyConfirmHint": "いずれかの会議で話者の名前を確認すると、声の学習が始まります。",
+    "noMatchHint": "別の検索語を試してください。",
+    "voiceprintStrengthTitle": "声紋の精度：{{strength}}",
+    "meBadge": "自分",
+    "meetingCount_one": "{{count}}件の会議",
+    "meetingCount_other": "{{count}}件の会議",
+    "confirmClearAll": "すべて削除を確認",
+    "clearAll": "すべての声紋を削除",
+    "selectPrompt": "人物を選択すると、声紋・音声サンプル・会議一覧を表示します。",
+    "loadingDetail": "詳細を読み込み中…",
+    "renameTitle": "名前を変更",
+    "voiceprintLabel": "声紋：{{strength}}",
+    "sampleMeta_one": "{{count}}件のサンプル · 更新日 {{date}}",
+    "sampleMeta_other": "{{count}}件のサンプル · 更新日 {{date}}",
+    "stop": "停止",
+    "listenToVoice": "声を聴く",
+    "askAbout": "{{name}}について質問",
+    "askPrompt": "最近{{name}}と何を話し合いましたか？未完了のアクションアイテムも教えてください。",
+    "unmarkOwnerTitle": "自分のプロフィール設定を解除",
+    "markOwnerTitle": "このプロフィールを自分として設定すると、会議で他の話者にあなたの名前が提案されなくなります",
+    "thatsMe": "自分です",
+    "thisIsMe": "自分に設定",
+    "mergeTitle": "別の人物に統合",
+    "delete": "削除",
+    "deleteTitle": "声紋を削除",
+    "mergeIntoPrefix": "{{name}}の統合先：",
+    "merge": "統合",
+    "metrics": {
+      "speakingTime": "発話時間",
+      "meetings": "会議",
+      "confirmedAuto": "{{confirmed}}件確認済み · {{auto}}件自動",
+      "avgTalkShare": "平均発話割合",
+      "lastSeen": "最終参加",
+      "firstSeen": "初回：{{date}}"
+    },
+    "dossier": {
+      "title": "プロフィール",
+      "updated": "· 更新日 {{date}}",
+      "refresh": "プロフィールを更新",
+      "build": "プロフィールを作成",
+      "emptyHint": "プロフィールはまだ生成されていません。「プロフィールを作成」をクリックする（または次の会議要約を待つ）と、役割・専門分野・スタイル・未完了事項をまとめます。",
+      "editItem": "項目を編集",
+      "dismissItem": "項目を削除",
+      "theirCommitments": "相手の約束・タスク",
+      "yourCommitments": "相手への自分の約束・タスク",
+      "noneTracked": "記録はありません。",
+      "expertise": "専門分野と担当領域",
+      "noAreasYet": "まだ領域が抽出されていません。",
+      "style": "スタイルと好み",
+      "styleUnlockHint": "2回以上の会議で自動的に解放されます（1回の通話からの推測を防ぎます）。",
+      "noPatternsYet": "まだ特徴的な傾向はありません。",
+      "pinnedNotesLabel": "固定メモ（AIによって上書きされません）",
+      "saveNotes": "メモを保存",
+      "notesPlaceholder": "個人的な背景、タイムゾーン、好みなどを記入…"
+    },
+    "aliases": {
+      "title": "別名とカレンダーのメールアドレス",
+      "desc": "メールアドレスやニックネームを紐付けると、カレンダーの招待からこの人物の認識精度が自動で向上します。",
+      "addButton": "別名を追加",
+      "empty": "まだ別名は登録されていません。",
+      "removeTitle": "{{alias}}を削除",
+      "placeholder": "name@company.com",
+      "add": "追加"
+    },
+    "folders": {
+      "title": "フォルダ"
+    },
+    "similar": {
+      "title": "声質が似ている人物",
+      "matchPct": "一致率 {{pct}}%",
+      "likelyDuplicate": "重複の可能性"
+    },
+    "meetings": {
+      "title": "会議 ({{count}})",
+      "empty": "この名前に紐付いた会議はまだありません。",
+      "playClipTitle": "この会議での発話クリップを再生",
+      "statusConfirmed": "確認済み",
+      "statusCalendar1on1": "カレンダー 1:1",
+      "statusAutoPct": "自動 · {{pct}}%",
+      "statusAuto": "自動",
+      "statusSuggestedPct": "提案 · {{pct}}%",
+      "statusSuggested": "提案"
     }
   }
 }
