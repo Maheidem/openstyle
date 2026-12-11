@@ -2062,7 +2062,9 @@
       "confirmedOutlier": "Enregistré comme « {{name}} » pour cette réunion (voix trop différente de son empreinte vocale, empreinte inchangée).",
       "confirmedGenericRole": "Enregistré comme « {{name}} » pour cette réunion (les rôles génériques ne créent pas d'empreinte vocale).",
       "unassignedRebuilt": "Retiré de cette personne et empreinte vocale recalculée.",
-      "unassigned": "Retiré de cette personne (ne sera plus suggéré pour cet intervenant)."
+      "unassigned": "Retiré de cette personne (ne sera plus suggéré pour cet intervenant).",
+      "markedNoise": "Marqué comme bruit/sans voix et exclu des futures identifications.",
+      "markedNoiseRebuilt": "Marqué comme bruit/sans voix, exclu des futures identifications et empreintes vocales recalculées."
     },
     "title": "Personnes",
     "subtitle": "Empreintes vocales locales, statistiques d'intervenants et reconnaissance inter-réunions. Tout reste privé sur votre Mac.",
@@ -2197,6 +2199,10 @@
       "statusSuggestedPct": "Suggéré · {{pct}} %",
       "statusSuggested": "Suggéré",
       "notThisPerson": "Ce n'est pas cette personne"
+    },
+    "noise": {
+      "button": "Pas de voix",
+      "tooltip": "Pas de voix / bruit — ignorer définitivement cet extrait et recalculer les empreintes vocales affectées"
     }
   }
 }

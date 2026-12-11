@@ -2062,7 +2062,9 @@
       "confirmedOutlier": "Für dieses Meeting als „{{name}}“ gespeichert (Stimme wich zu stark vom Stimmprofil ab, Profil unverändert).",
       "confirmedGenericRole": "Für dieses Meeting als „{{name}}“ gespeichert (generische Rollen werden nicht als Stimmprofil gespeichert).",
       "unassignedRebuilt": "Von dieser Person entfernt und Stimmprofil neu berechnet.",
-      "unassigned": "Von dieser Person entfernt (wird für diesen Sprecher nicht erneut vorgeschlagen)."
+      "unassigned": "Von dieser Person entfernt (wird für diesen Sprecher nicht erneut vorgeschlagen).",
+      "markedNoise": "Als Rauschen/keine Sprache markiert und für zukünftige Zuordnungen ausgeschlossen.",
+      "markedNoiseRebuilt": "Als Rauschen/keine Sprache markiert, ausgeschlossen und betroffene Stimmprofile neu berechnet."
     },
     "title": "Personen",
     "subtitle": "Lokale Stimmprofile, Sprechmetriken und meetingübergreifende Erkennung. Alles bleibt privat auf deinem Mac.",
@@ -2197,6 +2199,10 @@
       "statusSuggestedPct": "Vorgeschlagen · {{pct}} %",
       "statusSuggested": "Vorgeschlagen",
       "notThisPerson": "Nicht diese Person"
+    },
+    "noise": {
+      "button": "Keine Sprache",
+      "tooltip": "Keine Sprache / Rauschen — dauerhaft verwerfen und betroffene Stimmprofile neu berechnen"
     }
   }
 }

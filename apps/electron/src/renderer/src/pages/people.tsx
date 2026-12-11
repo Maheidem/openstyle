@@ -21,6 +21,7 @@ import {
   Trash2,
   UserCheck,
   Users,
+  VolumeX,
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -1009,6 +1010,38 @@ export default function PeoplePage(): React.JSX.Element {
     onError: (err: Error) => setBanner({ tone: "error", text: err.message }),
   });
 
+  const markNoiseMutation = useMutation({
+    mutationFn: async (
+      appearances: { meetingId: string; speakerLabel: string }[],
+    ) => {
+      const res = await apiFetch("/api/voiceprints/mark-noise", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ appearances }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return (await res.json()) as {
+        ok: boolean;
+        markedCount: number;
+        rebuiltVoiceprints: number;
+      };
+    },
+    onSuccess: (data) => {
+      player.stop();
+      setEditingMeetingKey(null);
+      setEditingSuggestionKey(null);
+      setBanner({
+        tone: "ok",
+        text:
+          data.rebuiltVoiceprints > 0
+            ? t("people.banner.markedNoiseRebuilt")
+            : t("people.banner.markedNoise"),
+      });
+      refreshAll();
+    },
+    onError: (err: Error) => setBanner({ tone: "error", text: err.message }),
+  });
+
   const dismissSuggestionMutation = useMutation({
     mutationFn: async (body: { meetingId: string; speakerLabel: string }) => {
       const res = await apiFetch("/api/voiceprints/dismiss-suggestion", {
@@ -1601,6 +1634,23 @@ export default function PeoplePage(): React.JSX.Element {
                             <Button
                               size="icon"
                               variant="ghost"
+                              className="text-muted-foreground hover:text-destructive h-8 w-8"
+                              title={t("people.noise.tooltip")}
+                              disabled={markNoiseMutation.isPending}
+                              onClick={() =>
+                                markNoiseMutation.mutate([
+                                  {
+                                    meetingId: s.meetingId,
+                                    speakerLabel: s.speakerLabel,
+                                  },
+                                ])
+                              }
+                            >
+                              <VolumeX className="h-3.5 w-3.5" />
+                            </Button>
+                            <Button
+                              size="icon"
+                              variant="ghost"
                               className="text-muted-foreground h-8 w-8"
                               title={t("people.review.dismissTitle")}
                               onClick={() =>
@@ -1712,6 +1762,25 @@ export default function PeoplePage(): React.JSX.Element {
                           {t("people.review.nameAll", {
                             count: cluster.meetingCount,
                           })}
+                        </Button>
+                        <Button
+                          size="sm"
+                          type="button"
+                          variant="ghost"
+                          className="text-muted-foreground hover:text-destructive h-8 px-2.5 text-[12.5px]"
+                          title={t("people.noise.tooltip")}
+                          disabled={markNoiseMutation.isPending}
+                          onClick={() =>
+                            markNoiseMutation.mutate(
+                              cluster.appearances.map((a) => ({
+                                meetingId: a.meetingId,
+                                speakerLabel: a.speakerLabel,
+                              })),
+                            )
+                          }
+                        >
+                          <VolumeX className="mr-1 h-3.5 w-3.5" />
+                          {t("people.noise.button")}
                         </Button>
                       </form>
                     </div>
@@ -2846,6 +2915,23 @@ export default function PeoplePage(): React.JSX.Element {
                                     }}
                                   >
                                     <Pencil className="h-3.5 w-3.5" />
+                                  </Button>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className="text-muted-foreground hover:text-destructive h-7 w-7"
+                                    title={t("people.noise.tooltip")}
+                                    disabled={markNoiseMutation.isPending}
+                                    onClick={() =>
+                                      markNoiseMutation.mutate([
+                                        {
+                                          meetingId: m.id,
+                                          speakerLabel: m.speakerLabel,
+                                        },
+                                      ])
+                                    }
+                                  >
+                                    <VolumeX className="h-3.5 w-3.5" />
                                   </Button>
                                   <Button
                                     size="icon"

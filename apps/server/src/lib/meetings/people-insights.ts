@@ -322,7 +322,10 @@ export function findRecurringUnknownVoices(
        LEFT JOIN meeting_folders f ON f.id = m.folder_id
        LEFT JOIN meeting_speakers ms
          ON ms.meeting_id = e.meeting_id AND ms.speaker_label = e.speaker_label
-       WHERE e.speech_ms >= 3000
+       LEFT JOIN meeting_speaker_noise n
+         ON n.meeting_id = e.meeting_id AND n.speaker_label = e.speaker_label
+       WHERE e.speech_ms >= 8000
+         AND n.meeting_id IS NULL
          AND (ms.display_name IS NULL OR TRIM(ms.display_name) = '')
          AND ms.confirmed_at IS NULL
        ORDER BY m.started_at DESC`,
@@ -441,7 +444,10 @@ export function listPendingSuggestions(
        FROM meeting_speakers ms
        JOIN meetings m ON m.id = ms.meeting_id
        LEFT JOIN meeting_folders f ON f.id = m.folder_id
+       LEFT JOIN meeting_speaker_noise n
+         ON n.meeting_id = ms.meeting_id AND n.speaker_label = ms.speaker_label
        WHERE ms.confirmed_at IS NULL
+         AND n.meeting_id IS NULL
          AND (ms.display_name IS NULL OR TRIM(ms.display_name) = '')
          AND ms.suggested_name IS NOT NULL
          AND TRIM(ms.suggested_name) != ''
@@ -797,8 +803,32 @@ export function getPersonDetail(
   };
 }
 
+/** Minimum PCM16 RMS (~-47 dBFS) to consider a preview clip audible speech. */
+const MIN_AUDIBLE_SPEECH_RMS = 150;
+
+/** Compute approximate PCM16 RMS of a 16-bit LE mono WAV buffer (skipping 44B header). */
+export function wavPcm16Rms(wavBytes: Uint8Array): number {
+  if (wavBytes.byteLength <= 46) return 0;
+  const view = new DataView(
+    wavBytes.buffer,
+    wavBytes.byteOffset,
+    wavBytes.byteLength,
+  );
+  let sumSq = 0;
+  let count = 0;
+  // Stride by 8 bytes (every 4th PCM16 sample) for fast, accurate energy estimate.
+  for (let off = 44; off + 1 < wavBytes.byteLength; off += 8) {
+    const s = view.getInt16(off, true);
+    sumSq += s * s;
+    count += 1;
+  }
+  return count > 0 ? Math.sqrt(sumSq / count) : 0;
+}
+
 /**
  * Slice a clean 3–10s WAV clip of a speaker from a meeting's system.wav.
+ * Prefers segments with actual audible speech energy (RMS >= MIN_AUDIBLE_SPEECH_RMS)
+ * so previews avoid silence/room-noise segments when real speech exists.
  * Returns null if audio_dir is missing, WAV is gone, or no segments exist.
  */
 export function extractSpeakerAudioClip(
@@ -829,24 +859,40 @@ export function extractSpeakerAudioClip(
   }[];
   if (segs.length === 0) return null;
 
-  // Prefer a clean 3–10s segment with non-empty speech text; fallback to longest.
-  const ideal =
-    segs.find((s) => {
-      const dur = s.end_ms - s.start_ms;
-      return dur >= 3_000 && dur <= MAX_CLIP_MS && s.text.trim().length >= 12;
-    }) ??
-    segs.find((s) => s.text.trim().length > 0) ??
-    segs[0]!;
+  // Order candidates: clean 3–10s segments with >= 12 chars of text first,
+  // then remaining non-empty text segments, then fallback.
+  const idealSegs = segs.filter((s) => {
+    const dur = s.end_ms - s.start_ms;
+    return dur >= 3_000 && dur <= MAX_CLIP_MS && s.text.trim().length >= 12;
+  });
+  const otherTextSegs = segs.filter(
+    (s) => s.text.trim().length > 0 && !idealSegs.includes(s),
+  );
+  const restSegs = segs.filter((s) => s.text.trim().length === 0);
+  const candidates = [...idealSegs, ...otherTextSegs, ...restSegs].slice(0, 6);
 
   const fd = openSync(wavPath, "r");
   try {
     const info = readWavInfo(wavPath);
     const totalMs = wavDurationMs(info);
-    const startMs = Math.max(0, ideal.start_ms - CLIP_PAD_MS);
-    const rawEnd = Math.min(totalMs, ideal.end_ms + CLIP_PAD_MS);
-    const endMs = Math.min(rawEnd, startMs + MAX_CLIP_MS);
-    if (endMs <= startMs) return null;
-    return sliceWav(fd, info, startMs, endMs);
+    let bestClip: Uint8Array | null = null;
+    let bestRms = -1;
+    for (const seg of candidates) {
+      const startMs = Math.max(0, seg.start_ms - CLIP_PAD_MS);
+      const rawEnd = Math.min(totalMs, seg.end_ms + CLIP_PAD_MS);
+      const endMs = Math.min(rawEnd, startMs + MAX_CLIP_MS);
+      if (endMs <= startMs) continue;
+      const clip = sliceWav(fd, info, startMs, endMs);
+      const rms = wavPcm16Rms(clip);
+      if (rms >= MIN_AUDIBLE_SPEECH_RMS) {
+        return clip;
+      }
+      if (rms > bestRms) {
+        bestRms = rms;
+        bestClip = clip;
+      }
+    }
+    return bestClip;
   } catch {
     return null;
   } finally {
@@ -871,14 +917,25 @@ export function extractVoiceprintAudioClip(
     parseAliases(vp.aliases_json),
   );
   const joins = loadAllSpeakerMeetingJoins(db);
+  let fallbackClip: Uint8Array | null = null;
+  let fallbackRms = -1;
+  let checked = 0;
   for (const j of joins) {
     const dn = j.display_name ? normalizeName(j.display_name) : "";
     if (!dn || !nameSet.has(dn)) continue;
     if (!hasSystemWav(j.audio_dir)) continue;
     const clip = extractSpeakerAudioClip(db, j.meeting_id, j.speaker_label);
-    if (clip) return clip;
+    if (!clip) continue;
+    const rms = wavPcm16Rms(clip);
+    if (rms >= MIN_AUDIBLE_SPEECH_RMS) return clip;
+    if (rms > fallbackRms) {
+      fallbackRms = rms;
+      fallbackClip = clip;
+    }
+    checked += 1;
+    if (checked >= 5) break;
   }
-  return null;
+  return fallbackClip;
 }
 
 const inFlightIndexJobs = new Set<string>();
@@ -1125,6 +1182,76 @@ export function dismissSpeakerSuggestion(
     )
     .run(now, input.meetingId, input.speakerLabel);
   return Number(res.changes) > 0;
+}
+
+/**
+ * Mark one or more `(meetingId, speakerLabel)` appearances as non-speech/noise:
+ * 1. Persists them in `meeting_speaker_noise` so future library scans & auto-ID ignore them.
+ * 2. Deletes their embeddings from `meeting_speaker_embeddings`.
+ * 3. Clears any name/suggestion on `meeting_speakers`.
+ * 4. Rebuilds any affected voiceprints from their remaining confirmed meetings.
+ */
+export function markSpeakersAsNoise(
+  db: DatabaseSync,
+  appearances: readonly { meetingId: string; speakerLabel: string }[],
+  now = Date.now(),
+): { ok: true; markedCount: number; rebuiltVoiceprints: number } {
+  if (appearances.length === 0) {
+    return { ok: true, markedCount: 0, rebuiltVoiceprints: 0 };
+  }
+
+  const affectedVpIds = new Set<string>();
+  const getSpeaker = db.prepare(
+    `SELECT display_name, confirmed_at FROM meeting_speakers
+     WHERE meeting_id = ? AND speaker_label = ?`,
+  );
+  const insertNoise = db.prepare(
+    `INSERT OR IGNORE INTO meeting_speaker_noise (meeting_id, speaker_label, created_at)
+     VALUES (?, ?, ?)`,
+  );
+  const deleteEmb = db.prepare(
+    `DELETE FROM meeting_speaker_embeddings
+     WHERE meeting_id = ? AND speaker_label = ?`,
+  );
+  const clearSpeaker = db.prepare(
+    `UPDATE meeting_speakers
+     SET display_name = NULL,
+         suggested_name = NULL,
+         suggested_evidence = NULL,
+         suggested_kind = NULL,
+         confirmed_at = NULL,
+         auto_assigned = 0,
+         auto_source = NULL,
+         auto_confidence = NULL,
+         updated_at = ?
+     WHERE meeting_id = ? AND speaker_label = ?`,
+  );
+
+  let markedCount = 0;
+  withTransaction(db, () => {
+    for (const app of appearances) {
+      const prev = getSpeaker.get(app.meetingId, app.speakerLabel) as
+        | { display_name: string | null; confirmed_at: number | null }
+        | undefined;
+      if (prev?.confirmed_at !== null && prev?.display_name) {
+        const vpId = findVoiceprintIdByName(db, prev.display_name);
+        if (vpId) affectedVpIds.add(vpId);
+      }
+      insertNoise.run(app.meetingId, app.speakerLabel, now);
+      deleteEmb.run(app.meetingId, app.speakerLabel);
+      clearSpeaker.run(now, app.meetingId, app.speakerLabel);
+      markedCount += 1;
+    }
+  });
+
+  let rebuiltVoiceprints = 0;
+  for (const vpId of affectedVpIds) {
+    const res = rebuildVoiceprintFromConfirmedMeetings(db, vpId, now);
+    if (res.rebuilt || res.sampleCount === 0) {
+      rebuiltVoiceprints += 1;
+    }
+  }
+  return { ok: true, markedCount, rebuiltVoiceprints };
 }
 
 export function assignUnknownCluster(

@@ -11,7 +11,7 @@ const DEFAULT_CLOUD_URL = "https://service.freestylevoice.com";
 // reports 26). Migrations only run while currentVersion < SCHEMA_VERSION, so a
 // fork migration numbered below that is silently skipped for anyone arriving
 // from upstream. Keep this above the highest upstream version we have seen.
-const SCHEMA_VERSION = 66;
+const SCHEMA_VERSION = 67;
 
 // Legacy default format-rule patterns (used only by pre-v12 migrations below):
 // domain/phrase entries match as substrings of url+title+app; bare words match
@@ -1750,6 +1750,20 @@ function applyMigrations(db: DatabaseSync, currentVersion: number): void {
     db.exec(
       `CREATE INDEX IF NOT EXISTS idx_sv_rejections_vp ON speaker_voiceprint_rejections(voiceprint_id)`,
     );
+  }
+
+  if (currentVersion < 67 && tableExists(db, "meetings")) {
+    // Speaker noise markers: user-flagged non-speech/noise diarization clusters
+    // that are excluded from embeddings, matching, unknown-voice clustering,
+    // and future library scans.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS meeting_speaker_noise (
+        meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+        speaker_label TEXT NOT NULL,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (meeting_id, speaker_label)
+      )
+    `);
   }
 
   // Upsert schema version

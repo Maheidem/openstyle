@@ -2062,7 +2062,9 @@
       "confirmedOutlier": "Guardado como \"{{name}}\" para esta reunión (la voz sonaba muy distinta de su huella vocal, así que no se modificó).",
       "confirmedGenericRole": "Guardado como \"{{name}}\" para esta reunión (las etiquetas genéricas no se guardan como huellas vocales).",
       "unassignedRebuilt": "Eliminado de esta persona y huella vocal recalculada.",
-      "unassigned": "Eliminado de esta persona (no se volverá a sugerir para este hablante)."
+      "unassigned": "Eliminado de esta persona (no se volverá a sugerir para este hablante).",
+      "markedNoise": "Marcado como ruido/sin voz y excluido de futuras identificaciones.",
+      "markedNoiseRebuilt": "Marcado como ruido/sin voz, excluido de futuras identificaciones y huellas vocales recalculadas."
     },
     "title": "Personas",
     "subtitle": "Huellas de voz locales, métricas de hablantes y reconocimiento entre reuniones. Todo permanece privado en tu Mac.",
@@ -2197,6 +2199,10 @@
       "statusSuggestedPct": "Sugerido · {{pct}}%",
       "statusSuggested": "Sugerido",
       "notThisPerson": "No es esta persona"
+    },
+    "noise": {
+      "button": "Sin voz",
+      "tooltip": "Sin voz / ruido — descartar permanentemente este segmento y recalcular las huellas vocales afectadas"
     }
   }
 }

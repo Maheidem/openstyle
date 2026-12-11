@@ -2392,7 +2392,9 @@
       "confirmedOutlier": "Salvo como \"{{name}}\" nesta reunião (a voz soou muito diferente do voiceprint existente, então o perfil de voz não foi alterado).",
       "confirmedGenericRole": "Salvo como \"{{name}}\" nesta reunião (rótulos genéricos não viram voiceprint).",
       "unassignedRebuilt": "Removido desta pessoa e voiceprint recalculado.",
-      "unassigned": "Removido desta pessoa (não será sugerido novamente para este participante)."
+      "unassigned": "Removido desta pessoa (não será sugerido novamente para este participante).",
+      "markedNoise": "Marcado como ruído/sem fala e excluído de futuras identificações.",
+      "markedNoiseRebuilt": "Marcado como ruído/sem fala, excluído de futuras identificações e voiceprints afetados recalculados."
     },
     "title": "Pessoas",
     "subtitle": "Impressões de voz locais, métricas de fala e reconhecimento entre reuniões. Tudo permanece privado no seu Mac.",
@@ -2527,6 +2529,10 @@
       "statusSuggestedPct": "Sugerido · {{pct}}%",
       "statusSuggested": "Sugerido",
       "notThisPerson": "Não é esta pessoa"
+    },
+    "noise": {
+      "button": "Sem fala",
+      "tooltip": "Sem fala / ruído — descartar permanentemente este trecho e recalcular os voiceprints afetados"
     }
   }
 }
