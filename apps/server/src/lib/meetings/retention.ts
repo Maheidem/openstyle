@@ -39,6 +39,7 @@ export function purgeExpiredMeetingAudio(): number {
   const days = parseMeetingRetentionDays(
     readSetting(MEETING_RETENTION_SETTING_KEY),
   );
+  if (days === null) return 0;
   const cutoff = Date.now() - days * 24 * 60 * 60 * 1000;
 
   const db = getDb();

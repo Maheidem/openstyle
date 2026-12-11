@@ -241,11 +241,14 @@ function parseBoundedInt(
 
 /**
  * Coerce the persisted `meeting_retention_days` setting into a valid day
- * count, falling back to the default when missing or malformed.
+ * count, `null` when explicitly disabled ("never" or "0"), or the 30-day
+ * default when missing or malformed.
  */
 export function parseMeetingRetentionDays(
   value: string | null | undefined,
-): number {
+): number | null {
+  const trimmed = value?.trim().toLowerCase();
+  if (trimmed === "never" || trimmed === "0") return null;
   return parseBoundedInt(
     value,
     1,

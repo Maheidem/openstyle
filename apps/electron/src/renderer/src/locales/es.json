@@ -462,7 +462,10 @@
       "diskUsageDesc": "Cuánto espacio ocupan el audio de las reuniones y los modelos locales en este dispositivo.",
       "diskUsageLine": "Audio de reuniones: {{meetings}} · Modelos locales: {{models}}",
       "diskUsageLoading": "Midiendo el audio de las reuniones y los modelos locales…",
-      "manage": "Administrar…"
+      "manage": "Administrar…",
+      "meetingAudioRetention": "Eliminar audio de reuniones",
+      "meetingAudioRetentionDesc": "Elimina los archivos WAV grabados tras este periodo (las transcripciones y resúmenes se conservan siempre).",
+      "autoDelete90": "Después de 90 días"
     },
     "network": {
       "intro": "Para redes gestionadas o corporativas. Enruta las descargas de modelos y las solicitudes en la nube a través de un proxy y confía en una autoridad de certificación personalizada. Déjalo en blanco para usar los valores predeterminados del sistema o las variables de entorno de proxy estándar.",

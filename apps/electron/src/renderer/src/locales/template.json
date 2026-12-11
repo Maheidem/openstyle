@@ -490,7 +490,10 @@
       "diskUsageDesc": "How much space your meeting audio and local models take up on this device.",
       "diskUsageLine": "Meetings audio: {{meetings}} · Local models: {{models}}",
       "diskUsageLoading": "Measuring meetings audio and local models…",
-      "manage": "Manage…"
+      "manage": "Manage…",
+      "meetingAudioRetention": "Delete meeting audio",
+      "meetingAudioRetentionDesc": "Remove recorded meeting WAV files after this period (transcripts and summaries are always kept).",
+      "autoDelete90": "After 90 days"
     },
     "network": {
       "intro": "For managed or corporate networks. Route model downloads and cloud requests through a proxy, and trust a custom certificate authority. Leave blank to use your system defaults or standard proxy environment variables.",

@@ -6,6 +6,7 @@ import {
   HISTORY_RETENTION_DAYS_MAX,
   MEETING_ENHANCE_TIMEOUT_SECONDS_MAX,
   MEETING_ENHANCE_TIMEOUT_SECONDS_MIN,
+  MEETING_RETENTION_DAYS_MAX,
   MEETING_SUMMARY_TIMEOUT_SECONDS_MAX,
   MEETING_SUMMARY_TIMEOUT_SECONDS_MIN,
   type NetworkSettingsForm,
@@ -13,6 +14,7 @@ import {
   normalizeLanguageList,
   OWNER_NAME_MAX,
   parseMeetingEnhanceTimeoutSeconds,
+  parseMeetingRetentionDays,
   parseMeetingSummaryTimeoutSeconds,
   parseRetentionDays,
   parseStoredLanguageList,
@@ -232,6 +234,11 @@ export default function SettingsPage(): React.JSX.Element {
     "never" | "7" | "30" | "custom"
   >("never");
   const [customRetentionDays, setCustomRetentionDays] = useState("90");
+  const [meetingRetention, setMeetingRetention] = useState<
+    "never" | "30" | "90" | "custom"
+  >("30");
+  const [customMeetingRetentionDays, setCustomMeetingRetentionDays] =
+    useState("180");
   // Meeting-summary and meeting-Enhance timeouts. Each one bounds ONE
   // non-streaming LLM call, not the whole pass.
   const summaryTimeout = useTimeoutSetting({
@@ -302,6 +309,15 @@ export default function SettingsPage(): React.JSX.Element {
       { value: "never", label: t("settings.data.autoDeleteNever") },
       { value: "7", label: t("settings.data.autoDelete7") },
       { value: "30", label: t("settings.data.autoDelete30") },
+      { value: "custom", label: t("settings.data.autoDeleteCustom") },
+    ],
+    [t],
+  );
+  const meetingRetentionOptions = useMemo(
+    () => [
+      { value: "never", label: t("settings.data.autoDeleteNever") },
+      { value: "30", label: t("settings.data.autoDelete30") },
+      { value: "90", label: t("settings.data.autoDelete90") },
       { value: "custom", label: t("settings.data.autoDeleteCustom") },
     ],
     [t],
@@ -550,6 +566,18 @@ export default function SettingsPage(): React.JSX.Element {
         setHistoryRetention("custom");
         setCustomRetentionDays(String(retentionDays));
       }
+    }
+
+    const meetingDays = parseMeetingRetentionDays(
+      s[SETTINGS_KEYS.meetingRetentionDays],
+    );
+    if (meetingDays === null) {
+      setMeetingRetention("never");
+    } else if (meetingDays === 30 || meetingDays === 90) {
+      setMeetingRetention(String(meetingDays) as "30" | "90");
+    } else {
+      setMeetingRetention("custom");
+      setCustomMeetingRetentionDays(String(meetingDays));
     }
 
     // Unset (or a legacy out-of-bounds row) keeps the default, which is
@@ -909,6 +937,44 @@ export default function SettingsPage(): React.JSX.Element {
       }
     },
     [saveHistoryRetention],
+  );
+
+  const saveMeetingRetention = useCallback((value: string) => {
+    void putSetting(SETTINGS_KEYS.meetingRetentionDays, value);
+  }, []);
+
+  const handleMeetingRetentionChange = useCallback(
+    (value: string) => {
+      const preset = value as "never" | "30" | "90" | "custom";
+      setMeetingRetention(preset);
+      if (preset === "never") {
+        saveMeetingRetention("never");
+      } else if (preset === "custom") {
+        const parsed = parseMeetingRetentionDays(customMeetingRetentionDays);
+        if (parsed !== null) {
+          saveMeetingRetention(String(parsed));
+        }
+      } else {
+        saveMeetingRetention(preset);
+      }
+    },
+    [customMeetingRetentionDays, saveMeetingRetention],
+  );
+
+  const handleCustomMeetingRetentionDaysChange = useCallback(
+    (raw: string) => {
+      const digits = sanitizeDigits(raw, 4);
+      const clamped =
+        digits === ""
+          ? ""
+          : String(Math.min(Number(digits), MEETING_RETENTION_DAYS_MAX));
+      setCustomMeetingRetentionDays(clamped);
+      const num = Number(clamped);
+      if (Number.isInteger(num) && num >= 1) {
+        saveMeetingRetention(clamped);
+      }
+    },
+    [saveMeetingRetention],
   );
 
   const handleAudioPlaybackModeChange = useCallback((value: string) => {
@@ -1646,6 +1712,47 @@ export default function SettingsPage(): React.JSX.Element {
                         value={customRetentionDays}
                         onChange={(e) =>
                           handleCustomRetentionDaysChange(e.target.value)
+                        }
+                        className="w-16 text-center"
+                        aria-label={t("settings.data.autoDeleteDays")}
+                      />
+                      <span className="text-muted-foreground text-xs">
+                        {t("settings.data.autoDeleteDays")}
+                      </span>
+                    </>
+                  )}
+                </div>
+              </Row>
+              <Row
+                label={t("settings.data.meetingAudioRetention")}
+                desc={t("settings.data.meetingAudioRetentionDesc")}
+              >
+                <div className="flex min-w-0 items-center gap-2">
+                  <Select
+                    value={meetingRetention}
+                    onValueChange={handleMeetingRetentionChange}
+                  >
+                    <SelectTrigger
+                      id="settings-meeting-retention"
+                      className="w-36"
+                    >
+                      <SelectValue />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {meetingRetentionOptions.map((o) => (
+                        <SelectItem key={o.value} value={o.value}>
+                          {o.label}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {meetingRetention === "custom" && (
+                    <>
+                      <Input
+                        inputMode="numeric"
+                        value={customMeetingRetentionDays}
+                        onChange={(e) =>
+                          handleCustomMeetingRetentionDaysChange(e.target.value)
                         }
                         className="w-16 text-center"
                         aria-label={t("settings.data.autoDeleteDays")}
