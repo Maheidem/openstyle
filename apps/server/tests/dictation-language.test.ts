@@ -150,7 +150,7 @@ describe("schema 60: transcription_history.language", () => {
         .get("idx_transcription_history_language_todo"),
     ).toBeTruthy();
     expect(db.prepare("SELECT version FROM schema_version").get()).toEqual({
-      version: 65,
+      version: 66,
     });
     // A second run changes nothing.
     initSchema(db);

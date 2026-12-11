@@ -11,7 +11,7 @@ const DEFAULT_CLOUD_URL = "https://service.freestylevoice.com";
 // reports 26). Migrations only run while currentVersion < SCHEMA_VERSION, so a
 // fork migration numbered below that is silently skipped for anyone arriving
 // from upstream. Keep this above the highest upstream version we have seen.
-const SCHEMA_VERSION = 65;
+const SCHEMA_VERSION = 66;
 
 // Legacy default format-rule patterns (used only by pre-v12 migrations below):
 // domain/phrase entries match as substrings of url+title+app; bare words match
@@ -1726,6 +1726,30 @@ function applyMigrations(db: DatabaseSync, currentVersion: number): void {
         PRIMARY KEY (vp_a, vp_b)
       )
     `);
+  }
+
+  if (
+    currentVersion < 66 &&
+    tableExists(db, "speaker_voiceprints") &&
+    tableExists(db, "meetings")
+  ) {
+    // Voiceprint accuracy: negative feedback ("Not this person") so rejected
+    // (meeting_id, speaker_label, voiceprint_id) tuples are never re-suggested.
+    db.exec(`
+      CREATE TABLE IF NOT EXISTS speaker_voiceprint_rejections (
+        meeting_id TEXT NOT NULL REFERENCES meetings(id) ON DELETE CASCADE,
+        speaker_label TEXT NOT NULL,
+        voiceprint_id TEXT NOT NULL REFERENCES speaker_voiceprints(id) ON DELETE CASCADE,
+        created_at INTEGER NOT NULL,
+        PRIMARY KEY (meeting_id, speaker_label, voiceprint_id)
+      )
+    `);
+    db.exec(
+      `CREATE INDEX IF NOT EXISTS idx_sv_rejections_meeting ON speaker_voiceprint_rejections(meeting_id)`,
+    );
+    db.exec(
+      `CREATE INDEX IF NOT EXISTS idx_sv_rejections_vp ON speaker_voiceprint_rejections(voiceprint_id)`,
+    );
   }
 
   // Upsert schema version

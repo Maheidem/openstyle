@@ -17,6 +17,7 @@ import {
   getPeopleOverview,
   getPersonDetail,
   matchAllUnnamedMeetings,
+  unassignSpeakerMatch,
 } from "../lib/meetings/people-insights.js";
 import {
   dismissPersonDossierItem,
@@ -29,6 +30,7 @@ import {
   deleteVoiceprint,
   listVoiceprints,
   mergeVoiceprints,
+  rebuildVoiceprintFromConfirmedMeetings,
   renameVoiceprint,
   setOwnerVoiceprint,
   updateVoiceprintAliases,
@@ -58,6 +60,13 @@ const confirmSpeakerSchema = z.object({
 const dismissSuggestionSchema = z.object({
   meetingId: z.string().min(1),
   speakerLabel: z.string().min(1),
+});
+
+const unassignSpeakerSchema = z.object({
+  meetingId: z.string().min(1),
+  speakerLabel: z.string().min(1),
+  voiceprintId: z.string().min(1).optional(),
+  reject: z.boolean().optional(),
 });
 
 const assignClusterSchema = z.object({
@@ -143,6 +152,11 @@ const voiceprints = new Hono()
       return c.json({ dismissed });
     },
   )
+  .post("/unassign-speaker", zValidator("json", unassignSpeakerSchema), (c) => {
+    const body = c.req.valid("json");
+    const res = unassignSpeakerMatch(getDb(), body);
+    return c.json(res);
+  })
   .post("/assign-cluster", zValidator("json", assignClusterSchema), (c) => {
     const body = c.req.valid("json");
     const res = assignUnknownCluster(getDb(), body);
@@ -210,6 +224,11 @@ const voiceprints = new Hono()
     const ok = setOwnerVoiceprint(getDb(), id, isOwner);
     if (!ok) return c.json({ error: "Voiceprint not found" }, 404);
     return c.json({ ok: true, isOwner });
+  })
+  .post("/:id/rebuild", (c) => {
+    const id = c.req.param("id");
+    const res = rebuildVoiceprintFromConfirmedMeetings(getDb(), id);
+    return c.json({ ok: true, ...res });
   })
   .post("/:id/dossier/edit", zValidator("json", dossierEditSchema), (c) => {
     const id = c.req.param("id");

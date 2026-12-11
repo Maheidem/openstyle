@@ -508,6 +508,10 @@ export default function PeoplePage(): React.JSX.Element {
     string | null
   >(null);
   const [suggestionDraft, setSuggestionDraft] = useState("");
+  const [editingMeetingKey, setEditingMeetingKey] = useState<string | null>(
+    null,
+  );
+  const [meetingDraft, setMeetingDraft] = useState("");
   const [editingDossierKey, setEditingDossierKey] = useState<string | null>(
     null,
   );
@@ -628,6 +632,7 @@ export default function PeoplePage(): React.JSX.Element {
     setMergeOpen(false);
     setConfirmDelete(false);
     setEditingDossierKey(null);
+    setEditingMeetingKey(null);
   };
 
   // --- Mutations ---
@@ -769,7 +774,7 @@ export default function PeoplePage(): React.JSX.Element {
       const res = await apiFetch("/api/voiceprints/dismiss-duplicate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ sourceId, targetId }),
+        body: JSON.stringify({ aId: sourceId, bId: targetId }),
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
     },
@@ -934,12 +939,15 @@ export default function PeoplePage(): React.JSX.Element {
       return (await res.json()) as {
         ok: boolean;
         enrolled?: boolean;
-        indexingStarted?: boolean;
+        indexingQueued?: boolean;
+        outlierSkipped?: boolean;
+        genericRoleSkipped?: boolean;
       };
     },
     onSuccess: (data, vars) => {
       setEditingSuggestionKey(null);
-      if (data.indexingStarted) {
+      setEditingMeetingKey(null);
+      if (data.indexingQueued) {
         setBanner({
           tone: "ok",
           text: t("people.banner.confirmedIndexing", {
@@ -947,6 +955,20 @@ export default function PeoplePage(): React.JSX.Element {
           }),
         });
         setTimeout(() => refreshAll(), 4000);
+      } else if (data.outlierSkipped) {
+        setBanner({
+          tone: "ok",
+          text: t("people.banner.confirmedOutlier", {
+            name: vars.displayName,
+          }),
+        });
+      } else if (data.genericRoleSkipped) {
+        setBanner({
+          tone: "ok",
+          text: t("people.banner.confirmedGenericRole", {
+            name: vars.displayName,
+          }),
+        });
       } else if (data.enrolled) {
         setBanner({
           tone: "ok",
@@ -955,6 +977,33 @@ export default function PeoplePage(): React.JSX.Element {
           }),
         });
       }
+      refreshAll();
+    },
+    onError: (err: Error) => setBanner({ tone: "error", text: err.message }),
+  });
+
+  const unassignSpeakerMutation = useMutation({
+    mutationFn: async (body: {
+      meetingId: string;
+      speakerLabel: string;
+      voiceprintId?: string;
+    }) => {
+      const res = await apiFetch("/api/voiceprints/unassign-speaker", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ ...body, reject: true }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      return (await res.json()) as { ok: boolean; rebuilt: boolean };
+    },
+    onSuccess: (data) => {
+      setEditingMeetingKey(null);
+      setBanner({
+        tone: "ok",
+        text: data.rebuilt
+          ? t("people.banner.unassignedRebuilt")
+          : t("people.banner.unassigned"),
+      });
       refreshAll();
     },
     onError: (err: Error) => setBanner({ tone: "error", text: err.message }),
@@ -2680,49 +2729,141 @@ export default function PeoplePage(): React.JSX.Element {
                               </div>
                             </div>
 
-                            <div className="flex shrink-0 items-center gap-2">
-                              {m.status === "confirmed" ? (
-                                <span className="rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[12px] font-medium text-emerald-700 dark:text-emerald-300">
-                                  {t("people.meetings.statusConfirmed")}
-                                </span>
-                              ) : m.status === "auto" ? (
-                                <span className="rounded-full bg-sky-500/12 px-2.5 py-0.5 text-[12px] font-medium text-sky-700 dark:text-sky-300">
-                                  {m.source === "calendar_1on1"
-                                    ? t("people.meetings.statusCalendar1on1")
-                                    : m.confidence !== null
-                                      ? t("people.meetings.statusAutoPct", {
-                                          pct: Math.round(m.confidence * 100),
-                                        })
-                                      : t("people.meetings.statusAuto")}
-                                </span>
-                              ) : (
-                                <div className="flex items-center gap-1.5">
-                                  <span className="rounded-full bg-amber-500/12 px-2.5 py-0.5 text-[12px] font-medium text-amber-700 dark:text-amber-300">
-                                    {m.confidence !== null
-                                      ? t(
-                                          "people.meetings.statusSuggestedPct",
-                                          {
-                                            pct: Math.round(m.confidence * 100),
-                                          },
-                                        )
-                                      : t("people.meetings.statusSuggested")}
-                                  </span>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {editingMeetingKey === playKey ? (
+                                <form
+                                  className="flex items-center gap-1.5"
+                                  onSubmit={(e) => {
+                                    e.preventDefault();
+                                    const trimmed = meetingDraft.trim();
+                                    if (!trimmed) return;
+                                    confirmSpeakerMutation.mutate({
+                                      meetingId: m.id,
+                                      speakerLabel: m.speakerLabel,
+                                      displayName: trimmed,
+                                    });
+                                  }}
+                                >
+                                  <Input
+                                    list="people-known-names"
+                                    value={meetingDraft}
+                                    onChange={(e) =>
+                                      setMeetingDraft(e.target.value)
+                                    }
+                                    onKeyDown={(e) => {
+                                      if (e.key === "Escape") {
+                                        setEditingMeetingKey(null);
+                                      }
+                                    }}
+                                    placeholder={t(
+                                      "people.review.correctPersonPlaceholder",
+                                    )}
+                                    autoFocus
+                                    className="h-7.5 w-44 text-[12.5px]"
+                                  />
                                   <Button
                                     size="sm"
-                                    variant="secondary"
-                                    className="h-7 px-2.5 text-[12px]"
-                                    disabled={confirmSpeakerMutation.isPending}
+                                    type="submit"
+                                    className="h-7.5 px-2.5 text-[12px]"
+                                    disabled={
+                                      !meetingDraft.trim() ||
+                                      confirmSpeakerMutation.isPending
+                                    }
+                                  >
+                                    {t("people.save")}
+                                  </Button>
+                                  <Button
+                                    size="icon"
+                                    type="button"
+                                    variant="ghost"
+                                    className="h-7.5 w-7.5"
+                                    onClick={() => setEditingMeetingKey(null)}
+                                  >
+                                    <X className="h-3.5 w-3.5" />
+                                  </Button>
+                                </form>
+                              ) : (
+                                <>
+                                  {m.status === "confirmed" ? (
+                                    <span className="rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[12px] font-medium text-emerald-700 dark:text-emerald-300">
+                                      {t("people.meetings.statusConfirmed")}
+                                    </span>
+                                  ) : m.status === "auto" ? (
+                                    <span className="rounded-full bg-sky-500/12 px-2.5 py-0.5 text-[12px] font-medium text-sky-700 dark:text-sky-300">
+                                      {m.source === "calendar_1on1"
+                                        ? t(
+                                            "people.meetings.statusCalendar1on1",
+                                          )
+                                        : m.confidence !== null
+                                          ? t("people.meetings.statusAutoPct", {
+                                              pct: Math.round(
+                                                m.confidence * 100,
+                                              ),
+                                            })
+                                          : t("people.meetings.statusAuto")}
+                                    </span>
+                                  ) : (
+                                    <span className="rounded-full bg-amber-500/12 px-2.5 py-0.5 text-[12px] font-medium text-amber-700 dark:text-amber-300">
+                                      {m.confidence !== null
+                                        ? t(
+                                            "people.meetings.statusSuggestedPct",
+                                            {
+                                              pct: Math.round(
+                                                m.confidence * 100,
+                                              ),
+                                            },
+                                          )
+                                        : t("people.meetings.statusSuggested")}
+                                    </span>
+                                  )}
+                                  {m.status !== "confirmed" ? (
+                                    <Button
+                                      size="sm"
+                                      variant="secondary"
+                                      className="h-7 px-2.5 text-[12px]"
+                                      disabled={
+                                        confirmSpeakerMutation.isPending
+                                      }
+                                      onClick={() =>
+                                        confirmSpeakerMutation.mutate({
+                                          meetingId: m.id,
+                                          speakerLabel: m.speakerLabel,
+                                          displayName: detail.displayName,
+                                        })
+                                      }
+                                    >
+                                      {t("people.review.confirm")}
+                                    </Button>
+                                  ) : null}
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className="text-muted-foreground hover:text-foreground h-7 w-7"
+                                    title={t("people.review.changeTitle")}
+                                    onClick={() => {
+                                      setEditingMeetingKey(playKey);
+                                      setMeetingDraft("");
+                                    }}
+                                  >
+                                    <Pencil className="h-3.5 w-3.5" />
+                                  </Button>
+                                  <Button
+                                    size="icon"
+                                    variant="ghost"
+                                    className="text-muted-foreground hover:text-destructive h-7 w-7"
+                                    title={t("people.meetings.notThisPerson")}
+                                    disabled={unassignSpeakerMutation.isPending}
                                     onClick={() =>
-                                      confirmSpeakerMutation.mutate({
+                                      unassignSpeakerMutation.mutate({
                                         meetingId: m.id,
                                         speakerLabel: m.speakerLabel,
-                                        displayName: detail.displayName,
+                                        voiceprintId: detail.id,
                                       })
                                     }
                                   >
-                                    {t("people.review.confirm")}
+                                    <X className="h-3.5 w-3.5" />
                                   </Button>
-                                </div>
+                                </>
                               )}
                             </div>
                           </div>

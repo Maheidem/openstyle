@@ -2030,7 +2030,11 @@
       "merged": "声紋を統合しました。",
       "confirmedIndexing": "「{{name}}」を確認しました — バックグラウンドで声紋を抽出中…",
       "confirmedEnrolled": "「{{name}}」を確認し、声紋を更新しました。",
-      "clusterAssigned": "{{count}}件の会議で「{{name}}」と名付け、声紋を保存しました。"
+      "clusterAssigned": "{{count}}件の会議で「{{name}}」と名付け、声紋を保存しました。",
+      "confirmedOutlier": "この会議では「{{name}}」として保存しました（既存の声紋と大きく異なるため声紋は変更されませんでした）。",
+      "confirmedGenericRole": "この会議では「{{name}}」として保存しました（汎用ラベルは声紋として保存されません）。",
+      "unassignedRebuilt": "この人物から解除し、声紋を再構築しました。",
+      "unassigned": "この人物から解除しました（この話者には今後提案されません）。"
     },
     "title": "人物",
     "subtitle": "ローカルの声紋、発話統計、会議をまたいだ話者認識。すべてMac内で安全に管理されます。",
@@ -2163,7 +2167,8 @@
       "statusAutoPct": "自動 · {{pct}}%",
       "statusAuto": "自動",
       "statusSuggestedPct": "提案 · {{pct}}%",
-      "statusSuggested": "提案"
+      "statusSuggested": "提案",
+      "notThisPerson": "この人物ではない"
     }
   }
 }

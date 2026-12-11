@@ -38,6 +38,7 @@ import {
   queryKeys,
   resumeRun,
   settingsQueryOptions,
+  voiceprintNamesQueryOptions,
 } from "@renderer/lib/query";
 import { cn } from "@renderer/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -290,6 +291,9 @@ export function MeetingDetailView({
     (speakersData?.speakers ?? []).map((s) => [s.label, s]),
   );
   const attendeeNames = attendeeNameOptions(meeting?.calendar);
+  const { data: knownPeopleNames = [] } = useQuery(
+    voiceprintNamesQueryOptions(),
+  );
   const mergeTargetNameFor = (
     label: string | undefined,
   ): string | undefined => {
@@ -309,6 +313,9 @@ export function MeetingDetailView({
     });
     void queryClient.invalidateQueries({
       queryKey: queryKeys.meetings.transcript(id),
+    });
+    void queryClient.invalidateQueries({
+      queryKey: queryKeys.voiceprintNames,
     });
     setSpeakerEditor(null);
   }, [id, queryClient]);
@@ -1393,6 +1400,7 @@ export function MeetingDetailView({
                               seg.speakerLabel,
                             )}
                             attendeeNames={attendeeNames}
+                            knownPeopleNames={knownPeopleNames}
                             filledNames={confirmedNames}
                             open={speakerEditor === segKey}
                             onOpenChange={(o) =>
@@ -1560,6 +1568,7 @@ export function MeetingDetailView({
         onOpenChange={setSpeakersOpen}
         data={speakersData}
         attendeeNames={attendeeNames}
+        knownPeopleNames={knownPeopleNames}
         // The dialog is modal, so it closes before the panel opens (8.6).
         onInspectSpeaker={
           advancedMode
@@ -1575,6 +1584,9 @@ export function MeetingDetailView({
           });
           void queryClient.invalidateQueries({
             queryKey: queryKeys.meetings.transcript(id),
+          });
+          void queryClient.invalidateQueries({
+            queryKey: queryKeys.voiceprintNames,
           });
         }}
       />

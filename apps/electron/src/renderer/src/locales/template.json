@@ -2346,7 +2346,11 @@
       "merged": "Voiceprints merged.",
       "confirmedIndexing": "Confirmed \"{{name}}\" — extracting voiceprint in the background…",
       "confirmedEnrolled": "Confirmed \"{{name}}\" and updated voiceprint.",
-      "clusterAssigned": "Named \"{{name}}\" across {{count}} meetings and saved voiceprint."
+      "clusterAssigned": "Named \"{{name}}\" across {{count}} meetings and saved voiceprint.",
+      "confirmedOutlier": "Saved \"{{name}}\" for this meeting (voice sounded too different from their voiceprint, so the voiceprint wasn't altered).",
+      "confirmedGenericRole": "Saved \"{{name}}\" for this meeting (generic role labels are not saved as voiceprints).",
+      "unassignedRebuilt": "Removed from this person and rebuilt voiceprint.",
+      "unassigned": "Removed from this person (won't be suggested again for this speaker)."
     },
     "title": "People",
     "subtitle": "Local voiceprints, speaker metrics, and cross-meeting matching. Everything stays private on your Mac.",
@@ -2479,7 +2483,8 @@
       "statusAutoPct": "Auto · {{pct}}%",
       "statusAuto": "Auto",
       "statusSuggestedPct": "Suggested · {{pct}}%",
-      "statusSuggested": "Suggested"
+      "statusSuggested": "Suggested",
+      "notThisPerson": "Not this person"
     }
   }
 }

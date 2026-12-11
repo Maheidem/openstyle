@@ -2388,7 +2388,11 @@
       "merged": "Impressões de voz mescladas.",
       "confirmedIndexing": "\"{{name}}\" confirmado — extraindo impressão de voz em segundo plano…",
       "confirmedEnrolled": "\"{{name}}\" confirmado e impressão de voz atualizada.",
-      "clusterAssigned": "\"{{name}}\" nomeado em {{count}} reuniões e impressão de voz salva."
+      "clusterAssigned": "\"{{name}}\" nomeado em {{count}} reuniões e impressão de voz salva.",
+      "confirmedOutlier": "Salvo como \"{{name}}\" nesta reunião (a voz soou muito diferente do voiceprint existente, então o perfil de voz não foi alterado).",
+      "confirmedGenericRole": "Salvo como \"{{name}}\" nesta reunião (rótulos genéricos não viram voiceprint).",
+      "unassignedRebuilt": "Removido desta pessoa e voiceprint recalculado.",
+      "unassigned": "Removido desta pessoa (não será sugerido novamente para este participante)."
     },
     "title": "Pessoas",
     "subtitle": "Impressões de voz locais, métricas de fala e reconhecimento entre reuniões. Tudo permanece privado no seu Mac.",
@@ -2521,7 +2525,8 @@
       "statusAutoPct": "Auto · {{pct}}%",
       "statusAuto": "Auto",
       "statusSuggestedPct": "Sugerido · {{pct}}%",
-      "statusSuggested": "Sugerido"
+      "statusSuggested": "Sugerido",
+      "notThisPerson": "Não é esta pessoa"
     }
   }
 }
