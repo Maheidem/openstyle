@@ -226,7 +226,10 @@
       "raw": "Raw transcript",
       "rawText": "um so we should uh ship the thing on friday no wait thursday",
       "after": "After Enhance",
-      "cleanText": "We should ship it on Thursday."
+      "cleanText": "We should ship it on Thursday.",
+      "peopleTitle": "Identify people & build living profiles",
+      "peopleDesc": "Learns local voiceprints and incrementally updates each person's dossier after meetings. Private on your Mac.",
+      "peopleAria": "Identify people and build living profiles"
     },
     "footer": {
       "worker": "Installing the helper engine",
@@ -1752,7 +1755,10 @@
         "meetings": "Meetings",
         "chunks": "Chunks",
         "model": "Search model"
-      }
+      },
+      "builtInRuleNote": "Cleaned by built-in rule (no LLM call — e.g. stutter or repeat cleanup).",
+      "builtInRuleOriginal": "Original",
+      "builtInRuleEnhanced": "Enhanced"
     },
     "showEnhancedLabel": "Show enhanced transcript",
     "showingEnhanced": "Enhanced",
@@ -2314,6 +2320,166 @@
       "claude": "Added. Start a new Claude Code session to load it.",
       "pi": "Added. Run /reload in pi to load it.",
       "codex": "Added. Start a new Codex session to load it."
+    }
+  },
+  "people": {
+    "strength": {
+      "strong": "Strong",
+      "good": "Good",
+      "weak": "Weak"
+    },
+    "audio": {
+      "unavailable": "Audio clip unavailable (recording may have been cleaned up).",
+      "playError": "Could not play audio clip.",
+      "loadError": "Failed to load audio sample."
+    },
+    "actions": {
+      "save": "Save",
+      "cancel": "Cancel"
+    },
+    "banner": {
+      "scanComplete": "Scan complete: {{indexed}} meetings indexed, {{enrolled}} voiceprints learned, {{autoMatched}} auto-matched, {{suggested}} suggested.",
+      "dossierUpdated": "Living dossier updated.",
+      "markedOwner": "Marked as your profile (Me). Live meetings won't suggest your name for other speakers.",
+      "unmarkedOwner": "Removed Me marker from this profile.",
+      "matchAllComplete": "Checked {{scanned}} meetings: {{autoApplied}} auto-matched, {{suggested}} suggested.",
+      "merged": "Voiceprints merged.",
+      "confirmedIndexing": "Confirmed \"{{name}}\" — extracting voiceprint in the background…",
+      "confirmedEnrolled": "Confirmed \"{{name}}\" and updated voiceprint.",
+      "clusterAssigned": "Named \"{{name}}\" across {{count}} meetings and saved voiceprint."
+    },
+    "title": "People",
+    "subtitle": "Local voiceprints, speaker metrics, and cross-meeting matching. Everything stays private on your Mac.",
+    "autoProfiles": "Auto profiles",
+    "autoProfilesAria": "Automatically update living person profiles",
+    "cancelScan": "Cancel scan",
+    "scanLibrary": "Scan library",
+    "scanLibraryTitle": "Extract voiceprints from older meetings and match unnamed speakers",
+    "matchUnnamed": "Match unnamed",
+    "matchUnnamedTitle": "Re-run voiceprint matching across unnamed speakers",
+    "tabs": {
+      "people": "People",
+      "review": "Review"
+    },
+    "scan": {
+      "indexing": "Indexing {{processed}}/{{total}} meetings",
+      "indexingWithTitle": "Indexing {{processed}}/{{total}} meetings · {{title}}",
+      "enrolling": "Learning voiceprints from confirmed speakers…",
+      "matching": "Matching unnamed speakers across meetings…",
+      "summary": "{{indexed}} indexed · {{enrolled}} learned"
+    },
+    "review": {
+      "duplicates": "Duplicates",
+      "suggested": "Suggested",
+      "unknowns": "Unknown voices",
+      "allCaughtUpTitle": "All caught up!",
+      "allCaughtUpDesc": "No duplicate voiceprints, pending suggestions, or recurring unnamed voices to review.",
+      "noDuplicates": "No possible duplicate voiceprints detected.",
+      "listenTo": "Listen to {{name}}",
+      "and": "and",
+      "alike": "{{pct}}% alike",
+      "mergeInto": "Merge into {{name}}",
+      "notSamePerson": "Not same person",
+      "noSuggested": "No suggested speaker matches waiting.",
+      "listenSample": "Listen to sample",
+      "correctNamePlaceholder": "Correct person name…",
+      "confirm": "Confirm",
+      "change": "Change",
+      "changeTitle": "Assign to a different person",
+      "dismissTitle": "Dismiss suggestion",
+      "noUnknowns": "No recurring unnamed voices detected.",
+      "listenVoice": "Listen to this voice",
+      "unknownVoiceMeetings": "Unknown voice · {{count}} meetings",
+      "whoIsThisPlaceholder": "Who is this?",
+      "nameAll": "Name all {{count}}"
+    },
+    "searchPlaceholder": "Search people, emails, folders…",
+    "loading": "Loading voiceprints…",
+    "emptyTitle": "No voiceprints yet",
+    "noMatchTitle": "No matching people",
+    "emptyScanHint": "Click \"Scan library\" to learn voices from your {{count}} existing meetings.",
+    "emptyConfirmHint": "Confirm a speaker's name in any meeting to start learning their voice.",
+    "noMatchHint": "Try a different search term.",
+    "voiceprintStrengthTitle": "Voiceprint strength: {{strength}}",
+    "meBadge": "Me",
+    "meetingCount_one": "{{count}} meeting",
+    "meetingCount_other": "{{count}} meetings",
+    "confirmClearAll": "Confirm clear all",
+    "clearAll": "Clear all voiceprints",
+    "selectPrompt": "Select a person to inspect their voiceprint, audio sample, and meetings.",
+    "loadingDetail": "Loading details…",
+    "renameTitle": "Rename",
+    "voiceprintLabel": "{{strength}} voiceprint",
+    "sampleMeta_one": "{{count}} sample · Updated {{date}}",
+    "sampleMeta_other": "{{count}} samples · Updated {{date}}",
+    "stop": "Stop",
+    "listenToVoice": "Listen to voice",
+    "askAbout": "Ask about {{name}}",
+    "askPrompt": "What have we discussed with {{name}} recently, and what are any open action items?",
+    "unmarkOwnerTitle": "Unmark as your profile",
+    "markOwnerTitle": "Mark this profile as you (Me) so live meetings won't suggest your name for other speakers",
+    "thatsMe": "That's me",
+    "thisIsMe": "This is me",
+    "mergeTitle": "Merge into another person",
+    "delete": "Delete",
+    "deleteTitle": "Delete voiceprint",
+    "mergeIntoPrefix": "Merge {{name}} into:",
+    "merge": "Merge",
+    "metrics": {
+      "speakingTime": "Speaking time",
+      "meetings": "Meetings",
+      "confirmedAuto": "{{confirmed}} confirmed · {{auto}} auto",
+      "avgTalkShare": "Avg talk share",
+      "lastSeen": "Last seen",
+      "firstSeen": "First: {{date}}"
+    },
+    "dossier": {
+      "title": "Living dossier",
+      "updated": "· Updated {{date}}",
+      "refresh": "Refresh dossier",
+      "build": "Build dossier",
+      "emptyHint": "No profile generated yet. Click \"Build dossier\" (or wait for the next summarized meeting) to distill role, expertise, style, and open loops from their meetings.",
+      "editItem": "Edit item",
+      "dismissItem": "Dismiss item",
+      "theirCommitments": "Their commitments",
+      "yourCommitments": "Your commitments to them",
+      "noneTracked": "None tracked.",
+      "expertise": "Expertise & ownership",
+      "noAreasYet": "No areas captured yet.",
+      "style": "Style & preferences",
+      "styleUnlockHint": "Unlocks automatically after 2+ meetings (avoids guessing from a single call).",
+      "noPatternsYet": "No recurring patterns yet.",
+      "pinnedNotesLabel": "Your pinned notes (never overwritten by AI)",
+      "saveNotes": "Save notes",
+      "notesPlaceholder": "Add personal context, timezone, preferences…"
+    },
+    "aliases": {
+      "title": "Aliases & calendar emails",
+      "desc": "Link emails or nicknames so Calendar invites automatically boost matching for this person.",
+      "addButton": "Add alias",
+      "empty": "No aliases linked yet.",
+      "removeTitle": "Remove {{alias}}",
+      "placeholder": "name@company.com",
+      "add": "Add"
+    },
+    "folders": {
+      "title": "Folders"
+    },
+    "similar": {
+      "title": "Acoustically similar voices",
+      "matchPct": "{{pct}}% match",
+      "likelyDuplicate": "Likely duplicate"
+    },
+    "meetings": {
+      "title": "Meetings ({{count}})",
+      "empty": "No meetings linked to this name yet.",
+      "playClipTitle": "Play speaker clip from this meeting",
+      "statusConfirmed": "Confirmed",
+      "statusCalendar1on1": "Calendar 1:1",
+      "statusAutoPct": "Auto · {{pct}}%",
+      "statusAuto": "Auto",
+      "statusSuggestedPct": "Suggested · {{pct}}%",
+      "statusSuggested": "Suggested"
     }
   }
 }

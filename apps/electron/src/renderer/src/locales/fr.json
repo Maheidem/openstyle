@@ -224,7 +224,10 @@
       "raw": "Transcription brute",
       "rawText": "euh donc on devrait euh livrer le truc vendredi non attends jeudi",
       "after": "Après Améliorer",
-      "cleanText": "On devrait le livrer jeudi."
+      "cleanText": "On devrait le livrer jeudi.",
+      "peopleTitle": "Identifier les personnes et créer des profils évolutifs",
+      "peopleDesc": "Apprend les empreintes vocales localement et met à jour le dossier de chaque personne après les réunions. Privé sur votre Mac.",
+      "peopleAria": "Identifier les personnes et créer des profils évolutifs"
     },
     "footer": {
       "worker": "Installation du moteur auxiliaire",
@@ -1527,7 +1530,10 @@
       },
       "runKind": {
         "title": "Titre"
-      }
+      },
+      "builtInRuleNote": "Nettoyé par règle intégrée (sans appel LLM — par ex. bégaiement ou répétitions).",
+      "builtInRuleOriginal": "Original",
+      "builtInRuleEnhanced": "Amélioré"
     },
     "retranscribeConfirm": {
       "title": "Transcrire à nouveau cette réunion ?",
@@ -2026,6 +2032,166 @@
       "claude": "Ajouté. Démarrez une nouvelle session Claude Code pour le charger.",
       "pi": "Ajouté. Exécutez /reload dans pi pour le charger.",
       "codex": "Ajouté. Démarrez une nouvelle session Codex pour le charger."
+    }
+  },
+  "people": {
+    "strength": {
+      "strong": "Forte",
+      "good": "Bonne",
+      "weak": "Faible"
+    },
+    "audio": {
+      "unavailable": "Extrait audio indisponible (l'enregistrement a peut-être été supprimé).",
+      "playError": "Impossible de lire l'extrait audio.",
+      "loadError": "Échec du chargement de l'échantillon audio."
+    },
+    "actions": {
+      "save": "Enregistrer",
+      "cancel": "Annuler"
+    },
+    "banner": {
+      "scanComplete": "Analyse terminée : {{indexed}} réunions indexées, {{enrolled}} empreintes vocales apprises, {{autoMatched}} associées automatiquement, {{suggested}} suggérées.",
+      "dossierUpdated": "Dossier évolutif mis à jour.",
+      "markedOwner": "Marqué comme votre profil (Moi). Les réunions en direct ne suggéreront pas votre nom pour d'autres intervenants.",
+      "unmarkedOwner": "Marqueur « Moi » retiré de ce profil.",
+      "matchAllComplete": "{{scanned}} réunions vérifiées : {{autoApplied}} associées automatiquement, {{suggested}} suggérées.",
+      "merged": "Empreintes vocales fusionnées.",
+      "confirmedIndexing": "« {{name}} » confirmé — extraction de l'empreinte vocale en arrière-plan…",
+      "confirmedEnrolled": "« {{name}} » confirmé et empreinte vocale mise à jour.",
+      "clusterAssigned": "« {{name}} » nommé dans {{count}} réunions et empreinte vocale enregistrée."
+    },
+    "title": "Personnes",
+    "subtitle": "Empreintes vocales locales, statistiques d'intervenants et reconnaissance inter-réunions. Tout reste privé sur votre Mac.",
+    "autoProfiles": "Profils auto",
+    "autoProfilesAria": "Mettre à jour automatiquement les profils évolutifs",
+    "cancelScan": "Annuler l'analyse",
+    "scanLibrary": "Analyser la bibliothèque",
+    "scanLibraryTitle": "Extraire les empreintes vocales des réunions précédentes et identifier les intervenants anonymes",
+    "matchUnnamed": "Identifier les anonymes",
+    "matchUnnamedTitle": "Relancer la reconnaissance vocale sur les intervenants sans nom",
+    "tabs": {
+      "people": "Personnes",
+      "review": "À vérifier"
+    },
+    "scan": {
+      "indexing": "Indexation de {{processed}}/{{total}} réunions",
+      "indexingWithTitle": "Indexation de {{processed}}/{{total}} réunions · {{title}}",
+      "enrolling": "Apprentissage des empreintes vocales des intervenants confirmés…",
+      "matching": "Association des intervenants sans nom entre réunions…",
+      "summary": "{{indexed}} indexées · {{enrolled}} apprises"
+    },
+    "review": {
+      "duplicates": "Doublons",
+      "suggested": "Suggérés",
+      "unknowns": "Voix inconnues",
+      "allCaughtUpTitle": "Tout est à jour !",
+      "allCaughtUpDesc": "Aucun doublon d'empreinte vocale, aucune suggestion en attente ni voix anonyme récurrente à vérifier.",
+      "noDuplicates": "Aucun doublon potentiel d'empreinte vocale détecté.",
+      "listenTo": "Écouter {{name}}",
+      "and": "et",
+      "alike": "{{pct}} % similaires",
+      "mergeInto": "Fusionner dans {{name}}",
+      "notSamePerson": "Pas la même personne",
+      "noSuggested": "Aucune correspondance suggérée en attente.",
+      "listenSample": "Écouter l'échantillon",
+      "correctNamePlaceholder": "Nom correct de la personne…",
+      "confirm": "Confirmer",
+      "change": "Modifier",
+      "changeTitle": "Attribuer à une autre personne",
+      "dismissTitle": "Ignorer la suggestion",
+      "noUnknowns": "Aucune voix anonyme récurrente détectée.",
+      "listenVoice": "Écouter cette voix",
+      "unknownVoiceMeetings": "Voix inconnue · {{count}} réunions",
+      "whoIsThisPlaceholder": "Qui est-ce ?",
+      "nameAll": "Nommer les {{count}}"
+    },
+    "searchPlaceholder": "Rechercher personnes, e-mails, dossiers…",
+    "loading": "Chargement des empreintes vocales…",
+    "emptyTitle": "Aucune empreinte vocale",
+    "noMatchTitle": "Aucune personne correspondante",
+    "emptyScanHint": "Cliquez sur « Analyser la bibliothèque » pour apprendre les voix de vos {{count}} réunions existantes.",
+    "emptyConfirmHint": "Confirmez le nom d'un intervenant dans n'importe quelle réunion pour commencer à apprendre sa voix.",
+    "noMatchHint": "Essayez un autre terme de recherche.",
+    "voiceprintStrengthTitle": "Qualité de l'empreinte vocale : {{strength}}",
+    "meBadge": "Moi",
+    "meetingCount_one": "{{count}} réunion",
+    "meetingCount_other": "{{count}} réunions",
+    "confirmClearAll": "Confirmer tout effacer",
+    "clearAll": "Effacer toutes les empreintes vocales",
+    "selectPrompt": "Sélectionnez une personne pour consulter son empreinte vocale, son extrait audio et ses réunions.",
+    "loadingDetail": "Chargement des détails…",
+    "renameTitle": "Renommer",
+    "voiceprintLabel": "Empreinte vocale {{strength}}",
+    "sampleMeta_one": "{{count}} échantillon · Mis à jour {{date}}",
+    "sampleMeta_other": "{{count}} échantillons · Mis à jour {{date}}",
+    "stop": "Arrêter",
+    "listenToVoice": "Écouter la voix",
+    "askAbout": "Demander sur {{name}}",
+    "askPrompt": "De quoi avons-nous discuté récemment avec {{name}} et quelles sont les actions en cours ?",
+    "unmarkOwnerTitle": "Ne plus marquer comme votre profil",
+    "markOwnerTitle": "Marquez ce profil comme étant vous (Moi) afin que les réunions en direct ne suggèrent pas votre nom pour d'autres intervenants",
+    "thatsMe": "C'est moi",
+    "thisIsMe": "C'est moi",
+    "mergeTitle": "Fusionner avec une autre personne",
+    "delete": "Supprimer",
+    "deleteTitle": "Supprimer l'empreinte vocale",
+    "mergeIntoPrefix": "Fusionner {{name}} dans :",
+    "merge": "Fusionner",
+    "metrics": {
+      "speakingTime": "Temps de parole",
+      "meetings": "Réunions",
+      "confirmedAuto": "{{confirmed}} confirmées · {{auto}} auto",
+      "avgTalkShare": "Part de parole moy.",
+      "lastSeen": "Dernière apparition",
+      "firstSeen": "Première : {{date}}"
+    },
+    "dossier": {
+      "title": "Dossier évolutif",
+      "updated": "· Mis à jour {{date}}",
+      "refresh": "Actualiser le dossier",
+      "build": "Générer le dossier",
+      "emptyHint": "Aucun profil généré pour l'instant. Cliquez sur « Générer le dossier » (ou attendez la prochaine réunion résumée) pour extraire rôle, expertise, style et engagements.",
+      "editItem": "Modifier l'élément",
+      "dismissItem": "Ignorer l'élément",
+      "theirCommitments": "Leurs engagements",
+      "yourCommitments": "Vos engagements envers eux",
+      "noneTracked": "Aucun suivi.",
+      "expertise": "Expertise et responsabilités",
+      "noAreasYet": "Aucun domaine identifié pour l'instant.",
+      "style": "Style et préférences",
+      "styleUnlockHint": "Se débloque automatiquement après 2 réunions ou plus (évite de deviner sur un seul appel).",
+      "noPatternsYet": "Aucun schéma récurrent pour l'instant.",
+      "pinnedNotesLabel": "Vos notes épinglées (jamais écrasées par l'IA)",
+      "saveNotes": "Enregistrer les notes",
+      "notesPlaceholder": "Ajoutez du contexte personnel, fuseau horaire, préférences…"
+    },
+    "aliases": {
+      "title": "Alias et e-mails de calendrier",
+      "desc": "Associez des e-mails ou surnoms pour que les invitations du calendrier améliorent automatiquement la reconnaissance.",
+      "addButton": "Ajouter un alias",
+      "empty": "Aucun alias associé pour l'instant.",
+      "removeTitle": "Retirer {{alias}}",
+      "placeholder": "nom@entreprise.com",
+      "add": "Ajouter"
+    },
+    "folders": {
+      "title": "Dossiers"
+    },
+    "similar": {
+      "title": "Voix acoustiquement similaires",
+      "matchPct": "{{pct}} % de similitude",
+      "likelyDuplicate": "Doublon probable"
+    },
+    "meetings": {
+      "title": "Réunions ({{count}})",
+      "empty": "Aucune réunion associée à ce nom pour l'instant.",
+      "playClipTitle": "Lire l'extrait de l'intervenant de cette réunion",
+      "statusConfirmed": "Confirmé",
+      "statusCalendar1on1": "Calendrier 1:1",
+      "statusAutoPct": "Auto · {{pct}} %",
+      "statusAuto": "Auto",
+      "statusSuggestedPct": "Suggéré · {{pct}} %",
+      "statusSuggested": "Suggéré"
     }
   }
 }

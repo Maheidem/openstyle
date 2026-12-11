@@ -30,7 +30,10 @@
       "apiKey": "chave de API",
       "token": "token"
     },
-    "done": "Concluído"
+    "done": "Concluído",
+    "downloading": "Baixando…",
+    "downloadUpdate": "Baixar atualização",
+    "noResults": "Nenhum resultado encontrado"
   },
   "languageNames": {
     "en": "Inglês",
@@ -224,7 +227,10 @@
       "raw": "Transcrição bruta",
       "rawText": "é então a gente deve é lançar a coisa na sexta não espera quinta",
       "after": "Depois de Aprimorar",
-      "cleanText": "Devemos lançar na quinta."
+      "cleanText": "Devemos lançar na quinta.",
+      "peopleTitle": "Identificar pessoas e criar perfis vivos",
+      "peopleDesc": "Aprende impressões de voz locais e atualiza gradualmente o dossiê de cada pessoa após as reuniões. Privado no seu Mac.",
+      "peopleAria": "Identificar pessoas e criar perfis vivos"
     },
     "footer": {
       "worker": "Instalando o mecanismo auxiliar",
@@ -328,7 +334,8 @@
       "acknowledgmentsDesc": "Modelos e licenças de terceiros usados pelo Openstyle.",
       "acknowledgmentsText": "Os modelos de diarização de locutores derivam do <pyannote>pyannote/speaker-diarization-community-1</pyannote> (CC-BY-4.0) via <fluidaudio>FluidInference/FluidAudio</fluidaudio> (Apache-2.0).",
       "runSetup": "Executar a configuração de novo",
-      "runSetupDesc": "Refaça as etapas da primeira configuração. Nada muda até você salvar. Seus dados e modelos ficam."
+      "runSetupDesc": "Refaça as etapas da primeira configuração. Nada muda até você salvar. Seus dados e modelos ficam.",
+      "advancedMode": "Modo avançado"
     },
     "recording": {
       "hotkey": "Atalho",
@@ -381,7 +388,18 @@
       "backgroundAudioDescLinux": "Reduzir baixa o volume do sistema. Pausar pausa a mídia MPRIS e baixa o volume.",
       "backgroundAudioOff": "Desativado",
       "backgroundAudioDuck": "Reduzir",
-      "backgroundAudioPause": "Pausar"
+      "backgroundAudioPause": "Pausar",
+      "languageSearchPlaceholder": "Buscar idiomas…",
+      "languageDescAuto": "Detectado automaticamente em cada ditado.",
+      "languageDescHint": "Otimizado para {{language}}. Fale outro idioma e ele será mantido.",
+      "languageDescEnforced": "Sempre escrito em {{language}}, independentemente do idioma falado.",
+      "languageDescMulti": "Otimizado para os idiomas selecionados. Fale qualquer um deles e ele será mantido como falado.",
+      "languageAutoPill": "Detectar automaticamente",
+      "languageAdd": "Adicionar idioma",
+      "languageRemove": "Remover {{language}}",
+      "languageMax": "Até {{count}} idiomas.",
+      "translateMode": "Modo de tradução",
+      "translateModeDesc": "Quando o modo de tradução está ativado, o idioma selecionado é forçado."
     },
     "display": {
       "theme": "Tema",
@@ -395,7 +413,11 @@
       "positionBottomRight": "Abaixo · Direita",
       "positionTopCenter": "Acima · Centro",
       "positionTopRight": "Acima · Direita",
-      "positionCustom": "Personalizado"
+      "positionCustom": "Personalizado",
+      "cancelButton": "Botão de cancelar",
+      "cancelButtonDesc": "Mostra um botão de cancelar na pílula flutuante. Esc sempre cancela também.",
+      "cancelButtonHover": "Ao passar o mouse",
+      "cancelButtonAlways": "Sempre"
     },
     "permissions": {
       "microphone": "Microfone",
@@ -459,7 +481,17 @@
       "diskUsageDesc": "Quanto espaço o áudio das reuniões e os modelos locais ocupam neste dispositivo.",
       "diskUsageLine": "Áudio de reuniões: {{meetings}} · Modelos locais: {{models}}",
       "diskUsageLoading": "Medindo o áudio das reuniões e os modelos locais…",
-      "manage": "Gerenciar…"
+      "manage": "Gerenciar…",
+      "autoDelete": "Excluir histórico automaticamente",
+      "autoDeleteDesc": "Exclui automaticamente sessões salvas mais antigas que o período selecionado. Executa uma vez por dia.",
+      "autoDeleteNever": "Nunca",
+      "autoDelete7": "Após 7 dias",
+      "autoDelete30": "Após 30 dias",
+      "autoDeleteCustom": "Personalizado",
+      "autoDeleteDays": "dias",
+      "logs": "Logs de diagnóstico",
+      "logsDesc": "Os logs do app são salvos em um arquivo no seu dispositivo. Abra a pasta para compartilhá-los ao relatar um problema.",
+      "openLogs": "Abrir pasta de logs"
     },
     "network": {
       "intro": "Para redes gerenciadas ou corporativas. Encaminhe os downloads de modelos e as solicitações na nuvem por um proxy e confie em uma autoridade de certificação personalizada. Deixe em branco para usar os padrões do sistema ou as variáveis de ambiente de proxy padrão.",
@@ -618,7 +650,14 @@
     "selectEntry": "Selecionar {{term}}",
     "termPlaceholder": "ex.: \"Nguyen\" ou \"número da conta\"",
     "notesPlaceholder": "ex.: \"nome do cliente\", \"coreano\"",
-    "biasNote": "Frases com várias palavras funcionam no Nova 3, na OpenAI e no Groq. O Nova 2 reforça palavras isoladas. O Scribe v1 não usa viés de vocabulário."
+    "biasNote": "Frases com várias palavras funcionam no Nova 3, na OpenAI e no Groq. O Nova 2 reforça palavras isoladas. O Scribe v1 não usa viés de vocabulário.",
+    "importFailed": "Falha ao importar — o arquivo precisa ser um JSON válido.",
+    "select": "Selecionar",
+    "selectAll": "Selecionar tudo",
+    "cancelSelection": "Cancelar",
+    "selectedCount": "{{count}} selecionados",
+    "deleteSelected": "Excluir selecionados",
+    "deleteSelectedFailed": "Falha ao excluir os termos selecionados."
   },
   "tone": {
     "title": "Limpeza",
@@ -724,6 +763,11 @@
           "title": "Muito casual",
           "desc": "Minúsculas e abreviado.",
           "sample": "uns 10 min atrasado chego logo"
+        },
+        "off": {
+          "title": "Desativado",
+          "desc": "Sem estilo — apenas texto limpo.",
+          "sample": "Oi, vou atrasar uns 10 minutos. Já estou chegando."
         }
       }
     },
@@ -751,6 +795,11 @@
           "title": "Formal",
           "desc": "Formal e completo.",
           "sample": "Revisei o documento. Ainda são necessárias algumas revisões, especialmente na introdução e nos links do rodapé."
+        },
+        "off": {
+          "title": "Desativado",
+          "desc": "Sem estilo — apenas texto limpo.",
+          "sample": "Revisei o documento. Ainda faltam alguns ajustes: enxugar a introdução e atualizar os links do rodapé."
         }
       }
     },
@@ -778,6 +827,11 @@
           "title": "Formal",
           "desc": "Formal e estruturado.",
           "sample": "Prezado Sam,\n\nEscrevo para confirmar nossa reunião de quinta-feira às 14h. Enviarei o plano revisado amanhã de manhã. Por favor, avise se deseja incluir mais algo.\n\nAtenciosamente,"
+        },
+        "off": {
+          "title": "Desativado",
+          "desc": "Sem formatação de e-mail — apenas texto limpo.",
+          "sample": "Oi Sam, só confirmando nossa reunião de quinta às 14h. Envio o plano revisado amanhã de manhã. Me avise se quiser adicionar mais alguma coisa. Obrigado."
         }
       }
     },
@@ -803,6 +857,11 @@
           "title": "Profissional",
           "desc": "Polido e sereno.",
           "sample": "Subi a correção; já deve estar pronta para testar agora."
+        },
+        "off": {
+          "title": "Desativado",
+          "desc": "Sem estilo — apenas texto limpo.",
+          "sample": "Acabei de subir a correção. Já deve estar pronto para testar."
         }
       }
     }
@@ -832,7 +891,14 @@
   "models": {
     "title": "Modelos",
     "meetingModel": {
-      "asrTimingBuiltIn": "Tempo das palavras para troca de falantes: integrado neste modelo"
+      "asrTimingBuiltIn": "Tempo das palavras para troca de falantes: integrado neste modelo",
+      "label": "Transcrição de reuniões",
+      "sameAsDictation": "Mesmo do ditado",
+      "reloadNote": "Um modelo local diferente é recarregado quando você dita.",
+      "notConfigured": "Este modelo não está na sua lista configurada.",
+      "asrTimingReady": "Marcação de tempo por palavra para troca de falantes: pronta",
+      "asrTimingDownloading": "Marcação de tempo por palavra para troca de falantes: baixando {{percent}} %",
+      "asrTimingUnavailable": "Marcação de tempo por palavra para troca de falantes: indisponível neste Mac"
     },
     "apiKeys": "Chaves de API",
     "noApiKeys": "Nenhuma chave de API inserida.",
@@ -909,7 +975,8 @@
       "meetingChat": {
         "name": "Chat da reunião (experimental)",
         "desc": "Responde às suas perguntas na aba Perguntar de uma reunião."
-      }
+      },
+      "assignmentAutoProfile": "Automático ({{profile}}, temperatura 0)"
     },
     "loading": "Carregando modelos",
     "mlxKeepAlive": "Tempo de permanência do MLX ASR",
@@ -921,10 +988,61 @@
       "loadFailed": "O modelo de busca não carregou: {{error}}"
     },
     "servers": {
-      "refresh": "Atualizar"
+      "refresh": "Atualizar",
+      "title": "Servidores",
+      "add": "Adicionar servidor",
+      "connect": "Conectar",
+      "address": "Endereço",
+      "keyOptional": "Chave de API (opcional)",
+      "showAll": "Mostrar todos os modelos (+{{count}})",
+      "kind": {
+        "speech": "Fala para texto",
+        "llm": "Chat",
+        "embedding": "Embedding",
+        "rerank": "Reranker",
+        "tts": "Texto para fala",
+        "other": "Outro",
+        "unknown": "Desconhecido"
+      },
+      "noServer": "Adicione um servidor para usar os modelos que ele executa.",
+      "noSpeechModel": "{{server}} não tem modelo de fala para texto. Selecione Mostrar todos os modelos para ver todos.",
+      "noChatModel": "{{server}} não tem modelo de chat. Selecione Mostrar todos os modelos para ver todos.",
+      "unreachable": "Inacessível. Verifique se o servidor está em execução.",
+      "retry": "Tentar novamente",
+      "unauthorized": "O servidor exige uma chave de API.",
+      "notOpenai": "Este endereço não parece ser um servidor compatível com OpenAI.",
+      "modelMissing": "Este servidor não lista mais este modelo.",
+      "cannotTranscribe": "Este modelo não consegue transcrever. Escolha um modelo de fala para texto.",
+      "cannotWrite": "Este modelo não consegue gerar texto. Escolha um modelo de chat.",
+      "duplicate": "Este servidor já está na sua lista.",
+      "addFailed": "O Openstyle não conseguiu adicionar este servidor. Tente novamente.",
+      "remove": "Remover servidor",
+      "removeTitle": "Remover servidor?",
+      "removeMsg": "O Openstyle remove <b>{{name}}</b> e todos os modelos selecionados dele. O servidor em si não é alterado.",
+      "noticeTitle": "Seu modelo de transcrição não consegue transcrever",
+      "noticeDesc": "O modelo selecionado para transcrição roda no seu próprio servidor. Ele não é um modelo de fala para texto, então o ditado falhará até você escolher outro.",
+      "noticeAction": "Abrir Modelos",
+      "noticeDismiss": "Dispensar"
     },
     "picker": {
-      "backToSimple": "Voltar à visualização simples"
+      "backToSimple": "Voltar à visualização simples",
+      "transcription": "Transcrição",
+      "cleanup": "Limpeza com IA",
+      "builtIn": "Integrado ao Openstyle",
+      "builtInDesc": "Modelos que o Openstyle baixa e executa {{phrase}}.",
+      "ownServer": "Seu próprio servidor",
+      "ownServerDesc": "Um servidor que você executa: oMLX, LM Studio, vLLM ou qualquer endereço compatível com OpenAI.",
+      "ownServerNone": "Não conectado",
+      "cloud": "Provedor na nuvem",
+      "cloudDesc": "Uma empresa que executa o modelo. Você precisa de uma chave de API.",
+      "cloudPlural": "Provedores na nuvem",
+      "unavailableOnDevice": "Indisponível neste dispositivo",
+      "modelCount": "{{count}} modelos",
+      "byokProviders": "Groq, OpenAI e mais",
+      "browseBuiltIn": "Explorar os modelos executados pelo Openstyle",
+      "browseOwnServer": "Explorar os modelos do seu próprio servidor",
+      "browseCloud": "Explorar os modelos de provedores na nuvem",
+      "openModelSource": "Abrir origem do modelo"
     },
     "removeDownloaded": "Remover o modelo baixado do disco",
     "modal": {
@@ -1011,6 +1129,70 @@
         "ask": "Perguntar",
         "search": "Busca"
       }
+    },
+    "custom": {
+      "badge": "Personalizado",
+      "deleteTitle": "Remover este modelo personalizado?",
+      "deleteMsg": "O Openstyle exclui os arquivos de <b>{{name}}</b> e o remove da lista. Para usá-lo novamente, adicione-o outra vez.",
+      "addModel": "Adicionar modelo",
+      "title": "Adicionar um modelo de voz",
+      "description": "Os modelos vêm do Hugging Face. O Openstyle verifica o modelo antes de baixá-lo.",
+      "close": "Fechar",
+      "cancel": "Cancelar",
+      "searchPlaceholder": "Buscar no Hugging Face…",
+      "pastePlaceholder": "Cole um link ou um nome como org/modelo",
+      "check": "Verificar",
+      "checking": "Verificando…",
+      "searching": "Buscando…",
+      "emptySearch": "Busque modelos de voz MLX no Hugging Face ou cole um link.",
+      "noResults": "Nenhum modelo de voz encontrado para esta busca.",
+      "downloads": "{{downloads}} downloads",
+      "supported": "Compatível",
+      "blocked": "Bloqueado",
+      "details": "{{family}} · {{size}}",
+      "standardTokenizer": "Usa o tokenizador padrão do Whisper",
+      "addAndDownload": "Adicionar e baixar",
+      "adding": "Adicionando…",
+      "errors": {
+        "offline": "Não foi possível conectar ao Hugging Face. Verifique sua conexão e tente novamente.",
+        "hf_error": "O Hugging Face não respondeu. Tente novamente em um minuto.",
+        "not_found": "Este modelo não existe no Hugging Face.",
+        "gated": "Este modelo exige login no Hugging Face. O Openstyle ainda não consegue baixá-lo.",
+        "unsupported_family": "Este tipo de modelo ({{type}}) não funciona com o motor de voz desta versão do app.",
+        "not_transcriber": "Este modelo não converte fala em texto.",
+        "no_config": "Este repositório não tem config.json. O Openstyle não consegue identificar que tipo de modelo ele é.",
+        "no_weights": "Este repositório não tem arquivo de pesos (.safetensors ou .npz) que o motor de voz possa carregar.",
+        "missing_files": "Faltam arquivos necessários neste repositório para carregar o modelo: {{files}}.",
+        "remote_code": "Este modelo inclui código próprio. O Openstyle não executa código de repositórios de modelos.",
+        "invalid_input": "Digite um link do Hugging Face ou um nome como org/modelo.",
+        "too_large": "Este modelo tem {{size}} GB. O Openstyle aceita modelos de até 8 GB.",
+        "no_disk": "Este modelo precisa de {{need}} GB. Há apenas {{free}} GB livres.",
+        "already_added": "Este modelo já está na sua lista.",
+        "unknown": "Algo deu errado. Tente novamente."
+      }
+    },
+    "pair": {
+      "transcriptionKicker": "Transcrição · obrigatório",
+      "cleanupKicker": "Limpeza com IA · opcional",
+      "changeVoice": "Alterar modelo de transcrição de voz",
+      "changeVoiceShort": "Alterar modelo",
+      "change": "Alterar",
+      "pickModel": "Escolher um modelo",
+      "noneSelected": "Nenhum selecionado",
+      "via": "via",
+      "configureWarming": "Configurar aquecimento do modelo",
+      "configureSampling": "Parâmetros de amostragem"
+    },
+    "keyUpdate": "Atualizar chave de API",
+    "keyDelete": "Excluir provedor",
+    "cleanup": {
+      "promptLabel": "Prompt de limpeza",
+      "presetHint": "Editar este prompt muda para Personalizado para manter as predefinições intactas.",
+      "customHint": "Suas instruções personalizadas são usadas na limpeza.",
+      "resetToPresets": "Voltar às predefinições",
+      "save": "Salvar",
+      "saving": "Salvando…",
+      "saved": "Salvo"
     }
   },
   "shell": {
@@ -1525,8 +1707,146 @@
         "model": "Modelo de busca"
       },
       "runKind": {
-        "title": "Título"
-      }
+        "title": "Título",
+        "enhance": "Aprimorar",
+        "summarize": "Resumir"
+      },
+      "title": "Inspetor de LLM",
+      "close": "Fechar",
+      "back": "Voltar",
+      "retry": "Tentar novamente",
+      "loading": "Carregando o registro de LLM.",
+      "noRuns": "Nenhuma execução de LLM existe para esta reunião.",
+      "noRecord": "Nenhum registro de LLM existe para este item. Ele foi criado por uma versão anterior do Openstyle ou nenhuma chamada registrada o produziu.",
+      "loadFailed": "Não foi possível carregar o registro de LLM.",
+      "noResponse": "A chamada não retornou resposta.",
+      "modelMismatch": "O modelo servido não é o modelo solicitado.",
+      "recordedGap": "{{missing}} chamadas desta etapa não foram registradas.",
+      "speakerLabelNote": "Os rótulos de falantes mudaram após esta execução. Eles podem identificar outras vozes agora.",
+      "recordLost": "{{n}} chamadas desta execução não têm registro porque a gravação falhou.",
+      "respelled": "Ortografia corrigida para {{name}}",
+      "changedCount": "Esta chamada alterou {{n}} segmentos.",
+      "attempt": "Tentativa {{n}} de {{total}}",
+      "attemptN": "Tentativa {{n}}",
+      "inspectCorrection": "Mostrar a chamada de LLM que alterou este texto",
+      "inspectSpeaker": "Inspecionar",
+      "inspectSummary": "Inspecionar",
+      "showDetails": "Mostrar detalhes",
+      "paramsDropped": "Não enviado",
+      "extraBody": "Campos extras no corpo",
+      "source": "Origem",
+      "structuredMode": "Modo estruturado",
+      "failures": "Falhas",
+      "runs": "Execuções",
+      "runCalls_one": "{{count}} chamada",
+      "runCalls_other": "{{count}} chamadas",
+      "stepNoCall": "Esta etapa não tem chamada registrada.",
+      "winnerCall": "Mostrar a chamada vencedora",
+      "kept": "Mantido",
+      "dropped": "Descartado",
+      "current": "Atual",
+      "before": "Antes",
+      "after": "Depois",
+      "copyMessages": "Copiar mensagens",
+      "copyRaw": "Copiar resposta",
+      "copyParsed": "Copiar objeto analisado",
+      "viewRuns": "Execuções",
+      "viewRun": "Execução",
+      "viewCall": "Chamada",
+      "viewSpeaker": "Falante",
+      "viewSummary": "Resumo",
+      "block": {
+        "attempts": "Tentativas",
+        "overview": "Visão geral",
+        "change": "Alteração",
+        "dropped": "Correções descartadas",
+        "messages": "Mensagens enviadas",
+        "schema": "Esquema de saída",
+        "parameters": "Parâmetros",
+        "raw": "Resposta bruta",
+        "parsed": "Objeto analisado"
+      },
+      "field": {
+        "provider": "Provedor",
+        "model": "Modelo",
+        "requestedModel": "Modelo solicitado",
+        "servedModel": "Modelo servido",
+        "finish": "Motivo de término",
+        "inputTokens": "Tokens de entrada",
+        "outputTokens": "Tokens de saída",
+        "reasoningTokens": "Tokens de raciocínio",
+        "cachedTokens": "Tokens em cache",
+        "queued": "Espera na fila",
+        "latency": "Latência",
+        "cost": "Custo"
+      },
+      "kind": {
+        "name": "Nome",
+        "role": "Cargo"
+      },
+      "role": {
+        "system": "Sistema",
+        "user": "Usuário",
+        "assistant": "Assistente"
+      },
+      "node": {
+        "single": "Único",
+        "map": "Mapa {{n}}",
+        "reduce": "Redução",
+        "reduceAt": "Redução {{level}}.{{group}}",
+        "chunk": "Bloco {{n}}"
+      },
+      "runStatus": {
+        "running": "Em execução",
+        "succeeded": "Concluído",
+        "partial": "Concluído com erros",
+        "failed": "Falhou",
+        "cancelled": "Cancelado",
+        "interrupted": "Interrompido",
+        "unknown": "Desconhecido"
+      },
+      "stepStatus": {
+        "pending": "Aguardando",
+        "running": "Em execução",
+        "succeeded": "Concluído",
+        "partial": "Falhou parcialmente",
+        "failed": "Falhou",
+        "skipped": "Ignorado",
+        "cancelled": "Cancelado",
+        "interrupted": "Interrompido",
+        "unknown": "Desconhecido"
+      },
+      "verdict": {
+        "self_introduction": "O falante se apresentou pelo nome.",
+        "addressed_as": "Outro falante chamou este falante por esse nome.",
+        "role_detail": "Uma fala real sustenta este cargo.",
+        "unknown_label": "O rótulo de falante não existe.",
+        "unknown_segment": "A fala citada não foi exibida ao modelo.",
+        "no_quote": "O modelo não forneceu citação de evidência.",
+        "quote_too_long": "A citação de evidência é longa demais.",
+        "quote_not_in_segment": "A citação de evidência não está na fala citada.",
+        "empty_name": "A entrada não tem nome.",
+        "label_echo": "A sugestão apenas repete o rótulo do falante.",
+        "name_not_in_quote": "O nome não aparece na própria evidência.",
+        "not_self_introduction": "O falante disse o nome, mas não se apresentou.",
+        "other_speaker_intro": "Outro falante disse este nome para se apresentar.",
+        "conflict_lost": "Evidências mais fortes identificaram este falante com outro nome.",
+        "duplicate_same_name": "Outra proposta para este falante tem o mesmo nome.",
+        "unknown_id": "O modelo citou um segmento que não está neste bloco.",
+        "duplicate_id": "O modelo citou este segmento duas vezes.",
+        "empty_text": "A correção veio vazia.",
+        "unchanged": "A correção não alterou o texto.",
+        "format_only": "A correção alterou apenas a formatação.",
+        "deletes_words": "A correção removeu palavras da fala.",
+        "too_different": "A correção alterou demais a fala.",
+        "meaning_flip": "A correção mudou o sentido da fala.",
+        "inflection_only": "A correção alterou apenas a flexão de uma palavra.",
+        "lowercases_name": "A correção removeu as letras maiúsculas de um nome.",
+        "unknown": "Nenhum motivo registrado."
+      },
+      "builtInRuleNote": "Limpo por regra integrada (sem chamada de LLM — ex.: remoção de gagueira ou repetições).",
+      "builtInRuleOriginal": "Original",
+      "builtInRuleEnhanced": "Aprimorado"
     },
     "retranscribeConfirm": {
       "title": "Transcrever esta reunião novamente?",
@@ -1792,7 +2112,24 @@
     "speakerAutoVoice": "Identificado automaticamente por voz ({{pct}}%)",
     "speakerAutoCalendar": "Identificado automaticamente pelo calendário (1-on-1)",
     "speakerConfirm": "Confirmar",
-    "speakerUndo": "Desfazer"
+    "speakerUndo": "Desfazer",
+    "cancelEnhance": "Cancelar",
+    "cancellingEnhance": "Cancelando…",
+    "enhanceAutoLabel": "Aprimoramento automático",
+    "enhanceAutoHint": "Logo após a transcrição de uma reunião, aprimora o texto automaticamente usando seu LLM padrão.",
+    "asrContextLabel": "Usar texto anterior como contexto",
+    "asrContextHint": "Pode corrigir termos técnicos, mas também pode alterar nomes. Desativado por padrão.",
+    "enhancePromptTitle": "Aprimorar transcrições automaticamente?",
+    "enhancePromptDesc": "Logo após a transcrição de uma reunião, o Openstyle pode aprimorar o texto automaticamente. O texto da reunião vai para seu LLM padrão: {{model}} ({{scope}}).",
+    "enhancePromptNoLlm": "Logo após a transcrição de uma reunião, o Openstyle pode aprimorar o texto automaticamente com seu LLM padrão.",
+    "enhancePromptTurnOn": "Ativar aprimoramento automático",
+    "enhancePromptNotNow": "Agora não",
+    "enhancePromptSaveFailed": "Não foi possível salvar sua escolha — tente novamente.",
+    "enhancePromptScope": {
+      "local": "local",
+      "server": "seu próprio servidor",
+      "cloud": "nuvem"
+    }
   },
   "help": {
     "hotkeys": {
@@ -2025,6 +2362,166 @@
       "claude": "Adicionado. Inicie uma nova sessão do Claude Code para carregar.",
       "pi": "Adicionado. Execute /reload no pi para carregar.",
       "codex": "Adicionado. Inicie uma nova sessão do Codex para carregar."
+    }
+  },
+  "people": {
+    "strength": {
+      "strong": "Forte",
+      "good": "Boa",
+      "weak": "Fraca"
+    },
+    "audio": {
+      "unavailable": "Trecho de áudio indisponível (a gravação pode ter sido removida).",
+      "playError": "Não foi possível reproduzir o trecho de áudio.",
+      "loadError": "Falha ao carregar a amostra de áudio."
+    },
+    "actions": {
+      "save": "Salvar",
+      "cancel": "Cancelar"
+    },
+    "banner": {
+      "scanComplete": "Varredura concluída: {{indexed}} reuniões indexadas, {{enrolled}} impressões de voz aprendidas, {{autoMatched}} correspondências automáticas, {{suggested}} sugestões.",
+      "dossierUpdated": "Dossiê vivo atualizado.",
+      "markedOwner": "Marcado como seu perfil (Eu). Reuniões ao vivo não sugerirão seu nome para outros falantes.",
+      "unmarkedOwner": "Marcação \"Eu\" removida deste perfil.",
+      "matchAllComplete": "{{scanned}} reuniões verificadas: {{autoApplied}} correspondências automáticas, {{suggested}} sugestões.",
+      "merged": "Impressões de voz mescladas.",
+      "confirmedIndexing": "\"{{name}}\" confirmado — extraindo impressão de voz em segundo plano…",
+      "confirmedEnrolled": "\"{{name}}\" confirmado e impressão de voz atualizada.",
+      "clusterAssigned": "\"{{name}}\" nomeado em {{count}} reuniões e impressão de voz salva."
+    },
+    "title": "Pessoas",
+    "subtitle": "Impressões de voz locais, métricas de fala e reconhecimento entre reuniões. Tudo permanece privado no seu Mac.",
+    "autoProfiles": "Perfis automáticos",
+    "autoProfilesAria": "Atualizar automaticamente os perfis vivos das pessoas",
+    "cancelScan": "Cancelar varredura",
+    "scanLibrary": "Escanear biblioteca",
+    "scanLibraryTitle": "Extrair impressões de voz de reuniões anteriores e identificar falantes sem nome",
+    "matchUnnamed": "Identificar sem nome",
+    "matchUnnamedTitle": "Executar novamente a correspondência de impressões de voz para falantes sem nome",
+    "tabs": {
+      "people": "Pessoas",
+      "review": "Revisar"
+    },
+    "scan": {
+      "indexing": "Indexando {{processed}}/{{total}} reuniões",
+      "indexingWithTitle": "Indexando {{processed}}/{{total}} reuniões · {{title}}",
+      "enrolling": "Aprendendo impressões de voz dos falantes confirmados…",
+      "matching": "Identificando falantes sem nome entre reuniões…",
+      "summary": "{{indexed}} indexadas · {{enrolled}} aprendidas"
+    },
+    "review": {
+      "duplicates": "Duplicados",
+      "suggested": "Sugeridos",
+      "unknowns": "Vozes desconhecidas",
+      "allCaughtUpTitle": "Tudo em dia!",
+      "allCaughtUpDesc": "Nenhuma impressão de voz duplicada, sugestão pendente ou voz recorrente sem nome para revisar.",
+      "noDuplicates": "Nenhuma possível impressão de voz duplicada detectada.",
+      "listenTo": "Ouvir {{name}}",
+      "and": "e",
+      "alike": "{{pct}}% parecidos",
+      "mergeInto": "Mesclar em {{name}}",
+      "notSamePerson": "Não é a mesma pessoa",
+      "noSuggested": "Nenhuma sugestão de falante aguardando revisão.",
+      "listenSample": "Ouvir amostra",
+      "correctNamePlaceholder": "Nome correto da pessoa…",
+      "confirm": "Confirmar",
+      "change": "Alterar",
+      "changeTitle": "Atribuir a outra pessoa",
+      "dismissTitle": "Dispensar sugestão",
+      "noUnknowns": "Nenhuma voz recorrente sem nome detectada.",
+      "listenVoice": "Ouvir esta voz",
+      "unknownVoiceMeetings": "Voz desconhecida · {{count}} reuniões",
+      "whoIsThisPlaceholder": "Quem é?",
+      "nameAll": "Nomear todas ({{count}})"
+    },
+    "searchPlaceholder": "Buscar pessoas, e-mails, pastas…",
+    "loading": "Carregando impressões de voz…",
+    "emptyTitle": "Nenhuma impressão de voz ainda",
+    "noMatchTitle": "Nenhuma pessoa encontrada",
+    "emptyScanHint": "Clique em \"Escanear biblioteca\" para aprender vozes das suas {{count}} reuniões existentes.",
+    "emptyConfirmHint": "Confirme o nome de um falante em qualquer reunião para começar a aprender sua voz.",
+    "noMatchHint": "Tente outro termo de busca.",
+    "voiceprintStrengthTitle": "Força da impressão de voz: {{strength}}",
+    "meBadge": "Eu",
+    "meetingCount_one": "{{count}} reunião",
+    "meetingCount_other": "{{count}} reuniões",
+    "confirmClearAll": "Confirmar limpar tudo",
+    "clearAll": "Limpar todas as impressões de voz",
+    "selectPrompt": "Selecione uma pessoa para ver sua impressão de voz, amostra de áudio e reuniões.",
+    "loadingDetail": "Carregando detalhes…",
+    "renameTitle": "Renomear",
+    "voiceprintLabel": "Impressão de voz {{strength}}",
+    "sampleMeta_one": "{{count}} amostra · Atualizado em {{date}}",
+    "sampleMeta_other": "{{count}} amostras · Atualizado em {{date}}",
+    "stop": "Parar",
+    "listenToVoice": "Ouvir voz",
+    "askAbout": "Perguntar sobre {{name}}",
+    "askPrompt": "O que discutimos com {{name}} recentemente e quais são os próximos passos em aberto?",
+    "unmarkOwnerTitle": "Desmarcar como seu perfil",
+    "markOwnerTitle": "Marque este perfil como você (Eu) para que reuniões ao vivo não sugiram seu nome para outros falantes",
+    "thatsMe": "Sou eu",
+    "thisIsMe": "Este sou eu",
+    "mergeTitle": "Mesclar com outra pessoa",
+    "delete": "Excluir",
+    "deleteTitle": "Excluir impressão de voz",
+    "mergeIntoPrefix": "Mesclar {{name}} em:",
+    "merge": "Mesclar",
+    "metrics": {
+      "speakingTime": "Tempo de fala",
+      "meetings": "Reuniões",
+      "confirmedAuto": "{{confirmed}} confirmadas · {{auto}} auto",
+      "avgTalkShare": "Participação média",
+      "lastSeen": "Visto por último",
+      "firstSeen": "Primeira: {{date}}"
+    },
+    "dossier": {
+      "title": "Dossiê vivo",
+      "updated": "· Atualizado em {{date}}",
+      "refresh": "Atualizar dossiê",
+      "build": "Gerar dossiê",
+      "emptyHint": "Nenhum perfil gerado ainda. Clique em \"Gerar dossiê\" (ou aguarde a próxima reunião resumida) para extrair papel, especialidades, estilo e pendências das reuniões.",
+      "editItem": "Editar item",
+      "dismissItem": "Remover item",
+      "theirCommitments": "Compromissos deles",
+      "yourCommitments": "Seus compromissos com eles",
+      "noneTracked": "Nenhum registrado.",
+      "expertise": "Especialidade e responsabilidades",
+      "noAreasYet": "Nenhuma área capturada ainda.",
+      "style": "Estilo e preferências",
+      "styleUnlockHint": "Desbloqueia automaticamente após 2+ reuniões (evita suposições a partir de uma única chamada).",
+      "noPatternsYet": "Nenhum padrão recorrente ainda.",
+      "pinnedNotesLabel": "Suas notas fixadas (nunca sobrescritas pela IA)",
+      "saveNotes": "Salvar notas",
+      "notesPlaceholder": "Adicione contexto pessoal, fuso horário, preferências…"
+    },
+    "aliases": {
+      "title": "Apelidos e e-mails de calendário",
+      "desc": "Vincule e-mails ou apelidos para que convites do Calendário melhorem automaticamente o reconhecimento desta pessoa.",
+      "addButton": "Adicionar apelido",
+      "empty": "Nenhum apelido vinculado ainda.",
+      "removeTitle": "Remover {{alias}}",
+      "placeholder": "nome@empresa.com",
+      "add": "Adicionar"
+    },
+    "folders": {
+      "title": "Pastas"
+    },
+    "similar": {
+      "title": "Vozes acusticamente semelhantes",
+      "matchPct": "{{pct}}% de semelhança",
+      "likelyDuplicate": "Provável duplicado"
+    },
+    "meetings": {
+      "title": "Reuniões ({{count}})",
+      "empty": "Nenhuma reunião vinculada a este nome ainda.",
+      "playClipTitle": "Reproduzir trecho do falante desta reunião",
+      "statusConfirmed": "Confirmado",
+      "statusCalendar1on1": "Calendário 1:1",
+      "statusAutoPct": "Auto · {{pct}}%",
+      "statusAuto": "Auto",
+      "statusSuggestedPct": "Sugerido · {{pct}}%",
+      "statusSuggested": "Sugerido"
     }
   }
 }

@@ -224,7 +224,10 @@
       "raw": "Trascrizione grezza",
       "rawText": "ehm allora dovremmo ehm consegnare la cosa venerdì no aspetta giovedì",
       "after": "Dopo Migliora",
-      "cleanText": "Dovremmo consegnarlo giovedì."
+      "cleanText": "Dovremmo consegnarlo giovedì.",
+      "peopleTitle": "Identifica le persone e crea profili dinamici",
+      "peopleDesc": "Apprende impronte vocali locali e aggiorna gradualmente il dossier di ogni persona dopo le riunioni. Privato sul tuo Mac.",
+      "peopleAria": "Identifica le persone e crea profili dinamici"
     },
     "footer": {
       "worker": "Installazione del motore ausiliario",
@@ -1526,7 +1529,10 @@
       },
       "runKind": {
         "title": "Titolo"
-      }
+      },
+      "builtInRuleNote": "Pulito da una regola integrata (nessuna chiamata LLM — es. balbuzie o ripetizioni).",
+      "builtInRuleOriginal": "Originale",
+      "builtInRuleEnhanced": "Migliorato"
     },
     "retranscribeConfirm": {
       "title": "Trascrivere di nuovo questa riunione?",
@@ -2025,6 +2031,166 @@
       "claude": "Aggiunto. Avvia una nuova sessione di Claude Code per caricarlo.",
       "pi": "Aggiunto. Esegui /reload in pi per caricarlo.",
       "codex": "Aggiunto. Avvia una nuova sessione di Codex per caricarlo."
+    }
+  },
+  "people": {
+    "strength": {
+      "strong": "Forte",
+      "good": "Buona",
+      "weak": "Debole"
+    },
+    "audio": {
+      "unavailable": "Clip audio non disponibile (la registrazione potrebbe essere stata rimossa).",
+      "playError": "Impossibile riprodurre il clip audio.",
+      "loadError": "Impossibile caricare il campione audio."
+    },
+    "actions": {
+      "save": "Salva",
+      "cancel": "Annulla"
+    },
+    "banner": {
+      "scanComplete": "Scansione completata: {{indexed}} riunioni indicizzate, {{enrolled}} impronte vocali apprese, {{autoMatched}} abbinate automaticamente, {{suggested}} suggerite.",
+      "dossierUpdated": "Dossier dinamico aggiornato.",
+      "markedOwner": "Contrassegnato come tuo profilo (Io). Le riunioni dal vivo non suggeriranno il tuo nome per altri interlocutori.",
+      "unmarkedOwner": "Contrassegno \"Io\" rimosso da questo profilo.",
+      "matchAllComplete": "{{scanned}} riunioni controllate: {{autoApplied}} abbinate automaticamente, {{suggested}} suggerite.",
+      "merged": "Impronte vocali unite.",
+      "confirmedIndexing": "Confermato \"{{name}}\" — estrazione dell'impronta vocale in background…",
+      "confirmedEnrolled": "Confermato \"{{name}}\" e impronta vocale aggiornata.",
+      "clusterAssigned": "\"{{name}}\" assegnato in {{count}} riunioni e impronta vocale salvata."
+    },
+    "title": "Persone",
+    "subtitle": "Impronte vocali locali, metriche degli interlocutori e riconoscimento tra riunioni. Tutto resta privato sul tuo Mac.",
+    "autoProfiles": "Profili automatici",
+    "autoProfilesAria": "Aggiorna automaticamente i profili dinamici delle persone",
+    "cancelScan": "Annulla scansione",
+    "scanLibrary": "Scansiona libreria",
+    "scanLibraryTitle": "Estrai impronte vocali dalle riunioni precedenti e abbina gli interlocutori senza nome",
+    "matchUnnamed": "Abbina senza nome",
+    "matchUnnamedTitle": "Esegui di nuovo l'abbinamento delle impronte vocali sugli interlocutori senza nome",
+    "tabs": {
+      "people": "Persone",
+      "review": "Revisione"
+    },
+    "scan": {
+      "indexing": "Indicizzazione di {{processed}}/{{total}} riunioni",
+      "indexingWithTitle": "Indicizzazione di {{processed}}/{{total}} riunioni · {{title}}",
+      "enrolling": "Apprendimento delle impronte vocali dagli interlocutori confermati…",
+      "matching": "Abbinamento degli interlocutori senza nome tra le riunioni…",
+      "summary": "{{indexed}} indicizzate · {{enrolled}} apprese"
+    },
+    "review": {
+      "duplicates": "Duplicati",
+      "suggested": "Suggeriti",
+      "unknowns": "Voci sconosciute",
+      "allCaughtUpTitle": "Tutto aggiornato!",
+      "allCaughtUpDesc": "Nessuna impronta vocale duplicata, suggerimento in sospeso o voce ricorrente senza nome da rivedere.",
+      "noDuplicates": "Nessun possibile duplicato di impronta vocale rilevato.",
+      "listenTo": "Ascolta {{name}}",
+      "and": "e",
+      "alike": "{{pct}}% simili",
+      "mergeInto": "Unisci in {{name}}",
+      "notSamePerson": "Non è la stessa persona",
+      "noSuggested": "Nessun abbinamento suggerito in attesa.",
+      "listenSample": "Ascolta campione",
+      "correctNamePlaceholder": "Nome corretto della persona…",
+      "confirm": "Conferma",
+      "change": "Cambia",
+      "changeTitle": "Assegna a un'altra persona",
+      "dismissTitle": "Ignora suggerimento",
+      "noUnknowns": "Nessuna voce ricorrente senza nome rilevata.",
+      "listenVoice": "Ascolta questa voce",
+      "unknownVoiceMeetings": "Voce sconosciuta · {{count}} riunioni",
+      "whoIsThisPlaceholder": "Chi è?",
+      "nameAll": "Nomina tutte ({{count}})"
+    },
+    "searchPlaceholder": "Cerca persone, email, cartelle…",
+    "loading": "Caricamento impronte vocali…",
+    "emptyTitle": "Nessuna impronta vocale",
+    "noMatchTitle": "Nessuna persona trovata",
+    "emptyScanHint": "Fai clic su \"Scansiona libreria\" per apprendere le voci dalle tue {{count}} riunioni esistenti.",
+    "emptyConfirmHint": "Conferma il nome di un interlocutore in qualsiasi riunione per iniziare ad apprendere la sua voce.",
+    "noMatchHint": "Prova un altro termine di ricerca.",
+    "voiceprintStrengthTitle": "Qualità dell'impronta vocale: {{strength}}",
+    "meBadge": "Io",
+    "meetingCount_one": "{{count}} riunione",
+    "meetingCount_other": "{{count}} riunioni",
+    "confirmClearAll": "Conferma cancella tutto",
+    "clearAll": "Cancella tutte le impronte vocali",
+    "selectPrompt": "Seleziona una persona per visualizzare impronta vocale, campione audio e riunioni.",
+    "loadingDetail": "Caricamento dettagli…",
+    "renameTitle": "Rinomina",
+    "voiceprintLabel": "Impronta vocale {{strength}}",
+    "sampleMeta_one": "{{count}} campione · Aggiornato {{date}}",
+    "sampleMeta_other": "{{count}} campioni · Aggiornato {{date}}",
+    "stop": "Ferma",
+    "listenToVoice": "Ascolta voce",
+    "askAbout": "Chiedi su {{name}}",
+    "askPrompt": "Di cosa abbiamo parlato di recente con {{name}} e quali attività restano aperte?",
+    "unmarkOwnerTitle": "Rimuovi contrassegno come tuo profilo",
+    "markOwnerTitle": "Contrassegna questo profilo come te (Io) così le riunioni dal vivo non suggeriranno il tuo nome per altri interlocutori",
+    "thatsMe": "Sono io",
+    "thisIsMe": "Questo sono io",
+    "mergeTitle": "Unisci con un'altra persona",
+    "delete": "Elimina",
+    "deleteTitle": "Elimina impronta vocale",
+    "mergeIntoPrefix": "Unisci {{name}} in:",
+    "merge": "Unisci",
+    "metrics": {
+      "speakingTime": "Tempo di parola",
+      "meetings": "Riunioni",
+      "confirmedAuto": "{{confirmed}} confermate · {{auto}} auto",
+      "avgTalkShare": "Quota parola media",
+      "lastSeen": "Ultima volta",
+      "firstSeen": "Prima: {{date}}"
+    },
+    "dossier": {
+      "title": "Dossier dinamico",
+      "updated": "· Aggiornato {{date}}",
+      "refresh": "Aggiorna dossier",
+      "build": "Crea dossier",
+      "emptyHint": "Nessun profilo ancora generato. Fai clic su \"Crea dossier\" (o attendi la prossima riunione riassunta) per estrarre ruolo, competenze, stile e punti aperti.",
+      "editItem": "Modifica elemento",
+      "dismissItem": "Rimuovi elemento",
+      "theirCommitments": "I loro impegni",
+      "yourCommitments": "I tuoi impegni verso di loro",
+      "noneTracked": "Nessuno tracciato.",
+      "expertise": "Competenze e responsabilità",
+      "noAreasYet": "Nessuna area ancora acquisita.",
+      "style": "Stile e preferenze",
+      "styleUnlockHint": "Si sblocca automaticamente dopo 2+ riunioni (evita supposizioni da una singola chiamata).",
+      "noPatternsYet": "Nessun pattern ricorrente ancora.",
+      "pinnedNotesLabel": "Le tue note fissate (mai sovrascritte dall'IA)",
+      "saveNotes": "Salva note",
+      "notesPlaceholder": "Aggiungi contesto personale, fuso orario, preferenze…"
+    },
+    "aliases": {
+      "title": "Alias ed email del calendario",
+      "desc": "Collega email o soprannomi affinché gli inviti del calendario migliorino automaticamente il riconoscimento di questa persona.",
+      "addButton": "Aggiungi alias",
+      "empty": "Nessun alias collegato.",
+      "removeTitle": "Rimuovi {{alias}}",
+      "placeholder": "nome@azienda.it",
+      "add": "Aggiungi"
+    },
+    "folders": {
+      "title": "Cartelle"
+    },
+    "similar": {
+      "title": "Voci acusticamente simili",
+      "matchPct": "{{pct}}% di corrispondenza",
+      "likelyDuplicate": "Probabile duplicato"
+    },
+    "meetings": {
+      "title": "Riunioni ({{count}})",
+      "empty": "Nessuna riunione collegata a questo nome.",
+      "playClipTitle": "Riproduci clip dell'interlocutore di questa riunione",
+      "statusConfirmed": "Confermato",
+      "statusCalendar1on1": "Calendario 1:1",
+      "statusAutoPct": "Auto · {{pct}}%",
+      "statusAuto": "Auto",
+      "statusSuggestedPct": "Suggerito · {{pct}}%",
+      "statusSuggested": "Suggerito"
     }
   }
 }

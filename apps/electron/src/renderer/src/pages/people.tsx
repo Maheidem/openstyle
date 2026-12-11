@@ -24,6 +24,7 @@ import {
   X,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -251,14 +252,17 @@ function initials(name: string): string {
   return `${parts[0][0] ?? ""}${parts[parts.length - 1][0] ?? ""}`.toUpperCase();
 }
 
-function strengthMeta(s: VoiceprintStrength): {
+function strengthMeta(
+  s: VoiceprintStrength,
+  t: (key: string) => string,
+): {
   label: string;
   dotClass: string;
   badgeClass: string;
 } {
   if (s === "strong") {
     return {
-      label: "Strong",
+      label: t("people.strength.strong"),
       dotClass: "bg-emerald-500",
       badgeClass:
         "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/20",
@@ -266,14 +270,14 @@ function strengthMeta(s: VoiceprintStrength): {
   }
   if (s === "good") {
     return {
-      label: "Good",
+      label: t("people.strength.good"),
       dotClass: "bg-amber-500",
       badgeClass:
         "bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/20",
     };
   }
   return {
-    label: "Weak",
+    label: t("people.strength.weak"),
     dotClass: "bg-muted-foreground/50",
     badgeClass: "bg-muted text-muted-foreground border-border/60",
   };
@@ -284,6 +288,7 @@ function strengthMeta(s: VoiceprintStrength): {
 // ---------------------------------------------------------------------------
 
 function useAudioPreview() {
+  const { t } = useTranslation();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const urlRef = useRef<string | null>(null);
   const [playingKey, setPlayingKey] = useState<string | null>(null);
@@ -317,9 +322,7 @@ function useAudioPreview() {
       try {
         const res = await apiFetch(endpoint);
         if (!res.ok) {
-          setAudioError(
-            "Audio clip unavailable (recording may have been cleaned up).",
-          );
+          setAudioError(t("people.audio.unavailable"));
           setLoadingKey(null);
           return;
         }
@@ -330,18 +333,18 @@ function useAudioPreview() {
         audioRef.current = audio;
         audio.onended = () => stop();
         audio.onerror = () => {
-          setAudioError("Could not play audio clip.");
+          setAudioError(t("people.audio.playError"));
           stop();
         };
         setLoadingKey(null);
         setPlayingKey(key);
         await audio.play();
       } catch {
-        setAudioError("Failed to load audio sample.");
+        setAudioError(t("people.audio.loadError"));
         stop();
       }
     },
-    [loadingKey, playingKey, stop],
+    [loadingKey, playingKey, stop, t],
   );
 
   return { playingKey, loadingKey, audioError, toggle, stop };
@@ -376,6 +379,7 @@ function DossierItemList({
   onDismiss: (section: DossierSection, itemId: string) => void;
   onOpenMeeting: (meetingId: string) => void;
 }) {
+  const { t } = useTranslation();
   return (
     <ul className="space-y-2.5">
       {items.map((item) => {
@@ -412,7 +416,7 @@ function DossierItemList({
                     type="submit"
                     className="h-8 w-8 shrink-0"
                     disabled={!draft.trim() || isSaving}
-                    title="Save"
+                    title={t("people.actions.save")}
                   >
                     <Check className="h-3.5 w-3.5" />
                   </Button>
@@ -422,7 +426,7 @@ function DossierItemList({
                     type="button"
                     className="h-8 w-8 shrink-0"
                     onClick={onCancelEdit}
-                    title="Cancel"
+                    title={t("people.actions.cancel")}
                   >
                     <X className="h-3.5 w-3.5" />
                   </Button>
@@ -451,7 +455,7 @@ function DossierItemList({
               <div className="mt-0.5 flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
                 <button
                   type="button"
-                  title="Edit item"
+                  title={t("people.dossier.editItem")}
                   className="text-muted-foreground hover:text-foreground p-0.5"
                   onClick={() => onStartEdit(key, item.text)}
                 >
@@ -459,7 +463,7 @@ function DossierItemList({
                 </button>
                 <button
                   type="button"
-                  title="Dismiss item"
+                  title={t("people.dossier.dismissItem")}
                   className="text-muted-foreground hover:text-foreground p-0.5"
                   onClick={() => onDismiss(section, item.id)}
                 >
@@ -479,6 +483,7 @@ function DossierItemList({
 // ---------------------------------------------------------------------------
 
 export default function PeoplePage(): React.JSX.Element {
+  const { t } = useTranslation();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const player = useAudioPreview();
@@ -559,12 +564,17 @@ export default function PeoplePage(): React.JSX.Element {
       if (cur === "done" && scanStatus) {
         setBanner({
           tone: "ok",
-          text: `Scan complete: ${scanStatus.indexedMeetings} meetings indexed, ${scanStatus.enrolledVoiceprints} voiceprints learned, ${scanStatus.autoMatchedSpeakers} auto-matched, ${scanStatus.suggestedSpeakers} suggested.`,
+          text: t("people.banner.scanComplete", {
+            indexed: scanStatus.indexedMeetings,
+            enrolled: scanStatus.enrolledVoiceprints,
+            autoMatched: scanStatus.autoMatchedSpeakers,
+            suggested: scanStatus.suggestedSpeakers,
+          }),
         });
       }
     }
     prevScanStatusRef.current = cur;
-  }, [scanStatus, queryClient, selectedId]);
+  }, [scanStatus, queryClient, selectedId, t]);
 
   const voiceprints = overview?.voiceprints ?? [];
 
@@ -635,7 +645,7 @@ export default function PeoplePage(): React.JSX.Element {
       return res.json();
     },
     onSuccess: (_data, id) => {
-      setBanner({ tone: "ok", text: "Living dossier updated." });
+      setBanner({ tone: "ok", text: t("people.banner.dossierUpdated") });
       void queryClient.invalidateQueries({ queryKey: DETAIL_KEY(id) });
     },
     onError: (err: Error) => setBanner({ tone: "error", text: err.message }),
@@ -740,8 +750,8 @@ export default function PeoplePage(): React.JSX.Element {
       setBanner({
         tone: "ok",
         text: isOwner
-          ? "Marked as your profile (Me). Live meetings won't suggest your name for other speakers."
-          : "Removed Me marker from this profile.",
+          ? t("people.banner.markedOwner")
+          : t("people.banner.unmarkedOwner"),
       });
       refreshAll();
     },
@@ -807,7 +817,11 @@ export default function PeoplePage(): React.JSX.Element {
       refreshAll();
       setBanner({
         tone: "ok",
-        text: `Checked ${r.scannedMeetings} meetings: ${r.autoAppliedCount} auto-matched, ${r.suggestedCount} suggested.`,
+        text: t("people.banner.matchAllComplete", {
+          scanned: r.scannedMeetings,
+          autoApplied: r.autoAppliedCount,
+          suggested: r.suggestedCount,
+        }),
       });
     },
     onError: (err: Error) => setBanner({ tone: "error", text: err.message }),
@@ -870,7 +884,7 @@ export default function PeoplePage(): React.JSX.Element {
     onSuccess: (targetId) => {
       setMergeOpen(false);
       setSelectedId(targetId);
-      setBanner({ tone: "ok", text: "Voiceprints merged." });
+      setBanner({ tone: "ok", text: t("people.banner.merged") });
       void queryClient.invalidateQueries({ queryKey: OVERVIEW_KEY });
       void queryClient.invalidateQueries({ queryKey: DETAIL_KEY(targetId) });
     },
@@ -928,13 +942,17 @@ export default function PeoplePage(): React.JSX.Element {
       if (data.indexingStarted) {
         setBanner({
           tone: "ok",
-          text: `Confirmed "${vars.displayName}" — extracting voiceprint in the background…`,
+          text: t("people.banner.confirmedIndexing", {
+            name: vars.displayName,
+          }),
         });
         setTimeout(() => refreshAll(), 4000);
       } else if (data.enrolled) {
         setBanner({
           tone: "ok",
-          text: `Confirmed "${vars.displayName}" and updated voiceprint.`,
+          text: t("people.banner.confirmedEnrolled", {
+            name: vars.displayName,
+          }),
         });
       }
       refreshAll();
@@ -979,7 +997,10 @@ export default function PeoplePage(): React.JSX.Element {
       });
       setBanner({
         tone: "ok",
-        text: `Named "${body.displayName}" across ${body.appearances.length} meetings and saved voiceprint.`,
+        text: t("people.banner.clusterAssigned", {
+          name: body.displayName,
+          count: body.appearances.length,
+        }),
       });
       refreshAll();
     },
@@ -1033,21 +1054,22 @@ export default function PeoplePage(): React.JSX.Element {
       <div className="border-border/50 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-6 pt-4 pb-3">
         <div>
           <h1 className="text-foreground text-[22px] font-semibold tracking-tight">
-            People
+            {t("people.title")}
           </h1>
           <p className="text-muted-foreground text-[13px]">
-            Local voiceprints, speaker metrics, and cross-meeting matching.
-            Everything stays private on your Mac.
+            {t("people.subtitle")}
           </p>
         </div>
 
         <div className="mr-8 flex flex-wrap items-center gap-2">
           <div className="border-border/60 bg-card/50 flex items-center gap-2 rounded-lg border px-2.5 py-1 text-[12.5px]">
-            <span className="text-muted-foreground">Auto profiles</span>
+            <span className="text-muted-foreground">
+              {t("people.autoProfiles")}
+            </span>
             <Switch
               checked={autoProfilesEnabled}
               onCheckedChange={(on) => toggleAutoProfilesMutation.mutate(on)}
-              aria-label="Automatically update living person profiles"
+              aria-label={t("people.autoProfilesAria")}
             />
           </div>
           {isScanning ? (
@@ -1058,7 +1080,7 @@ export default function PeoplePage(): React.JSX.Element {
               disabled={cancelScanMutation.isPending}
             >
               <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
-              Cancel scan
+              {t("people.cancelScan")}
             </Button>
           ) : (
             <Button
@@ -1066,10 +1088,10 @@ export default function PeoplePage(): React.JSX.Element {
               variant="outline"
               onClick={() => scanMutation.mutate()}
               disabled={scanMutation.isPending}
-              title="Extract voiceprints from older meetings and match unnamed speakers"
+              title={t("people.scanLibraryTitle")}
             >
               <Sparkles className="mr-1.5 h-3.5 w-3.5" />
-              Scan library
+              {t("people.scanLibrary")}
               {unindexedCount > 0 ? (
                 <span className="bg-primary/15 text-primary ml-1.5 rounded-full px-1.5 py-0.2 text-[11px] font-medium tabular-nums">
                   {unindexedCount}
@@ -1084,7 +1106,7 @@ export default function PeoplePage(): React.JSX.Element {
               variant="outline"
               onClick={() => matchAllMutation.mutate()}
               disabled={matchAllMutation.isPending}
-              title="Re-run voiceprint matching across unnamed speakers"
+              title={t("people.matchUnnamedTitle")}
             >
               <RefreshCw
                 className={cn(
@@ -1092,7 +1114,7 @@ export default function PeoplePage(): React.JSX.Element {
                   matchAllMutation.isPending && "animate-spin",
                 )}
               />
-              Match unnamed
+              {t("people.matchUnnamed")}
             </Button>
           ) : null}
         </div>
@@ -1110,7 +1132,7 @@ export default function PeoplePage(): React.JSX.Element {
               : "text-muted-foreground hover:text-foreground",
           )}
         >
-          <span>People</span>
+          <span>{t("people.tabs.people")}</span>
           <span className="bg-muted text-muted-foreground rounded-full px-1.5 py-0.2 text-[11px] tabular-nums">
             {voiceprints.length}
           </span>
@@ -1129,7 +1151,7 @@ export default function PeoplePage(): React.JSX.Element {
               : "text-muted-foreground hover:text-foreground",
           )}
         >
-          <span>Review</span>
+          <span>{t("people.tabs.review")}</span>
           {totalReviewCount > 0 ? (
             <span className="rounded-full bg-amber-500/15 px-1.5 py-0.2 text-[11px] font-medium text-amber-600 tabular-nums dark:text-amber-400">
               {totalReviewCount}
@@ -1152,15 +1174,26 @@ export default function PeoplePage(): React.JSX.Element {
             <Loader2 className="text-primary h-4 w-4 shrink-0 animate-spin" />
             <span className="text-foreground truncate font-medium">
               {scanStatus.phase === "indexing"
-                ? `Indexing ${scanStatus.processedMeetings}/${scanStatus.totalMeetings} meetings${scanStatus.currentMeetingTitle ? ` · ${scanStatus.currentMeetingTitle}` : ""}`
+                ? scanStatus.currentMeetingTitle
+                  ? t("people.scan.indexingWithTitle", {
+                      processed: scanStatus.processedMeetings,
+                      total: scanStatus.totalMeetings,
+                      title: scanStatus.currentMeetingTitle,
+                    })
+                  : t("people.scan.indexing", {
+                      processed: scanStatus.processedMeetings,
+                      total: scanStatus.totalMeetings,
+                    })
                 : scanStatus.phase === "enrolling"
-                  ? "Learning voiceprints from confirmed speakers…"
-                  : "Matching unnamed speakers across meetings…"}
+                  ? t("people.scan.enrolling")
+                  : t("people.scan.matching")}
             </span>
           </div>
           <span className="text-muted-foreground shrink-0 text-[12px] tabular-nums">
-            {scanStatus.indexedMeetings} indexed ·{" "}
-            {scanStatus.enrolledVoiceprints} learned
+            {t("people.scan.summary", {
+              indexed: scanStatus.indexedMeetings,
+              enrolled: scanStatus.enrolledVoiceprints,
+            })}
           </span>
         </div>
       ) : null}
@@ -1195,17 +1228,17 @@ export default function PeoplePage(): React.JSX.Element {
               [
                 {
                   id: "duplicates",
-                  label: "Duplicates",
+                  label: t("people.review.duplicates"),
                   count: duplicatePairs.length,
                 },
                 {
                   id: "suggested",
-                  label: "Suggested",
+                  label: t("people.review.suggested"),
                   count: pendingSuggestions.length,
                 },
                 {
                   id: "unknowns",
-                  label: "Unknown voices",
+                  label: t("people.review.unknowns"),
                   count: recurringUnknowns.length,
                 },
               ] as const
@@ -1245,17 +1278,16 @@ export default function PeoplePage(): React.JSX.Element {
                 <div className="text-muted-foreground flex flex-col items-center justify-center py-20 text-center">
                   <CheckCircle2 className="mb-3 h-9 w-9 text-emerald-500/70" />
                   <p className="text-foreground text-[15px] font-medium">
-                    All caught up!
+                    {t("people.review.allCaughtUpTitle")}
                   </p>
                   <p className="mt-1 text-[13.5px]">
-                    No duplicate voiceprints, pending suggestions, or recurring
-                    unnamed voices to review.
+                    {t("people.review.allCaughtUpDesc")}
                   </p>
                 </div>
               ) : reviewSection === "duplicates" ? (
                 duplicatePairs.length === 0 ? (
                   <p className="text-muted-foreground py-12 text-center text-[13.5px]">
-                    No possible duplicate voiceprints detected.
+                    {t("people.review.noDuplicates")}
                   </p>
                 ) : (
                   duplicatePairs.map((pair) => {
@@ -1272,7 +1304,9 @@ export default function PeoplePage(): React.JSX.Element {
                             size="icon"
                             variant="outline"
                             className="h-7 w-7 shrink-0"
-                            title={`Listen to ${pair.sourceName}`}
+                            title={t("people.review.listenTo", {
+                              name: pair.sourceName,
+                            })}
                             onClick={() =>
                               void player.toggle(
                                 srcKey,
@@ -1291,12 +1325,16 @@ export default function PeoplePage(): React.JSX.Element {
                           <strong className="text-foreground">
                             {pair.sourceName}
                           </strong>
-                          <span className="text-muted-foreground">and</span>
+                          <span className="text-muted-foreground">
+                            {t("people.review.and")}
+                          </span>
                           <Button
                             size="icon"
                             variant="outline"
                             className="h-7 w-7 shrink-0"
-                            title={`Listen to ${pair.targetName}`}
+                            title={t("people.review.listenTo", {
+                              name: pair.targetName,
+                            })}
                             onClick={() =>
                               void player.toggle(
                                 tgtKey,
@@ -1316,7 +1354,9 @@ export default function PeoplePage(): React.JSX.Element {
                             {pair.targetName}
                           </strong>
                           <span className="bg-amber-500/15 rounded-full px-2 py-0.5 text-[12px] font-medium text-amber-700 tabular-nums dark:text-amber-300">
-                            {Math.round(pair.similarity * 100)}% alike
+                            {t("people.review.alike", {
+                              pct: Math.round(pair.similarity * 100),
+                            })}
                           </span>
                         </div>
                         <div className="flex shrink-0 items-center gap-2">
@@ -1333,7 +1373,9 @@ export default function PeoplePage(): React.JSX.Element {
                             }
                           >
                             <GitMerge className="mr-1.5 h-3.5 w-3.5" />
-                            Merge into {pair.sourceName}
+                            {t("people.review.mergeInto", {
+                              name: pair.sourceName,
+                            })}
                           </Button>
                           <Button
                             size="sm"
@@ -1347,7 +1389,7 @@ export default function PeoplePage(): React.JSX.Element {
                               })
                             }
                           >
-                            Not same person
+                            {t("people.review.notSamePerson")}
                           </Button>
                         </div>
                       </div>
@@ -1357,7 +1399,7 @@ export default function PeoplePage(): React.JSX.Element {
               ) : reviewSection === "suggested" ? (
                 pendingSuggestions.length === 0 ? (
                   <p className="text-muted-foreground py-12 text-center text-[13.5px]">
-                    No suggested speaker matches waiting.
+                    {t("people.review.noSuggested")}
                   </p>
                 ) : (
                   pendingSuggestions.map((s) => {
@@ -1376,7 +1418,7 @@ export default function PeoplePage(): React.JSX.Element {
                               size="icon"
                               variant="outline"
                               className="h-8 w-8 shrink-0"
-                              title="Listen to sample"
+                              title={t("people.review.listenSample")}
                               onClick={() =>
                                 void player.toggle(
                                   playKey,
@@ -1449,7 +1491,9 @@ export default function PeoplePage(): React.JSX.Element {
                                   setEditingSuggestionKey(null);
                                 }
                               }}
-                              placeholder="Correct person name…"
+                              placeholder={t(
+                                "people.review.correctNamePlaceholder",
+                              )}
                               autoFocus
                               className="h-8 w-48 text-[13px]"
                             />
@@ -1462,7 +1506,7 @@ export default function PeoplePage(): React.JSX.Element {
                                 confirmSpeakerMutation.isPending
                               }
                             >
-                              Save
+                              {t("people.actions.save")}
                             </Button>
                             <Button
                               size="icon"
@@ -1490,26 +1534,26 @@ export default function PeoplePage(): React.JSX.Element {
                               }
                             >
                               <Check className="mr-1 h-3.5 w-3.5" />
-                              Confirm
+                              {t("people.review.confirm")}
                             </Button>
                             <Button
                               size="sm"
                               variant="outline"
                               className="h-8 px-2.5 text-[12.5px]"
-                              title="Assign to a different person"
+                              title={t("people.review.changeTitle")}
                               onClick={() => {
                                 setEditingSuggestionKey(playKey);
                                 setSuggestionDraft("");
                               }}
                             >
                               <Pencil className="mr-1 h-3 w-3" />
-                              Change
+                              {t("people.review.change")}
                             </Button>
                             <Button
                               size="icon"
                               variant="ghost"
                               className="text-muted-foreground h-8 w-8"
-                              title="Dismiss suggestion"
+                              title={t("people.review.dismissTitle")}
                               onClick={() =>
                                 dismissSuggestionMutation.mutate({
                                   meetingId: s.meetingId,
@@ -1527,7 +1571,7 @@ export default function PeoplePage(): React.JSX.Element {
                 )
               ) : recurringUnknowns.length === 0 ? (
                 <p className="text-muted-foreground py-12 text-center text-[13.5px]">
-                  No recurring unnamed voices detected.
+                  {t("people.review.noUnknowns")}
                 </p>
               ) : (
                 recurringUnknowns.map((cluster) => {
@@ -1549,7 +1593,7 @@ export default function PeoplePage(): React.JSX.Element {
                             size="icon"
                             variant="outline"
                             className="h-8 w-8 shrink-0"
-                            title="Listen to this voice"
+                            title={t("people.review.listenVoice")}
                             onClick={() =>
                               void player.toggle(
                                 playKey,
@@ -1568,7 +1612,9 @@ export default function PeoplePage(): React.JSX.Element {
                         ) : null}
                         <div className="min-w-0">
                           <div className="text-foreground font-medium">
-                            Unknown voice · {cluster.meetingCount} meetings
+                            {t("people.review.unknownVoiceMeetings", {
+                              count: cluster.meetingCount,
+                            })}
                           </div>
                           <div className="text-muted-foreground mt-0.5 text-[12.5px]">
                             {formatSpeechDuration(cluster.totalSpeechMs)}
@@ -1603,7 +1649,7 @@ export default function PeoplePage(): React.JSX.Element {
                               [cluster.clusterId]: e.target.value,
                             }))
                           }
-                          placeholder="Who is this?"
+                          placeholder={t("people.review.whoIsThisPlaceholder")}
                           className="h-8 w-48 text-[13px]"
                         />
                         <Button
@@ -1614,7 +1660,9 @@ export default function PeoplePage(): React.JSX.Element {
                             !draft.trim() || assignClusterMutation.isPending
                           }
                         >
-                          Name all {cluster.meetingCount}
+                          {t("people.review.nameAll", {
+                            count: cluster.meetingCount,
+                          })}
                         </Button>
                       </form>
                     </div>
@@ -1635,7 +1683,7 @@ export default function PeoplePage(): React.JSX.Element {
                 <Input
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search people, emails, folders…"
+                  placeholder={t("people.searchPlaceholder")}
                   className="h-8.5 pl-8 text-[13px]"
                 />
               </div>
@@ -1644,29 +1692,29 @@ export default function PeoplePage(): React.JSX.Element {
             <div className="flex-1 overflow-y-auto p-2">
               {isLoading ? (
                 <div className="text-muted-foreground px-3 py-8 text-center text-[13px]">
-                  Loading voiceprints…
+                  {t("people.loading")}
                 </div>
               ) : filtered.length === 0 ? (
                 <div className="px-3 py-10 text-center">
                   <Users className="text-muted-foreground/50 mx-auto mb-2.5 h-7 w-7" />
                   <p className="text-foreground text-[13.5px] font-medium">
                     {voiceprints.length === 0
-                      ? "No voiceprints yet"
-                      : "No matching people"}
+                      ? t("people.emptyTitle")
+                      : t("people.noMatchTitle")}
                   </p>
                   <p className="text-muted-foreground mt-1 text-[12.5px]">
                     {voiceprints.length === 0
                       ? unindexedCount > 0
-                        ? `Click "Scan library" to learn voices from your ${unindexedCount} existing meetings.`
-                        : "Confirm a speaker's name in any meeting to start learning their voice."
-                      : "Try a different search term."}
+                        ? t("people.emptyScanHint", { count: unindexedCount })
+                        : t("people.emptyConfirmHint")
+                      : t("people.noMatchHint")}
                   </p>
                 </div>
               ) : (
                 <div className="space-y-0.5">
                   {filtered.map((vp) => {
                     const active = vp.id === selectedId;
-                    const sm = strengthMeta(vp.strength);
+                    const sm = strengthMeta(vp.strength, t);
                     return (
                       <button
                         key={vp.id}
@@ -1682,7 +1730,9 @@ export default function PeoplePage(): React.JSX.Element {
                         <div className="bg-muted text-foreground/80 relative flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-full text-[11.5px] font-semibold">
                           {initials(vp.displayName)}
                           <span
-                            title={`Voiceprint strength: ${sm.label}`}
+                            title={t("people.voiceprintStrengthTitle", {
+                              strength: sm.label,
+                            })}
                             className={cn(
                               "ring-background absolute -right-0.5 -bottom-0.5 h-2.5 w-2.5 rounded-full ring-2",
                               sm.dotClass,
@@ -1696,14 +1746,15 @@ export default function PeoplePage(): React.JSX.Element {
                             </span>
                             {vp.isOwner ? (
                               <span className="bg-primary/15 text-primary shrink-0 rounded-full px-1.5 py-0.2 text-[10.5px] font-medium">
-                                Me
+                                {t("people.meBadge")}
                               </span>
                             ) : null}
                           </div>
                           <div className="text-muted-foreground flex items-center gap-1.5 truncate text-[12px]">
                             <span>
-                              {vp.meetingCount}{" "}
-                              {vp.meetingCount === 1 ? "meeting" : "meetings"}
+                              {t("people.meetingCount", {
+                                count: vp.meetingCount,
+                              })}
                             </span>
                             <span>·</span>
                             <span>
@@ -1730,7 +1781,7 @@ export default function PeoplePage(): React.JSX.Element {
                       disabled={clearAllMutation.isPending}
                       onClick={() => clearAllMutation.mutate()}
                     >
-                      Confirm clear all
+                      {t("people.confirmClearAll")}
                     </Button>
                     <Button
                       size="sm"
@@ -1738,7 +1789,7 @@ export default function PeoplePage(): React.JSX.Element {
                       className="h-7 text-[12px]"
                       onClick={() => setConfirmClearAll(false)}
                     >
-                      Cancel
+                      {t("people.actions.cancel")}
                     </Button>
                   </div>
                 ) : (
@@ -1749,7 +1800,7 @@ export default function PeoplePage(): React.JSX.Element {
                     onClick={() => setConfirmClearAll(true)}
                   >
                     <Trash2 className="mr-1.5 h-3 w-3" />
-                    Clear all voiceprints
+                    {t("people.clearAll")}
                   </Button>
                 )}
               </div>
@@ -1761,14 +1812,11 @@ export default function PeoplePage(): React.JSX.Element {
             {!selectedId ? (
               <div className="text-muted-foreground flex h-full flex-col items-center justify-center text-center text-[14px]">
                 <Users className="mb-3 h-8 w-8 opacity-40" />
-                <p>
-                  Select a person to inspect their voiceprint, audio sample, and
-                  meetings.
-                </p>
+                <p>{t("people.selectPrompt")}</p>
               </div>
             ) : detailLoading || !detail ? (
               <div className="text-muted-foreground py-12 text-center text-[14px]">
-                Loading details…
+                {t("people.loadingDetail")}
               </div>
             ) : (
               <div className="mx-auto max-w-4xl space-y-6">
@@ -1824,14 +1872,14 @@ export default function PeoplePage(): React.JSX.Element {
                           </h2>
                           {detail.isOwner ? (
                             <span className="bg-primary/15 text-primary rounded-full px-2 py-0.5 text-[11.5px] font-medium">
-                              Me
+                              {t("people.meBadge")}
                             </span>
                           ) : null}
                           <Button
                             size="icon"
                             variant="ghost"
                             className="text-muted-foreground h-7 w-7"
-                            title="Rename"
+                            title={t("people.renameTitle")}
                             onClick={() => {
                               setNameDraft(detail.displayName);
                               setEditingName(true);
@@ -1845,16 +1893,19 @@ export default function PeoplePage(): React.JSX.Element {
                         <span
                           className={cn(
                             "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11.5px] font-medium",
-                            strengthMeta(detail.strength).badgeClass,
+                            strengthMeta(detail.strength, t).badgeClass,
                           )}
                         >
                           <Mic className="h-3 w-3" />
-                          {strengthMeta(detail.strength).label} voiceprint
+                          {t("people.voiceprintLabel", {
+                            strength: strengthMeta(detail.strength, t).label,
+                          })}
                         </span>
                         <span className="text-muted-foreground">
-                          {detail.sampleCount}{" "}
-                          {detail.sampleCount === 1 ? "sample" : "samples"} ·
-                          Updated {formatDate(detail.updatedAt)}
+                          {t("people.sampleMeta", {
+                            count: detail.sampleCount,
+                            date: formatDate(detail.updatedAt),
+                          })}
                         </span>
                       </div>
                     </div>
@@ -1885,8 +1936,8 @@ export default function PeoplePage(): React.JSX.Element {
                           <Play className="mr-1.5 h-3 w-3 fill-current" />
                         )}
                         {player.playingKey === `vp:${detail.id}`
-                          ? "Stop"
-                          : "Listen to voice"}
+                          ? t("people.stop")
+                          : t("people.listenToVoice")}
                       </Button>
                     ) : null}
 
@@ -1895,12 +1946,14 @@ export default function PeoplePage(): React.JSX.Element {
                       variant="outline"
                       onClick={() =>
                         navigate(
-                          `/ask?q=${encodeURIComponent(`What have we discussed with ${detail.displayName} recently, and what are any open action items?`)}`,
+                          `/ask?q=${encodeURIComponent(t("people.askPrompt", { name: detail.displayName }))}`,
                         )
                       }
                     >
                       <MessageSquareText className="mr-1.5 h-3.5 w-3.5" />
-                      Ask about {detail.displayName.split(/[\s@]/)[0]}
+                      {t("people.askAbout", {
+                        name: detail.displayName.split(/[\s@]/)[0],
+                      })}
                     </Button>
 
                     <Button
@@ -1909,8 +1962,8 @@ export default function PeoplePage(): React.JSX.Element {
                       disabled={setOwnerMutation.isPending}
                       title={
                         detail.isOwner
-                          ? "Unmark as your profile"
-                          : "Mark this profile as you (Me) so live meetings won't suggest your name for other speakers"
+                          ? t("people.unmarkOwnerTitle")
+                          : t("people.markOwnerTitle")
                       }
                       onClick={() =>
                         setOwnerMutation.mutate({
@@ -1920,7 +1973,9 @@ export default function PeoplePage(): React.JSX.Element {
                       }
                     >
                       <UserCheck className="mr-1.5 h-3.5 w-3.5" />
-                      {detail.isOwner ? "That's me" : "This is me"}
+                      {detail.isOwner
+                        ? t("people.thatsMe")
+                        : t("people.thisIsMe")}
                     </Button>
 
                     {voiceprints.length > 1 ? (
@@ -1928,7 +1983,7 @@ export default function PeoplePage(): React.JSX.Element {
                         size="icon"
                         variant="outline"
                         className="h-8 w-8"
-                        title="Merge into another person"
+                        title={t("people.mergeTitle")}
                         onClick={() => {
                           const firstOther = voiceprints.find(
                             (v) => v.id !== detail.id,
@@ -1951,7 +2006,7 @@ export default function PeoplePage(): React.JSX.Element {
                           disabled={deleteMutation.isPending}
                           onClick={() => deleteMutation.mutate(detail.id)}
                         >
-                          Delete
+                          {t("people.delete")}
                         </Button>
                         <Button
                           size="sm"
@@ -1959,7 +2014,7 @@ export default function PeoplePage(): React.JSX.Element {
                           className="h-8 text-[12.5px]"
                           onClick={() => setConfirmDelete(false)}
                         >
-                          Cancel
+                          {t("people.actions.cancel")}
                         </Button>
                       </div>
                     ) : (
@@ -1967,7 +2022,7 @@ export default function PeoplePage(): React.JSX.Element {
                         size="icon"
                         variant="ghost"
                         className="text-muted-foreground hover:text-destructive h-8 w-8"
-                        title="Delete voiceprint"
+                        title={t("people.deleteTitle")}
                         onClick={() => {
                           setConfirmDelete(true);
                           setMergeOpen(false);
@@ -1983,7 +2038,9 @@ export default function PeoplePage(): React.JSX.Element {
                 {mergeOpen ? (
                   <div className="border-border/60 bg-muted/30 flex flex-wrap items-center gap-2 rounded-lg border px-4 py-3 text-[13px]">
                     <span className="text-muted-foreground">
-                      Merge <strong>{detail.displayName}</strong> into:
+                      {t("people.mergeIntoPrefix", {
+                        name: detail.displayName,
+                      })}
                     </span>
                     <select
                       value={mergeTargetId}
@@ -2009,7 +2066,7 @@ export default function PeoplePage(): React.JSX.Element {
                         })
                       }
                     >
-                      Merge
+                      {t("people.merge")}
                     </Button>
                     <Button
                       size="sm"
@@ -2017,7 +2074,7 @@ export default function PeoplePage(): React.JSX.Element {
                       className="h-8 text-[12.5px]"
                       onClick={() => setMergeOpen(false)}
                     >
-                      Cancel
+                      {t("people.actions.cancel")}
                     </Button>
                   </div>
                 ) : null}
@@ -2026,7 +2083,7 @@ export default function PeoplePage(): React.JSX.Element {
                 <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
                   <div className="border-border/60 bg-card/50 rounded-xl border px-4 py-3.5">
                     <div className="text-muted-foreground text-[11.5px] uppercase tracking-wider">
-                      Speaking time
+                      {t("people.metrics.speakingTime")}
                     </div>
                     <div className="text-foreground mt-1 text-[20px] font-semibold tabular-nums">
                       {formatSpeechDuration(detail.totalSpeechMs)}
@@ -2034,19 +2091,21 @@ export default function PeoplePage(): React.JSX.Element {
                   </div>
                   <div className="border-border/60 bg-card/50 rounded-xl border px-4 py-3.5">
                     <div className="text-muted-foreground text-[11.5px] uppercase tracking-wider">
-                      Meetings
+                      {t("people.metrics.meetings")}
                     </div>
                     <div className="text-foreground mt-1 text-[20px] font-semibold tabular-nums">
                       {detail.meetingCount}
                     </div>
                     <div className="text-muted-foreground text-[12px]">
-                      {detail.confirmedCount} confirmed · {detail.autoCount}{" "}
-                      auto
+                      {t("people.metrics.confirmedAuto", {
+                        confirmed: detail.confirmedCount,
+                        auto: detail.autoCount,
+                      })}
                     </div>
                   </div>
                   <div className="border-border/60 bg-card/50 rounded-xl border px-4 py-3.5">
                     <div className="text-muted-foreground text-[11.5px] uppercase tracking-wider">
-                      Avg talk share
+                      {t("people.metrics.avgTalkShare")}
                     </div>
                     <div className="text-foreground mt-1 text-[20px] font-semibold tabular-nums">
                       {detail.avgSharePct !== null
@@ -2056,14 +2115,16 @@ export default function PeoplePage(): React.JSX.Element {
                   </div>
                   <div className="border-border/60 bg-card/50 rounded-xl border px-4 py-3.5">
                     <div className="text-muted-foreground text-[11.5px] uppercase tracking-wider">
-                      Last seen
+                      {t("people.metrics.lastSeen")}
                     </div>
                     <div className="text-foreground mt-1 text-[16px] font-semibold">
                       {formatDate(detail.lastSeenAt)}
                     </div>
                     {detail.firstSeenAt ? (
                       <div className="text-muted-foreground text-[12px]">
-                        First: {formatDate(detail.firstSeenAt)}
+                        {t("people.metrics.firstSeen", {
+                          date: formatDate(detail.firstSeenAt),
+                        })}
                       </div>
                     ) : null}
                   </div>
@@ -2075,11 +2136,13 @@ export default function PeoplePage(): React.JSX.Element {
                     <div className="flex items-center gap-2">
                       <BookUser className="text-primary h-4.5 w-4.5" />
                       <h3 className="text-foreground text-[16px] font-semibold">
-                        Living dossier
+                        {t("people.dossier.title")}
                       </h3>
                       {detail.dossier?.generatedAt ? (
                         <span className="text-muted-foreground text-[12.5px]">
-                          · Updated {formatDate(detail.dossier.generatedAt)}
+                          {t("people.dossier.updated", {
+                            date: formatDate(detail.dossier.generatedAt),
+                          })}
                         </span>
                       ) : null}
                     </div>
@@ -2096,17 +2159,14 @@ export default function PeoplePage(): React.JSX.Element {
                         <Sparkles className="mr-1.5 h-3.5 w-3.5" />
                       )}
                       {detail.dossier?.generatedAt
-                        ? "Refresh dossier"
-                        : "Build dossier"}
+                        ? t("people.dossier.refresh")
+                        : t("people.dossier.build")}
                     </Button>
                   </div>
 
                   {!detail.dossier?.generatedAt ? (
                     <p className="text-muted-foreground text-[14px] leading-relaxed">
-                      No profile generated yet. Click{" "}
-                      <strong className="text-foreground">Build dossier</strong>{" "}
-                      (or wait for the next summarized meeting) to distill role,
-                      expertise, style, and open loops from their meetings.
+                      {t("people.dossier.emptyHint")}
                     </p>
                   ) : (
                     <div className="space-y-5">
@@ -2122,11 +2182,11 @@ export default function PeoplePage(): React.JSX.Element {
                         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                           <div className="border-border/50 bg-background/40 rounded-lg border p-4">
                             <div className="text-muted-foreground mb-2.5 text-[12px] font-medium uppercase tracking-wider">
-                              Their commitments
+                              {t("people.dossier.theirCommitments")}
                             </div>
                             {detail.dossier.openLoopsTheirs.length === 0 ? (
                               <p className="text-muted-foreground text-[13.5px]">
-                                None tracked.
+                                {t("people.dossier.noneTracked")}
                               </p>
                             ) : (
                               <DossierItemList
@@ -2167,11 +2227,11 @@ export default function PeoplePage(): React.JSX.Element {
 
                           <div className="border-border/50 bg-background/40 rounded-lg border p-4">
                             <div className="text-muted-foreground mb-2.5 text-[12px] font-medium uppercase tracking-wider">
-                              Your commitments to them
+                              {t("people.dossier.yourCommitments")}
                             </div>
                             {detail.dossier.openLoopsYours.length === 0 ? (
                               <p className="text-muted-foreground text-[13.5px]">
-                                None tracked.
+                                {t("people.dossier.noneTracked")}
                               </p>
                             ) : (
                               <DossierItemList
@@ -2216,11 +2276,11 @@ export default function PeoplePage(): React.JSX.Element {
                       <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                         <div>
                           <div className="text-muted-foreground mb-2.5 text-[12px] font-medium uppercase tracking-wider">
-                            Expertise & ownership
+                            {t("people.dossier.expertise")}
                           </div>
                           {detail.dossier.expertise.length === 0 ? (
                             <p className="text-muted-foreground text-[13.5px]">
-                              No areas captured yet.
+                              {t("people.dossier.noAreasYet")}
                             </p>
                           ) : (
                             <DossierItemList
@@ -2261,16 +2321,15 @@ export default function PeoplePage(): React.JSX.Element {
 
                         <div>
                           <div className="text-muted-foreground mb-2.5 text-[12px] font-medium uppercase tracking-wider">
-                            Style & preferences
+                            {t("people.dossier.style")}
                           </div>
                           {detail.meetingCount < 2 ? (
                             <p className="text-muted-foreground text-[13.5px]">
-                              Unlocks automatically after 2+ meetings (avoids
-                              guessing from a single call).
+                              {t("people.dossier.styleUnlockHint")}
                             </p>
                           ) : detail.dossier.style.length === 0 ? (
                             <p className="text-muted-foreground text-[13.5px]">
-                              No recurring patterns yet.
+                              {t("people.dossier.noPatternsYet")}
                             </p>
                           ) : (
                             <DossierItemList
@@ -2316,7 +2375,7 @@ export default function PeoplePage(): React.JSX.Element {
                   <div className="border-border/50 border-t pt-4">
                     <div className="mb-2 flex items-center justify-between">
                       <span className="text-muted-foreground text-[12px] font-medium uppercase tracking-wider">
-                        Your pinned notes (never overwritten by AI)
+                        {t("people.dossier.pinnedNotesLabel")}
                       </span>
                       {notesDirty ? (
                         <Button
@@ -2330,7 +2389,7 @@ export default function PeoplePage(): React.JSX.Element {
                             })
                           }
                         >
-                          Save notes
+                          {t("people.dossier.saveNotes")}
                         </Button>
                       ) : null}
                     </div>
@@ -2340,7 +2399,7 @@ export default function PeoplePage(): React.JSX.Element {
                         setNotesDraft(e.target.value);
                         setNotesDirty(true);
                       }}
-                      placeholder="Add personal context, timezone, preferences…"
+                      placeholder={t("people.dossier.notesPlaceholder")}
                       rows={2}
                       className="border-border/60 bg-background/60 text-foreground placeholder:text-muted-foreground/70 w-full resize-y rounded-lg border px-3.5 py-2.5 text-[13.5px] focus:outline-none"
                     />
@@ -2352,11 +2411,10 @@ export default function PeoplePage(): React.JSX.Element {
                   <div className="mb-2.5 flex items-center justify-between">
                     <div>
                       <h3 className="text-foreground text-[14.5px] font-semibold">
-                        Aliases & calendar emails
+                        {t("people.aliases.title")}
                       </h3>
                       <p className="text-muted-foreground text-[12.5px]">
-                        Link emails or nicknames so Calendar invites
-                        automatically boost matching for this person.
+                        {t("people.aliases.desc")}
                       </p>
                     </div>
                     {!addingAlias ? (
@@ -2367,7 +2425,7 @@ export default function PeoplePage(): React.JSX.Element {
                         onClick={() => setAddingAlias(true)}
                       >
                         <Plus className="mr-1 h-3.5 w-3.5" />
-                        Add alias
+                        {t("people.aliases.addButton")}
                       </Button>
                     ) : null}
                   </div>
@@ -2375,7 +2433,7 @@ export default function PeoplePage(): React.JSX.Element {
                   <div className="flex flex-wrap items-center gap-2">
                     {detail.aliases.length === 0 && !addingAlias ? (
                       <span className="text-muted-foreground text-[13px]">
-                        No aliases linked yet.
+                        {t("people.aliases.empty")}
                       </span>
                     ) : null}
                     {detail.aliases.map((alias) => (
@@ -2387,7 +2445,7 @@ export default function PeoplePage(): React.JSX.Element {
                         <button
                           type="button"
                           className="text-muted-foreground hover:text-foreground"
-                          title={`Remove ${alias}`}
+                          title={t("people.aliases.removeTitle", { alias })}
                           onClick={() =>
                             patchMutation.mutate({
                               id: detail.id,
@@ -2417,7 +2475,7 @@ export default function PeoplePage(): React.JSX.Element {
                         <Input
                           value={aliasDraft}
                           onChange={(e) => setAliasDraft(e.target.value)}
-                          placeholder="name@company.com"
+                          placeholder={t("people.aliases.placeholder")}
                           autoFocus
                           className="h-8 w-56 text-[13px]"
                         />
@@ -2429,7 +2487,7 @@ export default function PeoplePage(): React.JSX.Element {
                             !aliasDraft.trim() || patchMutation.isPending
                           }
                         >
-                          Add
+                          {t("people.aliases.add")}
                         </Button>
                         <Button
                           size="sm"
@@ -2441,7 +2499,7 @@ export default function PeoplePage(): React.JSX.Element {
                             setAliasDraft("");
                           }}
                         >
-                          Cancel
+                          {t("people.actions.cancel")}
                         </Button>
                       </form>
                     ) : null}
@@ -2452,7 +2510,7 @@ export default function PeoplePage(): React.JSX.Element {
                 {detail.folders.length > 0 ? (
                   <div>
                     <h3 className="text-muted-foreground mb-2 text-[12px] font-medium uppercase tracking-wider">
-                      Folders
+                      {t("people.folders.title")}
                     </h3>
                     <div className="flex flex-wrap gap-2">
                       {detail.folders.map((f) => (
@@ -2475,7 +2533,7 @@ export default function PeoplePage(): React.JSX.Element {
                 {detail.similarPeople.length > 0 ? (
                   <div>
                     <h3 className="text-muted-foreground mb-2 text-[12px] font-medium uppercase tracking-wider">
-                      Acoustically similar voices
+                      {t("people.similar.title")}
                     </h3>
                     <div className="space-y-2">
                       {detail.similarPeople.map((sp) => (
@@ -2492,11 +2550,13 @@ export default function PeoplePage(): React.JSX.Element {
                               {sp.displayName}
                             </button>
                             <span className="bg-muted text-muted-foreground rounded px-2 py-0.5 text-[12px] tabular-nums">
-                              {Math.round(sp.similarity * 100)}% match
+                              {t("people.similar.matchPct", {
+                                pct: Math.round(sp.similarity * 100),
+                              })}
                             </span>
                             {sp.kind === "likely_duplicate" ? (
                               <span className="text-[12px] text-amber-600 dark:text-amber-400">
-                                Likely duplicate
+                                {t("people.similar.likelyDuplicate")}
                               </span>
                             ) : null}
                           </div>
@@ -2514,7 +2574,7 @@ export default function PeoplePage(): React.JSX.Element {
                                 }
                               >
                                 <GitMerge className="mr-1 h-3 w-3" />
-                                Merge
+                                {t("people.merge")}
                               </Button>
                               <Button
                                 size="sm"
@@ -2527,7 +2587,7 @@ export default function PeoplePage(): React.JSX.Element {
                                   })
                                 }
                               >
-                                Not same person
+                                {t("people.review.notSamePerson")}
                               </Button>
                             </div>
                           ) : null}
@@ -2540,11 +2600,13 @@ export default function PeoplePage(): React.JSX.Element {
                 {/* Meetings List */}
                 <div>
                   <h3 className="text-muted-foreground mb-2 text-[12px] font-medium uppercase tracking-wider">
-                    Meetings ({detail.meetings.length})
+                    {t("people.meetings.title", {
+                      count: detail.meetings.length,
+                    })}
                   </h3>
                   {detail.meetings.length === 0 ? (
                     <p className="text-muted-foreground text-[13.5px]">
-                      No meetings linked to this name yet.
+                      {t("people.meetings.empty")}
                     </p>
                   ) : (
                     <div className="border-border/60 divide-border/50 bg-card/40 divide-y rounded-xl border">
@@ -2563,7 +2625,7 @@ export default function PeoplePage(): React.JSX.Element {
                                   size="icon"
                                   variant="ghost"
                                   className="h-7.5 w-7.5 shrink-0"
-                                  title="Play speaker clip from this meeting"
+                                  title={t("people.meetings.playClipTitle")}
                                   onClick={() =>
                                     void player.toggle(
                                       playKey,
@@ -2621,22 +2683,29 @@ export default function PeoplePage(): React.JSX.Element {
                             <div className="flex shrink-0 items-center gap-2">
                               {m.status === "confirmed" ? (
                                 <span className="rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[12px] font-medium text-emerald-700 dark:text-emerald-300">
-                                  Confirmed
+                                  {t("people.meetings.statusConfirmed")}
                                 </span>
                               ) : m.status === "auto" ? (
                                 <span className="rounded-full bg-sky-500/12 px-2.5 py-0.5 text-[12px] font-medium text-sky-700 dark:text-sky-300">
                                   {m.source === "calendar_1on1"
-                                    ? "Calendar 1:1"
+                                    ? t("people.meetings.statusCalendar1on1")
                                     : m.confidence !== null
-                                      ? `Auto · ${Math.round(m.confidence * 100)}%`
-                                      : "Auto"}
+                                      ? t("people.meetings.statusAutoPct", {
+                                          pct: Math.round(m.confidence * 100),
+                                        })
+                                      : t("people.meetings.statusAuto")}
                                 </span>
                               ) : (
                                 <div className="flex items-center gap-1.5">
                                   <span className="rounded-full bg-amber-500/12 px-2.5 py-0.5 text-[12px] font-medium text-amber-700 dark:text-amber-300">
                                     {m.confidence !== null
-                                      ? `Suggested · ${Math.round(m.confidence * 100)}%`
-                                      : "Suggested"}
+                                      ? t(
+                                          "people.meetings.statusSuggestedPct",
+                                          {
+                                            pct: Math.round(m.confidence * 100),
+                                          },
+                                        )
+                                      : t("people.meetings.statusSuggested")}
                                   </span>
                                   <Button
                                     size="sm"
@@ -2651,7 +2720,7 @@ export default function PeoplePage(): React.JSX.Element {
                                       })
                                     }
                                   >
-                                    Confirm
+                                    {t("people.review.confirm")}
                                   </Button>
                                 </div>
                               )}

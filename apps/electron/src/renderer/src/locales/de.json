@@ -224,7 +224,10 @@
       "raw": "Rohes Transkript",
       "rawText": "ähm also wir sollten äh das Ding am freitag ausliefern nee warte donnerstag",
       "after": "Nach Verbessern",
-      "cleanText": "Wir sollten es am Donnerstag ausliefern."
+      "cleanText": "Wir sollten es am Donnerstag ausliefern.",
+      "peopleTitle": "Personen erkennen & lebendige Profile erstellen",
+      "peopleDesc": "Lernt lokale Stimmprofile und aktualisiert das Dossier jeder Person schrittweise nach Meetings. Privat auf deinem Mac.",
+      "peopleAria": "Personen erkennen und lebendige Profile erstellen"
     },
     "footer": {
       "worker": "Hilfsmodul wird installiert",
@@ -1527,7 +1530,10 @@
       },
       "runKind": {
         "title": "Titel"
-      }
+      },
+      "builtInRuleNote": "Durch integrierte Regel bereinigt (kein LLM-Aufruf — z. B. Stottern oder Wiederholungen).",
+      "builtInRuleOriginal": "Original",
+      "builtInRuleEnhanced": "Verbessert"
     },
     "retranscribeConfirm": {
       "title": "Dieses Meeting erneut transkribieren?",
@@ -2026,6 +2032,166 @@
       "claude": "Hinzugefügt. Starten Sie eine neue Claude-Code-Sitzung, um es zu laden.",
       "pi": "Hinzugefügt. Führen Sie /reload in pi aus, um es zu laden.",
       "codex": "Hinzugefügt. Starten Sie eine neue Codex-Sitzung, um es zu laden."
+    }
+  },
+  "people": {
+    "strength": {
+      "strong": "Stark",
+      "good": "Gut",
+      "weak": "Schwach"
+    },
+    "audio": {
+      "unavailable": "Audioclip nicht verfügbar (Aufnahme wurde möglicherweise bereinigt).",
+      "playError": "Audioclip konnte nicht abgespielt werden.",
+      "loadError": "Audiobeispiel konnte nicht geladen werden."
+    },
+    "actions": {
+      "save": "Speichern",
+      "cancel": "Abbrechen"
+    },
+    "banner": {
+      "scanComplete": "Scan abgeschlossen: {{indexed}} Meetings indexiert, {{enrolled}} Stimmprofile gelernt, {{autoMatched}} automatisch zugeordnet, {{suggested}} vorgeschlagen.",
+      "dossierUpdated": "Lebendiges Dossier aktualisiert.",
+      "markedOwner": "Als dein Profil (Ich) markiert. Live-Meetings schlagen deinen Namen nicht für andere Sprecher vor.",
+      "unmarkedOwner": "„Ich“-Markierung von diesem Profil entfernt.",
+      "matchAllComplete": "{{scanned}} Meetings geprüft: {{autoApplied}} automatisch zugeordnet, {{suggested}} vorgeschlagen.",
+      "merged": "Stimmprofile zusammengeführt.",
+      "confirmedIndexing": "„{{name}}“ bestätigt — Stimmprofil wird im Hintergrund extrahiert…",
+      "confirmedEnrolled": "„{{name}}“ bestätigt und Stimmprofil aktualisiert.",
+      "clusterAssigned": "„{{name}}“ in {{count}} Meetings benannt und Stimmprofil gespeichert."
+    },
+    "title": "Personen",
+    "subtitle": "Lokale Stimmprofile, Sprechmetriken und meetingübergreifende Erkennung. Alles bleibt privat auf deinem Mac.",
+    "autoProfiles": "Auto-Profile",
+    "autoProfilesAria": "Lebendige Personenprofile automatisch aktualisieren",
+    "cancelScan": "Scan abbrechen",
+    "scanLibrary": "Bibliothek scannen",
+    "scanLibraryTitle": "Stimmprofile aus älteren Meetings extrahieren und unbenannte Sprecher zuordnen",
+    "matchUnnamed": "Unbenannte zuordnen",
+    "matchUnnamedTitle": "Stimmprofil-Zuordnung für unbenannte Sprecher erneut ausführen",
+    "tabs": {
+      "people": "Personen",
+      "review": "Prüfen"
+    },
+    "scan": {
+      "indexing": "Indexiere {{processed}}/{{total}} Meetings",
+      "indexingWithTitle": "Indexiere {{processed}}/{{total}} Meetings · {{title}}",
+      "enrolling": "Lerne Stimmprofile aus bestätigten Sprechern…",
+      "matching": "Ordne unbenannte Sprecher über Meetings hinweg zu…",
+      "summary": "{{indexed}} indexiert · {{enrolled}} gelernt"
+    },
+    "review": {
+      "duplicates": "Duplikate",
+      "suggested": "Vorgeschlagen",
+      "unknowns": "Unbekannte Stimmen",
+      "allCaughtUpTitle": "Alles erledigt!",
+      "allCaughtUpDesc": "Keine doppelten Stimmprofile, offenen Vorschläge oder wiederkehrenden unbekannten Stimmen zu prüfen.",
+      "noDuplicates": "Keine möglichen doppelten Stimmprofile erkannt.",
+      "listenTo": "{{name}} anhören",
+      "and": "und",
+      "alike": "{{pct}} % ähnlich",
+      "mergeInto": "Mit {{name}} zusammenführen",
+      "notSamePerson": "Nicht dieselbe Person",
+      "noSuggested": "Keine offenen Sprechervorschläge.",
+      "listenSample": "Beispiel anhören",
+      "correctNamePlaceholder": "Richtiger Personenname…",
+      "confirm": "Bestätigen",
+      "change": "Ändern",
+      "changeTitle": "Einer anderen Person zuweisen",
+      "dismissTitle": "Vorschlag verwerfen",
+      "noUnknowns": "Keine wiederkehrenden unbenannten Stimmen erkannt.",
+      "listenVoice": "Diese Stimme anhören",
+      "unknownVoiceMeetings": "Unbekannte Stimme · {{count}} Meetings",
+      "whoIsThisPlaceholder": "Wer ist das?",
+      "nameAll": "Alle {{count}} benennen"
+    },
+    "searchPlaceholder": "Personen, E-Mails, Ordner suchen…",
+    "loading": "Stimmprofile werden geladen…",
+    "emptyTitle": "Noch keine Stimmprofile",
+    "noMatchTitle": "Keine passenden Personen",
+    "emptyScanHint": "Klicke auf „Bibliothek scannen“, um Stimmen aus deinen {{count}} bestehenden Meetings zu lernen.",
+    "emptyConfirmHint": "Bestätige den Namen eines Sprechers in einem Meeting, um dessen Stimme zu lernen.",
+    "noMatchHint": "Versuche einen anderen Suchbegriff.",
+    "voiceprintStrengthTitle": "Stimmprofil-Stärke: {{strength}}",
+    "meBadge": "Ich",
+    "meetingCount_one": "{{count}} Meeting",
+    "meetingCount_other": "{{count}} Meetings",
+    "confirmClearAll": "Alle löschen bestätigen",
+    "clearAll": "Alle Stimmprofile löschen",
+    "selectPrompt": "Wähle eine Person aus, um Stimmprofil, Audiobeispiel und Meetings anzuzeigen.",
+    "loadingDetail": "Details werden geladen…",
+    "renameTitle": "Umbenennen",
+    "voiceprintLabel": "Stimmprofil: {{strength}}",
+    "sampleMeta_one": "{{count}} Beispiel · Aktualisiert {{date}}",
+    "sampleMeta_other": "{{count}} Beispiele · Aktualisiert {{date}}",
+    "stop": "Stopp",
+    "listenToVoice": "Stimme anhören",
+    "askAbout": "Über {{name}} fragen",
+    "askPrompt": "Worüber haben wir kürzlich mit {{name}} gesprochen und welche offenen Aufgaben gibt es?",
+    "unmarkOwnerTitle": "Markierung als dein Profil entfernen",
+    "markOwnerTitle": "Markiere dieses Profil als dich (Ich), damit Live-Meetings deinen Namen nicht für andere Sprecher vorschlagen",
+    "thatsMe": "Das bin ich",
+    "thisIsMe": "Das bin ich",
+    "mergeTitle": "Mit einer anderen Person zusammenführen",
+    "delete": "Löschen",
+    "deleteTitle": "Stimmprofil löschen",
+    "mergeIntoPrefix": "{{name}} zusammenführen mit:",
+    "merge": "Zusammenführen",
+    "metrics": {
+      "speakingTime": "Sprechzeit",
+      "meetings": "Meetings",
+      "confirmedAuto": "{{confirmed}} bestätigt · {{auto}} auto",
+      "avgTalkShare": "Ø Redeanteil",
+      "lastSeen": "Zuletzt gesehen",
+      "firstSeen": "Zuerst: {{date}}"
+    },
+    "dossier": {
+      "title": "Lebendiges Dossier",
+      "updated": "· Aktualisiert {{date}}",
+      "refresh": "Dossier aktualisieren",
+      "build": "Dossier erstellen",
+      "emptyHint": "Noch kein Profil erstellt. Klicke auf „Dossier erstellen“ (oder warte auf das nächste zusammengefasste Meeting), um Rolle, Expertise, Stil und offene Punkte zu extrahieren.",
+      "editItem": "Eintrag bearbeiten",
+      "dismissItem": "Eintrag entfernen",
+      "theirCommitments": "Deren Zusagen",
+      "yourCommitments": "Deine Zusagen an sie",
+      "noneTracked": "Keine erfasst.",
+      "expertise": "Expertise & Zuständigkeit",
+      "noAreasYet": "Noch keine Bereiche erfasst.",
+      "style": "Stil & Vorlieben",
+      "styleUnlockHint": "Wird automatisch nach 2+ Meetings freigeschaltet (vermeidet Schätzungen aus einem einzelnen Gespräch).",
+      "noPatternsYet": "Noch keine wiederkehrenden Muster.",
+      "pinnedNotesLabel": "Deine angehefteten Notizen (werden nie von KI überschrieben)",
+      "saveNotes": "Notizen speichern",
+      "notesPlaceholder": "Persönlichen Kontext, Zeitzone, Vorlieben hinzufügen…"
+    },
+    "aliases": {
+      "title": "Aliase & Kalender-E-Mails",
+      "desc": "Verknüpfe E-Mails oder Spitznamen, damit Kalendereinladungen die Erkennung dieser Person automatisch verbessern.",
+      "addButton": "Alias hinzufügen",
+      "empty": "Noch keine Aliase verknüpft.",
+      "removeTitle": "{{alias}} entfernen",
+      "placeholder": "name@firma.de",
+      "add": "Hinzufügen"
+    },
+    "folders": {
+      "title": "Ordner"
+    },
+    "similar": {
+      "title": "Akustisch ähnliche Stimmen",
+      "matchPct": "{{pct}} % Übereinstimmung",
+      "likelyDuplicate": "Wahrscheinliches Duplikat"
+    },
+    "meetings": {
+      "title": "Meetings ({{count}})",
+      "empty": "Noch keine Meetings mit diesem Namen verknüpft.",
+      "playClipTitle": "Sprecherclip aus diesem Meeting abspielen",
+      "statusConfirmed": "Bestätigt",
+      "statusCalendar1on1": "Kalender 1:1",
+      "statusAutoPct": "Auto · {{pct}} %",
+      "statusAuto": "Auto",
+      "statusSuggestedPct": "Vorgeschlagen · {{pct}} %",
+      "statusSuggested": "Vorgeschlagen"
     }
   }
 }
