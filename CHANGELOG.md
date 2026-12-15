@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.3.0-alpha.10
+
+### Bug Fixes 🐛
+
+- (meetings) Harden calendar 1-on-1 speaker ID, dossier token cap, and voiceprint hygiene by @Maheidem in [#495](https://github.com/Maheidem/openstyle/pull/495)
+
 ## 3.3.0-alpha.9
 
 ### New Features ✨
