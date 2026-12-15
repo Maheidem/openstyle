@@ -636,6 +636,15 @@
       "descOn": "Openstyle bereinigt dein Diktat mit dem gewählten Modell.",
       "descOff": "Die Bereinigung ist aus. Dein Diktat bleibt das rohe Transkript. Deine Stärke-Auswahl bleibt gespeichert."
     },
+    "mode": {
+      "label": "Bereinigungsmodus",
+      "off": "Aus",
+      "model": "Im Modell integriert",
+      "ai": "KI-Bereinigung",
+      "descOff": "Wörtliches Transkript. Behält alle Wörter, Füllwörter und Pausen bei. Deine Stärke-Auswahl bleibt gespeichert.",
+      "descModel": "{{model}} entfernt Füllwörter und Wiederholungen direkt im Modell – ohne KI-Modell.",
+      "descAi": "Openstyle bereinigt dein Diktat mit dem gewählten KI-Modell."
+    },
     "routesFrom": "Weitergeleitet von",
     "previewLabel": "Vorschau",
     "tabs": {

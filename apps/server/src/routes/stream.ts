@@ -1,11 +1,15 @@
 import { upgradeWebSocket } from "@hono/node-server";
 import { createAppLogger, errorMessage } from "@openstyle/utils";
-import type {
-  StreamClientMessage,
-  StreamServerMessage,
+import {
+  type AsrTranscriptMode,
+  parseAsrTranscriptMode,
+  SETTINGS_KEYS,
+  type StreamClientMessage,
+  type StreamServerMessage,
 } from "@openstyle/validations";
 import { Hono } from "hono";
 import { getApiKey } from "../lib/api-keys.js";
+import { readSetting } from "../lib/db.js";
 import { beginDictation, endDictation } from "../lib/dictation-activity.js";
 import { saveProcessedHistory, saveRawHistory } from "../lib/history-store.js";
 import {
@@ -97,6 +101,7 @@ const stream = new Hono().get(
       pin: string | null;
       translate: boolean;
       bias: ReturnType<typeof resolveAsrVocabularyBias>;
+      transcriptMode: AsrTranscriptMode;
       key: string;
     } | null {
       const voice = getDefaultModels().voice;
@@ -112,18 +117,23 @@ const stream = new Hono().get(
         voice.model_id,
         true,
       );
+      const transcriptMode = parseAsrTranscriptMode(
+        readSetting(SETTINGS_KEYS.asrTranscriptMode),
+      );
       return {
         voice,
         languages,
         pin: pinnedLanguage(languageOverride, storedLanguages),
         translate,
         bias,
+        transcriptMode,
         key: JSON.stringify([
           voice.provider,
           voice.model_id,
           languages,
           translate,
           bias,
+          transcriptMode,
         ]),
       };
     }
@@ -305,6 +315,7 @@ const stream = new Hono().get(
         languages: config.languages,
         translate: config.translate,
         bias: config.bias,
+        transcriptMode: config.transcriptMode,
         appContext: effectiveAppContext(),
         callbacks: {
           onReady: (readyModel) => {

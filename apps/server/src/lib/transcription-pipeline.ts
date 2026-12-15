@@ -17,7 +17,9 @@
 
 import { sanitizeTranscriptText, stripVocabLeak } from "@openstyle/stt";
 import { createAppLogger, errorMessage } from "@openstyle/utils";
+import { parseAsrTranscriptMode, SETTINGS_KEYS } from "@openstyle/validations";
 import { getApiKey } from "./api-keys.js";
+import { readSetting } from "./db.js";
 import { formatError } from "./format-error.js";
 import { saveProcessedHistory, saveRawHistory } from "./history-store.js";
 import {
@@ -171,6 +173,9 @@ export async function runTranscriptionPipeline(
     log.debug(
       `languages=${JSON.stringify(languages)} override=${input.languageOverride ?? "none"} effective=${JSON.stringify(effectiveLanguages)}`,
     );
+    const transcriptMode = parseAsrTranscriptMode(
+      readSetting(SETTINGS_KEYS.asrTranscriptMode),
+    );
     const t0 = Date.now();
     const result = await provider.transcribe({
       audio: audioData,
@@ -179,6 +184,7 @@ export async function runTranscriptionPipeline(
       ...(primaryLanguage ? { language: primaryLanguage } : {}),
       bias,
       appContext,
+      transcriptMode,
     });
     rawText = cleanAsrText(result.text, bias);
     // Only a detection counts. With a language sent, a provider can echo it.

@@ -21,6 +21,7 @@ func check(_ unused: Int) throws {
 struct BenchClip {
     let id: String
     let lang: String
+    let clean: Bool
     let pcm: [Float]
     var frames: Int { pcm.count }
     var sha256: String { pcm.withUnsafeBytes { hash(Data($0)) } }
@@ -108,7 +109,7 @@ public final class NanoRuntime {
                 try clips.map { item in
                     try autoreleasepool {
                         try check(0)
-                        let value = try forward.run(item.pcm, language, true)
+                        let value = try forward.run(item.pcm, language, true, clean: item.clean)
                         return (item.id, try NanoResult(value))
                     }
                 }
@@ -116,7 +117,7 @@ public final class NanoRuntime {
         case .original:
             func file(_ n: String) -> URL { model.appendingPathComponent(n + ".mlmodelc") }
             let vocab = try Vocabulary(directory: model)
-            let prompt = try vocab.prompt(language)
+            _ = try vocab.prompt(language)
             let frontend = try Frontend(directory: model)
             let engine = try Recognizer(directory: model, encoderURL: file("CohereEncoder"),
                 projectionURL: file("NanoCrossKV"), decoderURL: file("NanoDecoderStep"),
@@ -125,6 +126,7 @@ public final class NanoRuntime {
                 try clips.map { item in
                     try autoreleasepool {
                         try check(0)
+                        let prompt = try vocab.prompt(item.lang, clean: item.clean)
                         let window = try Window(samples: item.frames)
                         let mel = try frontend.features(item.pcm, window: window)
                         let (answer, heads) = try engine.decode(mel, window: window, prompt: prompt)
@@ -144,7 +146,7 @@ public final class NanoRuntime {
 
     /// Return one result per 16 kHz mono window, in caller order. Times are local to each window.
     /// All inputs and completed results are held through this call. Bound the group size on mobile.
-    public func transcribe(_ windows: [[Float]]) throws -> [NanoResult] {
+    public func transcribe(_ windows: [[Float]], clean: Bool = true) throws -> [NanoResult] {
         try check(0)
         Self.lock.lock()
         defer { Self.lock.unlock() }
@@ -158,7 +160,7 @@ public final class NanoRuntime {
             if isDigitalSilence(pcm) {
                 ready[i] = NanoResult("", "silence", [])
             } else {
-                jobs.append(BenchClip(id: String(i), lang: language, pcm: pcm))
+                jobs.append(BenchClip(id: String(i), lang: language, clean: clean, pcm: pcm))
             }
         }
         if !jobs.isEmpty {

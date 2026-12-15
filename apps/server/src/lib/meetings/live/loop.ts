@@ -23,7 +23,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { collapseAsrLineBreaks } from "@openstyle/stt";
 import { createAppLogger, errorMessage } from "@openstyle/utils";
-import { MIC_WAV, SETTINGS_KEYS, SYSTEM_WAV } from "@openstyle/validations";
+import {
+  MIC_WAV,
+  parseAsrTranscriptMode,
+  SETTINGS_KEYS,
+  SYSTEM_WAV,
+} from "@openstyle/validations";
 import { wavHeader } from "../../audio/wav.js";
 import { COREML_ASR_PROVIDER_ID } from "../../coreml-asr/constants.js";
 import { getCoreMlModelStatus } from "../../coreml-asr/models.js";
@@ -229,6 +234,9 @@ export const defaultLiveDeps: LiveDeps = {
     };
   },
   transcribe: async ({ providerId, modelId, apiKey, language, pcm }) => {
+    const transcriptMode = parseAsrTranscriptMode(
+      readSetting(SETTINGS_KEYS.asrTranscriptMode),
+    );
     // local MLX: the direct worker call keeps the worker loaded across ticks.
     if (providerId === MLX_ASR_PROVIDER_ID) {
       const { text } = await transcribeWithMlxAsr({
@@ -236,6 +244,7 @@ export const defaultLiveDeps: LiveDeps = {
         audio: pcm,
         pcmSampleRate: LIVE_SAMPLE_RATE,
         language: resolveMlxLanguage(modelId, language),
+        transcriptMode,
         deferUnload: true,
       });
       return collapseAsrLineBreaks(text).trim();
@@ -246,6 +255,7 @@ export const defaultLiveDeps: LiveDeps = {
         audio: pcm,
         pcmSampleRate: LIVE_SAMPLE_RATE,
         language,
+        transcriptMode,
         deferUnload: true,
       });
       return collapseAsrLineBreaks(text).trim();
@@ -265,6 +275,7 @@ export const defaultLiveDeps: LiveDeps = {
       model: modelId,
       apiKey,
       ...(language ? { language } : {}),
+      transcriptMode,
     });
     return collapseAsrLineBreaks(result.text).trim();
   },

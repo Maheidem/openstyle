@@ -635,6 +635,15 @@
       "descOn": "Openstyle ripulisce il tuo dettato con il modello scelto.",
       "descOff": "La pulizia è disattivata. Il dettato resta la trascrizione grezza. La tua scelta di intensità resta salvata."
     },
+    "mode": {
+      "label": "Modalità di pulizia",
+      "off": "Disattivata",
+      "model": "Integrata nel modello",
+      "ai": "Pulizia con IA",
+      "descOff": "Trascrizione letterale. Mantiene tutte le parole, gli intercalari e le esitazioni. La tua scelta di intensità resta salvata.",
+      "descModel": "{{model}} rimuove intercalari e ripetizioni in modo nativo, senza bisogno di un modello IA.",
+      "descAi": "Openstyle ripulisce il tuo dettato con il modello IA scelto."
+    },
     "routesFrom": "Instradato da",
     "previewLabel": "Anteprima",
     "tabs": {

@@ -21,6 +21,12 @@ export const SETTINGS_CATALOG: Readonly<Record<string, SettingEntry>> = {
     type: "boolean",
     description: "Show the advanced settings in the app.",
   },
+  [K.asrTranscriptMode]: {
+    type: "enum",
+    values: ["clean", "verbatim"],
+    description:
+      "Built-in transcript mode for ASR models that support it (e.g. Cohere Transcribe 2): clean removes fillers natively, verbatim keeps literal speech.",
+  },
   [K.audioPlaybackMode]: {
     type: "enum",
     values: ["off", "duck", "pause"],

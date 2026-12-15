@@ -636,6 +636,15 @@
       "descOn": "Openstyle nettoie votre dictée avec le modèle choisi.",
       "descOff": "Le nettoyage est désactivé. Votre dictée reste la transcription brute. Votre choix d'intensité est enregistré."
     },
+    "mode": {
+      "label": "Mode de nettoyage",
+      "off": "Désactivé",
+      "model": "Intégré au modèle",
+      "ai": "Nettoyage par IA",
+      "descOff": "Transcription littérale. Conserve tous les mots, tics de langage et hésitations. Votre choix d’intensité est enregistré.",
+      "descModel": "{{model}} supprime nativement les hésitations et répétitions, sans modèle d’IA.",
+      "descAi": "Openstyle nettoie votre dictée avec le modèle d’IA choisi."
+    },
     "routesFrom": "Routé depuis",
     "previewLabel": "Aperçu",
     "tabs": {

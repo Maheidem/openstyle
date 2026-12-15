@@ -70,6 +70,7 @@ final class FluidAudioBackend {
         pcm: [Float],
         language: String?,
         wordTimestamps: Bool,
+        transcriptMode: String?,
         vocab: [String]?
     ) async throws -> (text: String, words: [AlignedWordOut]?) {
         if pcm.count < 320 {
@@ -81,13 +82,15 @@ final class FluidAudioBackend {
         switch loaded {
         case .cohere(_, _, let pipeline, let models):
             let lang = Self.resolveCohereLanguage(language)
+            let mode: CohereAsrConfig.TranscriptMode =
+                (transcriptMode?.lowercased() == "verbatim") ? .verbatim : .clean
             let result: CoherePipeline.TranscriptionResult
             if pcm.count > CohereAsrConfig.maxSamples {
                 result = try await pipeline.transcribeLong(
                     audio: pcm,
                     models: models,
                     language: lang,
-                    transcriptMode: .verbatim,
+                    transcriptMode: mode,
                     maxConcurrency: 2
                 )
             } else {
@@ -95,7 +98,7 @@ final class FluidAudioBackend {
                     audio: pcm,
                     models: models,
                     language: lang,
-                    transcriptMode: .verbatim
+                    transcriptMode: mode
                 )
             }
             let words: [AlignedWordOut]? = wordTimestamps

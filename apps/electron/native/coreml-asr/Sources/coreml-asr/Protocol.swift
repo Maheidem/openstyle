@@ -15,6 +15,7 @@ struct WorkerRequest: Decodable {
     let pcmSampleRate: Int?
     let language: String?
     let wordTimestamps: Bool?
+    let transcriptMode: String?
     let vocab: [String]?
     // compile
     let sourceDir: String?

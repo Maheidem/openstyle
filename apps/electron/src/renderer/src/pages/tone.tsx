@@ -1,4 +1,5 @@
 import {
+  type AsrTranscriptMode,
   CLEANUP_CUSTOM_PROMPT_MAX,
   CLEANUP_PRESET_PROMPTS,
   type CleanupAppAssignment,
@@ -8,10 +9,12 @@ import {
   type CleanupPersonalTone,
   type CleanupToneDestination,
   type CleanupWorkTone,
+  DEFAULT_ASR_TRANSCRIPT_MODE,
   DEFAULT_CLEANUP_EMAIL_TONE,
   DEFAULT_CLEANUP_OVERALL_TONE,
   DEFAULT_CLEANUP_PERSONAL_TONE,
   DEFAULT_CLEANUP_WORK_TONE,
+  parseAsrTranscriptMode,
   parseCleanupAppAssignments,
   parseCleanupEmailTone,
   parseCleanupIntensity,
@@ -54,9 +57,15 @@ import { Textarea } from "@renderer/components/ui/textarea";
 import { usePersistentState } from "@renderer/hooks/use-persistent-state";
 import { getClient } from "@renderer/lib/api";
 import type { ConfiguredModel } from "@renderer/lib/models";
-import { queryKeys, settingsQueryOptions } from "@renderer/lib/query";
+import {
+  coremlStatusQueryOptions,
+  mlxStatusQueryOptions,
+  queryKeys,
+  settingsQueryOptions,
+} from "@renderer/lib/query";
 import { putSetting } from "@renderer/lib/settings";
-import { useQuery } from "@tanstack/react-query";
+import { cn } from "@renderer/lib/utils";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
@@ -91,6 +100,12 @@ const isToneTab = (value: string): value is ToneTab =>
   (TONE_TABS as readonly string[]).includes(value);
 
 type CleanupCardValue = CleanupIntensity;
+type CleanupMode = "off" | "model" | "ai";
+
+function stripModelProviderPrefix(modelId: string): string {
+  const idx = modelId.indexOf("/");
+  return idx >= 0 ? modelId.slice(idx + 1) : modelId;
+}
 
 type ToneCardOption<T extends string> = {
   value: T;
@@ -146,7 +161,11 @@ const OVERALL_OPTIONS = toneOptions<CleanupOverallTone>("everythingElse", [
 
 export default function TonePage(): React.JSX.Element {
   const { t } = useTranslation();
+  const queryClient = useQueryClient();
   const [llmCleanup, setLlmCleanup] = useState(false);
+  const [asrTranscriptMode, setAsrTranscriptMode] = useState<AsrTranscriptMode>(
+    DEFAULT_ASR_TRANSCRIPT_MODE,
+  );
   const [cleanupIntensity, setCleanupIntensity] =
     useState<CleanupIntensity>("medium");
   const [cleanupCustomPrompt, setCleanupCustomPrompt] = useState("");
@@ -183,6 +202,8 @@ export default function TonePage(): React.JSX.Element {
       return (await res.json()) as ConfiguredModel[];
     },
   });
+  const coremlStatusQuery = useQuery(coremlStatusQueryOptions());
+  const mlxStatusQuery = useQuery(mlxStatusQueryOptions());
 
   const loading = settingsQuery.isLoading || configuredQuery.isLoading;
 
@@ -200,6 +221,33 @@ export default function TonePage(): React.JSX.Element {
     [configuredQuery.data],
   );
 
+  // Whether the active voice model exposes a built-in clean/verbatim mode
+  // (Cohere Transcribe 2 on Core ML or MLX).
+  const builtInCleanupModelName = useMemo(() => {
+    const defaultVoice = (configuredQuery.data ?? []).find(
+      (model) => model.type === "voice" && model.is_default === 1,
+    );
+    if (!defaultVoice) return null;
+    const bareId = stripModelProviderPrefix(defaultVoice.model_id);
+    if (defaultVoice.provider === "local-coreml") {
+      const def = coremlStatusQuery.data?.modelDefinitions.find(
+        (m) => m.id === bareId,
+      );
+      return def?.family === "cohere-asr-v2" ? def.displayName : null;
+    }
+    if (defaultVoice.provider === "local-mlx") {
+      const def = mlxStatusQuery.data?.modelDefinitions.find(
+        (m) => m.id === bareId,
+      );
+      return def?.family === "cohere-asr-v2" ? def.displayName : null;
+    }
+    return null;
+  }, [
+    configuredQuery.data,
+    coremlStatusQuery.data?.modelDefinitions,
+    mlxStatusQuery.data?.modelDefinitions,
+  ]);
+
   // Seed editable tone/cleanup state from persisted settings once. Save
   // handlers update local state directly, so we don't re-seed on later
   // invalidations (which would clobber in-progress edits).
@@ -210,6 +258,9 @@ export default function TonePage(): React.JSX.Element {
     seededRef.current = true;
 
     setLlmCleanup(settings[SETTINGS_KEYS.llmCleanup] === "true");
+    setAsrTranscriptMode(
+      parseAsrTranscriptMode(settings[SETTINGS_KEYS.asrTranscriptMode]),
+    );
     setCleanupIntensity(
       parseCleanupIntensity(settings[SETTINGS_KEYS.cleanupIntensity]),
     );
@@ -237,19 +288,26 @@ export default function TonePage(): React.JSX.Element {
     );
   }, [settingsQuery.data]);
 
-  const saveSetting = useCallback(async (key: string, value: string) => {
-    // The Hono client does not throw on non-2xx — surface server rejections so
-    // callers' .catch handlers fire (and "Saved" state isn't shown on failure).
-    if (!(await putSetting(key, value))) {
-      throw new Error(`Failed to save setting "${key}"`);
-    }
-    // Let the pill refresh its cached "needs frontmost app for routing" decision
-    // when a cleanup-relevant setting changes, so it doesn't re-fetch settings
-    // on every recording start.
-    if (CLEANUP_CONTEXT_KEYS.has(key)) {
-      window.api?.sendCleanupContextChanged();
-    }
-  }, []);
+  const saveSetting = useCallback(
+    async (key: string, value: string) => {
+      // The Hono client does not throw on non-2xx — surface server rejections so
+      // callers' .catch handlers fire (and "Saved" state isn't shown on failure).
+      if (!(await putSetting(key, value))) {
+        throw new Error(`Failed to save setting "${key}"`);
+      }
+      queryClient.setQueryData<Record<string, string>>(
+        queryKeys.settings,
+        (prev) => (prev ? { ...prev, [key]: value } : prev),
+      );
+      // Let the pill refresh its cached "needs frontmost app for routing" decision
+      // when a cleanup-relevant setting changes, so it doesn't re-fetch settings
+      // on every recording start.
+      if (CLEANUP_CONTEXT_KEYS.has(key)) {
+        window.api?.sendCleanupContextChanged();
+      }
+    },
+    [queryClient],
+  );
 
   const selectCleanupMode = useCallback(
     (next: CleanupCardValue) => {
@@ -295,6 +353,40 @@ export default function TonePage(): React.JSX.Element {
       });
     },
     [saveSetting],
+  );
+
+  const cleanupMode: CleanupMode = llmCleanup
+    ? "ai"
+    : asrTranscriptMode === "verbatim"
+      ? "off"
+      : "model";
+
+  const selectCleanupTier = useCallback(
+    (next: CleanupMode) => {
+      const nextLlm = next === "ai";
+      const nextTranscriptMode: AsrTranscriptMode =
+        next === "off" ? "verbatim" : "clean";
+      const prevLlm = llmCleanup;
+      const prevMode = asrTranscriptMode;
+      setLlmCleanup(nextLlm);
+      setAsrTranscriptMode(nextTranscriptMode);
+      const writes: Promise<void>[] = [];
+      if (nextLlm !== prevLlm) {
+        writes.push(saveSetting(SETTINGS_KEYS.llmCleanup, String(nextLlm)));
+      }
+      if (nextTranscriptMode !== prevMode) {
+        writes.push(
+          saveSetting(SETTINGS_KEYS.asrTranscriptMode, nextTranscriptMode),
+        );
+      }
+      if (writes.length === 0) return;
+      Promise.all(writes).catch((err) => {
+        setLlmCleanup(prevLlm);
+        setAsrTranscriptMode(prevMode);
+        console.error("Failed to save cleanup mode:", err);
+      });
+    },
+    [asrTranscriptMode, llmCleanup, saveSetting],
   );
 
   const savePersonalTone = useCallback(
@@ -384,7 +476,15 @@ export default function TonePage(): React.JSX.Element {
       <div className="mx-auto w-full max-w-[1060px]">
         <PageHeader title={t("tone.title")} subtitle={t("tone.subtitle")} />
 
-        <CleanupSwitchRow checked={llmCleanup} onChange={toggleCleanup} />
+        {builtInCleanupModelName ? (
+          <CleanupModeRow
+            mode={cleanupMode}
+            modelName={builtInCleanupModelName}
+            onChange={selectCleanupTier}
+          />
+        ) : (
+          <CleanupSwitchRow checked={llmCleanup} onChange={toggleCleanup} />
+        )}
 
         {llmCleanup && !hasCleanupModel ? <CleanupNoModelBanner /> : null}
 
@@ -503,6 +603,72 @@ export default function TonePage(): React.JSX.Element {
         </Tabs>
       </div>
     </PageShell>
+  );
+}
+
+// Three-way cleanup selector shown when the active voice model supports
+// native clean vs verbatim output (e.g. Cohere Transcribe 2).
+function CleanupModeRow({
+  mode,
+  modelName,
+  onChange,
+}: {
+  mode: CleanupMode;
+  modelName: string;
+  onChange: (next: CleanupMode) => void;
+}): React.JSX.Element {
+  const { t } = useTranslation();
+  const description =
+    mode === "ai"
+      ? t("tone.mode.descAi")
+      : mode === "model"
+        ? t("tone.mode.descModel", { model: modelName })
+        : t("tone.mode.descOff");
+
+  const options: ReadonlyArray<{ value: CleanupMode; labelKey: string }> = [
+    { value: "off", labelKey: "tone.mode.off" },
+    { value: "model", labelKey: "tone.mode.model" },
+    { value: "ai", labelKey: "tone.mode.ai" },
+  ];
+
+  return (
+    <div className="border-border/70 bg-card mt-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border px-4 py-3.5">
+      <div className="min-w-0 flex-1">
+        <p
+          id="cleanup-mode-label"
+          className="text-foreground text-[13px] font-medium"
+        >
+          {t("tone.mode.label")}
+        </p>
+        <p className="text-muted-foreground mt-0.5 text-[12px] leading-[1.5]">
+          {description}
+        </p>
+      </div>
+      <fieldset
+        aria-labelledby="cleanup-mode-label"
+        className="border-border bg-muted/40 inline-flex shrink-0 items-center gap-0.5 rounded-full border p-[3px]"
+      >
+        {options.map((opt) => {
+          const active = mode === opt.value;
+          return (
+            <button
+              key={opt.value}
+              type="button"
+              aria-pressed={active}
+              onClick={() => onChange(opt.value)}
+              className={cn(
+                "cursor-pointer rounded-full border px-3.5 py-1.5 text-[12px] font-medium leading-none transition-colors",
+                active
+                  ? "border-border bg-background text-foreground shadow-xs"
+                  : "text-muted-foreground hover:text-foreground border-transparent",
+              )}
+            >
+              {t(opt.labelKey)}
+            </button>
+          );
+        })}
+      </fieldset>
+    </div>
   );
 }
 

@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAppLogger, errorMessage } from "@openstyle/utils";
 import {
+  type AsrTranscriptMode,
   clampMlxKeepAliveMinutes,
   MLX_KEEP_ALIVE_ALWAYS,
   MLX_KEEP_ALIVE_DEFAULT_MINUTES,
@@ -189,6 +190,7 @@ export async function transcribeWithMlxAsr(opts: {
   language?: string;
   context?: string;
   wordTimestamps?: boolean;
+  transcriptMode?: AsrTranscriptMode;
   deferUnload?: boolean;
 }): Promise<MlxTranscript> {
   await ensureMlxServerRunning(opts.modelId);
@@ -208,6 +210,7 @@ export async function transcribeWithMlxAsr(opts: {
       language: opts.language,
       context: opts.context,
       wordTimestamps: opts.wordTimestamps,
+      transcriptMode: opts.transcriptMode,
     });
   } finally {
     await unlink(audioPath).catch(() => undefined);
@@ -551,6 +554,7 @@ function sendTranscribeRequest(opts: {
   language?: string;
   context?: string;
   wordTimestamps?: boolean;
+  transcriptMode?: AsrTranscriptMode;
 }): Promise<MlxTranscript> {
   clearUnloadTimer();
 
@@ -569,6 +573,7 @@ function sendTranscribeRequest(opts: {
     language: opts.language,
     context: opts.context,
     ...(opts.wordTimestamps ? { word_timestamps: true } : {}),
+    ...(opts.transcriptMode ? { transcript_mode: opts.transcriptMode } : {}),
   };
 
   return new Promise<MlxTranscript>((resolve, reject) => {

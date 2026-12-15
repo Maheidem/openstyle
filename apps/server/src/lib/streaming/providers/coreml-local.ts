@@ -1,5 +1,6 @@
 import { collapseAsrLineBreaks } from "@openstyle/stt";
 import { createAppLogger } from "@openstyle/utils";
+import type { AsrTranscriptMode } from "@openstyle/validations";
 import { describeCoreMlSetupBlocker } from "../../coreml-asr/binary.js";
 import {
   COREML_ASR_PROVIDER_ID,
@@ -95,6 +96,7 @@ export class CoreMlLocalTranscriptionProvider implements TranscriptionProvider {
       audio: opts.audio,
       language: resolveCoreMlLanguage(modelId, opts.language),
       wordTimestamps: opts.wordTimestamps,
+      transcriptMode: opts.transcriptMode,
       vocab: extractVocabTerms(modelId, opts.bias),
     });
 
@@ -119,6 +121,7 @@ export class CoreMlLocalTranscriptionProvider implements TranscriptionProvider {
     return new CoreMlLocalSessionTransport({
       modelId,
       language: resolveCoreMlLanguage(modelId, opts.languages?.[0]),
+      transcriptMode: opts.transcriptMode,
       vocab: extractVocabTerms(modelId, opts.bias),
       callbacks: opts.callbacks,
     });
@@ -139,6 +142,7 @@ class CoreMlLocalSessionTransport implements StreamSession {
     private readonly opts: {
       modelId: string;
       language?: string;
+      transcriptMode?: AsrTranscriptMode;
       vocab?: string[];
       callbacks: StreamCallbacks;
     },
@@ -239,6 +243,7 @@ class CoreMlLocalSessionTransport implements StreamSession {
           audio: new Uint8Array(audio),
           pcmSampleRate: STREAM_SAMPLE_RATE,
           language: this.opts.language,
+          transcriptMode: this.opts.transcriptMode,
           vocab: this.opts.vocab,
           deferUnload: true,
         });

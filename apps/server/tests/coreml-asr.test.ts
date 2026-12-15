@@ -1,3 +1,7 @@
+import {
+  DEFAULT_ASR_TRANSCRIPT_MODE,
+  parseAsrTranscriptMode,
+} from "@openstyle/validations";
 import { describe, expect, it } from "vitest";
 import {
   COREML_ASR_MODELS,
@@ -86,5 +90,14 @@ describe("Core ML local ASR provider", () => {
         ["Openstyle", "Core ML"],
       ),
     ).toBeNull();
+  });
+
+  it("parses asr_transcript_mode with clean as default", () => {
+    expect(DEFAULT_ASR_TRANSCRIPT_MODE).toBe("clean");
+    expect(parseAsrTranscriptMode(undefined)).toBe("clean");
+    expect(parseAsrTranscriptMode(null)).toBe("clean");
+    expect(parseAsrTranscriptMode("clean")).toBe("clean");
+    expect(parseAsrTranscriptMode("verbatim")).toBe("verbatim");
+    expect(parseAsrTranscriptMode("invalid")).toBe("clean");
   });
 });

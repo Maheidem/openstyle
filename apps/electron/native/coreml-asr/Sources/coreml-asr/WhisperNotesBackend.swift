@@ -94,7 +94,8 @@ final class WhisperNotesBackend {
     func transcribe(
         pcm: [Float],
         language: String?,
-        wordTimestamps: Bool
+        wordTimestamps: Bool,
+        transcriptMode: String?
     ) throws -> (text: String, words: [AlignedWordOut]?) {
         // WhisperNotes requires at least 20 ms (320 samples @ 16 kHz).
         if pcm.count < 320 {
@@ -102,6 +103,7 @@ final class WhisperNotesBackend {
         }
 
         let lang = Self.normalizeLanguage(language)
+        let clean = Self.isCleanMode(transcriptMode)
         guard let root = rootURL else {
             throw WhisperNotesBackendError.invalidState("WhisperNotes model not loaded")
         }
@@ -122,7 +124,7 @@ final class WhisperNotesBackend {
             return ("", wordTimestamps ? [] : nil)
         }
 
-        let results = try rt.transcribe(validWindows.map(\.samples))
+        let results = try rt.transcribe(validWindows.map(\.samples), clean: clean)
         var texts = [String]()
         var wordsOut = [AlignedWordOut]()
 
@@ -151,12 +153,14 @@ final class WhisperNotesBackend {
     func transcribeBatch(
         clips: [[Float]],
         language: String?,
-        wordTimestamps: Bool
+        wordTimestamps: Bool,
+        transcriptMode: String?
     ) throws -> [BatchItemOut] {
         guard let root = rootURL else {
             throw WhisperNotesBackendError.invalidState("WhisperNotes model not loaded")
         }
         let lang = Self.normalizeLanguage(language)
+        let clean = Self.isCleanMode(transcriptMode)
         if loadedLanguage != lang || runtime == nil {
             runtime = nil
             runtime = try NanoRuntime(root: root, mode: mode, language: lang)
@@ -181,7 +185,7 @@ final class WhisperNotesBackend {
         var perClipWords = Array(repeating: [AlignedWordOut](), count: clips.count)
 
         if !flatWindows.isEmpty {
-            let results = try rt.transcribe(flatWindows)
+            let results = try rt.transcribe(flatWindows, clean: clean)
             for (meta, res) in zip(clipMap, results) {
                 let trimmed = res.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 if !trimmed.isEmpty {
@@ -208,6 +212,10 @@ final class WhisperNotesBackend {
                 words: wordTimestamps ? perClipWords[i] : nil
             )
         }
+    }
+
+    private static func isCleanMode(_ raw: String?) -> Bool {
+        return raw?.lowercased() != "verbatim"
     }
 
     private static func normalizeLanguage(_ raw: String?) -> String {

@@ -1,4 +1,5 @@
 import {
+  asrTranscriptModeSchema,
   caCertPathSettingSchema,
   chatAutoAllowFoldersSchema,
   cleanupAppAssignmentsSchema,
@@ -113,6 +114,12 @@ const checkTaskAssignments: SettingCheck = (value) => {
 
 // A Map, not an object: a key such as "constructor" must have no validator.
 const SETTING_VALIDATORS: ReadonlyMap<string, SettingCheck> = new Map([
+  [
+    SETTINGS_KEYS.asrTranscriptMode,
+    schemaCheck(asrTranscriptModeSchema, {
+      message: 'Value must be "clean" or "verbatim"',
+    }),
+  ],
   [
     "cleanup_intensity",
     schemaCheck(cleanupIntensitySchema, {

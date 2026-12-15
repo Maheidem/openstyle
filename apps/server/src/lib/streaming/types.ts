@@ -1,3 +1,4 @@
+import type { AsrTranscriptMode } from "@openstyle/validations";
 import type { AsrVocabularyBias } from "../vocabulary-bias.js";
 
 export interface StreamCallbacks {
@@ -38,6 +39,8 @@ export interface TranscribeOptions {
   appContext?: string | null;
   /** Request native word-level timestamps when the provider/model supports them. */
   wordTimestamps?: boolean;
+  /** Native ASR transcript mode for models that support built-in cleanup (`clean` vs `verbatim`). */
+  transcriptMode?: AsrTranscriptMode;
 }
 
 export interface TranscribeResult {
@@ -72,6 +75,8 @@ export interface StreamingSessionOptions {
   /** ASR-only vocabulary bias for the first recognition pass. */
   bias?: AsrVocabularyBias | null;
   appContext?: string | null;
+  /** Native ASR transcript mode for models that support built-in cleanup (`clean` vs `verbatim`). */
+  transcriptMode?: AsrTranscriptMode;
   /**
    * Cleanup preferences for server-side post-processing providers. Mirrors the
    * batch `/v2/transcribe` payload so streaming and batch behave identically.
