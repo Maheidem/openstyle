@@ -1,5 +1,16 @@
 # Changelog
 
+## 3.3.0-alpha.8
+
+### New Features ✨
+
+- (asr) Local Core ML speech recognition (WhisperNotes + FluidAudio) by @Maheidem in [#493](https://github.com/Maheidem/openstyle/pull/493)
+- (settings) Expose meeting audio retention control with Never delete option by @Maheidem in [#492](https://github.com/Maheidem/openstyle/pull/492)
+
+### Bug Fixes 🐛
+
+- (meetings) Resolve known person aliases in speaker rename autocomplete by @Maheidem in [#491](https://github.com/Maheidem/openstyle/pull/491)
+
 ## 3.3.0-alpha.7
 
 ### New Features ✨
