@@ -1,5 +1,11 @@
 # Changelog
 
+## 3.3.0-alpha.9
+
+### New Features ✨
+
+- (asr) Expose Cohere Transcribe 2 built-in clean vs verbatim mode by @Maheidem in [#494](https://github.com/Maheidem/openstyle/pull/494)
+
 ## 3.3.0-alpha.8
 
 ### New Features ✨
