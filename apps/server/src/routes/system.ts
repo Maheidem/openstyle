@@ -9,6 +9,11 @@ import {
   NoAppShellError,
   requestAppSettings,
 } from "../lib/app-settings-bridge.js";
+import {
+  COREML_ASR_MODELS,
+  COREML_ASR_PROVIDER_ID,
+  isCoreMlAsrPlatformSupported,
+} from "../lib/coreml-asr/constants.js";
 import { getFreeSpace } from "../lib/disk.js";
 import {
   hfCacheRoot,
@@ -101,6 +106,14 @@ const system = new Hono()
     if (isAppleSiliconMac()) {
       for (const m of getMlxCatalogModels()) {
         voiceFit[`${MLX_ASR_PROVIDER_ID}/${m.id}`] = computeVoiceFit(
+          m.ramRequired,
+          ramBytes,
+        );
+      }
+    }
+    if (isCoreMlAsrPlatformSupported()) {
+      for (const m of COREML_ASR_MODELS) {
+        voiceFit[`${COREML_ASR_PROVIDER_ID}/${m.id}`] = computeVoiceFit(
           m.ramRequired,
           ramBytes,
         );

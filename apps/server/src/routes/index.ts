@@ -5,6 +5,7 @@ import { Hono } from "hono";
 import apiKeys from "./api-keys.js";
 import chat from "./chat.js";
 import configRoute from "./config.js";
+import coremlAsr from "./coreml-asr.js";
 import dismissedNotifications from "./dismissed-notifications.js";
 import history from "./history.js";
 import jobs from "./jobs.js";
@@ -66,6 +67,7 @@ const apiRouter = new Hono()
   .route("/post-process", postProcessRoute)
   .route("/whisper", whisper)
   .route("/mlx-asr", mlxAsr)
+  .route("/coreml-asr", coremlAsr)
   .route("/mlx-llm", mlxLlm)
   .route("/mlx-embed", mlxEmbed)
   .route("/system", system);

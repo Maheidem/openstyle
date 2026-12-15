@@ -61,6 +61,7 @@ export function MeetingModelRow({
   servers,
   defaultVoice,
   mlxModelDefs,
+  coremlModelDefs,
   alignerStatus,
 }: {
   /** Raw persisted `meeting_stt_model` value; `""` or absent = dictation. */
@@ -73,6 +74,11 @@ export function MeetingModelRow({
   defaultVoice?: ConfiguredModel;
   /** Catalog + custom MLX model metadata (used to detect `cohere-asr-v2`). */
   mlxModelDefs?: ReadonlyArray<{ id: string; family: string }>;
+  /** Catalog Core ML model metadata (used to detect native word timestamps). */
+  coremlModelDefs?: ReadonlyArray<{
+    id: string;
+    nativeWordTimestamps?: boolean;
+  }>;
   /** I4b (spec 3.6): the aligner helper's download state — the one-line
    * "Word timing for speaker changes" status. `null`/absent = not
    * available on this Mac. */
@@ -88,6 +94,7 @@ export function MeetingModelRow({
     meetingSttValue: value,
     defaultVoice,
     mlxModelDefs,
+    coremlModelDefs,
   });
 
   const stored = parseMeetingSttModel(value);

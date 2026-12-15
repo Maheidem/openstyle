@@ -106,7 +106,7 @@ export function ModelModal({
   onPickLocalVoice: (
     defId: string,
     name: string,
-    engine?: "whisper" | "mlx",
+    engine?: "whisper" | "mlx" | "coreml",
   ) => void;
   onPickServerModel: (serverId: string, modelId: string) => void;
   onRequestDeleteLocal: (defId: string, engine?: LocalEngine) => void;

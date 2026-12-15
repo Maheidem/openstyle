@@ -1,3 +1,4 @@
+import { CoreMlLocalTranscriptionProvider } from "./providers/coreml-local.js";
 import { DeepgramTranscriptionProvider } from "./providers/deepgram.js";
 import { ElevenLabsTranscriptionProvider } from "./providers/elevenlabs.js";
 import { GroqTranscriptionProvider } from "./providers/groq.js";
@@ -20,6 +21,7 @@ const providers: TranscriptionProvider[] = [
   new SonioxTranscriptionProvider(),
   new WhisperLocalTranscriptionProvider(),
   new MlxLocalTranscriptionProvider(),
+  new CoreMlLocalTranscriptionProvider(),
   new ServerTranscriptionProvider(),
 ];
 

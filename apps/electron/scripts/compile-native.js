@@ -169,6 +169,7 @@ function compileMacOS() {
   }
 
   compileFluidAudioDiarizer();
+  compileCoreMlAsr();
   fetchDiarizationModels();
   fetchVadModel();
 }
@@ -218,6 +219,41 @@ function compileFluidAudioDiarizer() {
   }
   const builtBin = join(pkgDir, ".build", "release", "fluidaudio-diarize");
   const out = join(outputDir, "fluidaudio-diarize");
+  ensureDir(outputDir);
+  copyFileSync(builtBin, out);
+  chmodSync(out, 0o755);
+  console.log(`  -> ${out}`);
+  devSign([out]); // local builds only, see dev-sign.mjs
+}
+
+/**
+ * coreml-asr (specs/coreml-asr.md) is a SwiftPM package bundling the
+ * WhisperNotes Core ML Cohere 2 Nano runtime and FluidAudio >= 0.18.7
+ * (Cohere 2 Full, Parakeet TDT v3). Apple Silicon (arm64) only.
+ * Same warn-only convention as compileFluidAudioDiarizer() above; CI still
+ * verifies the binary via scripts/verify-native-binaries.mjs.
+ */
+function compileCoreMlAsr() {
+  if (arch !== "arm64") {
+    console.log(
+      "\n[compile:native] Skipping coreml-asr (Apple Silicon arm64 only).\n",
+    );
+    return;
+  }
+  console.log("\n[compile:native] Building coreml-asr (SwiftPM)...\n");
+  const pkgDir = join(NATIVE_DIR, "coreml-asr");
+  const ok = runShell(
+    `swift build -c release --arch arm64 --package-path "${pkgDir}"`,
+  );
+  if (!ok) {
+    console.warn(
+      "  WARNING: coreml-asr worker failed to build. " +
+        "Core ML speech models will be unavailable; MLX and Whisper are unaffected.",
+    );
+    return;
+  }
+  const builtBin = join(pkgDir, ".build", "release", "coreml-asr");
+  const out = join(outputDir, "coreml-asr");
   ensureDir(outputDir);
   copyFileSync(builtBin, out);
   chmodSync(out, 0o755);

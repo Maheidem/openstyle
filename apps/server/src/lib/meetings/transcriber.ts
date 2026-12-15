@@ -23,6 +23,7 @@ import {
   SYSTEM_WAV,
 } from "@openstyle/validations";
 import { parseWavHeader, sliceWav, type WavInfo } from "../audio/wav.js";
+import { COREML_ASR_PROVIDER_ID } from "../coreml-asr/constants.js";
 import { readSetting } from "../db.js";
 import { waitForDictationIdle } from "../dictation-activity.js";
 import { MLX_ASR_PROVIDER_ID } from "../mlx-asr/constants.js";
@@ -618,7 +619,8 @@ export class MeetingTranscriber {
       // that IS the dictation model needs no yield — it is already loaded.
       const yieldsToDictation =
         config.providerId === WHISPER_PROVIDER_ID ||
-        (config.providerId === MLX_ASR_PROVIDER_ID &&
+        ((config.providerId === MLX_ASR_PROVIDER_ID ||
+          config.providerId === COREML_ASR_PROVIDER_ID) &&
           config.differsFromDictation === true);
       if (yieldsToDictation) {
         await waitForDictationIdle({

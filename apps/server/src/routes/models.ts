@@ -12,6 +12,12 @@ import {
   listRetiredNotices,
   reconcileRetiredCloudLlmModels,
 } from "../lib/cloud-models.js";
+import {
+  COREML_ASR_MODELS,
+  COREML_ASR_PROVIDER_ID,
+  COREML_ASR_PROVIDER_NAME,
+} from "../lib/coreml-asr/constants.js";
+import { getCoreMlModelStatus } from "../lib/coreml-asr/models.js";
 import { getDb } from "../lib/db.js";
 import { maybeStartAlignerDownload } from "../lib/mlx-asr/aligner.js";
 import {
@@ -223,6 +229,18 @@ const models = new Hono()
               m,
               MLX_ASR_PROVIDER_ID,
               MLX_ASR_PROVIDER_NAME,
+              m.family,
+            ),
+          );
+        }
+      }
+      for (const m of COREML_ASR_MODELS) {
+        if (getCoreMlModelStatus(m.id)?.status === "ready") {
+          available.push(
+            toVoiceModel(
+              m,
+              COREML_ASR_PROVIDER_ID,
+              COREML_ASR_PROVIDER_NAME,
               m.family,
             ),
           );

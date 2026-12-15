@@ -25,6 +25,7 @@ export type PickerGroup = "builtin" | "server" | "cloud";
 const BUILTIN_PROVIDERS = new Set([
   "local-whisper",
   "local-mlx",
+  "local-coreml",
   "local-mlx-llm",
 ]);
 

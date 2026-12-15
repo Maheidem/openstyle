@@ -1,5 +1,10 @@
 import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import {
+  COREML_ASR_MODELS,
+  getCoreMlModelDir,
+} from "./coreml-asr/constants.js";
+import { isCoreMlModelDownloaded } from "./coreml-asr/models.js";
 import { getMlxAsrModel, hfRepoCacheDir } from "./mlx-asr/constants.js";
 import { getAllMlxModelStatuses } from "./mlx-asr/models.js";
 import { MLX_EMBED_MODELS } from "./mlx-embed/constants.js";
@@ -43,7 +48,12 @@ export function diskUsageBytes(path: string): number {
 }
 
 /** The engine names are the same as `LocalEngine` in the renderer. */
-export type LocalModelEngine = "whisper" | "mlx" | "mlx-llm" | "mlx-embed";
+export type LocalModelEngine =
+  | "whisper"
+  | "mlx"
+  | "coreml"
+  | "mlx-llm"
+  | "mlx-embed";
 
 export interface ModelDiskUse {
   engine: LocalModelEngine;
@@ -76,6 +86,11 @@ export function listModelDiskUse(): {
     const def = getMlxAsrModel(state.model);
     if (def && state.status === "ready") {
       add("mlx", def.id, hfRepoCacheDir(def.hfId));
+    }
+  }
+  for (const def of COREML_ASR_MODELS) {
+    if (isCoreMlModelDownloaded(def)) {
+      add("coreml", def.id, getCoreMlModelDir(def.id));
     }
   }
   for (const def of MLX_EMBED_MODELS) {

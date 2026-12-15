@@ -1,0 +1,25 @@
+Cohere Transcribe 2.0 Nano — independent Core ML conversion
+
+Original model developed by Cohere and Cohere Labs.
+CohereLabs/cohere-transcribe-2.0-nano
+https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano/tree/bb5db01cc62986c11ea68c7e141ca95a262cc35b
+Original model license as declared by the upstream model card: Apache License, Version 2.0.
+See LICENSE for the complete text.
+
+Changes in this conversion:
+- CohereEncoder.mlmodelc converts the encoder to a shared three-window graph
+  with intermediate outputs and selective INT8 weight quantization.
+- NanoCrossKV.mlmodelc and NanoDecoderStep.mlmodelc separate the cross-attention
+  projection and token decoder, use selective INT8 weights and explicit cache
+  inputs/outputs, and support six-token prefill and single-token decoding.
+- NanoBoundary.mlmodelc exports the masked FP32 boundary head.
+- NanoCTC.bf16 repacks the original BF16 CTC weights and biases by class.
+- ctc_vocab.json reconstructs normalized labels. mel_filters.bin and cohere_v2.json
+  are derived frontend data and runtime configuration for this conversion.
+- tokenizer.json is unchanged from the upstream model.
+
+No endorsement by Cohere or Cohere Labs is implied.
+
+Additional changes in this version:
+- Added causal 48- and 128-position verification functions to the decoder.
+- Models are compiled with the Core ML compiler for use on Apple devices.

@@ -25,6 +25,12 @@ import { collapseAsrLineBreaks } from "@openstyle/stt";
 import { createAppLogger, errorMessage } from "@openstyle/utils";
 import { MIC_WAV, SETTINGS_KEYS, SYSTEM_WAV } from "@openstyle/validations";
 import { wavHeader } from "../../audio/wav.js";
+import { COREML_ASR_PROVIDER_ID } from "../../coreml-asr/constants.js";
+import { getCoreMlModelStatus } from "../../coreml-asr/models.js";
+import {
+  canRunCoreMlAsr,
+  transcribeWithCoreMlAsr,
+} from "../../coreml-asr/server.js";
 import { getDb, readSetting } from "../../db.js";
 import { isDictationActive } from "../../dictation-activity.js";
 import { getLanguagesSetting } from "../../language.js";
@@ -206,6 +212,12 @@ export const defaultLiveDeps: LiveDeps = {
         return { unavailable: "model_missing" };
       }
     }
+    if (config.providerId === COREML_ASR_PROVIDER_ID) {
+      if (!canRunCoreMlAsr()) return { unavailable: "worker_missing" };
+      if (getCoreMlModelStatus(modelId)?.status !== "ready") {
+        return { unavailable: "model_missing" };
+      }
+    }
     const declared = getLanguagesSetting();
     const language = knownLanguage(readMeetingLanguage(meetingId), declared);
     return {
@@ -224,6 +236,16 @@ export const defaultLiveDeps: LiveDeps = {
         audio: pcm,
         pcmSampleRate: LIVE_SAMPLE_RATE,
         language: resolveMlxLanguage(modelId, language),
+        deferUnload: true,
+      });
+      return collapseAsrLineBreaks(text).trim();
+    }
+    if (providerId === COREML_ASR_PROVIDER_ID) {
+      const { text } = await transcribeWithCoreMlAsr({
+        modelId,
+        audio: pcm,
+        pcmSampleRate: LIVE_SAMPLE_RATE,
+        language,
         deferUnload: true,
       });
       return collapseAsrLineBreaks(text).trim();

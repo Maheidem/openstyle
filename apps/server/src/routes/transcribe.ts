@@ -1,5 +1,12 @@
 import { createAppLogger } from "@openstyle/utils";
 import { Hono } from "hono";
+import { COREML_ASR_PROVIDER_ID } from "../lib/coreml-asr/constants.js";
+import { getCoreMlModelStatus } from "../lib/coreml-asr/models.js";
+import {
+  canRunCoreMlAsr,
+  isCoreMlServerRunning,
+  startCoreMlInBackground,
+} from "../lib/coreml-asr/server.js";
 import { beginDictation, endDictation } from "../lib/dictation-activity.js";
 import { MLX_ASR_PROVIDER_ID } from "../lib/mlx-asr/constants.js";
 import { getMlxModelStatus } from "../lib/mlx-asr/models.js";
@@ -148,6 +155,18 @@ export const transcribePreWarmRoute = new Hono().post("/pre-warm", (c) => {
       const cold = !isMlxServerRunning();
       startMlxInBackground(modelId);
       return c.json({ ok: true, warming: "mlx", cold });
+    }
+
+    if (provider === COREML_ASR_PROVIDER_ID) {
+      if (!canRunCoreMlAsr()) {
+        return c.json({ ok: true, warming: null, cold: false });
+      }
+      if (getCoreMlModelStatus(modelId)?.status !== "ready") {
+        return c.json({ ok: true, warming: null, cold: false });
+      }
+      const cold = !isCoreMlServerRunning();
+      startCoreMlInBackground(modelId);
+      return c.json({ ok: true, warming: "coreml", cold });
     }
 
     return c.json({ ok: true, warming: null, cold: false });

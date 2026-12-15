@@ -10,6 +10,10 @@ export function meetingModelUsesNativeWordTiming(input: {
   meetingSttValue: string | undefined;
   defaultVoice?: { provider: string; model_id: string };
   mlxModelDefs?: ReadonlyArray<{ id: string; family: string }>;
+  coremlModelDefs?: ReadonlyArray<{
+    id: string;
+    nativeWordTimestamps?: boolean;
+  }>;
 }): boolean {
   const stored = parseMeetingSttModel(input.meetingSttValue);
   const effective = stored
@@ -20,7 +24,17 @@ export function meetingModelUsesNativeWordTiming(input: {
           modelId: input.defaultVoice.model_id,
         }
       : null;
-  if (!effective || effective.provider !== "local-mlx") return false;
+  if (!effective) return false;
+  if (effective.provider === "local-coreml") {
+    const bareId = effective.modelId.startsWith("local-coreml/")
+      ? effective.modelId.slice("local-coreml/".length)
+      : effective.modelId;
+    return (
+      input.coremlModelDefs?.find((m) => m.id === bareId)
+        ?.nativeWordTimestamps === true
+    );
+  }
+  if (effective.provider !== "local-mlx") return false;
   const bareId = effective.modelId.startsWith("local-mlx/")
     ? effective.modelId.slice("local-mlx/".length)
     : effective.modelId;
