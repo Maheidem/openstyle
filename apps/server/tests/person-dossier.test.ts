@@ -7,6 +7,7 @@ import createApp from "../src/index.js";
 import { closeDb, getDb } from "../src/lib/db.js";
 import type { CallProfile } from "../src/lib/llm/model-profiles.js";
 import {
+  DOSSIER_MAX_OUTPUT_TOKENS,
   dismissPersonDossierItem,
   generatePersonDossier,
   isPeopleDossierAutoEnabled,
@@ -139,10 +140,20 @@ describe("person-dossier", () => {
     // User notes preserved
     expect(first?.userNotes).toBe("Prefers agenda 1 day ahead.");
     expect(callMock).toHaveBeenCalledTimes(1);
+    expect(
+      (callMock.mock.calls[0] as unknown as [{ maxOutputTokens: number }])[0]
+        .maxOutputTokens,
+    ).toBe(DOSSIER_MAX_OUTPUT_TOKENS);
+    expect(DOSSIER_MAX_OUTPUT_TOKENS).toBeGreaterThanOrEqual(2048);
 
     // Calling again without force and unchanged input skips LLM
     await generatePersonDossier(db, "vp-1", { deps });
     expect(callMock).toHaveBeenCalledTimes(1);
+    expect(
+      (callMock.mock.calls[0] as unknown as [{ maxOutputTokens: number }])[0]
+        .maxOutputTokens,
+    ).toBe(DOSSIER_MAX_OUTPUT_TOKENS);
+    expect(DOSSIER_MAX_OUTPUT_TOKENS).toBeGreaterThanOrEqual(2048);
 
     // Dismiss one open loop
     const loopId = first!.openLoopsTheirs[0]!.id;

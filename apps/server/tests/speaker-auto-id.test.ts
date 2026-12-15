@@ -215,6 +215,80 @@ describe("Layer 2: deterministic calendar 1-on-1", () => {
       }),
     ).toBeNull();
   });
+
+  it("blocks calendar 1-on-1 on interview invites when the sole attendee is a recruiter not in the title", () => {
+    expect(
+      matchCalendarOneOnOne({
+        allThemLabels: ["1"],
+        attendeeNames: ["milica.talic@symphony.is"],
+        ownerName: "Marcos André Heidemann Francisco",
+        meetingTitle:
+          "Technical Interview Report - Borislav Bosnić - Fullstack Engineers",
+      }),
+    ).toBeNull();
+
+    // Still allows an interview invite when the sole attendee is actually named in the title.
+    expect(
+      matchCalendarOneOnOne({
+        allThemLabels: ["1"],
+        attendeeNames: ["Aruna Patel"],
+        ownerName: "Marcos Francisco",
+        meetingTitle: "Interview with Aruna Patel",
+      }),
+    ).toEqual({ label: "1", displayName: "Aruna Patel" });
+  });
+
+  it("blocks calendar 1-on-1 when the sole attendee's enrolled voiceprint strongly contradicts the audio", () => {
+    const milicaVec = makeVec(11);
+    const otherPersonVec = makeVec(99);
+    expect(
+      matchCalendarOneOnOne({
+        allThemLabels: ["1"],
+        attendeeNames: ["milica.talic@symphony.is"],
+        ownerName: "Marcos Francisco",
+        meetingTitle: "Sync call",
+        clusterEmbeddings: new Map([["1", otherPersonVec]]),
+        voiceprints: [
+          {
+            id: "vp-milica",
+            displayName: "milica.talic@symphony.is",
+            nameNorm: "milica.talic@symphony.is",
+            embedding: milicaVec,
+            sampleCount: 2,
+            totalSpeechMs: 120_000,
+          },
+        ],
+      }),
+    ).toBeNull();
+  });
+
+  it("matches the dominant cluster in a 1-on-1 when a secondary diarization fragment is tiny (<30s and <5%)", () => {
+    expect(
+      matchCalendarOneOnOne({
+        allThemLabels: ["1", "2"],
+        attendeeNames: ["valentina.kalaj@symphony.is"],
+        ownerName: "Marcos Francisco",
+        meetingTitle: "Marcos / Valentina COP sync",
+        clusterSpeechMs: new Map([
+          ["1", 1_153_000],
+          ["2", 22_000],
+        ]),
+      }),
+    ).toEqual({ label: "1", displayName: "valentina.kalaj@symphony.is" });
+
+    // Refuses when the second speaker talks >= 30s.
+    expect(
+      matchCalendarOneOnOne({
+        allThemLabels: ["1", "2"],
+        attendeeNames: ["valentina.kalaj@symphony.is"],
+        ownerName: "Marcos Francisco",
+        clusterSpeechMs: new Map([
+          ["1", 1_153_000],
+          ["2", 35_000],
+        ]),
+      }),
+    ).toBeNull();
+  });
 });
 
 describe("End-to-end DB enrollment and auto-identification across meetings", () => {
@@ -773,5 +847,110 @@ describe("Voiceprint hygiene, outlier guard, negative feedback & rebuild", () =>
       dv.setInt16(off, 2000, true);
     }
     expect(wavPcm16Rms(loud)).toBeCloseTo(2000, 0);
+  });
+
+  it("ignores legacy generic-role and isOwner voiceprints during matching", () => {
+    const candVec = makeVec(31);
+    const ownerVec = makeVec(32);
+    const decisions = matchVoiceprints({
+      clusters: [
+        { label: "1", embedding: candVec, speechMs: 60_000 },
+        { label: "2", embedding: ownerVec, speechMs: 60_000 },
+      ],
+      voiceprints: [
+        {
+          id: "vp-cand",
+          displayName: "Candidate",
+          nameNorm: "candidate",
+          embedding: candVec,
+          sampleCount: 2,
+          totalSpeechMs: 120_000,
+        },
+        {
+          id: "vp-owner",
+          displayName: "Renamed Owner",
+          nameNorm: "renamed owner",
+          isOwner: true,
+          embedding: ownerVec,
+          sampleCount: 2,
+          totalSpeechMs: 120_000,
+        },
+      ],
+      attendeeNames: [],
+      folderRegularNames: [],
+      includeOwner: false,
+    });
+    expect(decisions).toEqual([]);
+  });
+
+  it("marks newly enrolled owner voiceprint is_owner=1 when owner_name matches and cleans legacy v67 data on v68 migration", () => {
+    const db = makeDb();
+    const now = Date.now();
+    const ownerVec = makeVec(41);
+    const candVec = makeVec(42);
+
+    db.prepare(
+      `INSERT INTO settings (key, value) VALUES (?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value`,
+    ).run(SETTINGS_KEYS.ownerName, "Marcos André Heidemann Francisco");
+
+    // Simulate a pre-v68 database with a legacy "Candidate" voiceprint, an
+    // unconfirmed auto-assigned "Candidate" speaker row, and an owner row with is_owner=0.
+    db.prepare(
+      `INSERT INTO meetings (id, title, status, started_at, duration_ms, created_at)
+       VALUES ('m-legacy', 'Interview', 'summarized', ?, 60000, ?)`,
+    ).run(now, now);
+    db.prepare(
+      `INSERT INTO speaker_voiceprints
+         (id, display_name, name_norm, embedding, sample_count, total_speech_ms, is_owner, updated_at, created_at)
+       VALUES ('vp-cand', 'Candidate', 'candidate', ?, 2, 120000, 0, ?, ?),
+              ('vp-owner', 'Marcos André Heidemann Francisco', 'marcos andré heidemann francisco', ?, 2, 120000, 0, ?, ?)`,
+    ).run(
+      encodeEmbedding(candVec),
+      now,
+      now,
+      encodeEmbedding(ownerVec),
+      now,
+      now,
+    );
+    db.prepare(
+      `INSERT INTO meeting_speakers
+         (meeting_id, speaker_label, display_name, auto_assigned, auto_source, auto_confidence, updated_at)
+       VALUES ('m-legacy', '1', 'Candidate', 1, 'voiceprint', 0.76, ?)`,
+    ).run(now);
+
+    // Rewind schema_version to 67 and re-run migrations.
+    db.prepare("UPDATE schema_version SET version = 67 WHERE id = 1").run();
+    initSchema(db);
+
+    const remainingVps = db
+      .prepare("SELECT id, display_name, is_owner FROM speaker_voiceprints")
+      .all() as unknown as {
+      id: string;
+      display_name: string;
+      is_owner: number;
+    }[];
+    expect(remainingVps).toEqual([
+      {
+        id: "vp-owner",
+        display_name: "Marcos André Heidemann Francisco",
+        is_owner: 1,
+      },
+    ]);
+
+    const spkRow = db
+      .prepare(
+        "SELECT display_name, auto_assigned, auto_source FROM meeting_speakers WHERE meeting_id = 'm-legacy' AND speaker_label = '1'",
+      )
+      .get() as {
+      display_name: string | null;
+      auto_assigned: number;
+      auto_source: string | null;
+    };
+    expect(spkRow).toEqual({
+      display_name: null,
+      auto_assigned: 0,
+      auto_source: null,
+    });
   });
 });
