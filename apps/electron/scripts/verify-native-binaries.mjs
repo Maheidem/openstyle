@@ -31,6 +31,8 @@ const EXPECTED = {
     // not vendored — a transient HF hiccup shouldn't fail the whole mac
     // build the way a missing pre-built, network-independent binary should.
     "fluidaudio-diarize",
+    // Persistent Core ML ASR worker (specs/coreml-asr.md); arm64-only.
+    ...(arch === "arm64" ? ["coreml-asr"] : []),
     // ffmpeg IS network-fetched/built (scripts/download-ffmpeg.mjs) but is
     // a hard runtime dependency of Import, so a failed fetch/build must
     // fail CI rather than ship a build that cannot decode audio.

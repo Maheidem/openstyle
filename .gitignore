@@ -46,9 +46,10 @@ apps/electron/tsconfig.node.tsbuildinfo
 # Compiled native binaries (built locally and in CI)
 apps/electron/resources/bin/
 
-# SwiftPM build artifacts for the fluidaudio-diarize helper (dependency
+# SwiftPM build artifacts for native SwiftPM helpers (dependency
 # checkouts + compiled output — resources/bin/ above is the packaged copy).
 apps/electron/native/fluidaudio-diarize/.build/
+apps/electron/native/coreml-asr/.build/
 
 # Pre-bundled offline diarization models, fetched by compile-native.js
 # (specs/meeting-diarization.md §4) — ~22MB, same idempotent-fetch treatment

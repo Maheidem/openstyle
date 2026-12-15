@@ -27,6 +27,7 @@ import {
   type AvailableModel,
   buildLocalLlmItems,
   buildVoiceItems,
+  type CoreMlAsrStatus,
   diskUseKey,
   hasActiveDownload,
   type LocalEngine,
@@ -40,6 +41,7 @@ import {
 import {
   availableModelsQueryOptions,
   configuredModelsQueryOptions,
+  coremlStatusQueryOptions,
   mlxLlmStatusQueryOptions,
   mlxStatusQueryOptions,
   modelDiskUseQueryOptions,
@@ -71,6 +73,7 @@ const MODELS_KEYS = {
   settings: queryKeys.settings,
   whisper: queryKeys.whisperStatus,
   mlx: queryKeys.mlxStatus,
+  coreml: queryKeys.coremlStatus,
   mlxLlm: queryKeys.mlxLlmStatus,
 };
 
@@ -107,6 +110,7 @@ export interface UseModels {
   servers: UseServers;
   whisperStatus: WhisperStatus | null;
   mlxStatus: MlxAsrStatus | null;
+  coremlStatus: CoreMlAsrStatus | null;
   /** The built-in local LLM (specs/local-mlx-llm.md section 4). */
   mlxLlmStatus: MlxLlmStatus | null;
   llmCleanup: boolean;
@@ -157,9 +161,10 @@ export interface UseModels {
   selectLocalVoice: (
     defId: string,
     name: string,
-    engine?: "whisper" | "mlx",
+    engine?: "whisper" | "mlx" | "coreml",
   ) => Promise<void>;
   retryLocalMlx: (defId: string) => Promise<void>;
+  retryLocalCoreMl: (defId: string) => Promise<void>;
   /** Make a built-in LLM the default LLM and start its worker. */
   selectLocalLlm: (defId: string, name: string) => Promise<void>;
   retryLocalMlxLlm: (defId: string) => Promise<void>;
@@ -229,6 +234,7 @@ export function useModels(): UseModels {
 
   const whisperQuery = useQuery(whisperStatusQueryOptions());
   const mlxQuery = useQuery(mlxStatusQueryOptions());
+  const coremlQuery = useQuery(coremlStatusQueryOptions());
   const mlxLlmQuery = useQuery(mlxLlmStatusQueryOptions());
   const diskUseQuery = useQuery(modelDiskUseQueryOptions());
 
@@ -237,6 +243,7 @@ export function useModels(): UseModels {
   const apiKeys = keysQuery.data ?? EMPTY_KEYS;
   const whisperStatus = whisperQuery.data ?? null;
   const mlxStatus = mlxQuery.data ?? null;
+  const coremlStatus = coremlQuery.data ?? null;
   const mlxLlmStatus = mlxLlmQuery.data ?? null;
   const loading =
     availableQuery.isLoading ||
@@ -405,6 +412,20 @@ export function useModels(): UseModels {
     [queryClient],
   );
 
+  const loadCoreMlStatus =
+    useCallback(async (): Promise<CoreMlAsrStatus | null> => {
+      try {
+        const res = await getClient().api["coreml-asr"].status.$get();
+        if (!res.ok) return null;
+        const data = (await res.json()) as CoreMlAsrStatus;
+        queryClient.setQueryData(MODELS_KEYS.coreml, data);
+        return data;
+      } catch (err) {
+        console.error("Failed to load Core ML ASR status:", err);
+        return null;
+      }
+    }, [queryClient]);
+
   // Same as loadMlxStatus, for the built-in LLM.
   const loadMlxLlmStatus = useCallback(
     async (refresh = false): Promise<MlxLlmStatus | null> => {
@@ -449,6 +470,15 @@ export function useModels(): UseModels {
     prevMlxActive.current = mlxActive;
   }, [mlxActive, queryClient]);
 
+  const coremlActive = hasActiveDownload(coremlStatus?.models);
+  const prevCoreMlActive = useRef(false);
+  useEffect(() => {
+    if (prevCoreMlActive.current && !coremlActive) {
+      void queryClient.invalidateQueries({ queryKey: MODELS_KEYS.all });
+    }
+    prevCoreMlActive.current = coremlActive;
+  }, [coremlActive, queryClient]);
+
   const mlxLlmActive = hasActiveDownload(mlxLlmStatus?.models);
   const prevMlxLlmActive = useRef(false);
   useEffect(() => {
@@ -480,12 +510,25 @@ export function useModels(): UseModels {
   );
   const voiceItems = useMemo(
     () =>
-      buildVoiceItems(available, whisperStatus, mlxStatus, {
-        selectedModelId: defaultVoice?.model_id,
-        selectedProvider: defaultVoice?.provider,
-        keyProviders,
-      }),
-    [available, whisperStatus, mlxStatus, defaultVoice, keyProviders],
+      buildVoiceItems(
+        available,
+        whisperStatus,
+        mlxStatus,
+        {
+          selectedModelId: defaultVoice?.model_id,
+          selectedProvider: defaultVoice?.provider,
+          keyProviders,
+        },
+        coremlStatus,
+      ),
+    [
+      available,
+      whisperStatus,
+      mlxStatus,
+      coremlStatus,
+      defaultVoice,
+      keyProviders,
+    ],
   );
 
   const diskUse = diskUseQuery.data;
@@ -552,12 +595,25 @@ export function useModels(): UseModels {
   );
 
   const selectLocalVoice = useCallback(
-    async (defId: string, name: string, engine?: "whisper" | "mlx") => {
-      const provider = engine === "mlx" ? "local-mlx" : "local-whisper";
+    async (
+      defId: string,
+      name: string,
+      engine?: "whisper" | "mlx" | "coreml",
+    ) => {
+      const provider =
+        engine === "mlx"
+          ? "local-mlx"
+          : engine === "coreml"
+            ? "local-coreml"
+            : "local-whisper";
       await postDefaultModel(provider, `${provider}/${defId}`, name, "voice");
       if (engine === "mlx") {
         getClient()
           .api["mlx-asr"].server.start.$post({ json: { modelId: defId } })
+          .catch(() => {});
+      } else if (engine === "coreml") {
+        getClient()
+          .api["coreml-asr"].server.start.$post({ json: { modelId: defId } })
           .catch(() => {});
       } else {
         getClient()
@@ -600,6 +656,12 @@ export function useModels(): UseModels {
             param: { model: defId },
           })
           .then(() => loadMlxStatus());
+      } else if (engine === "coreml") {
+        void getClient()
+          .api["coreml-asr"].models[":model"].download.$post({
+            param: { model: defId },
+          })
+          .then(() => loadCoreMlStatus());
       } else {
         void getClient()
           .api.whisper.models[":model"].download.$post({
@@ -608,7 +670,7 @@ export function useModels(): UseModels {
           .then(() => loadWhisperStatus());
       }
     },
-    [loadMlxStatus, loadMlxLlmStatus, loadWhisperStatus],
+    [loadMlxStatus, loadCoreMlStatus, loadMlxLlmStatus, loadWhisperStatus],
   );
 
   const cancelLocal = useCallback(
@@ -625,6 +687,12 @@ export function useModels(): UseModels {
             param: { model: defId },
           })
           .then(() => loadMlxStatus());
+      } else if (engine === "coreml") {
+        void getClient()
+          .api["coreml-asr"].models[":model"].cancel.$post({
+            param: { model: defId },
+          })
+          .then(() => loadCoreMlStatus());
       } else {
         void getClient()
           .api.whisper.models[":model"].cancel.$post({
@@ -633,7 +701,7 @@ export function useModels(): UseModels {
           .then(() => loadWhisperStatus());
       }
     },
-    [loadMlxStatus, loadMlxLlmStatus, loadWhisperStatus],
+    [loadMlxStatus, loadCoreMlStatus, loadMlxLlmStatus, loadWhisperStatus],
   );
 
   const deleteLocal = useCallback(
@@ -673,6 +741,13 @@ export function useModels(): UseModels {
             }),
           );
           await loadMlxStatus();
+        } else if (engine === "coreml") {
+          await keepRefusal(
+            await getClient().api["coreml-asr"].models[":model"].$delete({
+              param: { model: defId },
+            }),
+          );
+          await loadCoreMlStatus();
         } else {
           await getClient().api.whisper.models[":model"].$delete({
             param: { model: defId },
@@ -699,7 +774,14 @@ export function useModels(): UseModels {
         });
       }
     },
-    [loadMlxStatus, loadMlxLlmStatus, loadWhisperStatus, loadData, queryClient],
+    [
+      loadMlxStatus,
+      loadCoreMlStatus,
+      loadMlxLlmStatus,
+      loadWhisperStatus,
+      loadData,
+      queryClient,
+    ],
   );
 
   const retryLocalMlx = useCallback(
@@ -716,6 +798,22 @@ export function useModels(): UseModels {
       await selectLocalVoice(defId, name, "mlx");
     },
     [loadMlxStatus, downloadLocal, selectLocalVoice],
+  );
+
+  const retryLocalCoreMl = useCallback(
+    async (defId: string) => {
+      const data = await loadCoreMlStatus();
+      if (!data?.canRun) return;
+      const status = data.models?.find((m) => m.model === defId);
+      if (status?.status !== "ready") {
+        downloadLocal(defId, "coreml");
+        return;
+      }
+      const name =
+        data.modelDefinitions.find((m) => m.id === defId)?.displayName ?? defId;
+      await selectLocalVoice(defId, name, "coreml");
+    },
+    [loadCoreMlStatus, downloadLocal, selectLocalVoice],
   );
 
   // Retry a failed LLM row: check MLX again, then download or use the model.
@@ -1025,6 +1123,7 @@ export function useModels(): UseModels {
     servers,
     whisperStatus,
     mlxStatus,
+    coremlStatus,
     mlxLlmStatus,
     llmCleanup,
     mlxKeepAliveMinutes,
@@ -1044,6 +1143,7 @@ export function useModels(): UseModels {
     saveKey,
     selectLocalVoice,
     retryLocalMlx,
+    retryLocalCoreMl,
     selectLocalLlm,
     retryLocalMlxLlm,
     addCustomModel,

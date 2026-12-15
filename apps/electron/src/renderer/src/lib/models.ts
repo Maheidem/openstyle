@@ -20,6 +20,16 @@ export type MlxModelDef = ApiRes<
   ApiClient["api"]["mlx-asr"]["status"]["$get"]
 >["modelDefinitions"][number];
 
+/** One entry of GET /api/coreml-asr/status modelDefinitions. */
+export type CoreMlModelDef = ApiRes<
+  ApiClient["api"]["coreml-asr"]["status"]["$get"]
+>["modelDefinitions"][number];
+
+/** GET /api/coreml-asr/status. */
+export type CoreMlAsrStatus = ApiRes<
+  ApiClient["api"]["coreml-asr"]["status"]["$get"]
+>;
+
 /** GET /api/mlx-llm/status: the built-in local LLM (specs/local-mlx-llm.md 3.5). */
 export type MlxLlmStatus = ApiRes<
   ApiClient["api"]["mlx-llm"]["status"]["$get"]
@@ -33,8 +43,8 @@ export type MlxEmbedStatus = ApiRes<
 /** The provider id of the built-in local LLM. */
 export const MLX_LLM_PROVIDER_ID = "local-mlx-llm";
 
-/** The engine of a local model row: whisper.cpp, MLX speech or the MLX LLM. */
-export type LocalEngine = "whisper" | "mlx" | "mlx-llm";
+/** The engine of a local model row: whisper.cpp, MLX speech, Core ML speech or the MLX LLM. */
+export type LocalEngine = "whisper" | "mlx" | "coreml" | "mlx-llm";
 
 export interface WhisperModelDownloadState {
   model: string;
@@ -110,6 +120,7 @@ export const VOICE_PROVIDERS = [
   ...CLOUD_VOICE_PROVIDERS,
   "local-whisper",
   "local-mlx",
+  "local-coreml",
 ];
 
 export const LLM_PROVIDERS = [
@@ -135,6 +146,7 @@ export const PROVIDER_DISPLAY_NAMES: Record<string, string> = {
   vercel: "Vercel AI Gateway",
   "local-whisper": "Local Whisper",
   "local-mlx": "Local MLX",
+  "local-coreml": "Local Core ML",
   "local-mlx-llm": "Local MLX",
 };
 
@@ -194,8 +206,8 @@ export function formatSpeed(bps: number): string {
 export interface VoiceItem {
   key: string;
   kind: "local" | "cloud";
-  /** Which on-device engine powers this row (whisper.cpp vs MLX). */
-  localEngine?: "whisper" | "mlx";
+  /** Which on-device engine powers this row (whisper.cpp, MLX, or Core ML). */
+  localEngine?: "whisper" | "mlx" | "coreml";
   name: string;
   provider: string;
   modelId: string;
@@ -276,6 +288,7 @@ export const VOICE_META: Record<
 };
 
 export const SPEED_RANK: Record<string, number> = {
+  "Ultra Fast": 5,
   Fastest: 5,
   "Very Fast": 5,
   Fast: 4,
@@ -302,6 +315,12 @@ export const LOCAL_VOICE_NOTES: Record<string, string> = {
     "Very fast · 14 languages · word timestamps · no custom vocabulary",
   "cohere-transcribe-2.0-8bit":
     "Fast · 14 languages · word timestamps · no custom vocabulary",
+  "cohere-2-nano-coreml":
+    "Apple Neural Engine · ~130 MB RAM · 14 languages · word timestamps",
+  "parakeet-tdt-0.6b-v3-coreml":
+    "Apple Neural Engine · ~100 MB RAM · 25 languages · custom vocabulary",
+  "cohere-2-full-coreml":
+    "Apple Neural Engine · FP16 · 14 languages · auto language · word timestamps",
 };
 
 export function buildVoiceItems(
@@ -315,6 +334,7 @@ export function buildVoiceItems(
     selectedMlxModelId?: string;
     keyProviders: Set<string>;
   },
+  coremlStatus: CoreMlAsrStatus | null = null,
 ): VoiceItem[] {
   const whisperLocal: VoiceItem[] = (whisperStatus?.modelDefinitions ?? []).map(
     (def) => {
@@ -397,12 +417,60 @@ export function buildVoiceItems(
           };
         });
 
+  const coremlLocal: VoiceItem[] =
+    coremlStatus?.platformSupported !== true
+      ? []
+      : (coremlStatus.modelDefinitions ?? []).map((def) => {
+          const modelId = `local-coreml/${def.id}`;
+          const canRun = coremlStatus.canRun ?? false;
+          const state = coremlStatus.models?.find((m) => m.model === def.id);
+          const fallbackState: WhisperModelDownloadState = canRun
+            ? {
+                model: def.id,
+                sizeBytes: def.sizeBytes,
+                displayName: def.displayName,
+                status: "not_downloaded",
+              }
+            : {
+                model: def.id,
+                sizeBytes: def.sizeBytes,
+                displayName: def.displayName,
+                status: "error",
+                error:
+                  coremlStatus.blockedReason ??
+                  coremlStatus.setupHint ??
+                  "Core ML setup required",
+              };
+          const resolvedState = state ?? fallbackState;
+          return {
+            key: modelId,
+            kind: "local",
+            localEngine: "coreml",
+            name: def.displayName,
+            provider: "On-device · Core ML",
+            modelId,
+            speed: SPEED_RANK[def.speed] ?? 5,
+            quality: QUALITY_RANK[def.quality] ?? 4,
+            quantized: def.quantized,
+            note: canRun ? LOCAL_VOICE_NOTES[def.id] : undefined,
+            defId: def.id,
+            sizeBytes: def.sizeBytes,
+            ram: def.ramRequired,
+            status: resolvedState.status,
+            state: resolvedState,
+            selected:
+              ctx.selectedProvider === "local-coreml" &&
+              ctx.selectedModelId === modelId,
+          };
+        });
+
   const seen = new Set<string>();
   const cloud: VoiceItem[] = [];
   for (const m of available) {
     if (m.type !== "voice") continue;
     if (m.provider_id === "local-whisper") continue;
     if (m.provider_id === "local-mlx") continue;
+    if (m.provider_id === "local-coreml") continue;
     if (!VOICE_PROVIDERS.includes(m.provider_id)) continue;
     if (seen.has(m.model_id)) continue;
     seen.add(m.model_id);
@@ -431,7 +499,7 @@ export function buildVoiceItems(
     return am - bm;
   });
 
-  return [...whisperLocal, ...mlxLocal, ...cloud];
+  return [...whisperLocal, ...mlxLocal, ...coremlLocal, ...cloud];
 }
 
 /** How well a built-in LLM fits this Mac (specs/llm-runtime-tuning.md 5). */

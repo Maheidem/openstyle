@@ -1,0 +1,25 @@
+Cohere Transcribe 2 Nano for Apple silicon. Whisper Notes runtime
+Copyright 2026 Whisper Notes. Apache License 2.0. See LICENSE.
+
+Original model by Cohere and Cohere Labs.
+https://huggingface.co/CohereLabs/cohere-transcribe-2.0-nano/tree/bb5db01cc62986c11ea68c7e141ca95a262cc35b
+See notices/NOTICE-model for the model conversion and notices/NOTICE-WN
+for the related Whisper Notes sample. The full distribution includes
+the original archive, including its license and notice, verbatim.
+
+Whisper Notes made the following changes to the decoder. The additional decoder
+graphs specialize the original Core ML decoder for different attention
+lengths and multiple independent decoding states. Swift looks up token
+and position embeddings, queues windows, overlaps preparation and word
+alignment, and replays the original decoder if a short context fills.
+The supplied Swift runner and CLI include new input and output handling.
+The trained and quantized parameter files are unchanged. No retraining.
+
+Credit to typealias for the public stateful decoder and lookup example
+that motivated these experiments, and to SYMPHONICS for the Swift
+alignment implementation used in the typealias comparison host.
+https://huggingface.co/typealias/cohere-transcribe-2.0-nano-CoreML/tree/1ed760071ce095bb9b489db193529571e70d1c67
+https://huggingface.co/symphonics/cohere-transcribe-2.0-nano-CoreML/tree/fd7d4e83c042eedcff38d39cff1d15f940a05e7a
+The Swift runtime here uses Whisper Notes weights and word alignment.
+The independent comparison kit includes the other hosts and notices.
+No endorsement by any of the above authors is implied.

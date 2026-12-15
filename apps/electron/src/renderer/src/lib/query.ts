@@ -8,6 +8,7 @@ import { getClient } from "./api";
 import {
   type AvailableModel,
   type ConfiguredModel,
+  type CoreMlAsrStatus,
   hasActiveDownload,
   type MlxAsrStatus,
   type MlxEmbedStatus,
@@ -53,6 +54,7 @@ export const queryKeys = {
   systemProfile: ["system-profile"] as const,
   whisperStatus: ["whisper-status"] as const,
   mlxStatus: ["mlx-status"] as const,
+  coremlStatus: ["coreml-status"] as const,
   /** The built-in local LLM (`GET /api/mlx-llm/status`). */
   mlxLlmStatus: ["mlx-llm-status"] as const,
   /** The built-in search model (`GET /api/mlx-embed/status`). */
@@ -436,6 +438,24 @@ export function mlxStatusQueryOptions() {
     queryFn: async (): Promise<MlxAsrStatus> => {
       const res = await getClient().api["mlx-asr"].status.$get();
       if (!res.ok) throw new Error("Failed to load MLX ASR status");
+      return await res.json();
+    },
+    refetchInterval: (query) => {
+      const d = query.state.data;
+      return d && hasActiveDownload(d.models) ? 500 : false;
+    },
+    staleTime: 0,
+  });
+}
+
+/** Core ML local speech models status (`GET /api/coreml-asr/status`). macOS only. */
+export function coremlStatusQueryOptions() {
+  return queryOptions({
+    queryKey: queryKeys.coremlStatus,
+    enabled: IS_MAC,
+    queryFn: async (): Promise<CoreMlAsrStatus> => {
+      const res = await getClient().api["coreml-asr"].status.$get();
+      if (!res.ok) throw new Error("Failed to load Core ML ASR status");
       return await res.json();
     },
     refetchInterval: (query) => {

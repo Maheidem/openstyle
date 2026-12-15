@@ -1,4 +1,8 @@
 import { buildAsrBiasPrompt } from "@openstyle/stt";
+import {
+  COREML_ASR_PROVIDER_ID,
+  getCoreMlAsrModel,
+} from "./coreml-asr/constants.js";
 import { stripProviderPrefix } from "./streaming/types.js";
 import {
   buildVocabularyNoteText,
@@ -11,7 +15,8 @@ export type AsrVocabularyBias =
   | { kind: "deepgram-keyterms"; terms: string[] }
   | { kind: "deepgram-keywords"; terms: string[] }
   | { kind: "elevenlabs-keyterms"; terms: string[] }
-  | { kind: "soniox-context"; terms: string[]; text?: string };
+  | { kind: "soniox-context"; terms: string[]; text?: string }
+  | { kind: "coreml-vocab"; terms: string[] };
 
 const PROMPT_CHAR_BUDGET = 900;
 /**
@@ -239,6 +244,14 @@ export function buildAsrVocabularyBias(
         PROMPT_CHAR_BUDGET,
       );
       return { kind: "prompt", text };
+    }
+    case COREML_ASR_PROVIDER_ID: {
+      const def = getCoreMlAsrModel(short);
+      if (!def?.supportsCustomVocab) return null;
+      const vocabTerms = capTerms(capped, 100);
+      return vocabTerms.length > 0
+        ? { kind: "coreml-vocab", terms: vocabTerms }
+        : null;
     }
     default:
       return null;

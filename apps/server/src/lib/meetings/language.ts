@@ -17,6 +17,7 @@ import { closeSync, openSync } from "node:fs";
 import { join } from "node:path";
 import { createAppLogger } from "@openstyle/utils";
 import { MIC_WAV, SYSTEM_WAV } from "@openstyle/validations";
+import { COREML_ASR_PROVIDER_ID } from "../coreml-asr/constants.js";
 import { getDb } from "../db.js";
 import { waitForDictationIdle } from "../dictation-activity.js";
 import { getLanguagesSetting } from "../language.js";
@@ -199,7 +200,8 @@ export async function resolveMeetingLanguage(
     // worker, so it yields too (I3, specs/meeting-transcription-v2.md §3.3).
     const yieldsToDictation =
       input.config.providerId === WHISPER_PROVIDER_ID ||
-      (input.config.providerId === MLX_ASR_PROVIDER_ID &&
+      ((input.config.providerId === MLX_ASR_PROVIDER_ID ||
+        input.config.providerId === COREML_ASR_PROVIDER_ID) &&
         input.config.differsFromDictation === true);
     if (yieldsToDictation) {
       await waitForDictationIdle({

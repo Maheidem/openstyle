@@ -105,7 +105,7 @@ interface VoiceHandlers {
   onPickLocalVoice: (
     defId: string,
     name: string,
-    engine?: "whisper" | "mlx",
+    engine?: "whisper" | "mlx" | "coreml",
   ) => void;
   onRequestDeleteLocal: (defId: string, engine?: LocalEngine) => void;
   onClose: () => void;
@@ -134,6 +134,7 @@ function buildVoiceRows(m: UseModels, h: VoiceHandlers, t: TFunction): Row[] {
         ),
         recommended: it.key === recommendedKey,
         custom: it.custom,
+        kindBadge: engine === "coreml" ? "Core ML" : undefined,
         selected: it.selected && status === "ready",
         status,
         state: it.state,
@@ -143,9 +144,9 @@ function buildVoiceRows(m: UseModels, h: VoiceHandlers, t: TFunction): Row[] {
       if (defId) {
         row.deleting = m.deletingKeys.has(deleteKey);
         row.warning = m.deleteErrors.get(deleteKey);
-        // The selected MLX voice model can be deleted too (the app then
+        // The selected MLX/Core ML voice model can be deleted too (the app then
         // switches to the recommended model, or to no model).
-        row.deleteWhenSelected = engine === "mlx";
+        row.deleteWhenSelected = engine === "mlx" || engine === "coreml";
         row.onSelect = () => h.onPickLocalVoice(defId, it.name, engine);
         row.onDownload = () => m.downloadLocal(defId, engine);
         row.onCancel = () => m.cancelLocal(defId, engine);
@@ -153,7 +154,9 @@ function buildVoiceRows(m: UseModels, h: VoiceHandlers, t: TFunction): Row[] {
         row.onRetry = () =>
           engine === "mlx"
             ? void m.retryLocalMlx(defId)
-            : m.downloadLocal(defId, "whisper");
+            : engine === "coreml"
+              ? void m.retryLocalCoreMl(defId)
+              : m.downloadLocal(defId, "whisper");
       }
       return row;
     }
@@ -350,7 +353,7 @@ export function ModelList({
   onPickLocalVoice: (
     defId: string,
     name: string,
-    engine?: "whisper" | "mlx",
+    engine?: "whisper" | "mlx" | "coreml",
   ) => void;
   onPickServerModel: (serverId: string, modelId: string) => void;
   onRequestDeleteLocal: (defId: string, engine?: LocalEngine) => void;

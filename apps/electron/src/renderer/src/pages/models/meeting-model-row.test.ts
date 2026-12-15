@@ -100,4 +100,31 @@ describe("meetingModelUsesNativeWordTiming", () => {
       }),
     ).toBe(false);
   });
+
+  it("returns true for local-coreml models that declare nativeWordTimestamps", () => {
+    const coremlDefs = [
+      { id: "cohere-2-nano-coreml", nativeWordTimestamps: true },
+      { id: "parakeet-tdt-0.6b-v3-coreml", nativeWordTimestamps: true },
+    ];
+    expect(
+      meetingModelUsesNativeWordTiming({
+        meetingSttValue: undefined,
+        defaultVoice: {
+          provider: "local-coreml",
+          model_id: "local-coreml/cohere-2-nano-coreml",
+        },
+        coremlModelDefs: coremlDefs,
+      }),
+    ).toBe(true);
+    expect(
+      meetingModelUsesNativeWordTiming({
+        meetingSttValue: JSON.stringify({
+          provider: "local-coreml",
+          model_id: "local-coreml/parakeet-tdt-0.6b-v3-coreml",
+          model_name: "Parakeet v3",
+        }),
+        coremlModelDefs: coremlDefs,
+      }),
+    ).toBe(true);
+  });
 });

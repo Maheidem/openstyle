@@ -1,4 +1,5 @@
 import { SERVER_PROVIDER_ID } from "@openstyle/validations";
+import { COREML_ASR_PROVIDER_ID } from "../coreml-asr/constants.js";
 import { MLX_ASR_PROVIDER_ID } from "../mlx-asr/constants.js";
 import { WHISPER_PROVIDER_ID } from "../whisper/constants.js";
 
@@ -7,6 +8,7 @@ import { WHISPER_PROVIDER_ID } from "../whisper/constants.js";
 export const LOCAL_STT_PROVIDERS = new Set([
   WHISPER_PROVIDER_ID,
   MLX_ASR_PROVIDER_ID,
+  COREML_ASR_PROVIDER_ID,
   SERVER_PROVIDER_ID,
 ]);
 

@@ -15,6 +15,10 @@
 
 import { createAppLogger } from "@openstyle/utils";
 import { parseMeetingSttModel, SETTINGS_KEYS } from "@openstyle/validations";
+import {
+  COREML_ASR_PROVIDER_ID,
+  getCoreMlAsrModel,
+} from "../coreml-asr/constants.js";
 import { getDb, readSetting } from "../db.js";
 import { getMeetingDiarizationEnabledSetting } from "../meetings/diarize.js";
 import { getDefaultModels } from "../providers.js";
@@ -85,6 +89,12 @@ export function modelHasNativeWordTimestamps(
   providerId: string,
   modelId: string,
 ): boolean {
+  if (providerId === COREML_ASR_PROVIDER_ID) {
+    return (
+      getCoreMlAsrModel(stripProviderPrefix(modelId))?.nativeWordTimestamps ===
+      true
+    );
+  }
   return (
     providerId === MLX_ASR_PROVIDER_ID &&
     getMlxAsrModel(stripProviderPrefix(modelId))?.family === "cohere-asr-v2"

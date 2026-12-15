@@ -5,6 +5,7 @@
 export const LOCAL_MODEL_ENGINES = [
   "mlx-llm",
   "mlx",
+  "coreml",
   "mlx-embed",
   "mlx-rerank",
   "whisper",

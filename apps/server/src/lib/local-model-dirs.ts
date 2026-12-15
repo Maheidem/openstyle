@@ -8,6 +8,7 @@
  * (import cycle).
  */
 
+import { getCoreMlCacheDir } from "./coreml-asr/constants.js";
 import {
   getMlxCacheDir,
   hfRepoCacheDir,
@@ -33,6 +34,8 @@ export function getLocalModelCacheDirs(): string[] {
     getBinDir(),
     // The MLX ASR worker runtime (also under the shared app cache).
     getMlxCacheDir(),
+    // Core ML ASR models (compiled .mlmodelc bundles under the shared app cache).
+    getCoreMlCacheDir(),
     // MLX model weights land in the HF hub cache; count only our repos
     // (catalog, legacy and custom).
     ...[

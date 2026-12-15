@@ -5,6 +5,11 @@ import {
   parseMeetingSttModel,
   SETTINGS_KEYS,
 } from "@openstyle/validations";
+import {
+  COREML_ASR_PROVIDER_ID,
+  getCoreMlAsrModel,
+} from "./coreml-asr/constants.js";
+import { isCoreMlModelDownloaded } from "./coreml-asr/models.js";
 import { readSetting } from "./db.js";
 import { resolveTaskModel } from "./llm/task-profiles.js";
 import { getMlxAsrModel, MLX_ASR_PROVIDER_ID } from "./mlx-asr/constants.js";
@@ -34,6 +39,14 @@ function voiceRef(
     return {
       ref: { engine: "mlx", defId: def.id, name: def.displayName },
       present: isMlxModelDownloaded(def),
+    };
+  }
+  if (provider === COREML_ASR_PROVIDER_ID) {
+    const def = getCoreMlAsrModel(stripModelPrefix(provider, modelId));
+    if (!def) return null;
+    return {
+      ref: { engine: "coreml", defId: def.id, name: def.displayName },
+      present: isCoreMlModelDownloaded(def),
     };
   }
   if (provider === WHISPER_PROVIDER_ID) {

@@ -59,7 +59,9 @@ export function MissingModelsCard({
         row.defId === model.defId &&
         (model.engine === "mlx"
           ? row.localEngine === "mlx"
-          : row.localEngine === "whisper"),
+          : model.engine === "coreml"
+            ? row.localEngine === "coreml"
+            : row.localEngine === "whisper"),
     )?.state;
   };
 
@@ -80,7 +82,9 @@ export function MissingModelsCard({
         ? "mlx-llm"
         : model.engine === "mlx"
           ? "mlx"
-          : undefined,
+          : model.engine === "coreml"
+            ? "coreml"
+            : undefined,
     );
   };
 

@@ -170,7 +170,7 @@ export default function ModelsPage(): React.JSX.Element {
   const onPickLocalVoice = (
     defId: string,
     name: string,
-    engine?: "whisper" | "mlx",
+    engine?: "whisper" | "mlx" | "coreml",
   ): void => {
     void m.selectLocalVoice(defId, name, engine).then(() => {
       if (modal?.kind === "list") closeModal();
@@ -317,6 +317,7 @@ export default function ModelsPage(): React.JSX.Element {
           servers={m.servers.servers}
           defaultVoice={m.defaultVoice}
           mlxModelDefs={m.mlxStatus?.modelDefinitions}
+          coremlModelDefs={m.coremlStatus?.modelDefinitions}
           alignerStatus={m.mlxStatus?.aligner ?? null}
         />
 
