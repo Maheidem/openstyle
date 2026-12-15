@@ -636,6 +636,15 @@
       "descOn": "Openstyle limpia tu dictado con el modelo que elegiste.",
       "descOff": "La limpieza está desactivada. Tu dictado queda como la transcripción original. Tu elección de intensidad se guarda."
     },
+    "mode": {
+      "label": "Modo de limpieza",
+      "off": "Desactivado",
+      "model": "Integrado en el modelo",
+      "ai": "Limpieza con IA",
+      "descOff": "Transcripción literal. Conserva todas las palabras, muletillas y vacilaciones. Tu elección de intensidad se guarda.",
+      "descModel": "{{model}} elimina muletillas y repeticiones de forma nativa, sin necesidad de un modelo de IA.",
+      "descAi": "Openstyle limpia tu dictado con el modelo de IA que elegiste."
+    },
     "routesFrom": "Se enruta desde",
     "previewLabel": "Vista previa",
     "tabs": {

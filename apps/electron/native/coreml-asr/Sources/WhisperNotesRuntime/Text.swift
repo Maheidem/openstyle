@@ -63,7 +63,10 @@ struct Vocabulary {
         let prompt = ["▁", "<|startofcontext|>", "<|startoftranscript|>", "<|pnc|>", "<|verbatim|>"]
         guard vocab.count == 16384, Set(vocab.values) == Set(0..<16384),
               prompt.compactMap({ vocab[$0] }) == [13764, 7, 4, 5, 221],
-              cfg.tokens.eos == 3, cfg.tokens.transcript_modes["verbatim"] == 221,
+              vocab["<|clean|>"] == 222,
+              cfg.tokens.eos == 3,
+              cfg.tokens.transcript_modes["verbatim"] == 221,
+              cfg.tokens.transcript_modes["clean"] == 222,
               cfg.tokens.languages.count == 15, cfg.tokens.languages["auto"] == 21 else {
             throw ExampleError("Incompatible Nano tokenizer or prompt configuration")
         }
@@ -83,11 +86,11 @@ struct Vocabulary {
         timing = try TimingVocabulary(rows: labels, decoder: vocab, merges: file.model.merges)
     }
 
-    func prompt(_ language: String) throws -> [Int] {
+    func prompt(_ language: String, clean: Bool = true) throws -> [Int] {
         guard let id = languages[language] else {
             throw ExampleError("Unknown language \(language). Choose \(languages.keys.sorted().joined(separator: ", "))")
         }
-        return [13764, 7, 4, 5, 221, id]
+        return [13764, 7, 4, 5, clean ? 222 : 221, id]
     }
 
     func decode(_ ids: [Int]) throws -> String { try transcript(ids).text }

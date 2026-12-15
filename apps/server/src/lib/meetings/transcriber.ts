@@ -18,8 +18,11 @@ import { join } from "node:path";
 import { isContextEcho, isVocabLeak, TERMS_MARKER } from "@openstyle/stt";
 import { createAppLogger } from "@openstyle/utils";
 import {
+  type AsrTranscriptMode,
   MIC_WAV,
+  parseAsrTranscriptMode,
   parseMeetingSttModel,
+  SETTINGS_KEYS,
   SYSTEM_WAV,
 } from "@openstyle/validations";
 import { parseWavHeader, sliceWav, type WavInfo } from "../audio/wav.js";
@@ -144,6 +147,7 @@ export interface SttConfig {
   /** Primary language hint; omitted lets the model auto-detect. */
   language?: string;
   bias: AsrVocabularyBias | null;
+  transcriptMode?: AsrTranscriptMode;
   /**
    * I3 (specs/meeting-transcription-v2.md §3.3): true when this model pair
    * is not the default voice (dictation) pair. The transcriber then yields
@@ -643,6 +647,9 @@ export class MeetingTranscriber {
           ...(config.language ? { language: config.language } : {}),
           bias,
           ...(requestWordTimestamps ? { wordTimestamps: true } : {}),
+          ...(config.transcriptMode
+            ? { transcriptMode: config.transcriptMode }
+            : {}),
         });
         let text = result.text.trim();
         let words = result.words;
@@ -667,6 +674,9 @@ export class MeetingTranscriber {
             ...(config.language ? { language: config.language } : {}),
             bias: baseBias,
             ...(requestWordTimestamps ? { wordTimestamps: true } : {}),
+            ...(config.transcriptMode
+              ? { transcriptMode: config.transcriptMode }
+              : {}),
           });
           text = retry.text.trim();
           words = retry.words;
@@ -827,6 +837,9 @@ export async function createDefaultTranscriberDeps(
         contextTerms.length > 0
           ? resolveMeetingAsrVocabularyBias(providerId, modelId, contextTerms)
           : resolveAsrVocabularyBias(providerId, modelId),
+      transcriptMode: parseAsrTranscriptMode(
+        readSetting(SETTINGS_KEYS.asrTranscriptMode),
+      ),
       differsFromDictation,
     };
   };

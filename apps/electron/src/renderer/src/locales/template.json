@@ -665,6 +665,15 @@
       "descOn": "Openstyle cleans up your dictation with the model you chose.",
       "descOff": "Cleanup is off. Your dictation keeps the raw transcript. Your strength choice is saved."
     },
+    "mode": {
+      "label": "Cleanup mode",
+      "off": "Off",
+      "model": "Model built-in",
+      "ai": "AI cleanup",
+      "descOff": "Verbatim transcript. Keeps every word, filler, and hesitation. Your AI strength choice is saved.",
+      "descModel": "{{model}} removes fillers and repetitions built in — no AI model needed.",
+      "descAi": "Openstyle cleans up your dictation with the AI model you chose."
+    },
     "routesFrom": "Routes from",
     "previewLabel": "Preview",
     "tabs": {

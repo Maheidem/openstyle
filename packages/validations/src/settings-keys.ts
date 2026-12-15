@@ -4,6 +4,7 @@
  */
 export const SETTINGS_KEYS = {
   advancedMode: "advanced_mode",
+  asrTranscriptMode: "asr_transcript_mode",
   audioDuckingEnabled: "audio_ducking_enabled",
   audioPlaybackMode: "audio_playback_mode",
   cleanupAppAssignments: "cleanup_app_assignments",

@@ -1,5 +1,6 @@
 import { collapseAsrLineBreaks } from "@openstyle/stt";
 import { createAppLogger } from "@openstyle/utils";
+import type { AsrTranscriptMode } from "@openstyle/validations";
 import { toIsoLanguage } from "../../language.js";
 import {
   getMlxAsrModel,
@@ -75,6 +76,7 @@ export class MlxLocalTranscriptionProvider implements TranscriptionProvider {
       language: resolveMlxLanguage(modelId, opts.language),
       context: opts.bias?.kind === "prompt" ? opts.bias.text : undefined,
       wordTimestamps: opts.wordTimestamps,
+      transcriptMode: opts.transcriptMode,
     });
 
     log.debug(`inference took ${Date.now() - t0}ms`);
@@ -102,6 +104,7 @@ export class MlxLocalTranscriptionProvider implements TranscriptionProvider {
       // MLX takes a single language code — use the primary.
       language: resolveMlxLanguage(modelId, opts.languages?.[0]),
       context: opts.bias?.kind === "prompt" ? opts.bias.text : undefined,
+      transcriptMode: opts.transcriptMode,
       callbacks: opts.callbacks,
     });
   }
@@ -122,6 +125,7 @@ class MlxLocalSessionTransport implements StreamSession {
       modelId: string;
       language?: string;
       context?: string;
+      transcriptMode?: AsrTranscriptMode;
       callbacks: StreamCallbacks;
     },
   ) {
@@ -225,6 +229,7 @@ class MlxLocalSessionTransport implements StreamSession {
           pcmSampleRate: STREAM_SAMPLE_RATE,
           language: this.opts.language,
           context: this.opts.context,
+          transcriptMode: this.opts.transcriptMode,
           deferUnload: true,
         });
       })

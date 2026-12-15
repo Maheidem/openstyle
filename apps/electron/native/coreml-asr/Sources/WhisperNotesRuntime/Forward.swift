@@ -159,10 +159,10 @@ final class Forward {
         stage["encoderCross"]=u-t;stage["prefill"]=v-u;stage["setup"]=start-v;stage["decoder"]=stamp()-start
         return (Recognition(ids:ids,truncated:next != 3),hidden)
     }
-    func run(_ samples:[Float],_ lang:String,_ timestamps:Bool)throws->Hypothesis {
+    func run(_ samples:[Float],_ lang:String,_ timestamps:Bool, clean:Bool = true)throws->Hypothesis {
         var parts=[String:Double]()
         let start=stamp()
-        let prompt=try v.prompt(lang)
+        let prompt=try v.prompt(lang, clean: clean)
         let w=try Window(samples:samples.count,lengths:plan.alternate)
         let mel=try fe.features(samples,window:w)
         let f=stamp(),choice=try select(w.slots)

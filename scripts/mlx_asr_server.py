@@ -341,6 +341,7 @@ def _transcribe_kwargs(
     language: str | None,
     context: str | None,
     word_timestamps: bool = False,
+    transcript_mode: str | None = None,
 ) -> dict[str, Any]:
     lang = language.strip() if language and language.strip() else None
     prompt = context.strip() if context and context.strip() else None
@@ -355,7 +356,12 @@ def _transcribe_kwargs(
     kwargs.update(_pick_supported_param(fn, _LANGUAGE_PARAM_ALIASES, lang))
     kwargs.update(_pick_supported_param(fn, _CONTEXT_PARAM_ALIASES, prompt))
     if "transcript_mode" in params:
-        kwargs["transcript_mode"] = "clean"
+        raw_mode = (
+            transcript_mode.strip().lower()
+            if isinstance(transcript_mode, str) and transcript_mode.strip()
+            else "clean"
+        )
+        kwargs["transcript_mode"] = "verbatim" if raw_mode == "verbatim" else "clean"
     if word_timestamps and "word_timestamps" in params:
         kwargs["word_timestamps"] = True
     return kwargs
@@ -594,12 +600,14 @@ def _transcribe_generate(
     language: str | None,
     context: str | None,
     word_timestamps: bool = False,
+    transcript_mode: str | None = None,
 ) -> tuple[str, str | None, list[dict[str, Any]] | None]:
     kwargs = _transcribe_kwargs(
         model.generate,
         language=language,
         context=context,
         word_timestamps=word_timestamps,
+        transcript_mode=transcript_mode,
     )
     params = _function_params(model.generate)
     seconds = _audio_seconds(audio)
@@ -632,6 +640,7 @@ def _run_transcribe(
     language: str | None,
     context: str | None,
     word_timestamps: bool = False,
+    transcript_mode: str | None = None,
 ) -> tuple[str, str | None, list[dict[str, Any]] | None]:
     model = _state["model"]
     if model is None:
@@ -653,6 +662,7 @@ def _run_transcribe(
             language=language,
             context=context,
             word_timestamps=word_timestamps,
+            transcript_mode=transcript_mode,
         )
 
     text, detected, words = result
@@ -664,11 +674,16 @@ def _transcribe_detailed(
     *,
     language: str | None,
     context: str | None,
+    transcript_mode: str | None = None,
 ) -> tuple[str, str | None]:
     """Return (text, detected language). The language is None when a language
     was sent or the model gave none."""
     text, detected, _ = _run_transcribe(
-        audio, language=language, context=context, word_timestamps=False
+        audio,
+        language=language,
+        context=context,
+        word_timestamps=False,
+        transcript_mode=transcript_mode,
     )
     return text, detected
 
@@ -678,9 +693,14 @@ def _transcribe_with_words(
     *,
     language: str | None,
     context: str | None,
+    transcript_mode: str | None = None,
 ) -> tuple[str, str | None, list[dict[str, Any]] | None]:
     return _run_transcribe(
-        audio, language=language, context=context, word_timestamps=True
+        audio,
+        language=language,
+        context=context,
+        word_timestamps=True,
+        transcript_mode=transcript_mode,
     )
 
 
@@ -689,8 +709,14 @@ def _transcribe(
     *,
     language: str | None,
     context: str | None,
+    transcript_mode: str | None = None,
 ) -> str:
-    return _transcribe_detailed(audio, language=language, context=context)[0]
+    return _transcribe_detailed(
+        audio,
+        language=language,
+        context=context,
+        transcript_mode=transcript_mode,
+    )[0]
 
 
 def _handle_transcribe(message: dict[str, Any]) -> None:
@@ -698,17 +724,20 @@ def _handle_transcribe(message: dict[str, Any]) -> None:
 
     try:
         audio = _audio_from_message(message)
+        transcript_mode = message.get("transcript_mode")
         if bool(message.get("word_timestamps")):
             text, detected, words = _transcribe_with_words(
                 audio,
                 language=message.get("language"),
                 context=message.get("context"),
+                transcript_mode=transcript_mode,
             )
         else:
             text, detected = _transcribe_detailed(
                 audio,
                 language=message.get("language"),
                 context=message.get("context"),
+                transcript_mode=transcript_mode,
             )
             words = None
         reply: dict[str, Any] = {"id": req_id, "type": "final", "text": text}

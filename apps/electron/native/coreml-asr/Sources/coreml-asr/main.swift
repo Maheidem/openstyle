@@ -173,13 +173,15 @@ import Foundation
                         result = try wnBackend.transcribe(
                             pcm: pcm,
                             language: req.language,
-                            wordTimestamps: wantWords
+                            wordTimestamps: wantWords,
+                            transcriptMode: req.transcriptMode
                         )
                     } else if activeBackend == "fluidaudio" {
                         result = try await faBackend.transcribe(
                             pcm: pcm,
                             language: req.language,
                             wordTimestamps: wantWords,
+                            transcriptMode: req.transcriptMode,
                             vocab: req.vocab
                         )
                     } else {
@@ -217,7 +219,8 @@ import Foundation
                         items = try wnBackend.transcribeBatch(
                             clips: clips,
                             language: req.language,
-                            wordTimestamps: wantWords
+                            wordTimestamps: wantWords,
+                            transcriptMode: req.transcriptMode
                         )
                     } else if activeBackend == "fluidaudio" {
                         var out = [BatchItemOut]()
@@ -226,6 +229,7 @@ import Foundation
                                 pcm: pcm,
                                 language: req.language,
                                 wordTimestamps: wantWords,
+                                transcriptMode: req.transcriptMode,
                                 vocab: req.vocab
                             )
                             out.append(BatchItemOut(text: r.text, language: nil, words: r.words))

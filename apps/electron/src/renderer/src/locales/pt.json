@@ -671,6 +671,15 @@
       "descOn": "O Openstyle limpa seu ditado com o modelo que você escolheu.",
       "descOff": "A limpeza está desativada. Seu ditado fica como a transcrição bruta. Sua escolha de intensidade fica salva."
     },
+    "mode": {
+      "label": "Modo de limpeza",
+      "off": "Desativado",
+      "model": "Nativo do modelo",
+      "ai": "Limpeza por IA",
+      "descOff": "Transcrição literal. Mantém todas as palavras, vícios de fala e hesitações. Sua escolha de intensidade fica salva.",
+      "descModel": "{{model}} remove vícios de fala e repetições nativamente — sem precisar de um modelo de IA.",
+      "descAi": "O Openstyle limpa seu ditado com o modelo de IA que você escolheu."
+    },
     "routesFrom": "Roteado de",
     "previewLabel": "Prévia",
     "tabs": {

@@ -67,6 +67,9 @@ const ENHANCE_FLAG = 'Value must be "true" or "false"';
 // Each row records what the old if/else chain answered: key, value, status
 // and the exact error text (null for a 200).
 const rows: [string, string, number, string | null][] = [
+  ["asr_transcript_mode", "clean", 200, null],
+  ["asr_transcript_mode", "verbatim", 200, null],
+  ["asr_transcript_mode", "bogus", 400, 'Value must be "clean" or "verbatim"'],
   ["cleanup_intensity", "low", 200, null],
   ["cleanup_intensity", "bogus", 400, "Invalid cleanup intensity"],
   ["cleanup_custom_prompt", "hello", 200, null],

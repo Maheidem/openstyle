@@ -43,7 +43,7 @@ extension WindowSchedule {
         let t1=stamp()
         let w=try Window(samples:pcm.count)
         let m=try fe.features(pcm,window:w)
-        let p=try vocab.prompt(v.item.lang)
+        let p=try vocab.prompt(v.item.lang, clean: v.item.clean)
         return Features(window:w,mel:m,prompt:p,read:t1-t,seconds:stamp()-t1)
     }
     private func encodeReady(_ a:Features)throws->Inputs{

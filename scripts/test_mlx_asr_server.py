@@ -131,6 +131,24 @@ class TranscribeKwargsTests(unittest.TestCase):
             ),
             {"language": "pt", "transcript_mode": "clean"},
         )
+        self.assertEqual(
+            mlx_asr_server._transcribe_kwargs(
+                generate,
+                language="pt",
+                context=None,
+                transcript_mode="verbatim",
+            ),
+            {"language": "pt", "transcript_mode": "verbatim"},
+        )
+        self.assertEqual(
+            mlx_asr_server._transcribe_kwargs(
+                generate,
+                language="pt",
+                context=None,
+                transcript_mode="invalid",
+            ),
+            {"language": "pt", "transcript_mode": "clean"},
+        )
 
 
 class PcmToWavTests(unittest.TestCase):

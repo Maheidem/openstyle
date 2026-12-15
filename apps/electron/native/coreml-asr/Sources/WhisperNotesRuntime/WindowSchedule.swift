@@ -76,7 +76,7 @@ final class WindowSchedule {
                     try autoreleasepool {
                         let v=input[assigned[i]],pcm=try v.read()
                         let w=try Window(samples:pcm.count)
-                        let (z,heads)=try r.decode(fe.features(pcm,window:w),window:w,prompt:vocab.prompt(v.item.lang),stock:original())
+                        let (z,heads)=try r.decode(fe.features(pcm,window:w),window:w,prompt:vocab.prompt(v.item.lang, clean: v.item.clean),stock:original())
                         try finalize(v.item,z.ids,heads,z.truncated)
                         stat.replays+=1
                     }
@@ -98,7 +98,7 @@ final class WindowSchedule {
                         let t=stamp()
                         stat.fetch+=t-t0
                         let w=try Window(samples:pcm.count)
-                        let mel=try fe.features(pcm,window:w),prompt=try vocab.prompt(v.item.lang)
+                        let mel=try fe.features(pcm,window:w),prompt=try vocab.prompt(v.item.lang, clean: v.item.clean)
                         var (ctx,ti)=try r.encode(mel,w)
                         let pp=try zeros([6],.int32)
                         try require(prompt.count==6,"prompt")

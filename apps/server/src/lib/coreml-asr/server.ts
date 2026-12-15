@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAppLogger, errorMessage } from "@openstyle/utils";
 import {
+  type AsrTranscriptMode,
   clampMlxKeepAliveMinutes,
   MLX_KEEP_ALIVE_ALWAYS,
   MLX_KEEP_ALIVE_DEFAULT_MINUTES,
@@ -379,6 +380,7 @@ export async function transcribeWithCoreMlAsr(opts: {
   pcmSampleRate?: number;
   language?: string;
   wordTimestamps?: boolean;
+  transcriptMode?: AsrTranscriptMode;
   vocab?: string[];
   mode?: "single" | "batch" | "original";
   deferUnload?: boolean;
@@ -401,6 +403,7 @@ export async function transcribeWithCoreMlAsr(opts: {
       ...(isPcm ? { pcmSampleRate: opts.pcmSampleRate } : {}),
       ...(opts.language ? { language: opts.language } : {}),
       ...(opts.wordTimestamps ? { wordTimestamps: true } : {}),
+      ...(opts.transcriptMode ? { transcriptMode: opts.transcriptMode } : {}),
       ...(opts.vocab?.length ? { vocab: opts.vocab } : {}),
     });
 
