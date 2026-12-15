@@ -19,7 +19,10 @@ import type { DatabaseSync } from "node:sqlite";
 import { createAppLogger } from "@openstyle/utils";
 import { SETTINGS_KEYS } from "@openstyle/validations";
 import { withTransaction } from "../db.js";
+import { isGenericRoleLabel, normalizeName } from "./speaker-labels.js";
 import { parseAttendees } from "./store.js";
+
+export { isGenericRoleLabel, normalizeName };
 
 const log = createAppLogger("speaker-auto-id");
 
@@ -60,62 +63,20 @@ export const FOLDER_REGULAR_BOOST = 0.03;
 /** Maximum weight given to one meeting's sample when updating a voiceprint. */
 const MAX_SAMPLE_WEIGHT_MS = 120_000;
 
-const GENERIC_ROLE_LABELS = new Set([
-  "candidate",
-  "candidato",
-  "candidata",
-  "interviewer",
-  "entrevistador",
-  "entrevistadora",
-  "speaker",
-  "falante",
-  "host",
-  "anfitriao",
-  "anfitrião",
-  "guest",
-  "convidado",
-  "convidada",
-  "client",
-  "cliente",
-  "participant",
-  "participante",
-  "moderator",
-  "moderador",
-  "presenter",
-  "apresentador",
-  "unknown",
-  "desconhecido",
-  "them",
-  "me",
-  "eu",
-  "user",
-  "usuario",
-  "usuário",
-  "assistant",
-  "assistente",
-  "narrator",
-  "narrador",
-  "recruiter",
-  "recrutador",
-  "person",
-  "pessoa",
-]);
-
-const GENERIC_NUMBERED_ROLE_RE =
-  /^(them|speaker|person|guest|participant|candidate|candidato|falante)\s*#?\d+$/i;
-
 /**
- * True when `name` is a generic role/placeholder label (e.g. "Candidate",
- * "Interviewer", "Speaker 1") that should never be enrolled as a cross-meeting
- * voiceprint because multiple unrelated people share the same label.
+ * Layer 2 (calendar 1-on-1) guards:
+ * - Refuse to auto-assign the sole attendee if their enrolled voiceprint
+ *   strongly disagrees with the cluster audio (< 0.45 cosine).
+ * - Allow a dominant-cluster 1-on-1 when one cluster carries >= 90% of system
+ *   speech and every other cluster is tiny (< 30 s and < 5% share).
  */
-export function isGenericRoleLabel(name: string): boolean {
-  const norm = normalizeName(name);
-  if (!norm) return true;
-  if (GENERIC_ROLE_LABELS.has(norm)) return true;
-  if (GENERIC_NUMBERED_ROLE_RE.test(norm)) return true;
-  return false;
-}
+export const CALENDAR_1ON1_VOICE_CONTRADICTION_COSINE = 0.45;
+export const CALENDAR_1ON1_DOMINANT_MIN_SHARE = 0.9;
+export const CALENDAR_1ON1_SECONDARY_MAX_MS = 30_000;
+export const CALENDAR_1ON1_SECONDARY_MAX_SHARE = 0.05;
+
+const INTERVIEW_TITLE_RE =
+  /\b(interview|entrevista|screening|candidate|candidato|candidata|technical\s+test|live\s+coding|coding\s+challenge)\b/i;
 
 export type AutoSpeakerSource = "voiceprint" | "calendar_1on1";
 
@@ -161,10 +122,6 @@ export function cleanAliases(
     out.push(trimmed);
   }
   return out;
-}
-
-export function normalizeName(name: string): string {
-  return name.normalize("NFKC").trim().toLowerCase().replace(/\s+/g, " ");
 }
 
 export function normalizeEmbedding(
@@ -342,6 +299,7 @@ export interface VoiceprintEntry {
   displayName: string;
   nameNorm: string;
   aliases?: string[];
+  isOwner?: boolean;
   embedding: Float32Array;
   sampleCount: number;
   totalSpeechMs: number;
@@ -514,9 +472,10 @@ export function matchVoiceprints(input: {
     .filter(Boolean);
   const eligibleVoiceprints = input.voiceprints.filter((vp) => {
     if (vp.embedding.length === 0 || vp.sampleCount <= 0) return false;
+    if (isGenericRoleLabel(vp.displayName)) return false;
     if (
       !input.includeOwner &&
-      allOwnerNames.some((on) => voiceprintMatchesName(vp, on))
+      (vp.isOwner || allOwnerNames.some((on) => voiceprintMatchesName(vp, on)))
     ) {
       return false;
     }
@@ -591,30 +550,147 @@ export function matchVoiceprints(input: {
   return decisions;
 }
 
+function stripDiacritics(s: string): string {
+  return s.normalize("NFD").replace(/\p{Diacritic}/gu, "");
+}
+
+function personNameTokens(raw: string): string[] {
+  const trimmed = raw.trim();
+  const base = trimmed.includes("@") ? trimmed.split("@")[0] : trimmed;
+  return stripDiacritics(normalizeName(base))
+    .split(/[^a-z0-9]+/)
+    .filter((tok) => tok.length >= 3);
+}
+
+function titleMentionsPerson(title: string, person: string): boolean {
+  const titleWords = new Set(
+    stripDiacritics(normalizeName(title))
+      .split(/[^a-z0-9]+/)
+      .filter((tok) => tok.length >= 3),
+  );
+  if (titleWords.size === 0) return false;
+  return personNameTokens(person).some((tok) => titleWords.has(tok));
+}
+
+function selectCalendarOneOnOneLabel(
+  allThemLabels: readonly string[],
+  clusterSpeechMs?: ReadonlyMap<string, number>,
+): string | null {
+  if (allThemLabels.length === 1) return allThemLabels[0];
+  if (allThemLabels.length < 2 || !clusterSpeechMs) return null;
+
+  let totalMs = 0;
+  let dominantLabel: string | null = null;
+  let dominantMs = -1;
+  const durations: number[] = [];
+
+  for (const label of allThemLabels) {
+    const ms = clusterSpeechMs.get(label);
+    if (ms === undefined || !Number.isFinite(ms) || ms < 0) return null;
+    totalMs += ms;
+    durations.push(ms);
+    if (ms > dominantMs) {
+      dominantMs = ms;
+      dominantLabel = label;
+    }
+  }
+  if (!dominantLabel || totalMs <= 0 || dominantMs < MIN_MATCH_SPEECH_MS) {
+    return null;
+  }
+  if (dominantMs / totalMs < CALENDAR_1ON1_DOMINANT_MIN_SHARE) return null;
+
+  let skippedDominant = false;
+  for (const ms of durations) {
+    if (!skippedDominant && ms === dominantMs) {
+      skippedDominant = true;
+      continue;
+    }
+    if (
+      ms >= CALENDAR_1ON1_SECONDARY_MAX_MS ||
+      ms / totalMs >= CALENDAR_1ON1_SECONDARY_MAX_SHARE
+    ) {
+      return null;
+    }
+  }
+  return dominantLabel;
+}
+
 /**
  * Layer 2: deterministic 1-on-1 calendar match.
- * Returns the single attendee name when there is exactly 1 distinct `Them`
- * label and exactly 1 non-owner calendar attendee.
+ * Returns the single non-owner attendee name when there is 1 distinct `Them`
+ * cluster (or 1 dominant >=90% cluster with tiny <30s/<5% residual bleed) and
+ * exactly 1 non-owner calendar attendee — guarded against interview invites
+ * where the sole calendar attendee is often the recruiter, and against strong
+ * voiceprint contradictions.
  */
 export function matchCalendarOneOnOne(input: {
   allThemLabels: readonly string[];
   attendeeNames: readonly string[];
   ownerName?: string | null;
+  ownerNames?: readonly string[];
+  meetingTitle?: string | null;
+  clusterSpeechMs?: ReadonlyMap<string, number>;
+  clusterEmbeddings?: ReadonlyMap<string, Float32Array>;
+  voiceprints?: readonly VoiceprintEntry[];
 }): { label: string; displayName: string } | null {
-  if (input.allThemLabels.length !== 1) return null;
-  const ownerNorm = input.ownerName ? normalizeName(input.ownerName) : "";
+  const targetLabel = selectCalendarOneOnOneLabel(
+    input.allThemLabels,
+    input.clusterSpeechMs,
+  );
+  if (!targetLabel) return null;
+
+  const allOwnerNames = [
+    ...(input.ownerName ? [input.ownerName] : []),
+    ...(input.ownerNames ?? []),
+  ]
+    .map((n) => n.trim())
+    .filter(Boolean);
+
   const seen = new Set<string>();
   const others: string[] = [];
   for (const raw of input.attendeeNames) {
     const trimmed = raw.trim();
     const norm = normalizeName(trimmed);
     if (!norm || seen.has(norm)) continue;
-    if (ownerNorm && namesMatchPerson(trimmed, ownerNorm)) continue;
+    if (allOwnerNames.some((on) => namesMatchPerson(trimmed, on))) continue;
     seen.add(norm);
     others.push(trimmed);
   }
   if (others.length !== 1) return null;
-  return { label: input.allThemLabels[0], displayName: others[0] };
+  const candidate = others[0];
+
+  // Interview/screening invites frequently list only the internal recruiter as
+  // organizer/attendee while the external interviewee speaks on the system track.
+  if (
+    input.meetingTitle &&
+    INTERVIEW_TITLE_RE.test(input.meetingTitle) &&
+    !titleMentionsPerson(input.meetingTitle, candidate)
+  ) {
+    return null;
+  }
+
+  // If the sole attendee already has an enrolled voiceprint and the cluster
+  // audio strongly contradicts it, do not stamp the wrong person.
+  const clusterVec = input.clusterEmbeddings?.get(targetLabel);
+  if (clusterVec && clusterVec.length > 0 && input.voiceprints?.length) {
+    const matchingVps = input.voiceprints.filter(
+      (vp) =>
+        vp.sampleCount > 0 &&
+        vp.embedding.length > 0 &&
+        !isGenericRoleLabel(vp.displayName) &&
+        voiceprintMatchesName(vp, candidate),
+    );
+    if (matchingVps.length > 0) {
+      const bestSim = Math.max(
+        ...matchingVps.map((vp) => cosineSimilarity(clusterVec, vp.embedding)),
+      );
+      if (bestSim < CALENDAR_1ON1_VOICE_CONTRADICTION_COSINE) {
+        return null;
+      }
+    }
+  }
+
+  return { label: targetLabel, displayName: candidate };
 }
 
 // ---------------------------------------------------------------------------
@@ -854,16 +930,35 @@ export function enrollSpeakerVoiceprintDetailed(
     );
   } else {
     voiceprintId = randomUUID();
+    const hasOwnerAlready = Boolean(
+      db
+        .prepare("SELECT 1 FROM speaker_voiceprints WHERE is_owner = 1 LIMIT 1")
+        .get(),
+    );
+    const ownerSetting = hasOwnerAlready
+      ? null
+      : ((
+          db
+            .prepare("SELECT value FROM settings WHERE key = ?")
+            .get(SETTINGS_KEYS.ownerName) as { value: string } | undefined
+        )?.value ?? null);
+    const isOwner =
+      !hasOwnerAlready &&
+      ownerSetting !== null &&
+      normalizeName(ownerSetting) === nameNorm
+        ? 1
+        : 0;
     db.prepare(
       `INSERT INTO speaker_voiceprints
-         (id, display_name, name_norm, embedding, sample_count, total_speech_ms, updated_at, created_at)
-       VALUES (?, ?, ?, ?, 1, ?, ?, ?)`,
+         (id, display_name, name_norm, embedding, sample_count, total_speech_ms, is_owner, updated_at, created_at)
+       VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?)`,
     ).run(
       voiceprintId,
       trimmed,
       nameNorm,
       encodeEmbedding(combined),
       Math.round(totalSpeechMs),
+      isOwner,
       now,
       now,
     );
@@ -1075,11 +1170,13 @@ export function runAutoSpeakerId(
   const result: AutoSpeakerIdSummary = { autoApplied: [], suggested: [] };
   const meeting = db
     .prepare(
-      "SELECT id, folder_id, calendar_attendees, audio_dir FROM meetings WHERE id = ?",
+      "SELECT id, title, calendar_title, folder_id, calendar_attendees, audio_dir FROM meetings WHERE id = ?",
     )
     .get(meetingId) as
     | {
         id: string;
+        title: string | null;
+        calendar_title: string | null;
         folder_id: string | null;
         calendar_attendees: string | null;
         audio_dir: string | null;
@@ -1157,10 +1254,14 @@ export function runAutoSpeakerId(
   }[];
 
   const clusters: ClusterEmbeddingInput[] = [];
+  const clusterSpeechMs = new Map<string, number>();
+  const clusterEmbeddings = new Map<string, Float32Array>();
   for (const row of clusterRows) {
-    if (confirmedSet.has(row.speaker_label)) continue;
     if (noiseLabels.has(row.speaker_label)) continue;
+    clusterSpeechMs.set(row.speaker_label, row.speech_ms);
     const vec = decodeEmbedding(row.embedding);
+    if (vec) clusterEmbeddings.set(row.speaker_label, vec);
+    if (confirmedSet.has(row.speaker_label)) continue;
     if (!vec) continue;
     clusters.push({
       label: row.speaker_label,
@@ -1171,7 +1272,7 @@ export function runAutoSpeakerId(
 
   const vpRows = db
     .prepare(
-      `SELECT id, display_name, name_norm, aliases_json, embedding, sample_count, total_speech_ms
+      `SELECT id, display_name, name_norm, aliases_json, is_owner, embedding, sample_count, total_speech_ms
        FROM speaker_voiceprints`,
     )
     .all() as unknown as {
@@ -1179,6 +1280,7 @@ export function runAutoSpeakerId(
     display_name: string;
     name_norm: string;
     aliases_json?: string | null;
+    is_owner?: number;
     embedding: Uint8Array;
     sample_count: number;
     total_speech_ms: number;
@@ -1192,6 +1294,7 @@ export function runAutoSpeakerId(
       displayName: r.display_name,
       nameNorm: r.name_norm,
       aliases: parseAliases(r.aliases_json),
+      isOwner: Boolean(r.is_owner),
       embedding: vec,
       sampleCount: r.sample_count,
       totalSpeechMs: r.total_speech_ms,
@@ -1229,14 +1332,19 @@ export function runAutoSpeakerId(
   });
 
   // --- Layer 2: Deterministic Calendar 1-on-1 ---
+  const cal1on1Raw = matchCalendarOneOnOne({
+    allThemLabels: distinctLabels,
+    attendeeNames,
+    ownerName,
+    ownerNames: owner.allNames,
+    meetingTitle: meeting.calendar_title || meeting.title,
+    clusterSpeechMs: clusterSpeechMs.size > 0 ? clusterSpeechMs : undefined,
+    clusterEmbeddings:
+      clusterEmbeddings.size > 0 ? clusterEmbeddings : undefined,
+    voiceprints,
+  });
   const cal1on1 =
-    distinctLabels.length === 1 && !confirmedSet.has(distinctLabels[0])
-      ? matchCalendarOneOnOne({
-          allThemLabels: distinctLabels,
-          attendeeNames,
-          ownerName,
-        })
-      : null;
+    cal1on1Raw && !confirmedSet.has(cal1on1Raw.label) ? cal1on1Raw : null;
 
   const upsertAuto = db.prepare(
     `INSERT INTO meeting_speakers

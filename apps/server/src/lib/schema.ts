@@ -1,5 +1,9 @@
 import type { DatabaseSync } from "node:sqlite";
 import { countFixes } from "./fixes.js";
+import {
+  isGenericRoleLabel,
+  normalizeName,
+} from "./meetings/speaker-labels.js";
 import { migrateOwnServers } from "./own-servers-migration.js";
 
 // The host the retired hosted service used to be keyed under. Only the
@@ -11,7 +15,7 @@ const DEFAULT_CLOUD_URL = "https://service.freestylevoice.com";
 // reports 26). Migrations only run while currentVersion < SCHEMA_VERSION, so a
 // fork migration numbered below that is silently skipped for anyone arriving
 // from upstream. Keep this above the highest upstream version we have seen.
-const SCHEMA_VERSION = 67;
+const SCHEMA_VERSION = 68;
 
 // Legacy default format-rule patterns (used only by pre-v12 migrations below):
 // domain/phrase entries match as substrings of url+title+app; bare words match
@@ -1764,6 +1768,70 @@ function applyMigrations(db: DatabaseSync, currentVersion: number): void {
         PRIMARY KEY (meeting_id, speaker_label)
       )
     `);
+  }
+
+  if (currentVersion < 68 && tableExists(db, "speaker_voiceprints")) {
+    // Voiceprint hygiene:
+    // 1. Remove legacy generic-role voiceprints (e.g. "Candidate", "Speaker 1")
+    //    enrolled before `isGenericRoleLabel` existed, and clear unconfirmed
+    //    auto-assigned speaker rows pointing to generic labels.
+    // 2. Backfill `is_owner = 1` when `settings.owner_name` matches an existing
+    //    voiceprint and no row is marked owner yet.
+    const vpRows = db
+      .prepare("SELECT id, display_name FROM speaker_voiceprints")
+      .all() as unknown as { id: string; display_name: string }[];
+    const delVp = db.prepare("DELETE FROM speaker_voiceprints WHERE id = ?");
+    for (const row of vpRows) {
+      if (isGenericRoleLabel(row.display_name)) {
+        delVp.run(row.id);
+      }
+    }
+
+    if (tableExists(db, "meeting_speakers")) {
+      const autoRows = db
+        .prepare(
+          `SELECT meeting_id, speaker_label, display_name
+           FROM meeting_speakers
+           WHERE confirmed_at IS NULL AND auto_assigned = 1 AND display_name IS NOT NULL`,
+        )
+        .all() as unknown as {
+        meeting_id: string;
+        speaker_label: string;
+        display_name: string;
+      }[];
+      const clearAuto = db.prepare(
+        `UPDATE meeting_speakers
+         SET display_name = NULL, auto_assigned = 0, auto_source = NULL, auto_confidence = NULL
+         WHERE meeting_id = ? AND speaker_label = ? AND confirmed_at IS NULL`,
+      );
+      for (const row of autoRows) {
+        if (isGenericRoleLabel(row.display_name)) {
+          clearAuto.run(row.meeting_id, row.speaker_label);
+        }
+      }
+    }
+
+    if (
+      hasColumn(db, "speaker_voiceprints", "is_owner") &&
+      tableExists(db, "settings")
+    ) {
+      const existingOwner = db
+        .prepare("SELECT 1 FROM speaker_voiceprints WHERE is_owner = 1 LIMIT 1")
+        .get();
+      if (!existingOwner) {
+        const ownerSetting = db
+          .prepare("SELECT value FROM settings WHERE key = 'owner_name'")
+          .get() as { value: string } | undefined;
+        const ownerNorm = ownerSetting?.value
+          ? normalizeName(ownerSetting.value)
+          : "";
+        if (ownerNorm) {
+          db.prepare(
+            "UPDATE speaker_voiceprints SET is_owner = 1 WHERE name_norm = ?",
+          ).run(ownerNorm);
+        }
+      }
+    }
   }
 
   // Upsert schema version

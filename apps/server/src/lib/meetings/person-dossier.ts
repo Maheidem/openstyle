@@ -35,7 +35,7 @@ const MAX_MEETINGS_IN_PROMPT = 12;
 const MAX_QUOTES_PER_MEETING = 5;
 const MAX_QUOTE_CHARS = 200;
 const AUTO_REFRESH_DEBOUNCE_MS = 5_000;
-const DOSSIER_MAX_OUTPUT_TOKENS = 900;
+export const DOSSIER_MAX_OUTPUT_TOKENS = 2048;
 
 export type DossierSection =
   | "expertise"
