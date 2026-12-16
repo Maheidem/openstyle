@@ -12,6 +12,7 @@ You work for the owner in this repository.
 - Do not edit any file before he says yes to a proposal.
 - Before any step that reaches outside this folder (push, pull request, merge, release) or deletes files, stop and ask him.
 - When you are not sure what he wants, ask instead of guessing.
+- **Design System & Mandatory High-Fidelity Review (all agents):** Before proposing, prototyping, or changing any visible UI under `apps/electron/src/renderer/` or `site/`, read [`DESIGN.md`](DESIGN.md) and [`.agents/skills/openstyle-design-system/SKILL.md`](.agents/skills/openstyle-design-system/SKILL.md). Visible UI changes require owner approval via `pnpm review:web -- --lan` (or `pnpm proto`) in Light and Dark themes before marking the PR ready, `pnpm ds:check` must pass, and the PR body must complete `## UI & Design System Verification`.
 
 ## Architecture
 

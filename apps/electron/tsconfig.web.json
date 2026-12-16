@@ -4,6 +4,8 @@
     "src/renderer/src/env.d.ts",
     "src/renderer/src/**/*",
     "src/renderer/src/**/*.tsx",
+    "src/review-web/**/*",
+    "src/review-web/**/*.tsx",
     "src/preload/*.d.ts",
     "src/shared/**/*",
     "../server/src/**/*",

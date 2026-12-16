@@ -41,6 +41,7 @@ jobs:
       app: ${{ steps.paths.outputs.app }}
       worker: ${{ steps.paths.outputs.worker }}
       package: ${{ steps.paths.outputs.package }}
+      ui: ${{ steps.paths.outputs.ui }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,6 +63,7 @@ jobs:
               echo "app=true"
               echo "worker=$1"
               echo "package=$1"
+              echo "ui=false"
             } >> "$GITHUB_OUTPUT"
           }
 
@@ -82,7 +84,7 @@ jobs:
             "${{ github.event.pull_request.base.sha }}...HEAD" > changed-files.txt
 
           # A PR never builds the package (owner decision 2026-10-27).
-          code=false app=false worker=false
+          code=false app=false worker=false ui=false
           echo "Changed files:"
           while IFS= read -r file; do
             echo "- $file"
@@ -90,6 +92,11 @@ jobs:
             case "$file" in
               docs/*|apps/docs/*|*.md) ;;
               *) code=true ;;
+            esac
+
+            case "$file" in
+              apps/electron/src/renderer/*|site/*)
+                ui=true ;;
             esac
 
             # What ships in the app. scripts/ holds eval tooling too, so only
@@ -111,6 +118,7 @@ jobs:
             echo "app=$app"
             echo "worker=$worker"
             echo "package=false"
+            echo "ui=$ui"
           } >> "$GITHUB_OUTPUT"
 
   # Lint, knip, server types and every unit test that needs no Electron.
@@ -132,9 +140,31 @@ jobs:
       - name: Check unused files and dependencies
         run: pnpm run knip
 
+      - name: Design System conformance check
+        run: pnpm ds:check
+
+      - name: Verify UI & Design System PR checklist
+        if: github.event_name == 'pull_request' && needs.changes.outputs.ui == 'true' && !github.event.pull_request.draft
+        env:
+          PR_BODY: ${{ github.event.pull_request.body }}
+        run: |
+          if ! printf '%s' "$PR_BODY" | grep -q "## UI & Design System Verification"; then
+            echo "::error::PR modifies renderer/ or site/ without a '## UI & Design System Verification' section in the PR body (see .github/PULL_REQUEST_TEMPLATE.md)."
+            exit 1
+          fi
+          checked=$(printf '%s' "$PR_BODY" | awk '/^## UI & Design System Verification/{flag=1;next}/^## /{flag=0}flag' | grep -cE '^\s*-\s*\[[xX]\]' || true)
+          if [ "$checked" -lt 2 ]; then
+            echo "::error::Complete the UI & Design System Verification checklist (prototype/web review approved + Light & Dark verified + pnpm ds:check) before marking this UI PR ready."
+            exit 1
+          fi
+          echo "✓ UI & Design System Verification checklist present ($checked checked items)."
+
       # The no-app half of pnpm proto (spec schema, compiler, runtime, outline).
       - name: Proto tool tests
         run: pnpm proto:test
+
+      - name: Web review harness tests
+        run: pnpm review:web:test
 
       # Isolation guard hook (.claude/settings.json PreToolUse): allow/block table.
       - name: Guard hook tests

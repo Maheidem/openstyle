@@ -1,0 +1,464 @@
+{
+  "$schema": "https://tr.designtokens.org/format/",
+  "meta": {
+    "name": "Openstyle Design System",
+    "version": "1.0.0",
+    "dtcgVersion": "2025.10",
+    "platforms": ["android-compose", "electron-web", "html-uikit"],
+    "philosophy": "Editorial Calm, Zero Panic. 90% neutral paper and ink; Coral exclusively for live recording signals; Blue exclusively for active focus, progress, and selection."
+  },
+  "color": {
+    "neutral": {
+      "background": {
+        "$type": "color",
+        "$value": "#F6F7F9",
+        "$description": "Primary screen canvas and top/bottom navigation bar background (Light). Dark: #17181B.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#17181B",
+            "kotlinToken": "OpenstyleTheme.colors.background"
+          }
+        }
+      },
+      "surface": {
+        "$type": "color",
+        "$value": "#FFFFFF",
+        "$description": "Elevated flat surface for Library cards, search bar, live banner, and inline edit containers (Light). Dark: #1F2126.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#1F2126",
+            "kotlinToken": "OpenstyleTheme.colors.card"
+          }
+        }
+      },
+      "foreground": {
+        "$type": "color",
+        "$value": "#1D2129",
+        "$description": "Primary ink for headings, transcript prose, primary icons, and primary CTA button fill (Light). Dark: #E8E9EB.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#E8E9EB",
+            "kotlinToken": "OpenstyleTheme.colors.foreground"
+          }
+        }
+      },
+      "primaryForeground": {
+        "$type": "color",
+        "$value": "#FFFFFF",
+        "$description": "Text and icon color placed on top of primary dark-ink buttons (Light). Dark: #17181B.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#17181B",
+            "kotlinToken": "OpenstyleTheme.colors.primaryForeground"
+          }
+        }
+      },
+      "secondary": {
+        "$type": "color",
+        "$value": "#EEF0F2",
+        "$description": "Subtle neutral fill for inactive waveform tracks, pressed surfaces, and disabled button backgrounds (Light). Dark: #2A2D33.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#2A2D33",
+            "kotlinToken": "OpenstyleTheme.colors.secondary"
+          }
+        }
+      },
+      "mutedForeground": {
+        "$type": "color",
+        "$value": "#4E5563",
+        "$description": "Secondary ink for timestamps, metadata, excerpts, placeholders, and inactive icons (Light). Dark: #A3A9B5.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#A3A9B5",
+            "kotlinToken": "OpenstyleTheme.colors.mutedForeground"
+          }
+        }
+      },
+      "border": {
+        "$type": "color",
+        "$value": "#CFD5DD",
+        "$description": "1dp hairline border for cards, outline buttons, inputs, and top/bottom nav dividers (Light). Dark: #3E434E.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#3E434E",
+            "kotlinToken": "OpenstyleTheme.colors.border"
+          }
+        }
+      },
+      "darkCapsuleBg": {
+        "$type": "color",
+        "$value": "#19181A",
+        "$description": "Floating dark return pill (e.g. 'Seguir áudio') (Light). Dark: #E8E9EB.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#E8E9EB",
+            "kotlinToken": "OpenstyleTheme.colors.darkCapsuleBg"
+          }
+        }
+      },
+      "darkCapsuleInk": {
+        "$type": "color",
+        "$value": "#F5F1E4",
+        "$description": "Text/icon on darkCapsuleBg (Light). Dark: #17181B.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#17181B",
+            "kotlinToken": "OpenstyleTheme.colors.darkCapsuleInk"
+          }
+        }
+      }
+    },
+    "live": {
+      "brandCoral": {
+        "$type": "color",
+        "$value": "#E4574D",
+        "$description": "Coral Fence (Brand): Center waveform peak in OpenstyleBrandMark, live equalizer bars, and stop square icon inside dark primary button. NEVER use as full-width button fill.",
+        "$extensions": {
+          "openstyle": { "dark": "#F07B72", "kotlinToken": "BrandCoralPeak" }
+        }
+      },
+      "signal": {
+        "$type": "color",
+        "$value": "#C5352C",
+        "$description": "Coral Fence (Signal): EXCLUSIVELY for pulsing REC dot, compact AO VIVO badge ink, and live waveform tip. NEVER use for full-width buttons or card borders.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#F07B72",
+            "kotlinToken": "OpenstyleTheme.colors.live"
+          }
+        }
+      },
+      "tint": {
+        "$type": "color",
+        "$value": "#FBEAE8",
+        "$description": "Coral Fence (Tint): Background exclusively for compact LiveBadge ('AO VIVO'). Dark: rgba(240,123,114,0.16).",
+        "$extensions": {
+          "openstyle": {
+            "dark": "rgba(240, 123, 114, 0.16)",
+            "kotlinToken": "OpenstyleTheme.colors.liveTint"
+          }
+        }
+      },
+      "border": {
+        "$type": "color",
+        "$value": "rgba(197, 53, 44, 0.30)",
+        "$description": "Coral Fence (Border): Border exclusively for compact LiveBadge. NEVER use on large cards.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "rgba(240, 123, 114, 0.32)",
+            "kotlinToken": "OpenstyleTheme.colors.liveBorder"
+          }
+        }
+      }
+    },
+    "focus": {
+      "ring": {
+        "$type": "color",
+        "$value": "#2563EB",
+        "$description": "Blue Fence (Ring): Focus outlines, input focus border, playback slider, active waveform bars, inline edit 1.5dp card border. Single Focus Rule applies.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#5B8DEF",
+            "kotlinToken": "OpenstyleTheme.colors.ring"
+          }
+        }
+      },
+      "ink": {
+        "$type": "color",
+        "$value": "#1D4ED8",
+        "$description": "Blue Fence (Ink): Active spoken word text, active model pill text, EDITANDO/MODO EDIÇÃO label, selected count eyebrow.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#8FB4F5",
+            "kotlinToken": "OpenstyleTheme.colors.accentPassiveInk"
+          }
+        }
+      },
+      "wash": {
+        "$type": "color",
+        "$value": "#E8F1FC",
+        "$description": "Blue Fence (Wash): Active playback segment wash, active live interim draft wash, active model pill fill, multi-select card tint.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "rgba(91, 141, 239, 0.16)",
+            "kotlinToken": "OpenstyleTheme.colors.accentPassiveBg"
+          }
+        }
+      },
+      "border": {
+        "$type": "color",
+        "$value": "rgba(37, 99, 235, 0.22)",
+        "$description": "Blue Fence (Border): PassiveBadge border, active model pill border, selected card hairline.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "rgba(91, 141, 239, 0.30)",
+            "kotlinToken": "OpenstyleTheme.colors.accentPassiveBorder"
+          }
+        }
+      }
+    },
+    "feedback": {
+      "success": {
+        "$type": "color",
+        "$value": "#15803D",
+        "$description": "Success state ink for validated inputs, completed downloads, and saved confirmations (Light). Dark: #4ADE80.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#4ADE80",
+            "tintLight": "#DCFCE7",
+            "tintDark": "rgba(74, 222, 128, 0.16)"
+          }
+        }
+      },
+      "warning": {
+        "$type": "color",
+        "$value": "#B45309",
+        "$description": "Warning state ink for low-storage / RAM advisory notices (Light). Dark: #FBBF24.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#FBBF24",
+            "tintLight": "#FEF3C7",
+            "tintDark": "rgba(251, 191, 36, 0.16)"
+          }
+        }
+      },
+      "destructive": {
+        "$type": "color",
+        "$value": "#DC2626",
+        "$description": "Destructive / Error state ink exclusively for delete/purge outline buttons, error inputs, and confirmation dialogs (Light). Dark: #F87171.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#F87171",
+            "tintLight": "#FEE2E2",
+            "tintDark": "rgba(248, 113, 113, 0.16)",
+            "kotlinToken": "OpenstyleTheme.colors.destructive"
+          }
+        }
+      },
+      "starAccent": {
+        "$type": "color",
+        "$value": "#D97706",
+        "$description": "Favorited star icon fill exclusively (Light). Dark: #FBBF24.",
+        "$extensions": { "openstyle": { "dark": "#FBBF24" } }
+      }
+    }
+  },
+  "typography": {
+    "families": {
+      "display": {
+        "$type": "fontFamily",
+        "$value": "Space Grotesk",
+        "$description": "Page titles, document titles, and empty-state headlines."
+      },
+      "body": {
+        "$type": "fontFamily",
+        "$value": "Urbanist",
+        "$description": "Transcript reading prose, UI labels, cards, inputs, and buttons."
+      },
+      "mono": {
+        "$type": "fontFamily",
+        "$value": "JetBrains Mono",
+        "$description": "Tabular timers, timestamps, eyebrows, metadata strings, and mono badges."
+      }
+    },
+    "scale": {
+      "displayLarge": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Space Grotesk",
+          "fontWeight": 500,
+          "fontSize": "32sp",
+          "lineHeight": "40sp",
+          "letterSpacing": "-0.64sp"
+        },
+        "$description": "Top-level page title (e.g. 'Biblioteca', 'Modelos')."
+      },
+      "headlineLarge": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Space Grotesk",
+          "fontWeight": 500,
+          "fontSize": "24sp",
+          "lineHeight": "31sp",
+          "letterSpacing": "-0.48sp"
+        },
+        "$description": "Recording document title in Transcript Detail."
+      },
+      "headlineMedium": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Space Grotesk",
+          "fontWeight": 500,
+          "fontSize": "22sp",
+          "lineHeight": "28sp",
+          "letterSpacing": "-0.44sp"
+        },
+        "$description": "Section, empty-state, and bottom-sheet headlines."
+      },
+      "liveTimer": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "JetBrains Mono",
+          "fontWeight": 600,
+          "fontSize": "40sp",
+          "lineHeight": "46sp",
+          "letterSpacing": "-1.0sp"
+        },
+        "$description": "Tabular live recording elapsed clock (font-variant-numeric: tabular-nums)."
+      },
+      "transcriptProse": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Urbanist",
+          "fontWeight": 400,
+          "fontSize": "16.5sp",
+          "lineHeight": "26sp",
+          "letterSpacing": "0sp"
+        },
+        "$description": "Shared spoken transcript reading text across both Detail and Live Recording."
+      },
+      "titleMedium": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Urbanist",
+          "fontWeight": 600,
+          "fontSize": "16sp",
+          "lineHeight": "22sp",
+          "letterSpacing": "0sp"
+        },
+        "$description": "Library card title, TopNavBar screen label, and dialog titles."
+      },
+      "bodyMedium": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Urbanist",
+          "fontWeight": 400,
+          "fontSize": "14sp",
+          "lineHeight": "21sp",
+          "letterSpacing": "0sp"
+        },
+        "$description": "Library card excerpts, search inputs, subtitles, and action descriptions."
+      },
+      "bodySmall": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Urbanist",
+          "fontWeight": 400,
+          "fontSize": "12.5sp",
+          "lineHeight": "18sp",
+          "letterSpacing": "0sp"
+        },
+        "$description": "Helper captions, retention notes, and secondary metadata."
+      },
+      "monoLabel": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "JetBrains Mono",
+          "fontWeight": 500,
+          "fontSize": "12sp",
+          "lineHeight": "16sp",
+          "letterSpacing": "0.6sp"
+        },
+        "$description": "Segment timestamps (04:12), audio player clock, playback speed chip (1x)."
+      },
+      "monoEyebrow": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "JetBrains Mono",
+          "fontWeight": 600,
+          "fontSize": "11.5sp",
+          "lineHeight": "16sp",
+          "letterSpacing": "0.9sp"
+        },
+        "$description": "Uppercase section eyebrows, card metadata strings (AO VIVO · 07:21 · 15 DEZ), and mono badges."
+      }
+    }
+  },
+  "spacing": {
+    "space1": {
+      "$type": "dimension",
+      "$value": "4dp",
+      "$description": "Micro gap between icon and tight label."
+    },
+    "space2": {
+      "$type": "dimension",
+      "$value": "8dp",
+      "$description": "Gap between filter chips, inline metadata items, and small controls."
+    },
+    "space3": {
+      "$type": "dimension",
+      "$value": "12dp",
+      "$description": "Vertical spacing between Library cards; horizontal padding on TopNavBar."
+    },
+    "space4": {
+      "$type": "dimension",
+      "$value": "16dp",
+      "$description": "Standard internal padding of EditorialCard and dialogs."
+    },
+    "space5": {
+      "$type": "dimension",
+      "$value": "20dp",
+      "$description": "Standard screen horizontal page margin and bottom dock padding."
+    },
+    "space6": {
+      "$type": "dimension",
+      "$value": "24dp",
+      "$description": "Major section break and bottom sheet horizontal padding."
+    },
+    "space8": {
+      "$type": "dimension",
+      "$value": "32dp",
+      "$description": "Empty-state vertical breathing room and Live Recording stage padding."
+    },
+    "waveformGutter": {
+      "$type": "dimension",
+      "$value": "10dp",
+      "$description": "Left edge breathing room ('sangria') before Detail vertical waveform rail."
+    }
+  },
+  "radius": {
+    "xs": {
+      "$type": "dimension",
+      "$value": "5dp",
+      "$description": "Mono badges (PassiveBadge, LiveBadge, Edited)."
+    },
+    "sm": {
+      "$type": "dimension",
+      "$value": "6dp",
+      "$description": "OpenstyleBrandMark tile."
+    },
+    "md": {
+      "$type": "dimension",
+      "$value": "10dp",
+      "$description": "EditorialCard, DashedEmptyState, Inline Edit container."
+    },
+    "lg": {
+      "$type": "dimension",
+      "$value": "14dp",
+      "$description": "4-corner rounded active playback focus wash behind transcript segments."
+    },
+    "full": {
+      "$type": "dimension",
+      "$value": "999dp",
+      "$description": "Pill buttons, search bar, filter chips, model status pill, circular back button."
+    }
+  },
+  "touchTarget": {
+    "minInteractive": {
+      "$type": "dimension",
+      "$value": "48dp",
+      "$description": "Minimum touch target for all icon buttons, back button, and search input bar."
+    },
+    "minPrimaryCta": {
+      "$type": "dimension",
+      "$value": "52dp",
+      "$description": "Minimum height for bottom dock primary and outline CTA buttons."
+    },
+    "topNavBarHeight": {
+      "$type": "dimension",
+      "$value": "56dp",
+      "$description": "Minimum height of standardized Level 1 OpenstyleTopNavBar."
+    }
+  }
+}

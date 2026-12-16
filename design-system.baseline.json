@@ -1,0 +1,61 @@
+{
+  "comment": "Ratchet baseline for Openstyle Desktop. Any new violation fails `pnpm ds:check`, pre-commit, and CI. Lower counts toward 0 as legacy screens are refactored to Openstyle Design System v1.0.",
+  "rules": {
+    "rawTailwindPaletteColors": {
+      "maxTotal": 53,
+      "allowedByFile": {
+        "apps/electron/src/renderer/src/components/agent-connect.tsx": 2,
+        "apps/electron/src/renderer/src/components/missing-model-banner.tsx": 1,
+        "apps/electron/src/renderer/src/components/retired-model-notice.tsx": 1,
+        "apps/electron/src/renderer/src/components/server-voice-notice.tsx": 1,
+        "apps/electron/src/renderer/src/pages/history.tsx": 2,
+        "apps/electron/src/renderer/src/pages/meetings/folder-controls.tsx": 10,
+        "apps/electron/src/renderer/src/pages/models/missing-models-card.tsx": 3,
+        "apps/electron/src/renderer/src/pages/models/model-list.tsx": 1,
+        "apps/electron/src/renderer/src/pages/models/task-profiles-section.tsx": 1,
+        "apps/electron/src/renderer/src/pages/onboarding/download-footer.tsx": 1,
+        "apps/electron/src/renderer/src/pages/onboarding/enhance-step.tsx": 1,
+        "apps/electron/src/renderer/src/pages/onboarding/model-sources.tsx": 5,
+        "apps/electron/src/renderer/src/pages/onboarding/model-step.tsx": 2,
+        "apps/electron/src/renderer/src/pages/onboarding/permissions-step.tsx": 1,
+        "apps/electron/src/renderer/src/pages/onboarding/ready-step.tsx": 3,
+        "apps/electron/src/renderer/src/pages/onboarding/try-step.tsx": 1,
+        "apps/electron/src/renderer/src/pages/people.tsx": 14,
+        "apps/electron/src/renderer/src/pages/settings-agents.tsx": 1,
+        "apps/electron/src/renderer/src/shell.tsx": 2
+      }
+    },
+    "rawHexColorLiterals": {
+      "maxTotal": 21,
+      "allowedByFile": {
+        "apps/electron/src/renderer/src/components/onboarding/email-draft.tsx": 12,
+        "apps/electron/src/renderer/src/components/tone-previews/app-marks.tsx": 4,
+        "apps/electron/src/renderer/src/pages/pill-motion.ts": 1,
+        "apps/electron/src/renderer/src/pages/pill/constants.ts": 4
+      }
+    },
+    "coralProgressIndicator": {
+      "maxTotal": 1,
+      "allowedByFile": {
+        "apps/electron/src/renderer/src/pages/models/model-list.tsx": 1
+      }
+    },
+    "handRolledSelectOrTextarea": {
+      "maxTotal": 2,
+      "allowedByFile": {
+        "apps/electron/src/renderer/src/pages/people.tsx": 2
+      }
+    },
+    "windowConfirmDialog": {
+      "maxTotal": 2,
+      "allowedByFile": {
+        "apps/electron/src/renderer/src/pages/models/model-modal.tsx": 1,
+        "apps/electron/src/renderer/src/pages/settings.tsx": 1
+      }
+    },
+    "legacyFontFamily": {
+      "maxTotal": 0,
+      "allowedByFile": {}
+    }
+  }
+}
