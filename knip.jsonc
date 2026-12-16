@@ -84,6 +84,7 @@
     "apps/electron": {
       "entry": [
         "electron.vite.config.ts",
+        "vite.review.config.ts",
         "src/main/index.ts",
         "src/server-host/entry.ts",
         "src/mcp-bridge/index.ts",
@@ -93,14 +94,16 @@
         "src/renderer/src/components/pill.tsx",
         "src/renderer/src/components/tray-popover.tsx",
         "src/renderer/src/components/chat-bubble.tsx",
+        "src/review-web/bootstrap.tsx",
         "tests/**/*.ts",
-        "scripts/**/*.{js,mjs}"
+        "scripts/**/*.{js,mjs,mts}"
       ],
       "project": [
         "src/**/*.{ts,tsx,d.ts,css}",
-        "scripts/**/*.{js,mjs,ts}",
+        "scripts/**/*.{js,mjs,ts,mts}",
         "tests/**/*.ts",
-        "*.config.ts"
+        "*.config.ts",
+        "renderer-vite-shared.ts"
       ],
       // A loadable extension, copied by path (scripts/copy-sqlite-vec.mjs).
       "ignoreDependencies": ["sqlite-vec-darwin-arm64"],

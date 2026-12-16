@@ -140,7 +140,7 @@ test("topic must equal the folder, scenario must exist", () => {
   );
   assert.match(
     errs[1],
-    /^ERROR spec\.yaml:3 scenario: unknown scenario 'nope'\. Fix: use one of: demo, meeting-speakers, meetings-empty, dictation-history$/,
+    /^ERROR spec\.yaml:3 scenario: unknown scenario 'nope'\. Fix: use one of: review-full, demo, meeting-speakers, meetings-empty, dictation-history$/,
   );
 });
 

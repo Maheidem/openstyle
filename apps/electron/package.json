@@ -29,7 +29,10 @@
     "download:ffmpeg": "node scripts/download-ffmpeg.mjs",
     "download:whisper-cpp": "node scripts/download-whisper-cpp.mjs",
     "test": "vitest run",
-    "test:e2e": "npm run sign:dev && playwright test"
+    "test:e2e": "npm run sign:dev && playwright test",
+    "review:web": "node --import ../../scripts/meeting-v2/ts-register.mjs scripts/review-web/cli.mts",
+    "review:export": "node --import ../../scripts/meeting-v2/ts-register.mjs scripts/review-web/export.mts",
+    "review:web:test": "node --import ../../scripts/meeting-v2/ts-register.mjs --test scripts/review-web/review-web.test.mts"
   },
   "dependencies": {
     "@electron-toolkit/preload": "^3.0.2",

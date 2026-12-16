@@ -4,13 +4,11 @@ import react from "@vitejs/plugin-react";
 import { defineConfig } from "electron-vite";
 import { visualizer } from "rollup-plugin-visualizer";
 import type { Plugin } from "vite";
-
-const workspaceAliases = {
-  "@openstyle/sdk": resolve("../../packages/sdk/src/index.ts"),
-  "@openstyle/server": resolve("../server/src/index.ts"),
-  "@openstyle/utils": resolve("../../packages/utils/src/index.ts"),
-  "@openstyle/validations": resolve("../../packages/validations/src/index.ts"),
-};
+import {
+  rendererSharedAliases,
+  rendererSharedDefine,
+  workspaceAliases,
+} from "./renderer-vite-shared";
 
 // Bundle analysis is opt-in via `ANALYZE=1` (see the `analyze` npm script).
 // Each build target writes its own treemap so reports don't clobber each other.
@@ -125,15 +123,9 @@ export default defineConfig({
     // See `rendererRootBaseUrl` above for why this is root-absolute and why a
     // second plugin is needed to actually get it through electron-vite.
     base: "/",
-    define: {
-      "process.platform": JSON.stringify(process.platform),
-    },
+    define: rendererSharedDefine,
     resolve: {
-      alias: {
-        ...workspaceAliases,
-        "@renderer": resolve("src/renderer/src"),
-        "@shared": resolve("src/shared"),
-      },
+      alias: rendererSharedAliases,
     },
     plugins: [react(), tailwindcss(), rendererRootBaseUrl],
     build: {
