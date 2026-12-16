@@ -419,7 +419,9 @@ export function ReviewOverlay({ hostEl }: { hostEl: HTMLElement }) {
   const [draftCategory, setDraftCategory] =
     useState<ReviewCategory>("visual-ds");
   const [draftPriority, setDraftPriority] = useState<ReviewPriority>("normal");
+  const [draftError, setDraftError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const [, setTick] = useState(0);
 
   const windowEntry = detectWindowEntry();
@@ -484,24 +486,30 @@ export function ReviewOverlay({ hostEl }: { hostEl: HTMLElement }) {
     window.setTimeout(() => setPulsingId(null), 3500);
   }, [comments]);
 
-  // Radix FocusScope & DismissableLayer capture-phase guards (BOTH modes!)
+  // Auto-focus comment textarea whenever a new pin composer opens
+  useEffect(() => {
+    if (draftPin) {
+      window.setTimeout(() => textareaRef.current?.focus(), 0);
+    }
+  }, [draftPin]);
+
+  // Radix FocusScope & DismissableLayer guards:
+  // 1. Bubble-phase stoppers on `hostEl`: let clicks & focus descend freely into
+  //    our Shadow DOM so React buttons/inputs work, then stop propagation on the
+  //    way up BEFORE reaching `document` where Radix listens.
+  // 2. Capture-phase interceptors on `window`: ONLY block events OUTSIDE `hostEl`
+  //    while `commentMode` is active so dropping a pin never triggers app buttons
+  //    or closes open Radix Dialogs/Popovers.
   useEffect(() => {
     const isInsideOverlay = (e: Event): boolean =>
       typeof e.composedPath === "function" && e.composedPath().includes(hostEl);
 
-    const onFocusGuard = (e: FocusEvent) => {
-      if (isInsideOverlay(e)) {
-        e.stopImmediatePropagation();
-      }
+    const stopBubbleToDocument = (e: Event) => {
+      e.stopPropagation();
     };
 
     const onPointerDown = (e: PointerEvent) => {
-      if (isInsideOverlay(e)) {
-        // Never let Radix DismissableLayer treat clicks inside our Shadow DOM as "outside".
-        e.stopPropagation();
-        return;
-      }
-      if (!commentMode) return;
+      if (isInsideOverlay(e) || !commentMode) return;
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
@@ -545,11 +553,7 @@ export function ReviewOverlay({ hostEl }: { hostEl: HTMLElement }) {
     };
 
     const onPointerUp = (e: PointerEvent) => {
-      if (isInsideOverlay(e)) {
-        e.stopPropagation();
-        return;
-      }
-      if (!commentMode || !dragStartRef.current) return;
+      if (isInsideOverlay(e) || !commentMode || !dragStartRef.current) return;
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
@@ -575,16 +579,13 @@ export function ReviewOverlay({ hostEl }: { hostEl: HTMLElement }) {
         y: Math.min(window.innerHeight - 230, Math.max(54, e.clientY + 12)),
       });
       setDraftBody("");
+      setDraftError(null);
       setDraftCategory("visual-ds");
       setDraftPriority("normal");
     };
 
     const onClickBlock = (e: MouseEvent) => {
-      if (isInsideOverlay(e)) {
-        e.stopPropagation();
-        return;
-      }
-      if (!commentMode) return;
+      if (isInsideOverlay(e) || !commentMode) return;
       e.preventDefault();
       e.stopPropagation();
       e.stopImmediatePropagation();
@@ -616,8 +617,11 @@ export function ReviewOverlay({ hostEl }: { hostEl: HTMLElement }) {
       }
     };
 
-    window.addEventListener("focusin", onFocusGuard, true);
-    window.addEventListener("focusout", onFocusGuard, true);
+    hostEl.addEventListener("pointerdown", stopBubbleToDocument, false);
+    hostEl.addEventListener("mousedown", stopBubbleToDocument, false);
+    hostEl.addEventListener("click", stopBubbleToDocument, false);
+    hostEl.addEventListener("focusin", stopBubbleToDocument, false);
+    hostEl.addEventListener("focusout", stopBubbleToDocument, false);
     window.addEventListener("pointerdown", onPointerDown, true);
     window.addEventListener("pointermove", onPointerMove, true);
     window.addEventListener("pointerup", onPointerUp, true);
@@ -625,8 +629,11 @@ export function ReviewOverlay({ hostEl }: { hostEl: HTMLElement }) {
     window.addEventListener("click", onClickBlock, true);
     window.addEventListener("keydown", onKeyDown, true);
     return () => {
-      window.removeEventListener("focusin", onFocusGuard, true);
-      window.removeEventListener("focusout", onFocusGuard, true);
+      hostEl.removeEventListener("pointerdown", stopBubbleToDocument, false);
+      hostEl.removeEventListener("mousedown", stopBubbleToDocument, false);
+      hostEl.removeEventListener("click", stopBubbleToDocument, false);
+      hostEl.removeEventListener("focusin", stopBubbleToDocument, false);
+      hostEl.removeEventListener("focusout", stopBubbleToDocument, false);
       window.removeEventListener("pointerdown", onPointerDown, true);
       window.removeEventListener("pointermove", onPointerMove, true);
       window.removeEventListener("pointerup", onPointerUp, true);
@@ -639,6 +646,7 @@ export function ReviewOverlay({ hostEl }: { hostEl: HTMLElement }) {
   const submitNewComment = async () => {
     if (!draftPin || !draftBody.trim() || saving) return;
     setSaving(true);
+    setDraftError(null);
     try {
       const res = await fetch("/__review/comments", {
         method: "POST",
@@ -662,14 +670,18 @@ export function ReviewOverlay({ hostEl }: { hostEl: HTMLElement }) {
           anchor: draftPin.anchor,
         }),
       });
-      if (res.ok) {
-        const created = (await res.json()) as ReviewComment;
-        setDraftPin(null);
-        setDraftBody("");
-        setSelectedId(created.id);
-        setDrawerOpen(true);
-        await fetchComments();
+      if (!res.ok) {
+        setDraftError(`Erro ao salvar (${res.status})`);
+        return;
       }
+      const created = (await res.json()) as ReviewComment;
+      setDraftPin(null);
+      setDraftBody("");
+      setSelectedId(created.id);
+      setDrawerOpen(true);
+      await fetchComments();
+    } catch (err) {
+      setDraftError(`Falha de rede: ${String(err)}`);
     } finally {
       setSaving(false);
     }
@@ -881,6 +893,7 @@ export function ReviewOverlay({ hostEl }: { hostEl: HTMLElement }) {
             <span className="rw-badge blue">{author}</span>
           </div>
           <textarea
+            ref={textareaRef}
             className="rw-textarea"
             placeholder="Descreva o ajuste visual, fluxo UX ou dúvida..."
             value={draftBody}
@@ -891,6 +904,13 @@ export function ReviewOverlay({ hostEl }: { hostEl: HTMLElement }) {
               }
             }}
           />
+          {draftError && (
+            <div
+              style={{ fontSize: "11.5px", color: "#DC2626", fontWeight: 600 }}
+            >
+              {draftError}
+            </div>
+          )}
           <div className="rw-row-between">
             <div className="rw-row">
               <select
