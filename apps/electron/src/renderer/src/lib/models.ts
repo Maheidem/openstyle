@@ -1,3 +1,4 @@
+import type { AsrTranscriptMode } from "@openstyle/validations";
 import type { ApiClient, ApiRes } from "./api";
 
 /** One entry of GET /api/models/available. */
@@ -586,4 +587,40 @@ export interface ApiKeyEntry {
   status: "valid" | "invalid" | "unknown";
   /** Masked last-4 preview (e.g. "…a4F2") so keys are tellable apart. */
   hint?: string;
+}
+
+/** Three-tier dictation cleanup state when the voice model supports built-in cleanup. */
+export type CleanupMode = "off" | "model" | "ai";
+
+export function deriveCleanupMode(
+  llmCleanup: boolean,
+  transcriptMode: AsrTranscriptMode,
+): CleanupMode {
+  if (llmCleanup) return "ai";
+  return transcriptMode === "verbatim" ? "off" : "model";
+}
+
+/**
+ * Returns the display name of the active voice model when it natively supports
+ * clean vs verbatim transcript mode (Cohere Transcribe 2 on Core ML or MLX),
+ * else `null`.
+ */
+export function resolveBuiltInCleanupModelName(
+  defaultVoice: { provider: string; model_id: string } | undefined,
+  coremlDefs: readonly CoreMlModelDef[] | undefined,
+  mlxDefs: readonly MlxModelDef[] | undefined,
+): string | null {
+  if (!defaultVoice) return null;
+  const idx = defaultVoice.model_id.indexOf("/");
+  const bareId =
+    idx >= 0 ? defaultVoice.model_id.slice(idx + 1) : defaultVoice.model_id;
+  if (defaultVoice.provider === "local-coreml") {
+    const def = coremlDefs?.find((m) => m.id === bareId);
+    return def?.family === "cohere-asr-v2" ? def.displayName : null;
+  }
+  if (defaultVoice.provider === "local-mlx") {
+    const def = mlxDefs?.find((m) => m.id === bareId);
+    return def?.family === "cohere-asr-v2" ? def.displayName : null;
+  }
+  return null;
 }

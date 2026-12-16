@@ -56,7 +56,12 @@ import {
 import { Textarea } from "@renderer/components/ui/textarea";
 import { usePersistentState } from "@renderer/hooks/use-persistent-state";
 import { getClient } from "@renderer/lib/api";
-import type { ConfiguredModel } from "@renderer/lib/models";
+import {
+  type CleanupMode,
+  type ConfiguredModel,
+  deriveCleanupMode,
+  resolveBuiltInCleanupModelName,
+} from "@renderer/lib/models";
 import {
   coremlStatusQueryOptions,
   mlxStatusQueryOptions,
@@ -100,12 +105,6 @@ const isToneTab = (value: string): value is ToneTab =>
   (TONE_TABS as readonly string[]).includes(value);
 
 type CleanupCardValue = CleanupIntensity;
-type CleanupMode = "off" | "model" | "ai";
-
-function stripModelProviderPrefix(modelId: string): string {
-  const idx = modelId.indexOf("/");
-  return idx >= 0 ? modelId.slice(idx + 1) : modelId;
-}
 
 type ToneCardOption<T extends string> = {
   value: T;
@@ -212,14 +211,15 @@ export default function TonePage(): React.JSX.Element {
   const advancedMode =
     settingsQuery.data?.[SETTINGS_KEYS.advancedMode] === "true";
 
-  // Whether a default cleanup (LLM) model is configured — drives the banners.
-  const hasCleanupModel = useMemo(
+  // Default cleanup (LLM) model — drives the banners and status line.
+  const defaultLlmModel = useMemo(
     () =>
-      (configuredQuery.data ?? []).some(
+      (configuredQuery.data ?? []).find(
         (model) => model.type === "llm" && model.is_default === 1,
-      ),
+      ) ?? null,
     [configuredQuery.data],
   );
+  const hasCleanupModel = defaultLlmModel !== null;
 
   // Whether the active voice model exposes a built-in clean/verbatim mode
   // (Cohere Transcribe 2 on Core ML or MLX).
@@ -227,21 +227,11 @@ export default function TonePage(): React.JSX.Element {
     const defaultVoice = (configuredQuery.data ?? []).find(
       (model) => model.type === "voice" && model.is_default === 1,
     );
-    if (!defaultVoice) return null;
-    const bareId = stripModelProviderPrefix(defaultVoice.model_id);
-    if (defaultVoice.provider === "local-coreml") {
-      const def = coremlStatusQuery.data?.modelDefinitions.find(
-        (m) => m.id === bareId,
-      );
-      return def?.family === "cohere-asr-v2" ? def.displayName : null;
-    }
-    if (defaultVoice.provider === "local-mlx") {
-      const def = mlxStatusQuery.data?.modelDefinitions.find(
-        (m) => m.id === bareId,
-      );
-      return def?.family === "cohere-asr-v2" ? def.displayName : null;
-    }
-    return null;
+    return resolveBuiltInCleanupModelName(
+      defaultVoice,
+      coremlStatusQuery.data?.modelDefinitions,
+      mlxStatusQuery.data?.modelDefinitions,
+    );
   }, [
     configuredQuery.data,
     coremlStatusQuery.data?.modelDefinitions,
@@ -355,39 +345,7 @@ export default function TonePage(): React.JSX.Element {
     [saveSetting],
   );
 
-  const cleanupMode: CleanupMode = llmCleanup
-    ? "ai"
-    : asrTranscriptMode === "verbatim"
-      ? "off"
-      : "model";
-
-  const selectCleanupTier = useCallback(
-    (next: CleanupMode) => {
-      const nextLlm = next === "ai";
-      const nextTranscriptMode: AsrTranscriptMode =
-        next === "off" ? "verbatim" : "clean";
-      const prevLlm = llmCleanup;
-      const prevMode = asrTranscriptMode;
-      setLlmCleanup(nextLlm);
-      setAsrTranscriptMode(nextTranscriptMode);
-      const writes: Promise<void>[] = [];
-      if (nextLlm !== prevLlm) {
-        writes.push(saveSetting(SETTINGS_KEYS.llmCleanup, String(nextLlm)));
-      }
-      if (nextTranscriptMode !== prevMode) {
-        writes.push(
-          saveSetting(SETTINGS_KEYS.asrTranscriptMode, nextTranscriptMode),
-        );
-      }
-      if (writes.length === 0) return;
-      Promise.all(writes).catch((err) => {
-        setLlmCleanup(prevLlm);
-        setAsrTranscriptMode(prevMode);
-        console.error("Failed to save cleanup mode:", err);
-      });
-    },
-    [asrTranscriptMode, llmCleanup, saveSetting],
-  );
+  const cleanupMode = deriveCleanupMode(llmCleanup, asrTranscriptMode);
 
   const savePersonalTone = useCallback(
     (value: CleanupPersonalTone) => {
@@ -477,10 +435,10 @@ export default function TonePage(): React.JSX.Element {
         <PageHeader title={t("tone.title")} subtitle={t("tone.subtitle")} />
 
         {builtInCleanupModelName ? (
-          <CleanupModeRow
+          <CleanupModeStatusRow
             mode={cleanupMode}
-            modelName={builtInCleanupModelName}
-            onChange={selectCleanupTier}
+            voiceModelName={builtInCleanupModelName}
+            llmModelName={defaultLlmModel?.model_name ?? null}
           />
         ) : (
           <CleanupSwitchRow checked={llmCleanup} onChange={toggleCleanup} />
@@ -491,7 +449,10 @@ export default function TonePage(): React.JSX.Element {
         <Tabs
           value={advancedMode ? activeTab : "cleanup"}
           onValueChange={(value) => setActiveTab(value as ToneTab)}
-          className="mt-8 gap-7"
+          className={cn(
+            "mt-8 gap-7 transition-opacity",
+            !llmCleanup && "opacity-50",
+          )}
         >
           {advancedMode ? (
             <TabsList className="h-11 w-fit max-w-full items-stretch gap-1 self-start overflow-x-auto overflow-y-hidden rounded-full border border-border bg-card p-[3px]">
@@ -606,68 +567,45 @@ export default function TonePage(): React.JSX.Element {
   );
 }
 
-// Three-way cleanup selector shown when the active voice model supports
-// native clean vs verbatim output (e.g. Cohere Transcribe 2).
-function CleanupModeRow({
+// Active cleanup mode summary when the voice model supports built-in cleanup.
+// Switching between Off / Built-in / AI lives on the Models page so model
+// pipeline selection stays in one place; this page owns the AI cleanup rules.
+function CleanupModeStatusRow({
   mode,
-  modelName,
-  onChange,
+  voiceModelName,
+  llmModelName,
 }: {
   mode: CleanupMode;
-  modelName: string;
-  onChange: (next: CleanupMode) => void;
+  voiceModelName: string;
+  llmModelName: string | null;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const title =
+    mode === "ai"
+      ? t("tone.status.aiTitle")
+      : mode === "model"
+        ? t("tone.status.modelTitle")
+        : t("tone.status.offTitle");
   const description =
     mode === "ai"
-      ? t("tone.mode.descAi")
+      ? llmModelName
+        ? t("tone.status.aiDescModel", { model: llmModelName })
+        : t("tone.status.aiDesc")
       : mode === "model"
-        ? t("tone.mode.descModel", { model: modelName })
-        : t("tone.mode.descOff");
-
-  const options: ReadonlyArray<{ value: CleanupMode; labelKey: string }> = [
-    { value: "off", labelKey: "tone.mode.off" },
-    { value: "model", labelKey: "tone.mode.model" },
-    { value: "ai", labelKey: "tone.mode.ai" },
-  ];
+        ? t("tone.status.modelDesc", { model: voiceModelName })
+        : t("tone.status.offDesc");
 
   return (
     <div className="border-border/70 bg-card mt-6 flex flex-wrap items-center justify-between gap-4 rounded-lg border px-4 py-3.5">
       <div className="min-w-0 flex-1">
-        <p
-          id="cleanup-mode-label"
-          className="text-foreground text-[13px] font-medium"
-        >
-          {t("tone.mode.label")}
-        </p>
+        <p className="text-foreground text-[13px] font-medium">{title}</p>
         <p className="text-muted-foreground mt-0.5 text-[12px] leading-[1.5]">
           {description}
         </p>
       </div>
-      <fieldset
-        aria-labelledby="cleanup-mode-label"
-        className="border-border bg-muted/40 inline-flex shrink-0 items-center gap-0.5 rounded-full border p-[3px]"
-      >
-        {options.map((opt) => {
-          const active = mode === opt.value;
-          return (
-            <button
-              key={opt.value}
-              type="button"
-              aria-pressed={active}
-              onClick={() => onChange(opt.value)}
-              className={cn(
-                "cursor-pointer rounded-full border px-3.5 py-1.5 text-[12px] font-medium leading-none transition-colors",
-                active
-                  ? "border-border bg-background text-foreground shadow-xs"
-                  : "text-muted-foreground hover:text-foreground border-transparent",
-              )}
-            >
-              {t(opt.labelKey)}
-            </button>
-          );
-        })}
-      </fieldset>
+      <Button asChild variant="outline" size="sm">
+        <Link to="/settings/models">{t("tone.status.changeInModels")}</Link>
+      </Button>
     </div>
   );
 }

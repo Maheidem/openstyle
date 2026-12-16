@@ -1,4 +1,5 @@
 import type {
+  AsrTranscriptMode,
   CleanupSampling,
   LlmParameterPreset,
   LlmProfileLinks,
@@ -9,9 +10,11 @@ import type {
 } from "@openstyle/validations";
 import {
   clampMlxKeepAliveMinutes,
+  DEFAULT_ASR_TRANSCRIPT_MODE,
   MLX_KEEP_ALIVE_DEFAULT_MINUTES,
   MLX_LLM_KEEP_ALIVE_DEFAULT_MINUTES,
   MLX_LLM_KEEP_READY_DEFAULT,
+  parseAsrTranscriptMode,
   parseCleanupSampling,
   parseLlmProfileLinks,
   parseLlmTaskAssignments,
@@ -27,7 +30,9 @@ import {
   type AvailableModel,
   buildLocalLlmItems,
   buildVoiceItems,
+  type CleanupMode,
   type CoreMlAsrStatus,
+  deriveCleanupMode,
   diskUseKey,
   hasActiveDownload,
   type LocalEngine,
@@ -35,6 +40,7 @@ import {
   MLX_LLM_PROVIDER_ID,
   type MlxAsrStatus,
   type MlxLlmStatus,
+  resolveBuiltInCleanupModelName,
   type VoiceItem,
   type WhisperStatus,
 } from "@renderer/lib/models";
@@ -114,6 +120,8 @@ export interface UseModels {
   /** The built-in local LLM (specs/local-mlx-llm.md section 4). */
   mlxLlmStatus: MlxLlmStatus | null;
   llmCleanup: boolean;
+  cleanupMode: CleanupMode;
+  builtInCleanupModelName: string | null;
   mlxKeepAliveMinutes: number;
   mlxLlmKeepAliveMinutes: number;
   /** The retired global sampling blob (`cleanup_sampling`) — read-only here,
@@ -180,6 +188,7 @@ export interface UseModels {
     type: "voice" | "llm",
   ) => Promise<void>;
   setCleanup: (next: boolean) => void;
+  setCleanupMode: (next: CleanupMode) => void;
   saveMlxKeepAliveMinutes: (minutes: number) => void;
   saveMlxLlmKeepAliveMinutes: (minutes: number) => void;
   /** Per task: keep its built-in local model loaded (specs/llm-runtime-tuning.md 6). */
@@ -256,6 +265,9 @@ export function useModels(): UseModels {
   // -------------------------------------------------------------------------
 
   const [llmCleanup, setLlmCleanup] = useState(false);
+  const [asrTranscriptMode, setAsrTranscriptMode] = useState<AsrTranscriptMode>(
+    DEFAULT_ASR_TRANSCRIPT_MODE,
+  );
   const [mlxKeepAliveMinutes, setMlxKeepAliveMinutes] = useState(
     MLX_KEEP_ALIVE_DEFAULT_MINUTES,
   );
@@ -325,6 +337,9 @@ export function useModels(): UseModels {
     settingsSeededRef.current = true;
     const cleanup = s[SETTINGS_KEYS.llmCleanup];
     if (cleanup) setLlmCleanup(cleanup === "true");
+    setAsrTranscriptMode(
+      parseAsrTranscriptMode(s[SETTINGS_KEYS.asrTranscriptMode]),
+    );
     setCleanupSampling(parseCleanupSampling(s[SETTINGS_KEYS.cleanupSampling]));
     setTaskAssignments(
       parseLlmTaskAssignments(s[SETTINGS_KEYS.llmTaskAssignments]),
@@ -855,16 +870,91 @@ export function useModels(): UseModels {
     [loadData],
   );
 
-  const setCleanup = useCallback((next: boolean) => {
-    setLlmCleanup(next);
-    putSetting(SETTINGS_KEYS.llmCleanup, String(next))
-      .then(() => {
-        // Toggling cleanup changes whether the pill needs the frontmost app for
-        // routing — notify it to refresh its cached decision.
-        window.api?.sendCleanupContextChanged();
-      })
-      .catch((err) => console.error("Failed to save LLM cleanup:", err));
-  }, []);
+  const setCleanup = useCallback(
+    (next: boolean) => {
+      setLlmCleanup(next);
+      putSetting(SETTINGS_KEYS.llmCleanup, String(next))
+        .then((ok) => {
+          if (!ok) {
+            setLlmCleanup(!next);
+            return;
+          }
+          queryClient.setQueryData<Record<string, string>>(
+            queryKeys.settings,
+            (prev) =>
+              prev
+                ? { ...prev, [SETTINGS_KEYS.llmCleanup]: String(next) }
+                : prev,
+          );
+          // Toggling cleanup changes whether the pill needs the frontmost app for
+          // routing — notify it to refresh its cached decision.
+          window.api?.sendCleanupContextChanged();
+        })
+        .catch((err) => {
+          setLlmCleanup(!next);
+          console.error("Failed to save LLM cleanup:", err);
+        });
+    },
+    [queryClient],
+  );
+
+  const setCleanupMode = useCallback(
+    (next: CleanupMode) => {
+      const nextLlm = next === "ai";
+      const nextTranscriptMode: AsrTranscriptMode =
+        next === "off" ? "verbatim" : "clean";
+      const prevLlm = llmCleanup;
+      const prevMode = asrTranscriptMode;
+      setLlmCleanup(nextLlm);
+      setAsrTranscriptMode(nextTranscriptMode);
+
+      const writes: Array<Promise<[string, string, boolean]>> = [];
+      if (nextLlm !== prevLlm) {
+        writes.push(
+          putSetting(SETTINGS_KEYS.llmCleanup, String(nextLlm)).then((ok) => [
+            SETTINGS_KEYS.llmCleanup,
+            String(nextLlm),
+            ok,
+          ]),
+        );
+      }
+      if (nextTranscriptMode !== prevMode) {
+        writes.push(
+          putSetting(SETTINGS_KEYS.asrTranscriptMode, nextTranscriptMode).then(
+            (ok) => [SETTINGS_KEYS.asrTranscriptMode, nextTranscriptMode, ok],
+          ),
+        );
+      }
+      if (writes.length === 0) return;
+
+      Promise.all(writes)
+        .then((results) => {
+          if (results.some(([, , ok]) => !ok)) {
+            setLlmCleanup(prevLlm);
+            setAsrTranscriptMode(prevMode);
+            return;
+          }
+          queryClient.setQueryData<Record<string, string>>(
+            queryKeys.settings,
+            (prev) => {
+              if (!prev) return prev;
+              const updated = { ...prev };
+              for (const [k, v] of results) updated[k] = v;
+              return updated;
+            },
+          );
+          if (nextLlm !== prevLlm) {
+            window.api?.sendCleanupContextChanged();
+          }
+        })
+        .catch((err) => {
+          setLlmCleanup(prevLlm);
+          setAsrTranscriptMode(prevMode);
+          console.error("Failed to save cleanup mode:", err);
+        });
+    },
+    [asrTranscriptMode, llmCleanup, queryClient],
+  );
 
   // Persist the MLX keep-alive window. At 0 ("cold start") also stop the
   // running server so the model unloads immediately.
@@ -1126,6 +1216,12 @@ export function useModels(): UseModels {
     coremlStatus,
     mlxLlmStatus,
     llmCleanup,
+    cleanupMode: deriveCleanupMode(llmCleanup, asrTranscriptMode),
+    builtInCleanupModelName: resolveBuiltInCleanupModelName(
+      defaultVoice,
+      coremlStatus?.modelDefinitions,
+      mlxStatus?.modelDefinitions,
+    ),
     mlxKeepAliveMinutes,
     mlxLlmKeepAliveMinutes,
     deletingKeys,
@@ -1152,6 +1248,7 @@ export function useModels(): UseModels {
     deleteLocal,
     selectServerModel,
     setCleanup,
+    setCleanupMode,
     saveMlxKeepAliveMinutes,
     saveMlxLlmKeepAliveMinutes,
     mlxLlmKeepReady,

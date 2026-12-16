@@ -645,6 +645,16 @@
       "descModel": "{{model}} supprime nativement les hésitations et répétitions, sans modèle d’IA.",
       "descAi": "Openstyle nettoie votre dictée avec le modèle d’IA choisi."
     },
+    "status": {
+      "offTitle": "Nettoyage désactivé (littéral)",
+      "offDesc": "Votre dictée conserve tous les mots, tics de langage et hésitations. Les règles de nettoyage par IA ci-dessous sont en pause.",
+      "modelTitle": "Nettoyage intégré actif",
+      "modelDesc": "{{model}} supprime nativement les hésitations et répétitions — aucun modèle d’IA ne tourne. Les règles d’IA ci-dessous s’appliquent uniquement lorsque le nettoyage par IA est sélectionné.",
+      "aiTitle": "Nettoyage par IA actif",
+      "aiDesc": "Openstyle nettoie votre dictée avec le modèle d’IA choisi.",
+      "aiDescModel": "Openstyle nettoie votre dictée avec {{model}}.",
+      "changeInModels": "Modifier dans Modèles"
+    },
     "routesFrom": "Routé depuis",
     "previewLabel": "Aperçu",
     "tabs": {
@@ -1027,6 +1037,17 @@
         "ask": "Demander",
         "search": "Recherche"
       }
+    },
+    "pair": {
+      "cleanupModeKicker": "Nettoyage · optionnel",
+      "modeOff": "Désactivé",
+      "modeBuiltIn": "Intégré",
+      "modeAi": "IA",
+      "builtInTitle": "Nettoyage intégré",
+      "builtInDesc": "Supprime nativement les hésitations et répétitions, sans modèle d’IA.",
+      "offTitle": "Désactivé (littéral)",
+      "offDesc": "Conserve tous les mots, tics de langage et hésitations.",
+      "savedAiModel": "Modèle d’IA enregistré : {{model}}"
     }
   },
   "shell": {
