@@ -1,11 +1,15 @@
 import { describe, expect, it } from "vitest";
 import {
   buildLocalLlmItems,
+  type CoreMlModelDef,
+  deriveCleanupMode,
   fallbackAfterDelete,
   formatMemoryGb,
   hiddenByFit,
   type MlxLlmFit,
   type MlxLlmStatus,
+  type MlxModelDef,
+  resolveBuiltInCleanupModelName,
 } from "./models";
 
 const GIB = 1024 ** 3;
@@ -138,5 +142,77 @@ describe("fallbackAfterDelete", () => {
 
   it("is null when the type has no recommended model", () => {
     expect(fallbackAfterDelete(items("ready"), undefined, E4B)).toBeNull();
+  });
+});
+
+describe("cleanup mode helpers", () => {
+  it("derives off, model, and ai modes from llm_cleanup + asr_transcript_mode", () => {
+    expect(deriveCleanupMode(false, "verbatim")).toBe("off");
+    expect(deriveCleanupMode(false, "clean")).toBe("model");
+    expect(deriveCleanupMode(true, "clean")).toBe("ai");
+    expect(deriveCleanupMode(true, "verbatim")).toBe("ai");
+  });
+
+  it("detects built-in cleanup support only for cohere-asr-v2 models", () => {
+    const coremlDefs = [
+      {
+        id: "cohere-2-nano-coreml",
+        family: "cohere-asr-v2",
+        displayName: "Cohere Transcribe 2 Nano",
+      },
+      {
+        id: "parakeet-tdt-0.6b-v3-coreml",
+        family: "parakeet",
+        displayName: "Parakeet v3",
+      },
+    ] as unknown as CoreMlModelDef[];
+    const mlxDefs = [
+      {
+        id: "cohere-transcribe-2.0-8bit",
+        family: "cohere-asr-v2",
+        displayName: "Cohere Transcribe 2",
+      },
+    ] as unknown as MlxModelDef[];
+
+    expect(
+      resolveBuiltInCleanupModelName(
+        {
+          provider: "local-coreml",
+          model_id: "local-coreml/cohere-2-nano-coreml",
+        },
+        coremlDefs,
+        mlxDefs,
+      ),
+    ).toBe("Cohere Transcribe 2 Nano");
+
+    expect(
+      resolveBuiltInCleanupModelName(
+        {
+          provider: "local-mlx",
+          model_id: "local-mlx/cohere-transcribe-2.0-8bit",
+        },
+        coremlDefs,
+        mlxDefs,
+      ),
+    ).toBe("Cohere Transcribe 2");
+
+    expect(
+      resolveBuiltInCleanupModelName(
+        {
+          provider: "local-coreml",
+          model_id: "local-coreml/parakeet-tdt-0.6b-v3-coreml",
+        },
+        coremlDefs,
+        mlxDefs,
+      ),
+    ).toBeNull();
+
+    expect(
+      resolveBuiltInCleanupModelName(
+        { provider: "openai", model_id: "whisper-1" },
+        coremlDefs,
+        mlxDefs,
+      ),
+    ).toBeNull();
   });
 });

@@ -642,6 +642,16 @@
       "descModel": "{{model}} がフィラーや繰り返しを内蔵機能で自動除去します（AI モデル不要）。",
       "descAi": "選んだ AI モデルで、Openstyle が音声入力を整えます。"
     },
+    "status": {
+      "offTitle": "クリーンアップはオフ（逐語）",
+      "offDesc": "音声入力はすべての語句・フィラー・言いよどみをそのまま残します。下の AI クリーンアップ設定は一時停止中です。",
+      "modelTitle": "内蔵クリーンアップが有効",
+      "modelDesc": "{{model}} がフィラーや繰り返しを内蔵機能で自動除去します（AI モデルは未使用）。下の AI 設定は AI クリーンアップ選択時のみ適用されます。",
+      "aiTitle": "AI クリーンアップが有効",
+      "aiDesc": "選んだ AI モデルで、Openstyle が音声入力を整えます。",
+      "aiDescModel": "{{model}} で、Openstyle が音声入力を整えます。",
+      "changeInModels": "モデルで変更"
+    },
     "routesFrom": "ルート元",
     "previewLabel": "プレビュー",
     "tabs": {
@@ -1024,6 +1034,17 @@
         "ask": "質問",
         "search": "検索"
       }
+    },
+    "pair": {
+      "cleanupModeKicker": "クリーンアップ・任意",
+      "modeOff": "オフ",
+      "modeBuiltIn": "内蔵",
+      "modeAi": "AI",
+      "builtInTitle": "内蔵クリーンアップ",
+      "builtInDesc": "フィラーや繰り返しをモデル内蔵で除去します（AI モデル不要）。",
+      "offTitle": "オフ（逐語）",
+      "offDesc": "すべての語句・フィラー・言いよどみをそのまま残します。",
+      "savedAiModel": "保存済み AI モデル: {{model}}"
     }
   },
   "shell": {

@@ -680,6 +680,16 @@
       "descModel": "{{model}} remove vícios de fala e repetições nativamente — sem precisar de um modelo de IA.",
       "descAi": "O Openstyle limpa seu ditado com o modelo de IA que você escolheu."
     },
+    "status": {
+      "offTitle": "Limpeza desativada (literal)",
+      "offDesc": "Seu ditado mantém todas as palavras, vícios de fala e hesitações. As regras de limpeza por IA abaixo estão pausadas.",
+      "modelTitle": "Limpeza nativa ativa",
+      "modelDesc": "{{model}} remove vícios de fala e repetições nativamente — nenhuma LLM está rodando. As regras de IA abaixo só se aplicam quando a limpeza por IA estiver selecionada.",
+      "aiTitle": "Limpeza por IA ativa",
+      "aiDesc": "O Openstyle limpa seu ditado com o modelo de IA que você escolheu.",
+      "aiDescModel": "O Openstyle limpa seu ditado com {{model}}.",
+      "changeInModels": "Alterar em Modelos"
+    },
     "routesFrom": "Roteado de",
     "previewLabel": "Prévia",
     "tabs": {
@@ -1193,7 +1203,16 @@
       "noneSelected": "Nenhum selecionado",
       "via": "via",
       "configureWarming": "Configurar aquecimento do modelo",
-      "configureSampling": "Parâmetros de amostragem"
+      "configureSampling": "Parâmetros de amostragem",
+      "cleanupModeKicker": "Limpeza · opcional",
+      "modeOff": "Desativada",
+      "modeBuiltIn": "Nativa",
+      "modeAi": "IA",
+      "builtInTitle": "Limpeza nativa",
+      "builtInDesc": "Remove vícios de fala e repetições nativamente — sem modelo de IA.",
+      "offTitle": "Desativada (literal)",
+      "offDesc": "Mantém todas as palavras, vícios de fala e hesitações.",
+      "savedAiModel": "Modelo de IA salvo: {{model}}"
     },
     "keyUpdate": "Atualizar chave de API",
     "keyDelete": "Excluir provedor",

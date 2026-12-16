@@ -645,6 +645,16 @@
       "descModel": "{{model}} entfernt Füllwörter und Wiederholungen direkt im Modell – ohne KI-Modell.",
       "descAi": "Openstyle bereinigt dein Diktat mit dem gewählten KI-Modell."
     },
+    "status": {
+      "offTitle": "Bereinigung aus (wörtlich)",
+      "offDesc": "Dein Diktat behält alle Wörter, Füllwörter und Pausen bei. Die KI-Bereinigungsregeln unten sind pausiert.",
+      "modelTitle": "Integrierte Bereinigung aktiv",
+      "modelDesc": "{{model}} entfernt Füllwörter und Wiederholungen direkt im Modell – es läuft kein KI-Modell. Die KI-Regeln unten gelten nur bei aktiver KI-Bereinigung.",
+      "aiTitle": "KI-Bereinigung aktiv",
+      "aiDesc": "Openstyle bereinigt dein Diktat mit dem gewählten KI-Modell.",
+      "aiDescModel": "Openstyle bereinigt dein Diktat mit {{model}}.",
+      "changeInModels": "In Modelle ändern"
+    },
     "routesFrom": "Weitergeleitet von",
     "previewLabel": "Vorschau",
     "tabs": {
@@ -1027,6 +1037,17 @@
         "ask": "Fragen",
         "search": "Suche"
       }
+    },
+    "pair": {
+      "cleanupModeKicker": "Bereinigung · optional",
+      "modeOff": "Aus",
+      "modeBuiltIn": "Integriert",
+      "modeAi": "KI",
+      "builtInTitle": "Integrierte Bereinigung",
+      "builtInDesc": "Entfernt Füllwörter und Wiederholungen direkt im Modell – ohne KI-Modell.",
+      "offTitle": "Aus (wörtlich)",
+      "offDesc": "Behält alle Wörter, Füllwörter und Pausen bei.",
+      "savedAiModel": "Gespeichertes KI-Modell: {{model}}"
     }
   },
   "shell": {

@@ -644,6 +644,16 @@
       "descModel": "{{model}} rimuove intercalari e ripetizioni in modo nativo, senza bisogno di un modello IA.",
       "descAi": "Openstyle ripulisce il tuo dettato con il modello IA scelto."
     },
+    "status": {
+      "offTitle": "Pulizia disattivata (letterale)",
+      "offDesc": "Il dettato mantiene tutte le parole, gli intercalari e le esitazioni. Le regole di pulizia IA qui sotto sono in pausa.",
+      "modelTitle": "Pulizia integrata attiva",
+      "modelDesc": "{{model}} rimuove intercalari e ripetizioni in modo nativo — nessun modello IA è attivo. Le regole IA qui sotto si applicano solo con la pulizia IA selezionata.",
+      "aiTitle": "Pulizia con IA attiva",
+      "aiDesc": "Openstyle ripulisce il tuo dettato con il modello IA scelto.",
+      "aiDescModel": "Openstyle ripulisce il tuo dettato con {{model}}.",
+      "changeInModels": "Cambia in Modelli"
+    },
     "routesFrom": "Instradato da",
     "previewLabel": "Anteprima",
     "tabs": {
@@ -1026,6 +1036,17 @@
         "ask": "Chiedi",
         "search": "Ricerca"
       }
+    },
+    "pair": {
+      "cleanupModeKicker": "Pulizia · opzionale",
+      "modeOff": "Disattivata",
+      "modeBuiltIn": "Integrata",
+      "modeAi": "IA",
+      "builtInTitle": "Pulizia integrata",
+      "builtInDesc": "Rimuove intercalari e ripetizioni in modo nativo, senza modello IA.",
+      "offTitle": "Disattivata (letterale)",
+      "offDesc": "Mantiene tutte le parole, gli intercalari e le esitazioni.",
+      "savedAiModel": "Modello IA salvato: {{model}}"
     }
   },
   "shell": {
