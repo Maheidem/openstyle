@@ -52,7 +52,7 @@ export function DownloadFooter({
         )}
         {summary.state === "done" && (
           <div
-            className="flex items-center gap-2 text-emerald-700 dark:text-emerald-300"
+            className="flex items-center gap-2 text-[color:var(--feedback-success)]"
             data-testid="onboarding-footer-done"
           >
             <Check size={14} />

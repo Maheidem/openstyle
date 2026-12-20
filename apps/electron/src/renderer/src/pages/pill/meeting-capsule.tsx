@@ -129,7 +129,9 @@ export function MeetingCapsule({
           )}
           <span
             data-testid="pill-meeting-elapsed"
+            className="mono"
             style={{
+              fontFamily: "var(--font-mono)",
               fontSize: 11,
               fontWeight: 600,
               lineHeight: 1,
@@ -222,9 +224,9 @@ export function MeetingCapsule({
               height={CANCEL_SIZE}
               viewBox="0 0 16 16"
               aria-hidden="true"
-              style={{ opacity: 0.6 }}
+              style={{ opacity: 0.9 }}
             >
-              <rect x="4.5" y="4.5" width="7" height="7" rx="1.5" fill={INK} />
+              <rect x="4.5" y="4.5" width="7" height="7" rx="1.5" fill={LIVE} />
             </svg>
           </button>
         </div>

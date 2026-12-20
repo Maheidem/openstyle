@@ -975,11 +975,11 @@ export function MeetingDetailView({
 
   return (
     <div ref={rootRef}>
-      {/* The compact header (issue #262): one title row, one meta row, one
-          tag and context row, and one action toolbar when the meeting has a
-          next step. The tabs stick to the top of the detail column; the
-          header scrolls away. */}
-      <div className="mb-3 flex items-center gap-2.5">
+      {/* Editorial Detail Header (Openstyle DS v1.0):
+          Row 1: Space Grotesk 28px display title + compact primary/overflow controls.
+          Row 2: Calm metadata row (timestamp, folder, calendar, language, status).
+          #tags moved below the document body into secondary metadata so the header stays serene. */}
+      <div className="mb-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
         <Button
           variant="ghost"
           size="icon-sm"
@@ -991,7 +991,7 @@ export function MeetingDetailView({
         >
           <ChevronLeft />
         </Button>
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-2">
           <EditableTitle
             id={id}
             title={meeting.title}
@@ -1000,19 +1000,24 @@ export function MeetingDetailView({
             onError={setActionError}
           />
         </div>
-        {!primary && (
-          <div className="flex shrink-0 items-center gap-2">
-            {moreMenu}
-            {iconGroup}
-          </div>
-        )}
+        <div className="flex shrink-0 items-center gap-2">
+          {primary && (
+            <Button
+              size="sm"
+              onClick={primary.onClick}
+              disabled={primary.disabled}
+            >
+              <primary.icon data-icon="inline-start" />
+              {primary.label}
+            </Button>
+          )}
+          {moreMenu}
+          {iconGroup}
+        </div>
       </div>
-      {/* The folder chip truncates first, down to a readable minimum (its
-          flex basis). The calendar chip shows only the time and the attendee
-          count. When the row is narrower than that, it wraps to a second
-          line. Chips never overlap. */}
-      <div className="mb-2 flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1">
-        <span className="text-muted-foreground mr-1 shrink-0 whitespace-nowrap text-[11px]">
+      {/* Calm metadata line */}
+      <div className="mb-4 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1.5">
+        <span className="mono text-muted-foreground mr-1 shrink-0 whitespace-nowrap text-[11.5px] tabular-nums">
           {formatTimestamp(meeting.started_at, i18n.language)} ·{" "}
           {formatClockDuration(meeting.duration_ms)}
         </span>
@@ -1035,69 +1040,35 @@ export function MeetingDetailView({
         <StatusBadge status={meeting.display_status ?? meeting.status} />
         {meeting.transcript_source === "live" && (
           <span
-            className="border-border text-muted-foreground mono inline-flex h-4 shrink-0 items-center rounded-md border px-1.5 text-[9px] uppercase tracking-[0.12em]"
+            className="border-border text-muted-foreground mono inline-flex h-[19px] shrink-0 items-center rounded-[5px] border px-1.5 text-[10px] uppercase tracking-[0.07em]"
             title={t("meetings.liveChat.fromLiveHint")}
             data-testid="meeting-from-live"
           >
             {t("meetings.liveChat.fromLive")}
           </span>
         )}
-      </div>
-      <div
-        className={cn(
-          "flex min-w-0 items-center gap-2",
-          primary ? "mb-3" : "mb-5",
-        )}
-      >
-        <MeetingTagLine
-          tags={meeting.tags}
-          allTags={allTags ?? []}
-          onSave={saveTags}
-          trailing={
-            !meeting.context && !contextOpen ? (
-              <Button
-                variant="ghost"
-                size="icon-xs"
-                className="text-muted-foreground"
-                onClick={() => setContextOpen(true)}
-                aria-label={t("meetings.contextPlaceholder")}
-                title={t("meetings.contextPlaceholder")}
-              >
-                <NotebookPen />
-              </Button>
-            ) : undefined
-          }
-        />
-        {(meeting.context || contextOpen) && (
-          <div className="min-w-0 max-w-[45%]">
-            <MeetingContextField
-              id={id}
-              context={meeting.context}
-              onChanged={invalidate}
-              autoEdit={contextOpen}
-              onDone={() => setContextOpen(false)}
-            />
-          </div>
-        )}
-      </div>
-
-      {/* Actions: the primary action of the state, the rest in a menu. A
-          finished meeting has no primary action, so the "..." menu goes in
-          the icon group of the title row, and the toolbar row is not shown
-          (issue #266). */}
-      {primary && (
-        <div className="mb-5 flex items-center gap-2">
+        {!meeting.context && !contextOpen && (
           <Button
-            size="sm"
-            onClick={primary.onClick}
-            disabled={primary.disabled}
+            variant="ghost"
+            size="icon-xs"
+            className="text-muted-foreground"
+            onClick={() => setContextOpen(true)}
+            aria-label={t("meetings.contextPlaceholder")}
+            title={t("meetings.contextPlaceholder")}
           >
-            <primary.icon data-icon="inline-start" />
-            {primary.label}
+            <NotebookPen />
           </Button>
-          {moreMenu}
-          <div className="flex-1" />
-          {iconGroup}
+        )}
+      </div>
+      {(meeting.context || contextOpen) && (
+        <div className="mb-5">
+          <MeetingContextField
+            id={id}
+            context={meeting.context}
+            onChanged={invalidate}
+            autoEdit={contextOpen}
+            onDone={() => setContextOpen(false)}
+          />
         </div>
       )}
 
@@ -1443,15 +1414,21 @@ export function MeetingDetailView({
                   itself caps at 140px with truncation for absurdly long
                   names. A CSS grid (not per-row flex) is required so every
                   row's label column shares one width and stays aligned. */}
-                <div className="grid grid-cols-[minmax(64px,max-content)_minmax(0,1fr)_max-content] gap-x-3 gap-y-3.5">
+                <div className="grid w-full grid-cols-[minmax(72px,max-content)_minmax(0,1fr)_max-content] gap-x-4 gap-y-5 pt-2">
                   {transcript.map((seg) => {
                     const segKey =
                       seg.id ?? `${seg.speaker}-${seg.startMs}-${seg.endMs}`;
                     const canPlayAudio = Boolean(meeting.audio_dir);
-                    const isPlaying = segmentPlayer.playingKey === segKey;
+                    const isEditingThis = speakerEditor === segKey;
+                    const editingAnySpeaker = speakerEditor !== null;
+                    // Single Focus Rule: when editing a speaker, recede playback wash
+                    // and gently dim non-edited rows so two Blue Focus highlights never compete.
+                    const isPlaying =
+                      segmentPlayer.playingKey === segKey && !editingAnySpeaker;
                     const isLoadingAudio = segmentPlayer.loadingKey === segKey;
                     const onPlayToggle = () =>
                       void segmentPlayer.toggle(segKey, seg);
+                    const dimmed = editingAnySpeaker && !isEditingThis;
                     return (
                       <div
                         key={segKey}
@@ -1465,7 +1442,12 @@ export function MeetingDetailView({
                             : undefined
                         }
                       >
-                        <span className="pt-0.5 text-right leading-none">
+                        <span
+                          className={cn(
+                            "pt-1 text-right leading-none transition-opacity",
+                            dimmed && "opacity-45",
+                          )}
+                        >
                           <SpeakerChip
                             seg={seg}
                             meetingId={id}
@@ -1480,7 +1462,7 @@ export function MeetingDetailView({
                             attendeeNames={attendeeNames}
                             knownPeopleNames={knownPeopleNames}
                             filledNames={confirmedNames}
-                            open={speakerEditor === segKey}
+                            open={isEditingThis}
                             onOpenChange={(o) =>
                               // A close from another chip must not clear the
                               // editor this click just opened.
@@ -1517,13 +1499,16 @@ export function MeetingDetailView({
                               : undefined
                           }
                           className={cn(
-                            "text-foreground m-0 text-[13.5px] leading-[1.55]",
+                            "text-foreground m-0 text-[16.5px] leading-[1.58] transition-all",
+                            dimmed && "opacity-45",
                             canPlayAudio &&
-                              "-mx-1.5 cursor-pointer rounded-sm px-1.5 transition-colors hover:bg-muted/40",
-                            isPlaying && "bg-primary/10 ring-1 ring-primary/25",
+                              "-mx-2.5 cursor-pointer rounded-[12px] px-2.5 py-1 hover:bg-muted/50",
+                            isPlaying &&
+                              "bg-[var(--accent-passive-tint)] ring-1 ring-[var(--accent-passive-border)]",
                             hitSegmentId !== null &&
                               seg.id === hitSegmentId &&
-                              "-mx-1 rounded-sm bg-[var(--accent-passive-tint)] px-1",
+                              !editingAnySpeaker &&
+                              "-mx-2.5 rounded-[12px] bg-[var(--accent-passive-tint)] px-2.5 py-1 ring-1 ring-[var(--accent-passive-border)]",
                           )}
                         >
                           {advancedMode &&
@@ -1572,14 +1557,15 @@ export function MeetingDetailView({
                                 : t("meetings.playSegment")
                             }
                             className={cn(
-                              "mono flex cursor-pointer items-center gap-1 self-start rounded px-1 py-0.5 text-[9px] tabular-nums transition-colors",
+                              "mono mt-1 flex cursor-pointer items-center gap-1 self-start rounded-[6px] px-1.5 py-0.5 text-[11px] tabular-nums transition-colors",
+                              dimmed && "opacity-45",
                               isPlaying
-                                ? "bg-primary/15 text-primary"
-                                : "text-muted-foreground/60 hover:bg-muted/60 hover:text-foreground",
+                                ? "bg-[var(--accent-passive-tint)] text-[color:var(--accent-passive-ink)]"
+                                : "text-muted-foreground/75 hover:bg-muted/70 hover:text-foreground",
                             )}
                           >
                             {isLoadingAudio ? (
-                              <Loader2 className="h-2.5 w-2.5 animate-spin" />
+                              <Loader2 className="h-3 w-3 animate-spin" />
                             ) : isPlaying ? (
                               <Square className="h-2.5 w-2.5 fill-current" />
                             ) : (
@@ -1588,7 +1574,12 @@ export function MeetingDetailView({
                             <span>{formatClockMs(seg.startMs)}</span>
                           </button>
                         ) : (
-                          <span className="mono text-muted-foreground/60 pt-0.5 text-[9px] tabular-nums">
+                          <span
+                            className={cn(
+                              "mono text-muted-foreground/75 pt-1.5 text-[11px] tabular-nums",
+                              dimmed && "opacity-45",
+                            )}
+                          >
                             {formatClockMs(seg.startMs)}
                           </span>
                         )}
@@ -1621,7 +1612,7 @@ export function MeetingDetailView({
               <>
                 {meeting.summary.partial && (
                   <InlineNotice
-                    tone="neutral"
+                    tone="warning"
                     icon={AlertTriangle}
                     className="mb-3"
                   >
@@ -1639,7 +1630,9 @@ export function MeetingDetailView({
                     <span>{t("meetings.summaryStaleNames")}</span>
                   </InlineNotice>
                 )}
-                <Markdown source={meeting.summary.markdown} />
+                <div className="w-full pt-1">
+                  <Markdown source={meeting.summary.markdown} />
+                </div>
               </>
             ) : (
               <div className="border-border bg-card/30 rounded-lg border border-dashed px-6 py-10 text-center">
@@ -1671,7 +1664,7 @@ export function MeetingDetailView({
 
           <TabsContent value="chat" className="mt-2">
             <div
-              className="flex flex-col gap-2 text-[12.5px] leading-snug"
+              className="flex flex-col gap-2 text-[13.5px] leading-relaxed"
               data-testid="meeting-chat-history"
             >
               <ChatMessageList messages={savedChat} />
@@ -1679,6 +1672,16 @@ export function MeetingDetailView({
           </TabsContent>
         </div>
       </Tabs>
+
+      {/* Secondary metadata footer: keeps #tags accessible without cluttering the document header. */}
+      <footer className="border-border/70 mt-10 flex min-w-0 flex-wrap items-center gap-3 border-t pt-4">
+        <span className="eyebrow shrink-0">{t("meetings.tags.label")}</span>
+        <MeetingTagLine
+          tags={meeting.tags}
+          allTags={allTags ?? []}
+          onSave={saveTags}
+        />
+      </footer>
 
       <AlertDialog open={deleteOpen} onOpenChange={setDeleteOpen}>
         <AlertDialogContent>

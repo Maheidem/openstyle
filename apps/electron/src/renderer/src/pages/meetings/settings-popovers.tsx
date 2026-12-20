@@ -10,13 +10,7 @@ import { getClient } from "@renderer/lib/api";
 import { queryKeys, settingsQueryOptions } from "@renderer/lib/query";
 import { putSetting } from "@renderer/lib/settings";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import {
-  Info,
-  MessageSquareText,
-  Settings2,
-  Users,
-  WandSparkles,
-} from "lucide-react";
+import { Info, Settings2, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { SETTINGS_KEYS } from "../../../../shared/settings-keys";
@@ -105,161 +99,15 @@ export function SummaryInstructionsPopover(): React.JSX.Element {
 }
 
 /**
- * Global (not per-meeting) diarization toggle (spec §8, simplified
- * 2026-08-25). Models are pre-bundled with the app (spec §4) — there's no
- * download to trigger any more, so the toggle just persists the flag. A
- * cheap probe (`GET /diarization/status`) still runs on open so the popover
- * can tell the user when a build/packaging gap makes the feature unusable,
- * rather than the toggle silently doing nothing.
+ * Consolidated Meetings options menu (replaces three unlabeled circular icon
+ * buttons in the rail header): houses Speaker Identification (diarization),
+ * Auto-Enhance, Auto-Title, and Previous-chunk ASR context in one labeled
+ * popover so every option is self-explanatory.
  */
-export function DiarizationSettingsPopover(): React.JSX.Element {
-  const { t } = useTranslation();
-  const [open, setOpen] = useState(false);
-  const [state, setState] = useState<DiarizationStatusResponse | null>(null);
-  const [busy, setBusy] = useState(false);
-
-  const refresh =
-    useCallback(async (): Promise<DiarizationStatusResponse | null> => {
-      const res = await getClient().api.meetings.diarization.status.$get();
-      if (!res.ok) return null;
-      const body = await res.json();
-      setState(body);
-      return body;
-    }, []);
-
-  useEffect(() => {
-    if (!open) return;
-    void refresh();
-  }, [open, refresh]);
-
-  const handleToggle = useCallback(async (next: boolean) => {
-    setBusy(true);
-    try {
-      await getClient().api.settings[":key"].$put({
-        param: { key: SETTINGS_KEYS.meetingDiarizationEnabled },
-        json: { value: String(next) },
-      });
-      setState((s) => (s ? { ...s, enabled: next } : s));
-    } finally {
-      setBusy(false);
-    }
-  }, []);
-
-  const checked = Boolean(state?.enabled);
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          variant="outline"
-          size="icon-sm"
-          aria-label={t("meetings.diarizationLabel")}
-          title={t("meetings.diarizationLabel")}
-        >
-          <Users />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-80">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-foreground m-0 text-[12.5px] font-medium">
-              {t("meetings.diarizationLabel")}
-            </p>
-            <p className="text-muted-foreground m-0 text-[11px] leading-[1.5]">
-              {t("meetings.diarizationHint")}
-            </p>
-          </div>
-          <Switch
-            checked={checked}
-            disabled={busy}
-            onCheckedChange={(v) => void handleToggle(v)}
-          />
-        </div>
-        {(state?.status === "unavailable" || state?.status === "error") && (
-          <p className="text-muted-foreground mt-2 text-[10.5px]">
-            {t("meetings.diarizationUnavailable")}
-          </p>
-        )}
-        {state?.status === "not-ready" && (
-          <p className="text-destructive mt-2 text-[10.5px]">
-            {t("meetings.diarizationNotReady")}
-          </p>
-        )}
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-/**
- * Global previous-chunk-context toggle (specs/meeting-transcription-v2.md
- * §3.1, owner decision 2026-10-07). When on, each chunk's bias prompt
- * carries the tail of the previous chunk's cleaned text in the same
- * channel. Like the auto-Enhance switch next to it, it writes the string
- * contract the server validator accepts: only `"true"` turns it on,
- * `"false"` is an explicit off, and a missing row means off too.
- */
-export function AsrContextSettingsPopover(): React.JSX.Element {
+export function MeetingOptionsPopover(): React.JSX.Element {
   const { t } = useTranslation();
   const queryClient = useQueryClient();
   const { data: settings } = useQuery(settingsQueryOptions());
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const checked = settings?.[SETTINGS_KEYS.meetingAsrContext] === "true";
-
-  const handleToggle = useCallback(
-    async (next: boolean) => {
-      setBusy(true);
-      try {
-        await putSetting(SETTINGS_KEYS.meetingAsrContext, String(next));
-        await queryClient.invalidateQueries({ queryKey: queryKeys.settings });
-      } finally {
-        setBusy(false);
-      }
-    },
-    [queryClient],
-  );
-
-  return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <Button
-          variant="outline"
-          size="icon-sm"
-          aria-label={t("meetings.asrContextLabel")}
-          title={t("meetings.asrContextLabel")}
-        >
-          <MessageSquareText />
-        </Button>
-      </PopoverTrigger>
-      <PopoverContent align="end" className="w-80">
-        <div className="flex items-center justify-between gap-3">
-          <div className="min-w-0">
-            <p className="text-foreground m-0 text-[12.5px] font-medium">
-              {t("meetings.asrContextLabel")}
-            </p>
-            <p className="text-muted-foreground m-0 text-[11px] leading-[1.5]">
-              {t("meetings.asrContextHint")}
-            </p>
-          </div>
-          <Switch
-            checked={checked}
-            disabled={busy}
-            onCheckedChange={(v) => void handleToggle(v)}
-          />
-        </div>
-      </PopoverContent>
-    </Popover>
-  );
-}
-
-/**
- * Global auto-Enhance toggle (specs/meeting-transcription-v2.md §3.2). When
- * on, a finished transcription is followed automatically by an Enhance pass
- * with the default LLM. Writes the string contract the server validator
- * accepts: only `"true"` turns it on, `"false"` is an explicit off, and a
- * missing row means off too.
- */
-export function EnhanceSettingsPopover(): React.JSX.Element {
   const { data: models } = useQuery({
     queryKey: queryKeys.models.configured,
     queryFn: async () => {
@@ -270,78 +118,172 @@ export function EnhanceSettingsPopover(): React.JSX.Element {
   });
   const hasLlm =
     models?.some((m) => m.type === "llm" && m.is_default === 1) ?? false;
-  const { t } = useTranslation();
-  const queryClient = useQueryClient();
-  const { data: settings } = useQuery(settingsQueryOptions());
-  const [open, setOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const checked = settings?.[SETTINGS_KEYS.meetingEnhanceAutoRun] === "true";
-  // Auto title is on by default: only "false" turns it off.
-  const autoTitle = settings?.[SETTINGS_KEYS.meetingAutoTitle] !== "false";
 
-  const handleToggle = useCallback(
+  const [open, setOpen] = useState(false);
+  const [diarization, setDiarization] =
+    useState<DiarizationStatusResponse | null>(null);
+  const [busyKey, setBusyKey] = useState<string | null>(null);
+
+  const refreshDiarization =
+    useCallback(async (): Promise<DiarizationStatusResponse | null> => {
+      const res = await getClient().api.meetings.diarization.status.$get();
+      if (!res.ok) return null;
+      const body = await res.json();
+      setDiarization(body);
+      return body;
+    }, []);
+
+  useEffect(() => {
+    if (!open) return;
+    void refreshDiarization();
+  }, [open, refreshDiarization]);
+
+  const toggleDiarization = useCallback(async (next: boolean) => {
+    setBusyKey(SETTINGS_KEYS.meetingDiarizationEnabled);
+    try {
+      await getClient().api.settings[":key"].$put({
+        param: { key: SETTINGS_KEYS.meetingDiarizationEnabled },
+        json: { value: String(next) },
+      });
+      setDiarization((s) => (s ? { ...s, enabled: next } : s));
+    } finally {
+      setBusyKey(null);
+    }
+  }, []);
+
+  const toggleSetting = useCallback(
     async (key: string, next: boolean) => {
-      setBusy(true);
+      setBusyKey(key);
       try {
         await putSetting(key, String(next));
         await queryClient.invalidateQueries({ queryKey: queryKeys.settings });
       } finally {
-        setBusy(false);
+        setBusyKey(null);
       }
     },
     [queryClient],
   );
+
+  const diarizationChecked = Boolean(diarization?.enabled);
+  const enhanceAuto =
+    settings?.[SETTINGS_KEYS.meetingEnhanceAutoRun] === "true";
+  const autoTitle = settings?.[SETTINGS_KEYS.meetingAutoTitle] !== "false";
+  const asrContext = settings?.[SETTINGS_KEYS.meetingAsrContext] === "true";
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger asChild>
         <Button
           variant="outline"
-          size="icon-sm"
-          aria-label={t("meetings.enhanceAutoLabel")}
-          title={t("meetings.enhanceAutoLabel")}
+          size="xs"
+          data-testid="meetings-options-trigger"
+          className="gap-1.5 px-2.5 text-[11.5px]"
         >
-          <WandSparkles />
+          <SlidersHorizontal className="size-3" />
+          {t("meetings.optionsLabel", { defaultValue: "Options" })}
         </Button>
       </PopoverTrigger>
-      <PopoverContent align="end" className="w-80">
-        <div className="flex items-center justify-between gap-3">
+      <PopoverContent align="end" className="w-[340px] space-y-3.5 p-4">
+        <div className="eyebrow">
+          {t("meetings.optionsHeading", { defaultValue: "Meeting options" })}
+        </div>
+
+        {/* 1. Speaker identification (diarization) */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-foreground m-0 text-[12.5px] font-medium">
+              {t("meetings.diarizationLabel")}
+            </p>
+            <p className="text-muted-foreground m-0 mt-0.5 text-[11.5px] leading-[1.45]">
+              {t("meetings.diarizationHint")}
+            </p>
+            {(diarization?.status === "unavailable" ||
+              diarization?.status === "error") && (
+              <p className="text-muted-foreground mt-1.5 text-[11px]">
+                {t("meetings.diarizationUnavailable")}
+              </p>
+            )}
+            {diarization?.status === "not-ready" && (
+              <p className="text-destructive mt-1.5 text-[11px]">
+                {t("meetings.diarizationNotReady")}
+              </p>
+            )}
+          </div>
+          <Switch
+            checked={diarizationChecked}
+            disabled={busyKey === SETTINGS_KEYS.meetingDiarizationEnabled}
+            aria-label={t("meetings.diarizationLabel")}
+            onCheckedChange={(v) => void toggleDiarization(v)}
+          />
+        </div>
+
+        <div className="border-border/70 border-t" />
+
+        {/* 2. Auto-Enhance */}
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-foreground m-0 text-[12.5px] font-medium">
               {t("meetings.enhanceAutoLabel")}
             </p>
-            <p className="text-muted-foreground m-0 text-[11px] leading-[1.5]">
+            <p className="text-muted-foreground m-0 mt-0.5 text-[11.5px] leading-[1.45]">
               {t("meetings.enhanceAutoHint")}
             </p>
             {!hasLlm && (
-              <p className="text-muted-foreground mt-2 text-[11px]">
+              <p className="text-muted-foreground mt-1.5 text-[11px]">
                 {t("meetings.noLlmHint")}
               </p>
             )}
           </div>
           <Switch
-            checked={checked}
-            disabled={busy || !hasLlm}
+            checked={enhanceAuto}
+            disabled={
+              busyKey === SETTINGS_KEYS.meetingEnhanceAutoRun || !hasLlm
+            }
+            aria-label={t("meetings.enhanceAutoLabel")}
             onCheckedChange={(v) =>
-              void handleToggle(SETTINGS_KEYS.meetingEnhanceAutoRun, v)
+              void toggleSetting(SETTINGS_KEYS.meetingEnhanceAutoRun, v)
             }
           />
         </div>
-        <div className="flex items-center justify-between gap-3">
+
+        {/* 3. Auto-Title */}
+        <div className="flex items-start justify-between gap-3">
           <div className="min-w-0">
             <p className="text-foreground m-0 text-[12.5px] font-medium">
               {t("meetings.autoTitleLabel")}
             </p>
-            <p className="text-muted-foreground m-0 text-[11px] leading-[1.5]">
+            <p className="text-muted-foreground m-0 mt-0.5 text-[11.5px] leading-[1.45]">
               {t("meetings.autoTitleHint")}
             </p>
           </div>
           <Switch
             checked={autoTitle}
-            disabled={busy || !hasLlm}
+            disabled={busyKey === SETTINGS_KEYS.meetingAutoTitle || !hasLlm}
             aria-label={t("meetings.autoTitleLabel")}
             onCheckedChange={(v) =>
-              void handleToggle(SETTINGS_KEYS.meetingAutoTitle, v)
+              void toggleSetting(SETTINGS_KEYS.meetingAutoTitle, v)
+            }
+          />
+        </div>
+
+        <div className="border-border/70 border-t" />
+
+        {/* 4. Previous-chunk ASR context */}
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-foreground m-0 text-[12.5px] font-medium">
+              {t("meetings.asrContextLabel")}
+            </p>
+            <p className="text-muted-foreground m-0 mt-0.5 text-[11.5px] leading-[1.45]">
+              {t("meetings.asrContextHint")}
+            </p>
+          </div>
+          <Switch
+            checked={asrContext}
+            disabled={busyKey === SETTINGS_KEYS.meetingAsrContext}
+            aria-label={t("meetings.asrContextLabel")}
+            onCheckedChange={(v) =>
+              void toggleSetting(SETTINGS_KEYS.meetingAsrContext, v)
             }
           />
         </div>

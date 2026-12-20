@@ -41,11 +41,11 @@ export function FolderMeetingRow({
   const [dragging, setDragging] = useState(false);
   const facts = (
     <>
-      <span className="min-w-0 truncate text-[12.5px] font-medium">
+      <span className="min-w-0 truncate text-[13.5px] font-medium leading-snug">
         {meeting.title || t("meetings.untitled")}
       </span>
       <span className="flex min-w-0 items-center justify-between gap-2">
-        <span className="mono text-muted-foreground min-w-0 truncate text-[10px]">
+        <span className="mono text-muted-foreground min-w-0 truncate text-[11px] tabular-nums">
           {formatTimestamp(meeting.started_at, i18n.language)} ·{" "}
           {formatClockDuration(meeting.duration_ms)}
         </span>
@@ -105,11 +105,13 @@ export function FolderMeetingRow({
         onClick={onOpen}
         aria-current={selected ? "true" : undefined}
         className={cn(
-          "hover:bg-accent/50 flex w-full min-w-0 flex-col gap-1 rounded-lg border border-transparent px-2.5 py-2 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+          "flex w-full min-w-0 flex-col gap-1.5 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring",
+          table
+            ? "hover:bg-accent/50 rounded-none border-b border-b-border px-3.5 py-3 last:border-b-0"
+            : "rounded-[10px] border border-border/80 bg-card px-3 py-2.5 hover:border-foreground/25",
           selected &&
-            "bg-[var(--accent-passive-tint)] text-[var(--accent-passive-ink)]",
+            "border-[var(--accent-passive-border)] bg-[var(--accent-passive-tint)] text-[color:var(--accent-passive-ink)]",
           dragging && "opacity-40",
-          table && "rounded-none border-b border-b-border last:border-b-0",
         )}
       >
         {facts}
@@ -237,7 +239,7 @@ function FolderGroup({
               )}
               <span className="truncate">{name}</span>
             </button>
-            <span className="mono text-muted-foreground px-1 text-[10px]">
+            <span className="mono text-muted-foreground px-1 text-[11px] tabular-nums">
               {folder?.meeting_count ?? meetings.length}
             </span>
             {folder ? (
@@ -259,7 +261,7 @@ function FolderGroup({
       {expanded && (
         <div
           id={childrenId}
-          className="border-border my-1 ml-3.5 flex flex-col gap-0.5 border-l pl-2"
+          className="border-border/80 my-1.5 ml-3.5 flex flex-col gap-2 border-l pl-2.5"
         >
           {nested}
           {loading || failed ? (

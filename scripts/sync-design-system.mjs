@@ -14,8 +14,14 @@ const dsDir =
   process.env.OPENSTYLE_DESIGN_SYSTEM_DIR ||
   path.resolve(rootDir, "../openstyle-design-system");
 const srcTokens = path.join(dsDir, "tokens/tokens.json");
+const srcWebTokensCss = path.join(dsDir, "dist/targets/web/tokens.css");
 const validateScript = path.join(dsDir, "scripts/validate.mjs");
+const buildScript = path.join(dsDir, "scripts/build.mjs");
 const destTokens = path.join(rootDir, "design-system.tokens.json");
+const destWebTokensCss = path.join(
+  rootDir,
+  "apps/electron/src/renderer/src/tokens.generated.css",
+);
 
 if (!fs.existsSync(srcTokens)) {
   console.error(`ERROR: Could not find sibling Design System repo at ${dsDir}`);
@@ -29,5 +35,16 @@ if (fs.existsSync(validateScript)) {
   execFileSync(process.execPath, [validateScript], { stdio: "inherit" });
 }
 
+if (fs.existsSync(buildScript)) {
+  execFileSync(process.execPath, [buildScript], { stdio: "inherit" });
+}
+
 fs.copyFileSync(srcTokens, destTokens);
 console.log(`✓ Synced design-system.tokens.json from ${srcTokens}`);
+
+if (fs.existsSync(srcWebTokensCss)) {
+  fs.copyFileSync(srcWebTokensCss, destWebTokensCss);
+  console.log(
+    `✓ Synced apps/electron/src/renderer/src/tokens.generated.css from ${srcWebTokensCss}`,
+  );
+}

@@ -37,7 +37,7 @@ export function RetiredModelNotice(): React.JSX.Element | null {
   return (
     <div
       role="status"
-      className="border-yellow-500/35 bg-yellow-300/15 mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-yellow-950 dark:border-yellow-300/35 dark:bg-yellow-400/15 dark:text-yellow-100"
+      className="border-[var(--feedback-warning)]/35 bg-[var(--feedback-warning-tint)] mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border px-4 py-3 text-[color:var(--feedback-warning)]"
     >
       <div className="min-w-0">
         <div className="text-[13px] font-semibold">

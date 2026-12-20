@@ -104,7 +104,7 @@ export function EnhanceStep({
         </div>
         {enabled && (
           <div data-testid="onboarding-enhance-clean">
-            <div className="mono mt-3.5 text-[10.5px] tracking-[0.1em] text-emerald-700 uppercase dark:text-emerald-300">
+            <div className="mono mt-3.5 text-[10.5px] tracking-[0.1em] text-[color:var(--feedback-success)] uppercase">
               {t("onboarding.enhance.after")}
             </div>
             <div

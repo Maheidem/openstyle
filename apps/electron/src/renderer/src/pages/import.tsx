@@ -436,7 +436,7 @@ export default function ImportPage(): React.JSX.Element {
             <div
               data-testid="import-error"
               role="alert"
-              className="border-destructive/40 bg-destructive/10 text-destructive mt-4 rounded-lg border p-4 text-sm"
+              className="border-destructive/35 bg-[var(--feedback-destructive-tint)] text-destructive mt-4 rounded-lg border p-4 text-sm"
             >
               <p className="font-medium">{state.error.message}</p>
               {state.error.detail && (
@@ -472,7 +472,7 @@ export default function ImportPage(): React.JSX.Element {
                   {copied ? <Check className="text-primary" /> : <Copy />}
                 </Button>
               </div>
-              <p className="text-foreground select-text whitespace-pre-wrap px-4 text-sm">
+              <p className="text-foreground select-text whitespace-pre-wrap px-4 text-[16.5px] leading-[1.58]">
                 {state.result.cleaned}
               </p>
               <div className="text-muted-foreground px-4 text-xs">

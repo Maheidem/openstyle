@@ -68,9 +68,10 @@ function Chip({
       className={cn(
         "mono rounded-[6px] px-1.5 py-0.5 text-[10px] tracking-[0.08em] whitespace-nowrap uppercase",
         tone === "ok" &&
-          "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+          "bg-[var(--feedback-success-tint)] text-[color:var(--feedback-success)]",
         tone === "rec" && "bg-primary/10 text-primary",
-        tone === "warn" && "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+        tone === "warn" &&
+          "bg-[var(--feedback-warning-tint)] text-[color:var(--feedback-warning)]",
         tone === "plain" && "bg-muted text-muted-foreground",
       )}
     >
@@ -409,7 +410,7 @@ export function ServerForm({
       )}
       {remote.serverTest.state === "ok" && (
         <div data-testid={`onboarding-${prefix}-server-ok`}>
-          <p className="mt-2.5 mb-2 rounded-[10px] bg-emerald-500/10 px-3 py-2.5 text-[12.5px] text-emerald-800 dark:text-emerald-300">
+          <p className="mt-2.5 mb-2 rounded-[10px] bg-[var(--feedback-success-tint)] px-3 py-2.5 text-[12.5px] text-[color:var(--feedback-success)]">
             {t("onboarding.model.server.connected", {
               count: remote.serverModels.length,
             })}
@@ -543,7 +544,7 @@ export function CloudForm({
       {remote.keyTest.state === "ok" && (
         <p
           data-testid={`onboarding-${prefix}-cloud-ok`}
-          className="mt-2.5 rounded-[10px] bg-emerald-500/10 px-3 py-2.5 text-[12.5px] text-emerald-800 dark:text-emerald-300"
+          className="mt-2.5 rounded-[10px] bg-[var(--feedback-success-tint)] px-3 py-2.5 text-[12.5px] text-[color:var(--feedback-success)]"
         >
           {t(`onboarding.model.cloud.works.${kind}`, {
             model: modelName ?? providerName,
@@ -565,7 +566,7 @@ export function CloudForm({
         <p
           role="alert"
           data-testid={`onboarding-${prefix}-cloud-offline`}
-          className="mt-2.5 rounded-[10px] bg-amber-500/10 px-3 py-2.5 text-[12.5px] leading-snug text-amber-900 dark:text-amber-200"
+          className="mt-2.5 rounded-[10px] bg-[var(--feedback-warning-tint)] px-3 py-2.5 text-[12.5px] leading-snug text-[color:var(--feedback-warning)]"
         >
           {t("onboarding.model.cloud.offline")}
         </p>

@@ -124,7 +124,7 @@ export function PermissionsStep({
             granted={accessibilityStatus}
             action={
               accessibilityWaiting ? (
-                <span className="mono text-[10.5px] tracking-[0.14em] text-amber-700 uppercase dark:text-amber-300">
+                <span className="mono text-[10.5px] tracking-[0.14em] text-[color:var(--feedback-warning)] uppercase">
                   {t("onboarding.permissions.waiting")}
                 </span>
               ) : (

@@ -1,0 +1,77 @@
+/* Auto-generated from tokens/tokens.json (Openstyle Design System v1.0.0) */
+:root {
+  --os-neutral-background: #F6F7F9;
+  --os-neutral-surface: #FFFFFF;
+  --os-neutral-foreground: #1D2129;
+  --os-neutral-primary-foreground: #FFFFFF;
+  --os-neutral-secondary: #EEF0F2;
+  --os-neutral-muted-foreground: #4E5563;
+  --os-neutral-border: #CFD5DD;
+  --os-neutral-dark-capsule-bg: #19181A;
+  --os-neutral-dark-capsule-ink: #F5F1E4;
+  --os-live-brand-coral: #E4574D;
+  --os-live-signal: #C5352C;
+  --os-live-tint: #FBEAE8;
+  --os-live-border: rgba(197, 53, 44, 0.30);
+  --os-focus-ring: #2563EB;
+  --os-focus-ink: #1D4ED8;
+  --os-focus-wash: #E8F1FC;
+  --os-focus-border: rgba(37, 99, 235, 0.22);
+  --os-feedback-success: #15803D;
+  --os-feedback-success-tint: #DCFCE7;
+  --os-feedback-warning: #B45309;
+  --os-feedback-warning-tint: #FEF3C7;
+  --os-feedback-destructive: #DC2626;
+  --os-feedback-destructive-tint: #FEE2E2;
+  --os-feedback-star-accent: #D97706;
+  --os-speaker-speaker1: #4338CA;
+  --os-speaker-speaker2: #0F766E;
+  --os-speaker-speaker3: #7E22CE;
+  --os-speaker-speaker4: #A16207;
+  --os-radius-xs: 5px;
+  --os-radius-sm: 6px;
+  --os-radius-md: 10px;
+  --os-radius-lg: 14px;
+  --os-radius-full: 999px;
+  --os-space-space1: 4px;
+  --os-space-space2: 8px;
+  --os-space-space3: 12px;
+  --os-space-space4: 16px;
+  --os-space-space5: 20px;
+  --os-space-space6: 24px;
+  --os-space-space8: 32px;
+  --os-space-waveform-gutter: 10px;
+  --os-shadow-card: 0 4px 16px rgba(29, 33, 41, 0.08);
+}
+
+.dark {
+  --os-neutral-background: #17181B;
+  --os-neutral-surface: #1F2126;
+  --os-neutral-foreground: #E8E9EB;
+  --os-neutral-primary-foreground: #17181B;
+  --os-neutral-secondary: #2A2D33;
+  --os-neutral-muted-foreground: #A3A9B5;
+  --os-neutral-border: #3E434E;
+  --os-neutral-dark-capsule-bg: #E8E9EB;
+  --os-neutral-dark-capsule-ink: #17181B;
+  --os-live-brand-coral: #F07B72;
+  --os-live-signal: #F07B72;
+  --os-live-tint: rgba(240, 123, 114, 0.16);
+  --os-live-border: rgba(240, 123, 114, 0.32);
+  --os-focus-ring: #5B8DEF;
+  --os-focus-ink: #8FB4F5;
+  --os-focus-wash: rgba(91, 141, 239, 0.16);
+  --os-focus-border: rgba(91, 141, 239, 0.30);
+  --os-feedback-success: #4ADE80;
+  --os-feedback-success-tint: rgba(74, 222, 128, 0.16);
+  --os-feedback-warning: #FBBF24;
+  --os-feedback-warning-tint: rgba(251, 191, 36, 0.16);
+  --os-feedback-destructive: #F87171;
+  --os-feedback-destructive-tint: rgba(248, 113, 113, 0.16);
+  --os-feedback-star-accent: #FBBF24;
+  --os-speaker-speaker1: #A5B4FC;
+  --os-speaker-speaker2: #5EEAD4;
+  --os-speaker-speaker3: #D8B4FE;
+  --os-speaker-speaker4: #FCD34D;
+  --os-shadow-card: 0 4px 16px rgba(0, 0, 0, 0.32);
+}

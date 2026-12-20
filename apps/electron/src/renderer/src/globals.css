@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "tw-animate-css";
 @import "./vendor/shadcn-tailwind.css";
+@import "./tokens.generated.css";
 
 @custom-variant dark (&:is(.dark *));
 
@@ -55,124 +56,100 @@
 }
 
 /*
- * Ground/surface neutral palette with a fenced blue accent.
- * Reference colors — see specs/design-system.md for the full token sheet,
- * the accent-discipline rules, and the old-token -> new-token migration map:
- *   ground:  #F6F7F9   surface: #FFFFFF   ink:    #1D2129   muted: #6B7280
- *   hairline:#E5E7EB
- *   accent-passive (selected-nav / identity chips ONLY): tint #E8F1FC, ink #1D4ED8/#2563EB
- *   accent-live (record / live / in-progress ONLY): coral #E4574D
+ * Openstyle Design System v1.0.0 — Calm Neutrality + Strict Dual Accent Fences.
+ * Canonical tokens are generated into ./tokens.generated.css from
+ * openstyle-design-system (run `pnpm ds:sync`).
+ * See DESIGN.md for contrast guarantees, Coral Fence (live recording ONLY),
+ * and Blue Fence (focus / selected nav / progress / active chip ONLY).
  */
-:root {
-  --radius: 0.625rem;
-  --background: #F6F7F9;
-  --foreground: #1D2129;
-  --card: #FFFFFF;
-  --card-foreground: #1D2129;
-  --popover: #FFFFFF;
-  --popover-foreground: #1D2129;
-  --primary: #1D2129;
-  --primary-foreground: #FFFFFF;
-  --secondary: #EEF0F2;
-  --secondary-foreground: #1D2129;
-  --muted: #EEF0F2;
-  --muted-foreground: #6B7280;
-  /* Signed off by the owner on 2026-10-14 (issue #149). The mockup value
-     (#9AA1AC, specs/design/reskin-mockups.html) has 2.43 contrast on the
-     page, so this value is darker. Contrast: 4.51 on the page (#F6F7F9),
-     4.83 on a card (#FFFFFF). It now equals --muted-foreground, so
-     section-eyebrow labels differ from descriptions only by caps, bold,
-     11px and tracking. */
-  --muted-soft: #6B7280;
-  --accent: #E5E7EB;
-  --accent-foreground: #1D2129;
-  --destructive: #DC2626;
-  --destructive-foreground: #FFFFFF;
-  --border: #E5E7EB;
-  --input: #E5E7EB;
-  --ring: #2563EB;
-  --sidebar: #F6F7F9;
-  --sidebar-foreground: #1D2129;
-  --sidebar-primary: #2563EB;
-  --sidebar-primary-foreground: #FFFFFF;
-  --sidebar-accent: #EEF0F2;
-  --sidebar-accent-foreground: #1D2129;
-  --sidebar-border: #E5E7EB;
-  --sidebar-ring: #2563EB;
-  --glass-window-solid: #F6F7F9;
-  --glass-window: #F6F7F9;
-  --glass-sidebar-solid: #F6F7F9;
-  --glass-sidebar: #F6F7F9;
-  --glass-topbar-solid: #F6F7F9;
-  --glass-topbar: rgba(246, 247, 249, 0.96);
-  --glass-border: rgba(229, 231, 235, 0.72);
-  --glass-shadow: rgba(29, 33, 41, 0.18);
+:root,
+.dark {
+  --radius: var(--os-radius-md);
+  --background: var(--os-neutral-background);
+  --foreground: var(--os-neutral-foreground);
+  --card: var(--os-neutral-surface);
+  --card-foreground: var(--os-neutral-foreground);
+  --popover: var(--os-neutral-surface);
+  --popover-foreground: var(--os-neutral-foreground);
+  --primary: var(--os-neutral-foreground);
+  --primary-foreground: var(--os-neutral-primary-foreground);
+  --secondary: var(--os-neutral-secondary);
+  --secondary-foreground: var(--os-neutral-foreground);
+  --muted: var(--os-neutral-secondary);
+  --muted-foreground: var(--os-neutral-muted-foreground);
+  --muted-soft: var(--os-neutral-muted-foreground);
+  --accent: var(--os-neutral-secondary);
+  --accent-foreground: var(--os-neutral-foreground);
+  --destructive: var(--os-feedback-destructive);
+  --destructive-foreground: var(--os-neutral-primary-foreground);
+  --border: var(--os-neutral-border);
+  --input: var(--os-neutral-border);
+  --ring: var(--os-focus-ring);
+  --sidebar: var(--os-neutral-background);
+  --sidebar-foreground: var(--os-neutral-foreground);
+  --sidebar-primary: var(--os-focus-ring);
+  --sidebar-primary-foreground: var(--os-neutral-primary-foreground);
+  --sidebar-accent: var(--os-neutral-secondary);
+  --sidebar-accent-foreground: var(--os-neutral-foreground);
+  --sidebar-border: var(--os-neutral-border);
+  --sidebar-ring: var(--os-focus-ring);
+  --glass-window-solid: var(--os-neutral-background);
+  --glass-topbar-solid: var(--os-neutral-background);
   /* The shadow of a raised card: popover, select, menu, dialog. */
-  --shadow-card: 0 4px 16px rgba(29, 33, 41, 0.08);
-  --glass-nav-active: rgba(232, 241, 252, 0.9);
-  --glass-nav-active-border: rgba(37, 99, 235, 0.22);
-  /* Accent-passive: the ONLY sanctioned spot for the blue family outside
-     focus rings — selected-nav state and identity/diarization-speaker chips.
-     Never reuse these on generic hover/active surfaces. */
-  --accent-passive-tint: #E8F1FC;
-  --accent-passive-ink: #1D4ED8;
-  /* Accent-live: recording / live / in-progress ONLY. Never decorative. */
-  --live: #E4574D;
-  --live-tint: #FBEAE8;
+  --shadow-card: var(--os-shadow-card);
+  /* Blue Fence (accent-passive): focus rings, selected nav, active filter/chip,
+     deterministic progress bars. Never reuse on generic hover surfaces. */
+  --accent-passive-tint: var(--os-focus-wash);
+  --accent-passive-ink: var(--os-focus-ink);
+  --accent-passive-border: var(--os-focus-border);
+  /* Coral Fence (accent-live): live recording signal, brand mark peak,
+     and active waveform ONLY. Never decorative, never progress bars. */
+  --live-brand: var(--os-live-brand-coral);
+  --live: var(--os-live-signal);
+  --live-tint: var(--os-live-tint);
+  --live-border: var(--os-live-border);
+  /* Semantic feedback tokens */
+  --feedback-success: var(--os-feedback-success);
+  --feedback-success-tint: var(--os-feedback-success-tint);
+  --feedback-warning: var(--os-feedback-warning);
+  --feedback-warning-tint: var(--os-feedback-warning-tint);
+  --feedback-destructive-tint: var(--os-feedback-destructive-tint);
+  --feedback-star: var(--os-feedback-star-accent);
+  --dark-capsule-bg: var(--os-neutral-dark-capsule-bg);
+  --dark-capsule-ink: var(--os-neutral-dark-capsule-ink);
 }
 
-/*
- * Dark mode — derived carefully from the light palette: same hues, ground
- * and surface roles preserved, accent hues lifted for contrast on dark.
- */
+:root {
+  --glass-window: #F6F7F9;
+  --glass-sidebar-solid: #EEF0F2;
+  --glass-sidebar: rgba(238, 240, 242, 0.9);
+  --glass-topbar: rgba(246, 247, 249, 0.96);
+  --glass-border: rgba(207, 213, 221, 0.78);
+  --glass-shadow: rgba(29, 33, 41, 0.18);
+  --glass-nav-active: rgba(232, 241, 252, 0.92);
+  --glass-nav-active-border: var(--os-focus-border);
+  /* Desaturated editorial folder accents (zero red, zero blue — never compete with Coral/Blue fences) */
+  --folder-slate: #64748B;
+  --folder-sage: #5A7A68;
+  --folder-ochre: #9A7440;
+  --folder-plum: #7C5C78;
+  --folder-sand: #8A7B6A;
+}
+
 .dark {
-  --background: #17181B;
-  --foreground: #E8E9EB;
-  --card: #1F2126;
-  --card-foreground: #E8E9EB;
-  --popover: #1F2126;
-  --popover-foreground: #E8E9EB;
-  --primary: #E8E9EB;
-  --primary-foreground: #17181B;
-  --secondary: #2A2D33;
-  --secondary-foreground: #E8E9EB;
-  --muted: #2A2D33;
-  --muted-foreground: #8B8F98;
-  /* Signed off by the owner on 2026-10-13 (issue #88). The mockup has only
-     a light value for --muted-soft, so this dark value is derived. It sits
-     between --muted-foreground (#8B8F98) and --border. Contrast: 4.54 on
-     the page (#17181B), 4.12 on a card (#1F2126). */
-  --muted-soft: #7C818B;
-  --accent: #2A2D33;
-  --accent-foreground: #E8E9EB;
-  --destructive: #F87171;
-  --destructive-foreground: #17181B;
-  --border: #2E3138;
-  --input: #2E3138;
-  --ring: #5B8DEF;
-  --sidebar: #17181B;
-  --sidebar-foreground: #E8E9EB;
-  --sidebar-primary: #5B8DEF;
-  --sidebar-primary-foreground: #17181B;
-  --sidebar-accent: #2A2D33;
-  --sidebar-accent-foreground: #E8E9EB;
-  --sidebar-border: #2E3138;
-  --sidebar-ring: #5B8DEF;
-  --glass-window-solid: #17181B;
   --glass-window: rgba(23, 24, 27, 0.82);
-  --glass-sidebar-solid: #17181B;
-  --glass-sidebar: rgba(23, 24, 27, 0.64);
-  --glass-topbar-solid: #17181B;
+  --glass-sidebar-solid: #111215;
+  --glass-sidebar: rgba(17, 18, 21, 0.84);
   --glass-topbar: rgba(23, 24, 27, 0.9);
-  --glass-border: rgba(46, 49, 56, 0.52);
+  --glass-border: rgba(62, 67, 78, 0.56);
   --glass-shadow: rgba(0, 0, 0, 0.42);
-  --shadow-card: 0 4px 16px rgba(0, 0, 0, 0.32);
-  --glass-nav-active: rgba(91, 141, 239, 0.16);
-  --glass-nav-active-border: rgba(91, 141, 239, 0.3);
-  --accent-passive-tint: rgba(91, 141, 239, 0.16);
-  --accent-passive-ink: #8FB4F5;
-  --live: #E86A60;
-  --live-tint: rgba(232, 106, 96, 0.16);
+  --glass-nav-active: var(--os-focus-wash);
+  --glass-nav-active-border: var(--os-focus-border);
+  --folder-slate: #94A3B8;
+  --folder-sage: #86AD96;
+  --folder-ochre: #C9A46B;
+  --folder-plum: #B08EAE;
+  --folder-sand: #B5A694;
 }
 
 @layer base {
@@ -222,15 +199,15 @@
   font-family: "JetBrains Mono", ui-monospace, Menlo, monospace;
 }
 
-/* Section eyebrow — small tracked-caps label above a group of content.
-   Matches the mockup's #shortcuts .eyebrow treatment exactly:
-   specs/design/reskin-mockups.html line ~467. */
+/* Section eyebrow — Openstyle DS v1.0 monoEyebrow:
+   JetBrains Mono, 11.5px, SemiBold (600), tracked uppercase. */
 .eyebrow {
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.07em;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.075em;
   text-transform: uppercase;
-  color: var(--muted-soft);
+  color: var(--muted-foreground);
 }
 
 .eyebrow-accent {
@@ -268,11 +245,11 @@
     box-shadow: 0 10px 28px -22px var(--glass-shadow);
   }
 
-  /* Selected-nav is one of the two sanctioned accent-passive spots — tint
-     background + blue-tinted hairline, per the approved design system. */
+  /* Selected-nav is one of the sanctioned Blue Fence (accent-passive) spots:
+     wash background + blue hairline, per Openstyle Design System v1.0. */
   .glass-nav-active {
     background: var(--accent-passive-tint);
-    border-color: rgba(37, 99, 235, 0.18);
+    border-color: var(--accent-passive-border);
   }
 
   /*
@@ -314,7 +291,7 @@
     }
 
     /* Light mode: desaturate the blur so colorful wallpapers don't muddy the
-       warm cream palette. Dark mode keeps the richer saturation. */
+       cool neutral canvas. Dark mode keeps richer saturation. */
     html.glass:not(.dark) .glass-window-shell {
       -webkit-backdrop-filter: blur(32px) saturate(0.82);
       backdrop-filter: blur(32px) saturate(0.82);
@@ -345,7 +322,7 @@
 
     html.glass .glass-nav-active {
       background: var(--accent-passive-tint);
-      border-color: rgba(37, 99, 235, 0.18);
+      border-color: var(--accent-passive-border);
       box-shadow: none;
     }
   }
@@ -407,5 +384,26 @@
   50% {
     transform: scale(1.4);
     opacity: 0.5;
+  }
+}
+
+@keyframes os-eq-bar {
+  0%,
+  100% {
+    transform: scaleY(0.32);
+  }
+  50% {
+    transform: scaleY(1);
+  }
+}
+
+.os-eq-bar {
+  transform-origin: center;
+  animation: os-eq-bar 1.05s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .os-eq-bar {
+    animation: none;
   }
 }

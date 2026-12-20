@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "@renderer/components/ui/dialog";
+import { LiveEqualizer } from "@renderer/components/ui/live-equalizer";
 import { Progress } from "@renderer/components/ui/progress";
 import { useElapsedClock } from "@renderer/hooks/use-elapsed-clock";
 import { useMeetingPause } from "@renderer/hooks/use-meeting-pause";
@@ -465,13 +466,19 @@ export function RecordingCard({
       <div className="mb-4">
         <div className="flex min-w-0 items-center gap-2">
           {finalizing ? (
-            <Button variant="outline" size="xs" disabled>
+            <Button
+              variant="outline"
+              size="default"
+              className="h-10 w-full justify-center gap-2 text-[13.5px]"
+              disabled
+            >
               <RefreshCw data-icon="inline-start" className="animate-spin" />
               {t("meetings.finalizing")}
             </Button>
           ) : (
             <Button
-              size="xs"
+              size="default"
+              className="h-10 w-full justify-center gap-2 text-[13.5px] font-medium"
               onClick={() => void recorder.start()}
               disabled={
                 !recorder.supported || recorder.starting || !targetReady
@@ -518,14 +525,7 @@ export function RecordingCard({
           {recording ? (
             <div className="flex flex-col gap-2.5">
               <div className="flex items-center gap-2.5">
-                <span
-                  className={cn(
-                    "inline-block h-2 w-2 rounded-full",
-                    paused
-                      ? "bg-muted-foreground"
-                      : "animate-pulse bg-[var(--live)]",
-                  )}
-                />
+                <LiveEqualizer paused={paused} />
                 <span
                   className="text-foreground text-[13px] font-medium"
                   data-testid="meeting-recording-state"
@@ -534,7 +534,7 @@ export function RecordingCard({
                   {paused ? t("meetings.paused") : t("meetings.recording")}
                 </span>
                 <span
-                  className="mono text-muted-foreground text-[12px] tabular-nums"
+                  className="mono text-foreground text-[16px] font-semibold tabular-nums"
                   data-testid="meeting-recording-elapsed"
                 >
                   {elapsed}
@@ -615,12 +615,15 @@ export function RecordingCard({
           )}
           {recording || recorder.status === "finalizing" ? (
             <Button
-              variant="destructive"
+              variant="default"
               size="sm"
               onClick={() => void recorder.stop()}
               disabled={recorder.status === "finalizing"}
             >
-              <Square data-icon="inline-start" />
+              <Square
+                data-icon="inline-start"
+                className="fill-current text-[var(--live-brand)]"
+              />
               {recorder.status === "finalizing"
                 ? t("meetings.finalizing")
                 : t("meetings.stop")}

@@ -93,7 +93,7 @@ export function MissingModelsCard({
       <div className="mb-3">
         <Eyebrow text={t("models.missing.cardTitle")} />
       </div>
-      <div className="overflow-hidden rounded-lg border border-yellow-500/35 bg-yellow-300/15 text-yellow-950 dark:border-yellow-300/35 dark:bg-yellow-400/15 dark:text-yellow-100">
+      <div className="overflow-hidden rounded-[10px] border border-[var(--feedback-warning)]/35 bg-[var(--feedback-warning-tint)] text-[color:var(--feedback-warning)]">
         {missing.map((model, i) => {
           const state = stateOf(model);
           const busy =
@@ -107,10 +107,9 @@ export function MissingModelsCard({
               data-model={`${model.engine}:${model.defId}`}
               className={cn(
                 "flex flex-wrap items-center gap-3 px-[18px] py-[13px]",
-                i > 0 &&
-                  "border-t border-yellow-500/25 dark:border-yellow-300/25",
+                i > 0 && "border-t border-[var(--feedback-warning)]/25",
                 isFocused &&
-                  "ring-2 ring-inset ring-yellow-600/60 dark:ring-yellow-300/60",
+                  "ring-2 ring-inset ring-[var(--feedback-warning)]/60",
               )}
             >
               <AlertTriangle className="size-4 shrink-0" />

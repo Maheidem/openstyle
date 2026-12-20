@@ -84,7 +84,7 @@ export function ModelStep({
   const disk = models.diskWarning && (
     <p
       data-testid="onboarding-disk-warning"
-      className="mt-3 rounded-[10px] bg-amber-500/10 px-3 py-2.5 text-[12.5px] text-amber-900 dark:text-amber-200"
+      className="mt-3 rounded-[10px] bg-[var(--feedback-warning-tint)] px-3 py-2.5 text-[12.5px] text-[color:var(--feedback-warning)]"
     >
       {t("onboarding.model.diskWarning", {
         need: formatBytes(models.diskWarning.need),
@@ -261,7 +261,7 @@ export function ModelStep({
             {models.qwenWarning && (
               <p
                 data-testid="onboarding-qwen-warning"
-                className="mt-2 rounded-[10px] bg-amber-500/10 px-3 py-2.5 text-[12.5px] text-amber-900 dark:text-amber-200"
+                className="mt-2 rounded-[10px] bg-[var(--feedback-warning-tint)] px-3 py-2.5 text-[12.5px] text-[color:var(--feedback-warning)]"
               >
                 {t("onboarding.model.qwenWarning")}
               </p>

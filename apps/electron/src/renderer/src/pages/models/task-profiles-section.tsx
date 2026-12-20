@@ -568,7 +568,7 @@ function TaskRow({
         <div className="flex shrink-0 items-center gap-2 pt-0.5">
           {taskMissing && (
             <span
-              className="rounded border border-yellow-500/35 bg-yellow-300/15 px-1.5 py-0.5 text-[11px] font-medium text-yellow-950 dark:border-yellow-300/35 dark:bg-yellow-400/15 dark:text-yellow-100"
+              className="rounded-[5px] border border-[var(--feedback-warning)]/35 bg-[var(--feedback-warning-tint)] px-1.5 py-0.5 text-[11px] font-medium text-[color:var(--feedback-warning)]"
               data-testid={`task-model-missing-${taskId}`}
             >
               {t("models.missing.rowBadge")}

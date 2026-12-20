@@ -39,7 +39,7 @@ export function ReadyStep({
       className="w-full max-w-[520px] text-center"
       data-testid="onboarding-ready"
     >
-      <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300">
+      <div className="mx-auto mb-4 flex size-14 items-center justify-center rounded-full bg-[var(--feedback-success-tint)] text-[color:var(--feedback-success)]">
         <Check size={30} strokeWidth={2.5} />
       </div>
       <h1 className="display text-foreground m-0 text-[32px] leading-[1.1] font-medium">
@@ -63,8 +63,8 @@ export function ReadyStep({
             className={cn(
               "mono rounded-[6px] px-2.5 py-1 text-[11px] tracking-[0.08em] uppercase",
               chip.tone === "ok"
-                ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
-                : "bg-amber-500/15 text-amber-800 dark:text-amber-300",
+                ? "bg-[var(--feedback-success-tint)] text-[color:var(--feedback-success)]"
+                : "bg-[var(--feedback-warning-tint)] text-[color:var(--feedback-warning)]",
             )}
           >
             {chip.label}

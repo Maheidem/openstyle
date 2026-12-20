@@ -267,8 +267,8 @@ export function FolderPanel({
               }}
             />
           ) : (
-            <div className="flex min-w-0 items-center gap-1">
-              <h2 className="truncate text-[17px] font-semibold">
+            <div className="flex min-w-0 items-center gap-1.5">
+              <h2 className="display truncate text-[26px] font-medium leading-tight tracking-[-0.02em]">
                 {folder.name}
               </h2>
               <Button
@@ -281,11 +281,16 @@ export function FolderPanel({
               </Button>
             </div>
           )}
-          <p className="mono text-muted-foreground mt-1 text-[10.5px]">
+          <p className="mono text-muted-foreground mt-1 text-[11.5px]">
             {t("meetings.folders.created", { date: day(folder.created_at) })}
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={askDelete} disabled={busy}>
+        <Button
+          variant="destructive"
+          size="sm"
+          onClick={askDelete}
+          disabled={busy}
+        >
           <Trash2 />
           {t("meetings.folders.delete")}
         </Button>

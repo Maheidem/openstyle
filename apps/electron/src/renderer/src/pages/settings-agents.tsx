@@ -36,7 +36,7 @@ function StatusChip({ ready }: { ready: boolean }): React.JSX.Element {
       className={cn(
         "mono rounded-[6px] px-2 py-0.5 text-[10px] tracking-[0.08em] whitespace-nowrap uppercase",
         ready
-          ? "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300"
+          ? "bg-[var(--feedback-success-tint)] text-[color:var(--feedback-success)]"
           : "bg-muted text-muted-foreground",
       )}
     >
