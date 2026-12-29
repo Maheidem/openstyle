@@ -1,5 +1,31 @@
 # Changelog
 
+## 3.3.0
+
+### New Features ✨
+
+#### People & Speaker Identification
+- **3-layer automatic speaker identification**: combines local voiceprints, calendar 1-on-1 matching, and LLM speaker identification to name meeting participants automatically. by @Maheidem in [#477](https://github.com/Maheidem/openstyle/pull/477)
+- **People page & Living Person Dossier**: manage local voiceprints with a detail pane, aliases, meeting metrics, RMS-aware audio clips, recurring unknowns, library scan, owner identity, editable dossiers, and automatic onboarding opt-in. by @Maheidem in [#482](https://github.com/Maheidem/openstyle/pull/482), [#483](https://github.com/Maheidem/openstyle/pull/483), [#484](https://github.com/Maheidem/openstyle/pull/484) and [#486](https://github.com/Maheidem/openstyle/pull/486)
+- **Voiceprint hygiene & feedback**: dismiss "No speech / Noise" clips, record negative feedback, auto-rebuild voiceprints on edit or merge, and autocomplete known speakers when renaming. by @Maheidem in [#488](https://github.com/Maheidem/openstyle/pull/488) and [#489](https://github.com/Maheidem/openstyle/pull/489)
+
+#### Speech Recognition & Local Models
+- **Local Core ML speech recognition**: run WhisperNotes and FluidAudio ASR models natively via Apple Neural Engine / Core ML. by @Maheidem in [#493](https://github.com/Maheidem/openstyle/pull/493)
+- **Cohere Transcribe 2 clean vs. verbatim mode**: switch between built-in clean formatting and verbatim output directly in model settings. by @Maheidem in [#494](https://github.com/Maheidem/openstyle/pull/494)
+- **Cleanup mode controls in Models**: configure dictation cleanup mode directly from the Models pair card. by @Maheidem in [#496](https://github.com/Maheidem/openstyle/pull/496)
+- **Faster local MLX inference**: auto-downloaded DFlash2 speculative decoding with JSON grammar support, SenseNova-Loop 9B prefix-cache optimizations, and sub-10 GB optimizations (PLD, Gemma 4 E4B Assistant, shared-prefix Summarize). by @Maheidem in [#478](https://github.com/Maheidem/openstyle/pull/478), [#479](https://github.com/Maheidem/openstyle/pull/479) and [#480](https://github.com/Maheidem/openstyle/pull/480)
+- **RAM-tier onboarding recommendations**: tailor default model suggestions (Cohere + SenseNova-Loop 9B) to the Mac's available memory. by @Maheidem in [#481](https://github.com/Maheidem/openstyle/pull/481)
+
+#### Meetings, Settings & Localization
+- **Click-to-play transcript segments**: click any segment in a meeting transcript to hear its audio clip. by @Maheidem in [#490](https://github.com/Maheidem/openstyle/pull/490)
+- **Meeting audio retention control**: choose how long meeting audio is kept in Settings, including a "Never delete" option. by @Maheidem in [#492](https://github.com/Maheidem/openstyle/pull/492)
+- **Expanded localization**: complete i18n coverage for People, onboarding, and the LLM inspector with 100% Pt-BR parity. by @Maheidem in [#487](https://github.com/Maheidem/openstyle/pull/487)
+
+### Bug Fixes 🐛
+- Pin `mlx-metal` wheel to `macosx_14_0_arm64` so the MLX worker runs reliably on macOS 14–27. by @Maheidem in [#485](https://github.com/Maheidem/openstyle/pull/485)
+- Resolve known person aliases in speaker rename autocomplete. by @Maheidem in [#491](https://github.com/Maheidem/openstyle/pull/491)
+- Harden calendar 1-on-1 speaker ID, dossier token cap, and voiceprint hygiene. by @Maheidem in [#495](https://github.com/Maheidem/openstyle/pull/495)
+
 ## 3.3.0-alpha.10
 
 ### Bug Fixes 🐛
