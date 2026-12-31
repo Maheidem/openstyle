@@ -6,6 +6,8 @@ process.env.OPENSTYLE_DB_PATH = ":memory:";
 const merge = await server("meetings/merge.ts");
 const { removeRepeatedWords } = await server("meetings/repeat-words.ts");
 const labels = await server("meetings/speaker-labels.ts");
+const segmenter = await server("meetings/segmenter.ts");
+const vad = await server("meetings/vad.ts");
 const repair = await server("meetings/track-repair.ts");
 
 const rules = {
@@ -20,6 +22,16 @@ const rules = {
   role: labels.isGenericRoleLabel,
   rates: repair.matchRateMismatch,
   repair: repair.planTrackRepair,
+  segment: (file, turns) => segmenter.segmentWavFile(file, turns),
+  speech: vad.attachSpeechSpans,
+  mixed: segmenter.isMixedChunk,
+  align: (start, words, turns, source) =>
+    segmenter.splitAlignedChunk(
+      { startMs: start, endMs: 0 },
+      words,
+      turns,
+      source ?? undefined,
+    ),
 };
 
 for await (const line of createInterface({ input: process.stdin })) {

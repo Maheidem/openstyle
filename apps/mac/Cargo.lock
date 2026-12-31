@@ -1174,6 +1174,7 @@ dependencies = [
  "openstyle-providers",
  "serde",
  "serde_json",
+ "tempfile",
  "unicode-normalization",
 ]
 

@@ -1,8 +1,10 @@
 //! The meeting rules against the TypeScript of the Electron app, on made texts. All are fictional.
 
 use openstyle_meetings::{
+    align,
     merge::{self, Merged, Segment, Sync},
     names, repair, repeats,
+    segmenter::{self, Chunk, Span, Turn},
 };
 use serde_json::{Value, json};
 use std::{
@@ -280,4 +282,150 @@ fn tracks_with_a_wrong_rate() {
     assert!(plans.iter().filter(|(_, p)| !p.is_null()).count() > 300);
     compare("rates", ratios);
     compare("repair", plans);
+}
+
+fn turns(random: &mut Random, seconds: f64) -> Vec<Turn> {
+    let (mut at, mut out) = (random.below(3000) as f64 / 1000.0, vec![]);
+    while at < seconds {
+        let long =
+            [0.3, 0.9, 2.0, 6.0, 15.0][random.below(5)] * (1.0 + random.below(100) as f64 / 100.0);
+        out.push(Turn {
+            speaker_id: format!("S{}", 1 + random.below(3)),
+            start_time_seconds: at,
+            end_time_seconds: at + long,
+        });
+        // A gap, or two persons at the same time.
+        at += long + [0.0, 0.4, 2.5, -0.5][random.below(4)];
+    }
+    if random.below(10) == 0 {
+        out.reverse();
+    }
+    out
+}
+
+/// A made channel: rooms with noise, speech of different loudness, and a recorder that is off.
+fn sound(random: &mut Random) -> (Vec<i16>, u32) {
+    let rate = *random.pick(&[16_000, 16_000, 16_000, 8_000, 11_025]);
+    let mut pcm = vec![];
+    for _ in 0..1 + random.below(14) {
+        let loud = *random.pick(&[0, 0, 3, 40, 60, 120, 400, 3_000, 12_000]);
+        let long = [0.1, 0.24, 0.27, 0.6, 1.5, 3.0, 9.0, 25.0, 45.0][random.below(9)];
+        let count = (long * f64::from(rate)) as usize + random.below(300);
+        // Words: the loudness goes up and down.
+        let word = 1 + random.below(rate as usize);
+        pcm.extend((0..count).map(|i| {
+            let quiet = loud > 300 && (i / word) % 3 == 2;
+            let loud = if quiet { loud / 20 } else { loud };
+            (random.below(2 * loud + 1) as i64 - loud as i64) as i16
+        }));
+    }
+    (pcm, rate)
+}
+
+fn wav(pcm: &[i16], rate: u32) -> Vec<u8> {
+    let size = pcm.len() as u32 * 2;
+    let mut out = [b"RIFF".as_slice(), &(size + 36).to_le_bytes(), b"WAVEfmt "].concat();
+    out.extend(16u32.to_le_bytes());
+    out.extend([1u16, 1].iter().flat_map(|v| v.to_le_bytes()));
+    out.extend([rate, rate * 2].iter().flat_map(|v| v.to_le_bytes()));
+    out.extend([2u16, 16].iter().flat_map(|v| v.to_le_bytes()));
+    out.extend(b"data");
+    out.extend(size.to_le_bytes());
+    out.extend(pcm.iter().flat_map(|s| s.to_le_bytes()));
+    out
+}
+
+#[test]
+fn pieces_of_speech() {
+    let mut random = Random(53);
+    let folder = tempfile::tempdir().unwrap();
+    let (mut cases, mut speech) = (vec![], vec![]);
+    for i in 0..500 {
+        let (pcm, rate) = sound(&mut random);
+        let seconds = pcm.len() as f64 / f64::from(rate);
+        let turns = if i % 3 == 0 {
+            vec![]
+        } else {
+            turns(&mut random, seconds)
+        };
+        let file = folder.path().join(format!("{i}.wav"));
+        std::fs::write(&file, wav(&pcm, rate)).unwrap();
+        let chunks = segmenter::segment(&pcm, rate, &turns);
+        let found = |r: &mut Random| {
+            let start_ms = r.below(seconds as usize * 1000 + 1) as i64;
+            let end_ms = start_ms + r.below(8000) as i64;
+            Span { start_ms, end_ms }
+        };
+        let spans: Vec<Span> = (0..random.below(6)).map(|_| found(&mut random)).collect();
+        let spans = (i % 5 != 0).then_some(spans);
+        let mut own: Vec<Chunk> = chunks.clone();
+        segmenter::attach_speech(&mut own, spans.as_deref());
+        speech.push((vec![json!(chunks), json!(spans)], json!(own)));
+        cases.push((vec![json!(file), json!(turns)], json!(chunks)));
+    }
+    let all: Vec<&Value> = cases
+        .iter()
+        .flat_map(|(_, c)| c.as_array().unwrap())
+        .collect();
+    assert!(
+        all.len() > 1_500 && all.iter().any(|c| c["speaker"] == "S3"),
+        "{}",
+        all.len()
+    );
+    compare("segment", cases);
+    compare("speech", speech);
+}
+
+// TODO before the PR: two planted errors are not found. A noise window of 499 frames, and
+// `join_interruptions` that does nothing. Both need made cases of their own.
+#[test]
+fn words_of_two_speakers() {
+    let mut random = Random(71);
+    let (mut cases, mut mixed) = (vec![], vec![]);
+    const WORDS: &str = "yes no. sabe? Sabe?” tá? TÁ? né? ok? certo?\" beleza? really? we ship it on friday. today! ! — naïve 3.5 “stop.” (fine.) e a";
+    let list: Vec<&str> = WORDS.split(' ').collect();
+    for i in 0..12_000 {
+        let turns = turns(&mut random, 40.0);
+        let start = random.below(3000) as i64;
+        let (mut at, mut words, mut source) = (0.0, vec![], vec![]);
+        for _ in 0..random.below(60) {
+            let token = *random.pick(&list);
+            let long = random.below(900) as f64 + 0.5;
+            source.push(token);
+            words.push(align::Word {
+                text: match i % 2 {
+                    0 => token.into(),
+                    _ => token
+                        .trim_matches(|c: char| !c.is_alphanumeric())
+                        .to_lowercase(),
+                },
+                start_ms: at,
+                end_ms: at + long,
+            });
+            at += long + random.below(500) as f64 / 3.0;
+        }
+        if i % 7 == 0 {
+            source.push("more");
+        }
+        let source = (i % 5 != 0).then(|| source.join(" "));
+        let own = align::split(start, &words, &turns, source.as_deref());
+        cases.push((
+            vec![json!(start), json!(words), json!(turns), json!(source)],
+            json!(own),
+        ));
+        let end = start + random.below(12_000) as i64;
+        mixed.push((
+            vec![json!(start), json!(end), json!(turns)],
+            json!(align::is_mixed(start, end, &turns)),
+        ));
+    }
+    assert!(
+        cases
+            .iter()
+            .filter(|(_, c)| c["parts"].as_array().unwrap().len() > 2)
+            .count()
+            > 500
+    );
+    compare("align", cases);
+    compare("mixed", mixed);
 }
