@@ -53,7 +53,7 @@ import XCTest
     }
 
     func testTheDesignSystemAndItsFontsAreInTheApp() throws {
-        XCTAssertEqual(openstyleDesignSystemVersion, "1.1.0")
+        XCTAssertEqual(openstyleDesignSystemVersion, "1.2.0")
         let fonts = Bundle.main.url(forResource: "OpenstyleDesignSystem_OpenstyleDesignSystem", withExtension: "bundle")
         XCTAssertNotNil(fonts, "the package looks for its fonts in the app")
         XCTAssertTrue(OSFonts.register())

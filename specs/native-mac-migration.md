@@ -138,7 +138,7 @@ Turnstyle's `Kit.swift` **MUST NOT** be copied visually into Openstyle:
 
 | Invariant | Decision / Rule | Status |
 |---|---|---|
-| **Minimum macOS & Arch** | **macOS 15.0+ (`arm64`)** — matches `coreml-asr/Package.swift` and GitHub runner `macos-15`, avoiding Turnstyle's macOS 27.0 cliff. macOS 26/27 APIs gated behind `#available`. | **Pending owner product sign-off** (drops macOS 14 & Intel) |
+| **Minimum macOS & Arch** | **macOS 15.0+ (`arm64`)** — matches `coreml-asr/Package.swift` and GitHub runner `macos-15`, avoiding Turnstyle's macOS 27.0 cliff. macOS 26/27 APIs gated behind `#available`. | **Confirmed** for Phase 1 and later: reported by `style-ecosystem-orchestrator` on 2026-12-31 from the instruction of the owner to go on (drops macOS 14 & Intel) |
 | **Signing & Hardened Runtime** | `ENABLE_HARDENED_RUNTIME: YES`, Developer ID Team `XQV5VD8YW3`, `Openstyle.entitlements` (`com.apple.security.device.audio-input`, `NSMicrophoneUsageDescription`, etc.), notarized DMG from early phases. | Required |
 | **Dev/CI Isolation (Mandatory)** | `--data <dir>`, dev bundle id `com.openstyle.app.native-dev`, `MemorySecrets()`, and isolated dev model cache are **mandatory** in dev, CI, and tests — never optional. | Required |
 | **Model Cache Coexistence** | Production cutover preserves `~/.cache/freestyle` (avoids re-downloading GBs of models). During parallel transition with Electron, dev builds use an isolated cache path or lockfile coordination to prevent concurrent write corruption. | Required |
@@ -180,6 +180,13 @@ Adopting Turnstyle's proven test architecture plus Openstyle's AI/ML eval gates:
 - **Exit Gate:** `cargo nextest` green, hosted Swift test green, Spike 0.1–0.3 verified with evidence, `openstyle-designsystem-keeper` signs off DS Swift package + CI check.
 
 ### Phase 1 — Dictation Vertical Slice
+
+Three pull requests, in this order (`style-ecosystem-orchestrator`, 2026-12-31):
+
+- **1A, engine without screens** (`feat/native-mac-dictation-core`): `openstyle-providers` (language, vocabulary bias, text rules, batch speech-to-text, cleanup), `settings`, `vocabulary` and `transcription_history` in schema 68, the UniFFI dictation API, and recorder to history in the hosted tests. Parity is measured against the TypeScript code.
+- **1B, shell and capture:** sidebar, Voice Pill, tray panel, hotkeys, fast paste, History, Vocabulary. Visual review by the keeper.
+- **1C, settings:** Tone, Models, Settings, Onboarding, streaming.
+
 - **Deliverables:** App shell (220 px sidebar) + always-dark Voice Pill (`voice-pill-motion.md`) + Tray Popover + Global & per-language hotkeys + Mic capture + Fast-Paste + Local/Cloud STT (`mlx-asr`, `coreml-asr`, `whisper-server`, cloud providers) + Vocab bias & `stripVocabLeak()` + LLM cleanup (task profiles) + History, Vocabulary, Tone, Models, Settings, Onboarding.
 - **Exit Gate:** Full Rust + Swift screen test suites green; 0 DS static violations; light/dark visual approval by `openstyle-designsystem-keeper`; real dictation smoke test on isolated `--data`.
 
@@ -206,7 +213,7 @@ Adopting Turnstyle's proven test architecture plus Openstyle's AI/ML eval gates:
 
 ## 8. Phase 0 Evidence
 
-Phase 0 is complete when PR #501 is on `main` with a green CI. What it does not prove is listed in each part below and moves to Phase 1. The owner has not yet confirmed macOS 15.0 on Apple Silicon as the minimum (section 4).
+Phase 0 is complete when PR #501 is on `main` with a green CI. What it does not prove is listed in each part below and moves to Phase 1.
 
 ### Spike 0.1 — SQLite schema 68 + FTS5 + `vec0` (2026-12-31): proven on fictional data
 
