@@ -1,0 +1,364 @@
+//! Spike 0.1: Rust and the Electron app on the same database. The server code of the Electron app
+//! makes the database in a temporary folder (tools/electron-db). All data is fictional.
+
+use openstyle_db::electron::{ElectronDb, Error, SCHEMA, check};
+use rusqlite::{Connection, params};
+use std::{
+    path::{Path, PathBuf},
+    process::Command,
+    time::Instant,
+};
+
+const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+const MODEL: &str = "fictional-embedder";
+
+fn vec0() -> PathBuf {
+    Path::new(ROOT)
+        .join("../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib")
+        .canonicalize()
+        .expect("run pnpm install first")
+}
+
+fn node(args: &[&str]) -> String {
+    let out = Command::new("node")
+        .arg(Path::new(ROOT).join("tools/electron-db/electron-db.mjs"))
+        .args(args)
+        .env("TMPDIR", std::env::temp_dir()) // Node has another default than Rust
+        .output()
+        .expect("node");
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{error}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+struct Case {
+    dir: tempfile::TempDir,
+}
+
+impl Case {
+    fn new(chunks: u32) -> Self {
+        let case = Self {
+            dir: tempfile::tempdir().unwrap(),
+        };
+        node(&["make", case.file().to_str().unwrap(), &chunks.to_string()]);
+        case
+    }
+    fn path(&self, name: &str) -> PathBuf {
+        self.dir.path().join(name)
+    }
+    fn file(&self) -> PathBuf {
+        self.path("freestyle.db")
+    }
+    fn open(&self) -> ElectronDb {
+        ElectronDb::open(&self.file(), &vec0()).unwrap()
+    }
+    /// What the server code of the Electron app reads.
+    fn electron(&self) -> serde_json::Value {
+        let out = node(&["check", self.file().to_str().unwrap()]);
+        serde_json::from_str(out.lines().last().unwrap()).unwrap()
+    }
+}
+
+fn count(conn: &Connection, sql: &str) -> i64 {
+    conn.query_row(sql, [], |r| r.get(0)).unwrap()
+}
+
+/// The same rule as `vector` in electron-db.mjs.
+fn vector(id: i64) -> Vec<u8> {
+    (0..768)
+        .map(|i| (((id * 31 + i * i * (id % 7 + 1)) % 255) - 127) as i8 as u8)
+        .collect()
+}
+
+fn nearest(conn: &Connection, id: i64, k: i64, folder: Option<&str>) -> Vec<(i64, f64)> {
+    conn.prepare(
+        "SELECT chunk_id, distance FROM meeting_chunk_vec
+          WHERE embedding MATCH vec_int8(?1) AND k = ?2 AND model_id = ?3
+            AND folder_id = coalesce(?4, folder_id) ORDER BY distance",
+    )
+    .unwrap()
+    .query_map(params![vector(id), k, MODEL, folder], |r| {
+        Ok((r.get(0)?, r.get(1)?))
+    })
+    .unwrap()
+    .collect::<Result<_, _>>()
+    .unwrap()
+}
+
+fn write_chunk(conn: &Connection, id: i64, folder: &str, meeting: &str, text: &str) {
+    conn.execute(
+        "INSERT INTO meeting_chunks (id, meeting_id, ordinal, segment_ids, char_start, token_estimate, text_hash, model_id, created_at)
+         VALUES (?1, ?2, ?1, '[]', 0, 10, 'rust', ?3, 1)",
+        params![id, meeting, MODEL],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO meeting_chunk_vec (chunk_id, folder_id, embedding, meeting_id, model_id)
+         VALUES (?1, ?2, vec_int8(?3), ?4, ?5)",
+        params![id, folder, vector(id), meeting, MODEL],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO meeting_chunks_fts (rowid, text, title) VALUES (?1, ?2, '')",
+        params![id, text],
+    )
+    .unwrap();
+}
+
+#[test]
+fn reads_what_the_electron_app_wrote() {
+    let case = Case::new(200);
+    let db = case.open();
+    assert_eq!(db.schema_version().unwrap(), 68);
+    assert_eq!(
+        count(&db.conn, "PRAGMA user_version"),
+        0,
+        "the Electron app does not use it"
+    );
+    check(&db.conn).unwrap();
+    for (table, rows) in [
+        ("meetings", 3),
+        ("meeting_segments", 12),
+        ("meeting_chunks", 200),
+        ("meeting_chunk_vec", 200),
+        ("vocabulary", 2),
+        ("transcription_history", 2),
+    ] {
+        assert_eq!(
+            count(&db.conn, &format!("SELECT count(*) FROM {table}")),
+            rows,
+            "{table}"
+        );
+    }
+    // trigram: a part of a word. unicode61: a word without its accents.
+    assert_eq!(
+        count(
+            &db.conn,
+            "SELECT rowid FROM transcription_history_fts WHERE transcription_history_fts MATCH 'rasso'"
+        ),
+        1
+    );
+    assert_eq!(
+        count(
+            &db.conn,
+            "SELECT rowid FROM meeting_chunks_fts WHERE meeting_chunks_fts MATCH 'decisao gravacao'"
+        ),
+        7
+    );
+    let hits = nearest(&db.conn, 42, 5, None);
+    assert_eq!((hits[0].0, hits.len()), (42, 5));
+    assert!(hits[0].1.abs() < 1e-5, "the same vector: {}", hits[0].1);
+}
+
+#[test]
+fn the_electron_app_reads_what_rust_wrote() {
+    let case = Case::new(200);
+    let db = case.open();
+    write_chunk(&db.conn, 201, "f1", "m1", "uma zebra no farol");
+    // The triggers of the Electron schema fill the index of the history.
+    db.conn
+        .execute_batch(
+            "INSERT INTO transcription_history (raw_text, voice_provider, voice_model) VALUES ('a zebra', 'local', 'x');
+             UPDATE transcription_history SET raw_text = 'nada' WHERE id = 1;
+             INSERT INTO vocabulary (term) VALUES ('Rust');
+             DELETE FROM meeting_chunk_vec WHERE chunk_id = 1;
+             DELETE FROM meeting_chunks_fts WHERE rowid = 1;
+             DELETE FROM meeting_chunks WHERE id = 1;",
+        )
+        .unwrap();
+    assert_eq!(nearest(&db.conn, 201, 1, None)[0].0, 201);
+    drop(db);
+    let seen = case.electron();
+    assert_eq!(
+        seen,
+        serde_json::json!({
+            "schema": 68, "integrity": "ok", "chunks": 200, "vectors": 200, "last_chunk": 201,
+            "nearest": [201], "words": [201], "part_of_word": [3],
+            "terms": ["Openstyle", "farol", "Rust"],
+        })
+    );
+}
+
+/// A folder is a partition of vec0. SQLite cannot change it in place: delete and insert.
+#[test]
+fn a_vector_moves_to_another_folder_with_delete_and_insert() {
+    let case = Case::new(30);
+    let db = case.open();
+    assert!(
+        db.conn
+            .execute(
+                "UPDATE meeting_chunk_vec SET folder_id = 'f1' WHERE chunk_id = 2",
+                []
+            )
+            .is_err()
+    );
+    assert!(
+        nearest(&db.conn, 2, 30, Some("f1"))
+            .iter()
+            .all(|h| h.0 != 2)
+    );
+    let (bytes, meeting): (Vec<u8>, String) = db
+        .conn
+        .query_row(
+            "SELECT embedding, meeting_id FROM meeting_chunk_vec WHERE chunk_id = 2",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(bytes, vector(2), "Rust and JavaScript give the same bytes");
+    db.conn
+        .execute("DELETE FROM meeting_chunk_vec WHERE chunk_id = 2", [])
+        .unwrap();
+    db.conn
+        .execute(
+            "INSERT INTO meeting_chunk_vec (chunk_id, folder_id, embedding, meeting_id, model_id) VALUES (2, 'f1', vec_int8(?1), ?2, ?3)",
+            params![bytes, meeting, MODEL],
+        )
+        .unwrap();
+    assert_eq!(nearest(&db.conn, 2, 1, Some("f1"))[0].0, 2);
+}
+
+#[test]
+fn a_backup_has_the_wal_and_a_file_copy_does_not() {
+    let case = Case::new(30);
+    let db = case.open();
+    db.conn
+        .pragma_update(None, "wal_autocheckpoint", 0)
+        .unwrap();
+    write_chunk(&db.conn, 31, "", "m3", "somente no wal");
+    db.back_up(&case.path("backup.db")).unwrap();
+    std::fs::copy(case.file(), case.path("only-the-main-file.db")).unwrap();
+    let rows = |name: &str| {
+        let copy = ElectronDb::open(&case.path(name), &vec0()).unwrap();
+        (
+            count(&copy.conn, "SELECT count(*) FROM meeting_chunks"),
+            nearest(&copy.conn, 31, 1, None)[0].0,
+        )
+    };
+    assert_eq!(rows("backup.db"), (31, 31));
+    assert_eq!(
+        rows("only-the-main-file.db").0,
+        30,
+        "a copy of the main file loses rows"
+    );
+    assert!(
+        db.back_up(&case.path("backup.db")).is_err(),
+        "never over an older backup"
+    );
+}
+
+fn add_things(tx: &rusqlite::Transaction) -> Result<(), Error> {
+    tx.execute_batch(
+        "ALTER TABLE meetings ADD COLUMN native_note TEXT;
+         CREATE TABLE native_only (id INTEGER PRIMARY KEY);
+         UPDATE meetings SET native_note = 'x';",
+    )?;
+    Ok(tx
+        .execute("DELETE FROM meeting_chunk_vec WHERE chunk_id = 5", [])
+        .map(drop)?)
+}
+
+fn is_as_before(db: &ElectronDb) {
+    check(&db.conn).unwrap();
+    assert_eq!(db.schema_version().unwrap(), SCHEMA);
+    assert_eq!(
+        count(
+            &db.conn,
+            "SELECT count(*) FROM sqlite_schema WHERE name = 'native_only' OR sql LIKE '%native_note%'"
+        ),
+        0
+    );
+    assert_eq!(nearest(&db.conn, 5, 1, None)[0].0, 5);
+}
+
+#[test]
+fn a_failed_migration_changes_nothing() {
+    let case = Case::new(30);
+    let mut db = case.open();
+    let failed = db.migrate(69, |tx| {
+        add_things(tx)?;
+        Ok(tx.execute_batch("INSERT INTO no_such_table VALUES (1)")?)
+    });
+    assert!(failed.is_err());
+    is_as_before(&db);
+    // A foreign key that points to nothing also stops the commit.
+    db.conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+    let failed = db.migrate(69, |tx| {
+        add_things(tx)?;
+        Ok(tx.execute_batch("DELETE FROM meetings WHERE id = 'm1'")?)
+    });
+    assert!(matches!(failed, Err(Error::Damaged(_))), "{failed:?}");
+    is_as_before(&db);
+    drop(db);
+    assert_eq!(case.electron()["integrity"], "ok");
+}
+
+#[test]
+fn a_backup_undoes_a_finished_migration() {
+    let case = Case::new(30);
+    let mut db = case.open();
+    db.back_up(&case.path("backup.db")).unwrap();
+    db.migrate(69, add_things).unwrap();
+    assert_eq!(db.schema_version().unwrap(), 69);
+    assert_ne!(nearest(&db.conn, 5, 1, None)[0].0, 5);
+    db.restore(&case.path("backup.db")).unwrap();
+    is_as_before(&db);
+    drop(db);
+    let seen = case.electron();
+    assert_eq!(
+        (&seen["schema"], &seen["vectors"]),
+        (&68.into(), &30.into())
+    );
+}
+
+#[test]
+fn refuses_another_schema_and_a_missing_file() {
+    let case = Case::new(1);
+    assert!(ElectronDb::open(&case.path("missing.db"), &vec0()).is_err());
+    assert!(!case.path("missing.db").exists());
+    case.open().migrate(67, |_| Ok(())).unwrap();
+    assert!(matches!(
+        ElectronDb::open(&case.file(), &vec0()),
+        Err(Error::Schema(67))
+    ));
+}
+
+/// Prints the times for the evidence note: cargo nextest run --run-ignored only --no-capture times
+#[test]
+#[ignore = "a measurement, not a check"]
+fn times() {
+    let case = Case::new(20_000);
+    let size = std::fs::metadata(case.file()).unwrap().len() / 1024 / 1024;
+    println!("SQLite {}, 20000 chunks, {size} MB", rusqlite::version());
+    let time = |name: &str, f: &mut dyn FnMut()| {
+        let start = Instant::now();
+        f();
+        println!("{name}: {:.1} ms", start.elapsed().as_secs_f64() * 1000.0);
+    };
+    let mut db = case.open();
+    time("open with vec0", &mut || drop(case.open()));
+    time("20 nearest of all", &mut || {
+        nearest(&db.conn, 42, 20, None);
+    });
+    time("20 nearest in one folder", &mut || {
+        nearest(&db.conn, 42, 20, Some("f1"));
+    });
+    time("word search", &mut || {
+        count(
+            &db.conn,
+            "SELECT rowid FROM meeting_chunks_fts WHERE meeting_chunks_fts MATCH 'girafa'",
+        );
+    });
+    time("write one chunk", &mut || {
+        write_chunk(&db.conn, 20_001, "f1", "m1", "zebra")
+    });
+    time("backup and check", &mut || {
+        db.back_up(&case.path("b.db")).unwrap()
+    });
+    time("migration and check", &mut || {
+        db.migrate(69, add_things).unwrap()
+    });
+    time("restore and check", &mut || {
+        db.restore(&case.path("b.db")).unwrap()
+    });
+}

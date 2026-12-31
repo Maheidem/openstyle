@@ -1,6 +1,8 @@
 //! SQLite of the native app. The caller always gives the folder: there is no default path,
 //! so no test and no development build can open the data of the released app by mistake.
 
+pub mod electron;
+
 pub use rusqlite::Error;
 use rusqlite::{Connection, Result};
 use std::{path::Path, time::Duration};
