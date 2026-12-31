@@ -1,7 +1,6 @@
-//! The requests to OpenAI-style servers: the clouds, the servers of the person and the local
-//! workers. The bodies are those of the Electron app (tests/wire.rs compares them).
+//! The requests to the clouds, to the servers of the person and to the local workers. The bodies are those of the Electron app (tests/wire.rs compares them).
 
-use crate::{data::DATA, js, prompts::Prompt, re};
+use crate::{data::DATA, js, prompts::Prompt, re, sampling::Sampling};
 use reqwest::{Client, RequestBuilder, StatusCode};
 use serde_json::{Map, Value, json};
 use std::{future::Future, time::Duration};
@@ -32,6 +31,9 @@ impl Error {
         let name = |provider: &str| match provider {
             "openai" => "OpenAI".to_owned(),
             "groq" => "Groq".into(),
+            "anthropic" => "Anthropic".into(),
+            "google" => "Google".into(),
+            "mistral" => "Mistral".into(),
             "server" => "The server".into(),
             other => other.into(),
         };
@@ -91,13 +93,16 @@ pub struct Endpoint {
     pub key: Option<String>,
 }
 
-/// The address of a cloud provider with an OpenAI-style API.
+/// The address of a cloud provider.
 pub fn cloud(provider: &str) -> Option<&'static str> {
     Some(match provider {
         "openai" => "https://api.openai.com/v1",
         "groq" => "https://api.groq.com/openai/v1",
         "openrouter" => "https://openrouter.ai/api/v1",
         "vercel" => "https://ai-gateway.vercel.sh/v1",
+        "anthropic" => "https://api.anthropic.com/v1",
+        "google" => "https://generativelanguage.googleapis.com/v1beta",
+        "mistral" => "https://api.mistral.ai/v1",
         _ => return None,
     })
 }
@@ -199,7 +204,7 @@ fn thinks(model: &str) -> bool {
 }
 
 /// The built-in sampling values for a model of the person, when its name clearly tells the family.
-fn family(model: &str) -> Option<&'static Map<String, Value>> {
+pub(crate) fn family(model: &str) -> Option<&'static Map<String, Value>> {
     let id = model.to_lowercase();
     let named = |yes: &crate::js::Re, no: &crate::js::Re| yes.test(&id) && !no.test(&id);
     let key = if let Some(m) = re!(
@@ -255,53 +260,216 @@ fn family(model: &str) -> Option<&'static Map<String, Value>> {
     DATA.instruct_profiles.get(key)
 }
 
+/// The path after the address of the provider for one cleanup call.
+pub fn chat_path(provider: &str, model: &str) -> String {
+    match provider {
+        "anthropic" => "/messages".into(),
+        "google" => format!("/models/{model}:generateContent"),
+        _ => "/chat/completions".into(),
+    }
+}
+
+/// The largest answer of a model at Anthropic when it is known, and whether it takes a temperature.
+/// The newer ones refuse it.
+fn claude(model: &str) -> (Option<u32>, bool) {
+    let has = |names: &[&str]| names.iter().any(|n| model.contains(n));
+    let new = [
+        "haiku-5-5",
+        "opus-5",
+        "fable-5",
+        "sonnet-5",
+        "opus-4-8",
+        "opus-4-7",
+    ];
+    if new.iter().any(|n| model.contains(&format!("claude-{n}"))) {
+        (Some(128_000), false)
+    } else if has(&["claude-sonnet-4-6", "claude-opus-4-6"]) {
+        (Some(128_000), true)
+    } else if has(&["claude-sonnet-4-5", "claude-opus-4-5", "claude-haiku-4-5"]) {
+        (Some(64_000), true)
+    } else if has(&["claude-opus-4-1"]) || re!(r"claude-opus-4(?:-|@)", "").test(model) {
+        (Some(32_000), true)
+    } else if re!(r"claude-sonnet-4(?:-|@)", "").test(model) {
+        (Some(64_000), true)
+    } else if has(&["claude-3-haiku"]) {
+        (Some(4_096), true)
+    } else {
+        let old = re!(r"claude-(?:instant(?:-|$)|v?2(?=$|[-.:])|3(?=$|[-.]))", "");
+        (None, old.test(model) || !has(&["claude-"]))
+    }
+}
+
 /// The body of one cleanup call. `model` is the name on the wire, and `id` the name in the app.
-pub fn chat_body(provider: &str, id: &str, model: &str, prompt: &Prompt, answer: u32) -> Value {
+pub fn chat_body(
+    provider: &str,
+    model: &str,
+    prompt: &Prompt,
+    answer: u32,
+    sampling: &Sampling,
+) -> Value {
+    let (temperature, budget) = (&sampling.temperature, sampling.budget(answer));
+    match provider {
+        "anthropic" => return anthropic_body(model, prompt, budget, sampling),
+        "google" => return google_body(model, prompt, budget, sampling),
+        _ => {}
+    }
     let mut body = Map::new();
     body.insert("model".into(), json!(model));
     let think = matches!(provider, "openai" | "server") && thinks(model);
     if think {
-        body.insert("max_completion_tokens".into(), json!(answer));
+        body.insert("max_completion_tokens".into(), budget);
     } else {
-        body.insert("max_tokens".into(), json!(answer));
-        body.insert("temperature".into(), json!(0));
+        body.insert("max_tokens".into(), budget);
+        body.insert("temperature".into(), temperature.clone());
+        if let Some(top_p) = &sampling.top_p {
+            body.insert("top_p".into(), top_p.clone());
+        }
     }
     let role = if think { "developer" } else { "system" };
+    let user = match provider {
+        "mistral" => json!([{ "type": "text", "text": prompt.user }]),
+        _ => json!(prompt.user),
+    };
     body.insert(
         "messages".into(),
         json!([
             { "role": role, "content": prompt.system },
-            { "role": "user", "content": prompt.user },
+            { "role": "user", "content": user },
         ]),
     );
-    match provider {
-        "groq" => {
-            let effort = match model {
-                "qwen/qwen3.8-27b" => Some("none"),
-                "openai/gpt-oss-20b" | "openai/gpt-oss-120b" => Some("low"),
-                _ => None,
-            };
-            if let Some(effort) = effort {
-                body.insert("reasoning_format".into(), json!("hidden"));
-                body.insert("reasoning_effort".into(), json!(effort));
-            }
+    if provider == "groq" {
+        let effort = match model {
+            "qwen/qwen3.8-27b" => Some("none"),
+            "openai/gpt-oss-20b" | "openai/gpt-oss-120b" => Some("low"),
+            _ => None,
+        };
+        if let Some(effort) = effort {
+            body.insert("reasoning_format".into(), json!("hidden"));
+            body.insert("reasoning_effort".into(), json!(effort));
         }
-        "server" | "local-mlx-llm" => {
-            let profile = match provider {
-                "server" => family(id),
-                _ => DATA.instruct_profiles.get(id).or_else(|| family(id)),
-            };
-            body.insert(
-                "chat_template_kwargs".into(),
-                json!({ "enable_thinking": false }),
-            );
-            for (key, value) in profile.into_iter().flatten() {
-                body.insert(key.clone(), value.clone());
-            }
+    }
+    // The values of the person win, but their budget is never below that of the text.
+    for (key, value) in &sampling.verbatim {
+        if key != "max_tokens" || !value.is_number() || think {
+            body.insert(key.clone(), value.clone());
         }
-        _ => {}
     }
     Value::Object(body)
+}
+
+fn anthropic_body(model: &str, prompt: &Prompt, budget: Value, sampling: &Sampling) -> Value {
+    let (most, takes) = claude(model);
+    let most = most.filter(|m| budget.as_f64() > Some((*m).into()));
+    let mut body = json!({
+        "model": model,
+        "max_tokens": most.map_or(budget, |m| json!(m)),
+        "system": [{ "type": "text", "text": prompt.system }],
+        "messages": [{ "role": "user", "content": [{ "type": "text", "text": prompt.user }] }],
+    });
+    if takes {
+        let given = &sampling.temperature;
+        body["temperature"] = match given.as_f64().unwrap_or_default() {
+            n if n > 1.0 => json!(1),
+            n if n < 0.0 => json!(0),
+            _ => given.clone(),
+        };
+        // Claude takes only one of the two values.
+        if let Some(top_p) = &sampling.top_p
+            && !model.contains("claude-")
+        {
+            body["top_p"] = top_p.clone();
+        }
+    }
+    body
+}
+
+fn google_body(model: &str, prompt: &Prompt, budget: Value, sampling: &Sampling) -> Value {
+    let mut config = json!({ "maxOutputTokens": budget });
+    // The newer ones refuse the sampling values.
+    if !re!(r"^gemini-(?:3\.(?:[5-9]|\d{2,})\b|[4-9])", "").test(model) {
+        config["temperature"] = sampling.temperature.clone();
+        if let Some(top_p) = &sampling.top_p {
+            config["topP"] = top_p.clone();
+        }
+    }
+    let part = |text: &str| json!({ "text": text });
+    if model.to_lowercase().starts_with("gemma-") {
+        // It has no system text of its own.
+        let system = format!("{}\n\n", prompt.system);
+        let parts = [part(&system), part(&prompt.user)];
+        return json!({ "generationConfig": config, "contents": [{ "role": "user", "parts": parts }] });
+    }
+    json!({
+        "generationConfig": config,
+        "contents": [{ "role": "user", "parts": [part(&prompt.user)] }],
+        "systemInstruction": { "parts": [part(&prompt.system)] },
+    })
+}
+
+/// What a language model answered.
+pub struct Reply {
+    pub text: String,
+    /// The answer is not complete.
+    pub cut: bool,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+}
+
+/// The thoughts of a model are not part of the text.
+pub fn reply(provider: &str, answer: &Value) -> Reply {
+    let texts = |list: &Value| -> String {
+        let list = list.as_array().into_iter().flatten();
+        let text = |part: &Value| {
+            let kind = part["type"].as_str();
+            let own = kind.is_none_or(|k| k == "text") && part["thought"] != true;
+            own.then(|| part["text"].as_str().unwrap_or_default().to_owned())
+        };
+        list.filter_map(text).collect()
+    };
+    let count =
+        |of: &Value, names: &[&str]| -> i64 { names.iter().filter_map(|n| of[*n].as_i64()).sum() };
+    match provider {
+        "anthropic" => {
+            let usage = &answer["usage"];
+            let stop = answer["stop_reason"].as_str();
+            Reply {
+                text: texts(&answer["content"]),
+                cut: matches!(stop, Some("max_tokens" | "model_context_window_exceeded")),
+                input_tokens: count(
+                    usage,
+                    &[
+                        "input_tokens",
+                        "cache_creation_input_tokens",
+                        "cache_read_input_tokens",
+                    ],
+                ),
+                output_tokens: count(usage, &["output_tokens"]),
+            }
+        }
+        "google" => {
+            let (first, usage) = (&answer["candidates"][0], &answer["usageMetadata"]);
+            let stop = first["finishReason"].as_str();
+            Reply {
+                text: texts(&first["content"]["parts"]),
+                cut: matches!(stop, Some("MAX_TOKENS" | "CONTINUATION")),
+                input_tokens: count(usage, &["promptTokenCount"]),
+                output_tokens: count(usage, &["candidatesTokenCount", "thoughtsTokenCount"]),
+            }
+        }
+        _ => {
+            let (choice, usage) = (&answer["choices"][0], &answer["usage"]);
+            let content = &choice["message"]["content"];
+            let text = content.as_str().map(Into::into);
+            let stop = choice["finish_reason"].as_str();
+            Reply {
+                text: text.unwrap_or_else(|| texts(content)),
+                cut: matches!(stop, Some("length"))
+                    || provider == "mistral" && stop == Some("model_length"),
+                input_tokens: count(usage, &["prompt_tokens"]),
+                output_tokens: count(usage, &["completion_tokens"]),
+            }
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -400,6 +568,17 @@ pub fn file_name(provider: &str) -> &'static str {
     match provider {
         "openai" | "groq" => "audio.wav",
         _ => "a.wav",
+    }
+}
+
+/// Adds the key for a cleanup call, in the header of the provider.
+pub fn with_chat_key(provider: &str, request: RequestBuilder, key: Option<&str>) -> RequestBuilder {
+    match (provider, key) {
+        ("anthropic", Some(key)) => request
+            .header("x-api-key", key)
+            .header("anthropic-version", "2023-06-01"),
+        ("google", Some(key)) => request.header("x-goog-api-key", key),
+        _ => with_key(request, key),
     }
 }
 

@@ -8,6 +8,7 @@ use openstyle_providers::{
     cleanup::{Cleanup, Model, Settings},
     http::{Endpoint, Http, server_base},
     local::Programs,
+    sampling::Stored,
     speech::{Request, Speech},
 };
 use serde_json::{Value, json};
@@ -70,6 +71,22 @@ async fn speech_requests_on_the_wire() {
     }
 }
 
+/// Where each provider wants the system text and the text of the person.
+fn places(provider: &str, id: &str) -> [&'static str; 2] {
+    match provider {
+        "anthropic" => ["/system/0/text", "/messages/0/content/0/text"],
+        "google" if id.starts_with("gemma-") => {
+            ["/contents/0/parts/0/text", "/contents/0/parts/1/text"]
+        }
+        "google" => [
+            "/systemInstruction/parts/0/text",
+            "/contents/0/parts/0/text",
+        ],
+        "mistral" => ["/messages/0/content", "/messages/1/content/0/text"],
+        _ => ["/messages/0/content", "/messages/1/content"],
+    }
+}
+
 #[tokio::test]
 async fn cleanup_requests_on_the_wire() {
     let fake = Fake::start();
@@ -83,6 +100,11 @@ async fn cleanup_requests_on_the_wire() {
             id: id.into(),
             endpoint: endpoint(provider, id, &fake),
             keep: None,
+            sampling: Stored {
+                legacy: call["sampling"].as_str().map(Into::into),
+                ..Stored::default()
+            }
+            .sampling(provider, id),
         };
         let settings = Settings::default();
         let cleaned = cleanup
@@ -94,9 +116,15 @@ async fn cleanup_requests_on_the_wire() {
             seen["key"], call["key"],
             "{id}: the word \"local\" when there is no key"
         );
+        assert_eq!(seen["version"], call["version"], "{id}");
         // The prompts have their own comparison.
-        seen["body"]["messages"][0]["content"] = json!("SYSTEM");
-        seen["body"]["messages"][1]["content"] = json!("USER");
+        for (place, word) in places(provider, id).into_iter().zip(["SYSTEM", "USER"]) {
+            let own = seen["body"].pointer_mut(place).unwrap();
+            // Gemma has no place for a system text, so it stands before the other.
+            let gemma = id.starts_with("gemma-") && word == "SYSTEM";
+            assert_eq!(own.as_str().unwrap().ends_with("\n\n"), gemma, "{id}");
+            *own = json!(if gemma { "SYSTEM\n\n" } else { word });
+        }
         let mut expected = call["body"].clone();
         if id == "groq/qwen/qwen3-32b" {
             expected["reasoning_effort"] = json!("low"); // see openstyle-providers/tests/wire.rs

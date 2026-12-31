@@ -87,12 +87,19 @@ async function data() {
         ...readFileSync(
           `${repo}/apps/server/src/lib/cloud-models.ts`,
           "utf8",
-        ).matchAll(/^ {2}"((?:openai|groq)\/[^"]+)": retired\(/gm),
+        ).matchAll(
+          /^ {2}"((?:openai|groq|anthropic|google|mistral)\/[^"]+)": retired\(/gm,
+        ),
       ].map(([, id]) => [
         id,
         cloud.retiredReplacement(id.split("/")[0], id).modelId,
       ]),
     ),
+    presets: shared.BUILTIN_LLM_PRESETS.map(({ id, name, params }) => ({
+      id,
+      name,
+      params,
+    })),
     // The Auto path of the cleanup: the Instruct values of the model with temperature 0.
     instruct_profiles: Object.fromEntries(
       shared.BUILTIN_LLM_PRESETS.filter((p) => p.mode === "instruct").map(

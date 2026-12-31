@@ -9,6 +9,7 @@ use openstyle_providers::{
     http::{self, Endpoint, Error},
     language, local,
     prompts::Tones,
+    sampling::Stored,
     speech, text,
 };
 use std::{collections::HashMap, sync::MutexGuard, time::Instant};
@@ -123,6 +124,23 @@ impl Core {
         }))
     }
 
+    /// The model that the person chose for the cleanup alone, when it can still answer.
+    fn cleanup_model(&self, stored: &Stored) -> Result<Option<openstyle_db::Model>, DbError> {
+        let Some((provider, id)) = stored.cleanup_model() else {
+            return Ok(None);
+        };
+        let model = openstyle_db::Model {
+            name: id.clone(),
+            provider,
+            id,
+        };
+        let known = match model.provider.as_str() {
+            "local-mlx-llm" => cleanup::knows(&model.id),
+            _ => self.endpoint(&model)?.is_some(),
+        };
+        Ok(known.then_some(model))
+    }
+
     fn plan(&self) -> Result<Plan, CoreError> {
         let setup = |text: &str| CoreError::Setup { text: text.into() };
         let read = || -> Result<_, DbError> {
@@ -147,9 +165,27 @@ impl Core {
             }
         }
         let on = settings.get("llm_cleanup").is_some_and(|v| v == "true");
+        let own = |key: &str| settings.get(key).cloned();
+        let stored = Stored {
+            presets: own("llm_parameter_presets"),
+            links: own("llm_profile_links"),
+            migrated: own("llm_profile_links_migrated").as_deref() == Some("1"),
+            assignments: own("llm_task_assignments"),
+            legacy: own("cleanup_sampling"),
+        };
+        // Without a default model there is no cleanup. A model for the cleanup alone replaces it.
         let llm = match llm.filter(|_| on) {
+            Some(default) => Some(
+                self.cleanup_model(&stored)
+                    .map_err(database)?
+                    .unwrap_or(default),
+            ),
+            None => None,
+        };
+        let llm = match llm {
             Some(m) => Some(cleanup::Model {
                 endpoint: self.endpoint(&m).map_err(database)?,
+                sampling: stored.sampling(&m.provider, &m.id),
                 provider: m.provider,
                 id: m.id,
                 keep: local::keep(

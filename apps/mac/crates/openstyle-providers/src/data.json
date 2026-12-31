@@ -303,6 +303,24 @@
     }
   ],
   "retired_models": {
+    "anthropic/claude-opus-4-1-20250805": "claude-opus-5-5",
+    "anthropic/claude-opus-4-20250514": "claude-opus-5-5",
+    "anthropic/claude-sonnet-4-20250514": "claude-sonnet-5-5",
+    "anthropic/claude-3-7-sonnet-20250219": "claude-sonnet-5-5",
+    "anthropic/claude-3-5-haiku-20241022": "claude-haiku-5-5",
+    "anthropic/claude-3-haiku-20240307": "claude-haiku-5-5",
+    "anthropic/claude-3-5-sonnet-20241022": "claude-sonnet-5-5",
+    "anthropic/claude-3-5-sonnet-20240620": "claude-sonnet-5-5",
+    "anthropic/claude-3-opus-20240229": "claude-opus-5-5",
+    "google/gemini-3-pro-preview": "gemini-3.1-pro-preview",
+    "google/gemini-3.1-flash-lite-preview": "gemini-3.1-flash-lite",
+    "google/gemini-2.0-flash": "gemini-3.8-flash",
+    "google/gemini-2.0-flash-001": "gemini-3.8-flash",
+    "google/gemini-2.0-flash-lite": "gemini-3.5-flash-lite",
+    "google/gemini-2.0-flash-lite-001": "gemini-3.5-flash-lite",
+    "google/gemini-2.5-flash-preview-05-20": "gemini-3.8-flash",
+    "google/gemini-2.5-flash-preview-09-25": "gemini-3.8-flash",
+    "google/gemini-2.5-flash-lite-preview-09-2025": "gemini-3.5-flash-lite",
     "groq/mistral-saba-24b": "openai/gpt-oss-120b",
     "groq/qwen/qwen3-32b": "openai/gpt-oss-120b",
     "groq/qwen-qwq-32b": "openai/gpt-oss-120b",
@@ -314,8 +332,447 @@
     "groq/gemma2-9b-it": "openai/gpt-oss-20b",
     "groq/deepseek-r1-distill-llama-70b": "openai/gpt-oss-120b",
     "groq/llama3-70b-8192": "openai/gpt-oss-120b",
-    "groq/llama3-8b-8192": "openai/gpt-oss-20b"
+    "groq/llama3-8b-8192": "openai/gpt-oss-20b",
+    "mistral/mistral-saba-2502": "mistral-small-latest",
+    "mistral/mistral-small-2503": "mistral-small-latest",
+    "mistral/mistral-small-2501": "mistral-small-latest",
+    "mistral/mistral-small-2409": "mistral-small-latest",
+    "mistral/codestral-2501": "mistral-small-latest",
+    "mistral/magistral-small-2507": "mistral-small-latest",
+    "mistral/magistral-small-2506": "mistral-small-latest",
+    "mistral/magistral-medium-2507": "mistral-large-4",
+    "mistral/magistral-medium-2506": "mistral-large-4"
   },
+  "presets": [
+    {
+      "id": "builtin:model:gemma-4-e2b-qat-4bit:instruct",
+      "name": "Gemma 4 E2B – Instruct",
+      "params": {
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64,
+        "repetition_penalty": 1,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:gemma-4-e2b-qat-4bit:thinking",
+      "name": "Gemma 4 E2B – Thinking",
+      "params": {
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64,
+        "repetition_penalty": 1,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "id": "builtin:model:gemma-4-e4b-qat-4bit:instruct",
+      "name": "Gemma 4 E4B – Instruct",
+      "params": {
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64,
+        "repetition_penalty": 1,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:gemma-4-e4b-qat-4bit:thinking",
+      "name": "Gemma 4 E4B – Thinking",
+      "params": {
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64,
+        "repetition_penalty": 1,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "id": "builtin:model:gemma-4-26b-a4b-qat-4bit:instruct",
+      "name": "Gemma 4 26B-A4B – Instruct",
+      "params": {
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64,
+        "repetition_penalty": 1,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:gemma-4-26b-a4b-qat-4bit:thinking",
+      "name": "Gemma 4 26B-A4B – Thinking",
+      "params": {
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64,
+        "repetition_penalty": 1,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "id": "builtin:model:nemotron-3.5-bolt-e4b-4bit:instruct",
+      "name": "Nemotron 3.5 Bolt E4B – Instruct",
+      "params": {
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:nemotron-3.5-bolt-e4b-4bit:thinking",
+      "name": "Nemotron 3.5 Bolt E4B – Thinking",
+      "params": {
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen4:instruct",
+      "name": "Qwen 4 – Instruct",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "presence_penalty": 1.5,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen4:thinking",
+      "name": "Qwen 4 – Thinking (xhigh)",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 0,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false,
+          "reasoning_effort": "xhigh"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen4:thinking-high",
+      "name": "Qwen 4 – Thinking (high)",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 0,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false,
+          "reasoning_effort": "high"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen4:thinking-low",
+      "name": "Qwen 4 – Thinking (low)",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 0,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false,
+          "reasoning_effort": "low"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.8:instruct",
+      "name": "Qwen 3.8 – Instruct",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "presence_penalty": 1.5,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.8:thinking",
+      "name": "Qwen 3.8 – Thinking (xhigh)",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 0,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false,
+          "reasoning_effort": "xhigh"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.8:thinking-medium",
+      "name": "Qwen 3.8 – Thinking (medium)",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 0,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false,
+          "reasoning_effort": "medium"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.8:thinking-low",
+      "name": "Qwen 3.8 – Thinking (low)",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 0,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false,
+          "reasoning_effort": "low"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.6-27b:instruct",
+      "name": "Qwen 3.6 27B – Instruct",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "presence_penalty": 1.5,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.6-27b:thinking",
+      "name": "Qwen 3.6 27B – Thinking",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 0,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.6-35b-a3b:instruct",
+      "name": "Qwen 3.6 35B-A3B – Instruct",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "presence_penalty": 1.5,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.6-35b-a3b:thinking",
+      "name": "Qwen 3.6 35B-A3B – Thinking",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 1.5,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.5:instruct",
+      "name": "Qwen 3.5 – Instruct",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "presence_penalty": 1.5,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.5:thinking",
+      "name": "Qwen 3.5 – Thinking",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 1.5,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "id": "builtin:model:inkling2:instruct",
+      "name": "Inkling 2 – Instruct",
+      "params": {
+        "temperature": 1,
+        "top_p": 1,
+        "top_k": 0,
+        "min_p": 0,
+        "chat_template_kwargs": {
+          "reasoning_effort": "none"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:inkling2:thinking",
+      "name": "Inkling 2 – Thinking (high)",
+      "params": {
+        "temperature": 1,
+        "top_p": 1,
+        "top_k": 0,
+        "min_p": 0,
+        "chat_template_kwargs": {
+          "reasoning_effort": "high"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:inkling2:thinking-medium",
+      "name": "Inkling 2 – Thinking (medium)",
+      "params": {
+        "temperature": 1,
+        "top_p": 1,
+        "top_k": 0,
+        "min_p": 0,
+        "chat_template_kwargs": {
+          "reasoning_effort": "medium"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:inkling2:thinking-low",
+      "name": "Inkling 2 – Thinking (low)",
+      "params": {
+        "temperature": 1,
+        "top_p": 1,
+        "top_k": 0,
+        "min_p": 0,
+        "chat_template_kwargs": {
+          "reasoning_effort": "low"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:sensenova-loop:instruct",
+      "name": "SenseNova-Loop 9B – Instruct",
+      "params": {
+        "top_p": 0.95,
+        "top_k": 20,
+        "temperature": 0.6,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:sensenova-loop:thinking",
+      "name": "SenseNova-Loop 9B – Thinking",
+      "params": {
+        "top_p": 0.95,
+        "top_k": 20,
+        "temperature": 1,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "id": "builtin:model:lfm3:instruct",
+      "name": "LFM3 1.7B – Instruct",
+      "params": {
+        "temperature": 0.1,
+        "top_k": 50,
+        "repetition_penalty": 1.1,
+        "chat_template_kwargs": {
+          "enable_thinking": false,
+          "preserve_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:lfm3:thinking",
+      "name": "LFM3 1.7B – Thinking",
+      "params": {
+        "temperature": 0.1,
+        "top_k": 50,
+        "repetition_penalty": 1.1,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false
+        }
+      }
+    }
+  ],
   "instruct_profiles": {
     "gemma-4-e2b-qat-4bit": {
       "temperature": 0,

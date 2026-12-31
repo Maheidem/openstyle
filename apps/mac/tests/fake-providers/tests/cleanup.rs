@@ -8,6 +8,7 @@ use openstyle_providers::{
     http::{Endpoint, Http, server_base},
     local::Programs,
     prompts::Tones,
+    sampling::Stored,
 };
 use std::time::Duration;
 
@@ -31,6 +32,7 @@ fn model(provider: &str, id: &str, fake: &Fake) -> Model {
             key: None,
         }),
         keep: Some(Duration::from_secs(60)),
+        sampling: Stored::default().sampling(provider, id),
     }
 }
 
@@ -135,7 +137,7 @@ async fn the_person_always_gets_text() {
     // No model, or one that this app does not have: the raw text.
     assert_eq!(run(RAW, &settings("medium"), None).await.text, RAW);
     let mut other = model.clone();
-    other.provider = "anthropic".into();
+    other.provider = "cohere".into();
     let cleaned = run(RAW, &settings("medium"), Some(&other)).await;
     assert_eq!(
         (cleaned.text.as_str(), cleaned.fault.is_some()),
@@ -180,6 +182,7 @@ async fn the_local_language_worker() {
         id: "local-mlx-llm/gemma-4-e2b-qat-4bit".into(),
         endpoint: None,
         keep: Some(Duration::from_secs(60)),
+        sampling: Stored::default().sampling("local-mlx-llm", "gemma-4-e2b-qat-4bit"),
     };
     let run = async |model: &Model| {
         cleanup
@@ -247,4 +250,59 @@ async fn low_is_that_of_the_electron_app_with_and_without_a_model() {
     assert_eq!(own, electron);
     assert_eq!(own, [RAW, "Send the report tomorrow at 9 AM."]);
     assert!(fake.seen().is_empty(), "low asks no model");
+}
+
+/// Anthropic, Google and Mistral: the thoughts of the model are not in the text, a half answer does
+/// not count, and an error text has no key.
+#[tokio::test]
+async fn the_clouds_with_their_own_form() {
+    let fake = Fake::start();
+    for (provider, tokens) in [
+        ("anthropic", (10, 5)),
+        ("google", (10, 5)),
+        ("mistral", (10, 3)),
+    ] {
+        let run =
+            async |id: &str| run(RAW, &settings("medium"), Some(&model(provider, id, &fake))).await;
+        let good = run("some-model").await;
+        assert_eq!(good.text, "Send the report tomorrow at 9 AM.", "{provider}");
+        assert_eq!(
+            (good.input_tokens, good.output_tokens),
+            tokens,
+            "{provider}"
+        );
+        for (bad, reason) in [
+            ("cut", "no complete answer"),
+            ("refused", "401"),
+            ("no-json", "JSON"),
+        ] {
+            let bad = run(bad).await;
+            let fault = bad.fault.unwrap();
+            assert!(
+                !bad.used_model && fault.contains(reason),
+                "{provider}: {fault}"
+            );
+        }
+        let told = run("tells-key").await.fault.unwrap();
+        assert!(told.contains("[key]") && !told.contains("abcdef"), "{told}");
+    }
+}
+
+/// The budget of a preset also counts in the window of a local model.
+#[tokio::test]
+async fn a_preset_reaches_a_server_of_the_person() {
+    let fake = Fake::start();
+    let mut model = model("server", "server/s/any", &fake);
+    let legacy = r#"{"temperature":0.6,"top_k":7,"max_tokens":3000}"#;
+    let stored = Stored {
+        legacy: Some(legacy.into()),
+        ..Stored::default()
+    };
+    model.sampling = stored.sampling("server", "server/s/any");
+    run(RAW, &settings("medium"), Some(&model)).await;
+    let body = &fake.seen()[0]["body"];
+    assert_eq!(
+        (&body["temperature"], &body["top_k"], &body["max_tokens"]),
+        (&0.6.into(), &7.into(), &3000.into())
+    );
 }

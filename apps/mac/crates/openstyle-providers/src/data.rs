@@ -14,6 +14,7 @@ pub struct Data {
     pub whisper_models: Vec<WhisperModel>,
     pub llm_models: Vec<LlmModel>,
     pub retired_models: HashMap<String, String>,
+    pub presets: Vec<Preset>,
     pub instruct_profiles: HashMap<String, Map<String, Value>>,
 }
 
@@ -80,6 +81,14 @@ pub struct LlmModel {
     pub id: String,
     pub hf_id: String,
     pub context_tokens: u32,
+}
+
+/// Built-in values that a person can link to a model.
+#[derive(Deserialize)]
+pub struct Preset {
+    pub id: String,
+    pub name: String,
+    pub params: Map<String, Value>,
 }
 
 pub static DATA: LazyLock<Data> =

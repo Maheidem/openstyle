@@ -9,6 +9,7 @@ pub mod language;
 pub mod local;
 pub mod pipeline;
 pub mod prompts;
+pub mod sampling;
 pub mod speech;
 pub mod stages;
 pub mod text;

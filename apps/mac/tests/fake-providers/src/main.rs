@@ -70,8 +70,10 @@ async fn fault(model: &str, seen: &Seen) -> Option<Response> {
 
 fn see(seen: &Seen, path: &str, headers: &HeaderMap, body: &Value) {
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let key = ["authorization", "x-api-key", "x-goog-api-key"];
+    let key = key.iter().find_map(|name| header(name));
     seen.lock().unwrap().push(json!({
-        "path": path, "key": header("authorization"),
+        "path": path, "key": key, "version": header("anthropic-version"),
         "prefix_cache": header("x-openstyle-prefix-cache"), "body": body,
     }));
 }
@@ -134,7 +136,12 @@ async fn chat(State(seen): State<Seen>, headers: HeaderMap, Json(body): Json<Val
     if let Some(answer) = fault(&model, &seen).await {
         return answer;
     }
-    let user = body["messages"][1]["content"].as_str().unwrap_or_default();
+    // Mistral takes a list of parts.
+    let user = &body["messages"][1]["content"];
+    let user = user
+        .as_str()
+        .or(user[0]["text"].as_str())
+        .unwrap_or_default();
     let words = user.split_whitespace().count();
     let (text, finish) = match model.as_str() {
         "cut" => ("Half of".into(), "length"),
@@ -151,6 +158,45 @@ async fn chat(State(seen): State<Seen>, headers: HeaderMap, Json(body): Json<Val
         "usage": { "prompt_tokens": 10, "completion_tokens": 3 },
     }))
     .into_response()
+}
+
+/// Anthropic and Google: their own form of a request, and an answer that also has thoughts.
+async fn own_form(
+    State(seen): State<Seen>,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let google = uri.path().split("/models/").nth(1);
+    let model = google.map(|m| m.trim_end_matches(":generateContent"));
+    let model = model
+        .or(body["model"].as_str())
+        .unwrap_or_default()
+        .to_owned();
+    see(&seen, uri.path(), &headers, &body);
+    if let Some(answer) = fault(&model, &seen).await {
+        return answer;
+    }
+    let cut = model == "cut";
+    let answer = if google.is_some() {
+        let parts = body["contents"][0]["parts"].as_array().unwrap();
+        let text = clean(parts.last().unwrap()["text"].as_str().unwrap());
+        json!({
+            "candidates": [{
+                "content": { "parts": [{ "text": "hm", "thought": true }, { "text": text }] },
+                "finishReason": if cut { "MAX_TOKENS" } else { "STOP" },
+            }],
+            "usageMetadata": { "promptTokenCount": 10, "candidatesTokenCount": 3, "thoughtsTokenCount": 2 },
+        })
+    } else {
+        let text = clean(body["messages"][0]["content"][0]["text"].as_str().unwrap());
+        json!({
+            "content": [{ "type": "thinking", "thinking": "hm" }, { "type": "text", "text": text }],
+            "stop_reason": if cut { "max_tokens" } else { "end_turn" },
+            "usage": { "input_tokens": 6, "cache_read_input_tokens": 4, "output_tokens": 5 },
+        })
+    };
+    Json(answer).into_response()
 }
 
 fn argument(name: &str) -> Option<String> {
@@ -283,6 +329,8 @@ async fn main() {
         .route("/v1/elsewhere", post(elsewhere))
         .route("/inference", post(speech))
         .route("/v1/chat/completions", post(chat))
+        .route("/v1/messages", post(own_form))
+        .route("/v1/models/{call}", post(own_form))
         .with_state(seen);
     let parent_gone = async {
         let mut rest = Vec::new();
