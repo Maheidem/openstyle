@@ -148,9 +148,7 @@ import XCTest
         let row = { self.view.voices.first { $0.label.hasPrefix("Memory") && $0.role != .staticText } }
         let closed = try XCTUnwrap(row())
         XCTAssertFalse(closed.expanded)
-        // OSDisclosure 1.4.0 says its state and does not open: a DisclosureGroup in accessibilityRepresentation takes no press, but a plain one does.
-        XCTExpectFailure("a fault of the design system") { XCTAssertTrue(closed.press()) }
-        models.showsMemory = true
+        XCTAssertTrue(closed.press())
         view.settle()
         XCTAssertTrue(try XCTUnwrap(row()).expanded, "VoiceOver says that it is open")
         try view.picture("models-memory")
