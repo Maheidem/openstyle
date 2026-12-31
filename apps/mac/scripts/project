@@ -2,7 +2,8 @@
 export USER="${USER:-$(whoami)}" # xcodegen needs it
 mkdir -p build/results
 (cd app && xcodegen -q)
-CERT=$(security find-certificate -c "Developer ID Application" -p 2>/dev/null || true)
+# ADHOC=1 does the same as a Mac without the certificate.
+CERT=$([ -n "${ADHOC:-}" ] || security find-certificate -c "Developer ID Application" -p 2>/dev/null || true)
 if [ -n "$CERT" ]; then
   SIGN=("DEVELOPMENT_TEAM=$(openssl x509 -noout -subject <<<"$CERT" | sed -E 's/.*OU ?= ?([A-Z0-9]+).*/\1/')")
 else
