@@ -443,6 +443,7 @@ name = "fake-providers"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "openstyle-core",
  "openstyle-providers",
  "serde_json",
  "tempfile",
@@ -1056,6 +1057,7 @@ version = "0.1.0"
 dependencies = [
  "openstyle-db",
  "openstyle-model",
+ "openstyle-providers",
  "tempfile",
  "tokio",
  "uniffi",

@@ -110,9 +110,12 @@ const files = {
   [`${crates}/openstyle-db/src/schema68.sql`]: await schema(),
   [`${crates}/openstyle-providers/src/data.json`]: `${JSON.stringify(await data(), null, 2)}\n`,
 };
+// The commit hook formats JSON, so only the values count.
+const plain = (file, text) =>
+  file.endsWith(".json") ? JSON.stringify(JSON.parse(text)) : text;
 for (const [file, text] of Object.entries(files)) {
   if (!process.argv.includes("--check")) writeFileSync(file, text);
-  else if (readFileSync(file, "utf8") !== text)
+  else if (plain(file, readFileSync(file, "utf8")) !== plain(file, text))
     throw new Error(
       `${file} is old. Run: node apps/mac/tools/electron-db/export.mjs`,
     );

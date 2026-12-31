@@ -1,4 +1,6 @@
-use openstyle_core::{CoreError, OpenstyleCore, SecretStore};
+use openstyle_core::{
+    CoreError, DictationOptions, ModelChoice, ModelKind, OpenstyleCore, Programs, SecretStore,
+};
 use std::{
     collections::HashMap,
     sync::{Arc, Mutex},
@@ -29,37 +31,43 @@ fn vec0() -> String {
 
 fn refused(dir: &str) -> bool {
     matches!(
-        OpenstyleCore::new(dir.into(), vec0(), Arc::new(Memory::default())),
+        OpenstyleCore::new(
+            dir.into(),
+            vec0(),
+            Programs::default(),
+            Arc::new(Memory::default())
+        ),
         Err(CoreError::DataDir { .. })
     )
 }
 
-#[tokio::test]
-async fn reports_the_status_of_a_new_folder() {
-    let tmp = tempfile::tempdir().unwrap();
-    let dir = tmp.path().join("new").to_string_lossy().into_owned();
-    let core = OpenstyleCore::new(dir.clone(), vec0(), Arc::new(Memory::default())).unwrap();
-    assert_eq!(core.ping(), "pong");
-    let s = core.foundation_status().await.unwrap();
-    assert_eq!(
-        (s.data_dir, s.journal_mode.as_str(), s.fts5, s.user_version),
-        (dir, "wal", true, 0)
-    );
-    assert_eq!(s.vec_version, "v0.1.9");
+fn core(dir: &tempfile::TempDir) -> Arc<OpenstyleCore> {
+    let dir = dir.path().to_string_lossy().into_owned();
+    OpenstyleCore::new(
+        dir,
+        vec0(),
+        Programs::default(),
+        Arc::new(Memory::default()),
+    )
+    .unwrap()
 }
 
 #[test]
-fn asks_the_secret_store() {
-    let (tmp, secrets) = (tempfile::tempdir().unwrap(), Arc::new(Memory::default()));
-    let core = OpenstyleCore::new(
-        tmp.path().to_string_lossy().into_owned(),
-        vec0(),
-        secrets.clone(),
-    )
-    .unwrap();
-    assert!(!core.has_secret("a".into()));
-    secrets.set("a".into(), Some("test".into()));
-    assert!(core.has_secret("a".into()));
+fn reports_the_status_of_a_new_folder() {
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("new").to_string_lossy().into_owned();
+    let secrets = Arc::new(Memory::default());
+    let core = OpenstyleCore::new(dir.clone(), vec0(), Programs::default(), secrets).unwrap();
+    let s = core.foundation_status().unwrap();
+    assert_eq!(
+        (
+            s.data_dir,
+            s.journal_mode.as_str(),
+            s.schema_version,
+            s.vec_version.as_str()
+        ),
+        (dir, "wal", 68, "v0.1.9")
+    );
 }
 
 #[test]
@@ -71,11 +79,96 @@ fn refuses_a_relative_path_and_the_data_of_the_released_app() {
     assert!(refused(&tmp.path().to_string_lossy()));
 }
 
-#[tokio::test]
-async fn reports_a_missing_vector_library() {
+#[test]
+fn reports_a_missing_vector_library() {
     let tmp = tempfile::tempdir().unwrap();
     let dir = tmp.path().to_string_lossy().into_owned();
-    let core = OpenstyleCore::new(dir, "/no/vec0.dylib".into(), Arc::new(Memory::default()));
-    let result = core.unwrap().foundation_status().await;
-    assert!(matches!(result, Err(CoreError::Database { .. })));
+    let secrets = Arc::new(Memory::default());
+    let core = OpenstyleCore::new(dir, "/no/vec0.dylib".into(), Programs::default(), secrets);
+    assert!(matches!(core, Err(CoreError::Database { .. })));
+}
+
+#[test]
+fn settings_vocabulary_and_models() {
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core(&tmp);
+    core.set_setting("theme".into(), Some("dark".into()))
+        .unwrap();
+    assert_eq!(
+        core.setting("theme".into()).unwrap().as_deref(),
+        Some("dark")
+    );
+    core.set_setting("theme".into(), None).unwrap();
+    assert_eq!(core.setting("theme".into()).unwrap(), None);
+
+    let id = core.add_vocabulary("Ana".into(), None).unwrap();
+    let twice = core.add_vocabulary("Ana".into(), None);
+    assert!(matches!(twice, Err(CoreError::Invalid { text }) if text.contains("already")));
+    assert!(
+        core.change_vocabulary(id, "Ana Lima".into(), Some("a person".into()))
+            .unwrap()
+    );
+    let page = core.vocabulary("person".into(), 50, 0).unwrap();
+    assert_eq!((page.total, page.items[0].term.as_str()), (1, "Ana Lima"));
+    assert_eq!(core.remove_vocabulary(vec![id]).unwrap(), 1);
+
+    assert_eq!(core.default_model(ModelKind::Voice).unwrap(), None);
+    let model = ModelChoice {
+        provider: "groq".into(),
+        id: "groq/x".into(),
+        name: "X".into(),
+    };
+    core.set_default_model(ModelKind::Voice, model.clone())
+        .unwrap();
+    assert_eq!(core.default_model(ModelKind::Voice).unwrap(), Some(model));
+    assert_eq!(core.default_model(ModelKind::Llm).unwrap(), None);
+
+    let id = core.add_server("http://localhost:8123/v1".into()).unwrap();
+    assert_eq!(
+        core.add_server("http://127.0.0.1:8123".into()).unwrap(),
+        id,
+        "one server"
+    );
+    assert!(matches!(
+        core.add_server("ftp://x".into()),
+        Err(CoreError::Invalid { .. })
+    ));
+}
+
+#[tokio::test]
+async fn a_dictation_without_a_model_a_key_or_a_sound_says_what_is_missing() {
+    let tmp = tempfile::tempdir().unwrap();
+    let core = core(&tmp);
+    let wav = || [b"RIFF....WAVE".as_slice(), &[0; 100]].concat();
+    let run = async |wav| {
+        core.dictate(wav, DictationOptions::default())
+            .await
+            .unwrap_err()
+    };
+    assert!(matches!(run(wav()).await, CoreError::Setup { text } if text.contains("voice model")));
+    for (provider, id, missing) in [
+        ("groq", "groq/whisper-large-v3-turbo", "API key"),
+        ("server", "server/srv_x/m", "server"),
+        ("local-mlx", "local-mlx/qwen3-1.7b-8bit", "MLX worker"),
+        ("local-whisper", "base-q5_1", "Whisper"),
+        ("deepgram", "nova-3", "deepgram"),
+    ] {
+        let model = ModelChoice {
+            provider: provider.into(),
+            id: id.into(),
+            name: "x".into(),
+        };
+        core.set_default_model(ModelKind::Voice, model).unwrap();
+        let error = run(wav()).await;
+        assert!(
+            matches!(&error, CoreError::Setup { text } if text.contains(missing)),
+            "{error}"
+        );
+    }
+    assert!(matches!(run(vec![]).await, CoreError::Invalid { .. }));
+    assert!(matches!(
+        run(b"RIFF".to_vec()).await,
+        CoreError::Invalid { .. }
+    ));
+    assert_eq!(core.history(String::new(), 50, 0).unwrap().total, 0);
 }

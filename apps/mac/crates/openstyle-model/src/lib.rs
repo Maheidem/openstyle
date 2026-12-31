@@ -10,10 +10,125 @@ pub struct FoundationStatus {
     pub sqlite_version: String,
     /// `wal` in a correct database.
     pub journal_mode: String,
-    pub fts5: bool,
-    pub user_version: i64,
+    pub schema_version: i64,
     /// The version of sqlite-vec that the database loaded.
     pub vec_version: String,
+}
+
+/// The programs and folders of the app that the core uses. `None`: this build does not have it.
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct Programs {
+    #[uniffi(default)]
+    pub mlx_worker: Option<String>,
+    #[uniffi(default)]
+    pub whisper_server: Option<String>,
+    /// The folder with the `ggml-….bin` files.
+    #[uniffi(default)]
+    pub whisper_models: Option<String>,
+    /// The Hugging Face folder. A development build gives its own one here.
+    #[uniffi(default)]
+    pub hf_home: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct DictationOptions {
+    /// The language of a language hotkey. It counts only when the person has it in the settings.
+    #[uniffi(default)]
+    pub language: Option<String>,
+    /// The app in front, as JSON: `app`, `windowTitle`, `url`. It chooses the tone.
+    #[uniffi(default)]
+    pub app_context: Option<String>,
+    /// Only the text of the speech engine.
+    #[uniffi(default)]
+    pub skip_cleanup: bool,
+}
+
+/// One finished dictation.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Dictation {
+    /// The text of the speech engine. Empty when nobody spoke.
+    pub raw: String,
+    /// The text for the person.
+    pub text: String,
+    pub voice_model: String,
+    /// `None` when no language model helped.
+    pub llm_model: Option<String>,
+    pub audio_ms: i64,
+    pub duration_ms: i64,
+    /// Why the cleanup did not work. The text is then the raw text or its light format.
+    pub cleanup_fault: Option<String>,
+    /// `None`: the history is paused, or there was no text.
+    pub history_id: Option<i64>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Enum)]
+pub enum DictationPhase {
+    #[default]
+    Idle,
+    Transcribing,
+    Cleaning,
+}
+
+/// Swift asks for it as often as it draws.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct DictationStatus {
+    pub phase: DictationPhase,
+    /// Since the start of the phase.
+    pub elapsed_ms: u64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ModelKind {
+    Voice,
+    Llm,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModelChoice {
+    pub provider: String,
+    pub id: String,
+    pub name: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct VocabularyEntry {
+    pub id: i64,
+    pub term: String,
+    pub notes: Option<String>,
+    /// UTC, `YYYY-MM-DD HH:MM:SS`.
+    pub created_at: String,
+    pub updated_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct VocabularyPage {
+    pub items: Vec<VocabularyEntry>,
+    pub total: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct HistoryEntry {
+    pub id: i64,
+    pub raw: String,
+    /// `None` when the cleanup changed nothing.
+    pub cleaned: Option<String>,
+    pub voice_provider: String,
+    pub voice_model: String,
+    pub llm_provider: Option<String>,
+    pub llm_model: Option<String>,
+    pub duration_ms: i64,
+    pub audio_ms: i64,
+    /// The words that the cleanup changed.
+    pub fixes: i64,
+    pub language: Option<String>,
+    /// UTC, `YYYY-MM-DD HH:MM:SS`.
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct HistoryPage {
+    pub items: Vec<HistoryEntry>,
+    pub total: i64,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error, uniffi::Error)]
@@ -22,4 +137,15 @@ pub enum CoreError {
     DataDir { text: String },
     #[error("The database failed: {text}")]
     Database { text: String },
+    /// What the person typed cannot be saved. The text says why.
+    #[error("{text}")]
+    Invalid { text: String },
+    /// A setting is missing: a model, a key, or a program.
+    #[error("{text}")]
+    Setup { text: String },
+    /// The recording gave no text. Nothing is in the history.
+    #[error("The transcription failed: {text}")]
+    Transcription { text: String },
+    #[error("The dictation was cancelled.")]
+    Cancelled,
 }

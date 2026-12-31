@@ -262,3 +262,39 @@ Versions: SQLite 3.55.0 (bundled in `rusqlite` 0.44), `vec0` v0.1.9, SQLite 3.54
 - **Real helpers** (`tests/helpers.rs`, compiled from `apps/electron/native`): `macos-click-watcher` starts, starts again after SIGKILL, and stops without a zombie. `macos-output-volume get`, `macos-media-control status` and `macos-meeting-capture --self-test` answer through `run`, for helpers that answer and end. On a Mac without a volume control or a media session, the test accepts the error text of the helper.
 - **Not proven yet, for Phase 1 with the owner present:** the class `Microphone` with a real device, and `macos-key-listener`, `macos-fast-paste` and the capture mode of `macos-meeting-capture`. They need a macOS permission, and the paste helper types into the front app.
 - `macos-key-listener` does not watch its input. If the app crashes, it stays alive. The MLX worker watches its input and stops.
+
+## 9. Phase 1A Evidence (2026-12-31)
+
+The dictation engine works from the sound of a false device to a row in the history (`app/Tests/DictationTests.swift`), without product screens.
+
+**Parity is measured.** The Rust tests run the TypeScript code of the Electron app on the same fictional texts and compare each answer (`crates/openstyle-providers/tests/parity.rs`, `tools/electron-db/parity.mjs`). The texts are those of the TypeScript tests, and made ones from the words that the rules look for.
+
+| Rule | Cases | Different |
+|---|---|---|
+| Clean speech and model text, vocabulary echo, count of changes | 30,546 | 0 |
+| Languages | 17,514 | 0 |
+| Vocabulary hint, 900 characters, context last | 392 | 0 |
+| Numbers, dates, times, money | 29,164 | 0 |
+| Addresses, lists, lines, layout, protected facts | 128,941 | 0 |
+| Prompts, tone, target app | 450 | 0 |
+| Token budget, cut and join of long texts | 16,987 | 0 |
+| Server addresses | 14 | 0 |
+| The whole staged pipeline with a fixed model | 7,291 | 0 |
+
+Planted errors in the Rust rules make the comparison fail, so it is not blind. The requests to `openai`, `groq`, `openrouter`, `vercel` and an own server are compared with those that the Electron app sends (`tests/wire.rs`, 28 speech and 14 cleanup requests). The prompts, the model catalogs and the SQL of schema 68 are generated from the server source, and a test fails when they are old.
+
+**Different on purpose:**
+
+- The MLX worker always runs offline. A missing model is an error and never a silent download.
+- A retired Groq model gets the reasoning option of its replacement. The Electron app chooses it by the old name.
+- An own server address with a `/` at the end gives `/v1` and not `//v1`.
+- A dictation can be cancelled during the transcription or the cleanup. It leaves no row.
+
+**Not there yet:**
+
+- Speech: `local-coreml`, `deepgram`, `elevenlabs`, `soniox`, and streaming. Cleanup: `anthropic`, `google` and `mistral`. The person gets the raw text and a clear reason.
+- Sampling presets of the person (`llm_profile_links`, `cleanup_sampling`, `llm_task_assignments`). The built-in values count. This belongs to Models in 1C.
+- Cost, the ledger of model calls, and the later language check of a dictation without a language.
+- API keys are read from `api_keys` or asked from Swift, and never written.
+
+**Not proven yet:** a real microphone, a real speech or language model, and a real cloud. All tests use false devices, servers and workers.

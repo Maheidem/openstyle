@@ -4,7 +4,7 @@
 # - app-macos (macos-15): electron unit tests, typecheck + bundle, E2E.
 #   No xvfb and no apt. The Mac-only specs run here.
 # - native-mac (macos-15): the Swift and Rust app in apps/mac. Also when the
-#   database code of the server changes: its tests run on that schema.
+#   database or dictation code of the server changes: its tests run that code and compare.
 # - worker (macos-15): on release/** pushes, on a manual run with
 #   package=true, or on a PR that changes the worker files.
 # - package (macos-15): signs and notarizes. Only on release/** pushes and on
@@ -116,7 +116,7 @@ jobs:
             esac
 
             case "$file" in
-              apps/mac/*|apps/server/src/lib/schema.ts|apps/server/src/lib/db.ts|apps/server/src/lib/search/*|.github/workflows/build.yml)
+              apps/mac/*|.github/workflows/build.yml|apps/server/src/lib/schema.ts|apps/server/src/lib/db.ts|apps/server/src/lib/search/*|apps/server/src/lib/dictation/*|apps/server/src/lib/editor/*|apps/server/src/lib/streaming/*|apps/server/src/lib/language.ts|apps/server/src/lib/vocabulary*.ts|apps/server/src/lib/post-process.ts|apps/server/src/lib/fixes.ts|apps/server/src/lib/cloud-models.ts|apps/server/src/lib/llm/registry.ts|apps/server/src/lib/llm/task-profiles.ts|apps/server/src/lib/llm/token-budget.ts|apps/server/src/lib/*/constants.ts|packages/stt/*|packages/validations/src/*)
                 native=true ;;
             esac
 

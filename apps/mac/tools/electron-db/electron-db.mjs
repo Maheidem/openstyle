@@ -2,6 +2,7 @@
 //
 //   node electron-db.mjs make  <new file> [chunks]   a database that the server code made and filled
 //   node electron-db.mjs check <file>                what the server code reads from it, as JSON
+//   node electron-db.mjs dictation <file>            the same for the rows of a dictation
 //
 // It runs apps/server/src directly, so a new schema in the server shows up in the Rust tests.
 import { existsSync, realpathSync } from "node:fs";
@@ -15,7 +16,7 @@ const folder = realpathSync(dirname(resolve(path)));
 if (!folder.startsWith(realpathSync(tmpdir()) + sep))
   throw new Error("The database must be in the temporary folder.");
 if (mode === "make" && existsSync(path)) throw new Error("The file exists.");
-if (mode === "check" && !existsSync(path)) throw new Error("No such file.");
+if (mode !== "make" && !existsSync(path)) throw new Error("No such file.");
 
 process.env.OPENSTYLE_DB_PATH = path;
 process.env.OPENSTYLE_SQLITE_VEC_PATH = vec0;
@@ -38,6 +39,29 @@ if (mode === "make") {
   const { fill } = await import("./fill.mjs");
   withTransaction(db, () =>
     fill({ db, vec, fts, vector, model: MODEL, chunks: Number(count) }),
+  );
+} else if (mode === "dictation") {
+  const { readSetting } = await server("db.ts");
+  const { getLanguagesSetting } = await server("language.ts");
+  const { loadVocabularyEntries } = await server("vocabulary.ts");
+  const { getDefaultModels } = await server("providers.ts");
+  const { findOwnServerByUrl } = await server("own-servers.ts");
+  const { countFixes } = await server("fixes.ts");
+  const history = db
+    .prepare(
+      "SELECT raw_text, cleaned_text, language, voice_model, audio_duration_ms, fixes_count FROM transcription_history ORDER BY id DESC",
+    )
+    .get();
+  console.log(
+    JSON.stringify({
+      languages: getLanguagesSetting(),
+      theme: readSetting("theme") ?? null,
+      fixes: countFixes(history.raw_text, history.cleaned_text),
+      vocabulary: loadVocabularyEntries(),
+      voice: getDefaultModels().voice,
+      server: findOwnServerByUrl("http://localhost:1/v1"),
+      history,
+    }),
   );
 } else {
   const one = (sql, ...values) =>

@@ -71,6 +71,23 @@ pub fn server_base(address: &str) -> String {
     re!(r"\/v1(?:\/[^?#]*)?$", "").remove_first(&root) + "/v1"
 }
 
+/// One form for each address of a server: `localhost` and `127.0.0.1` are one host, and the port is
+/// always there. `None`: not an address of a web server.
+pub fn server_key(address: &str) -> Option<String> {
+    let base = server_base(address);
+    let url = reqwest::Url::parse(base.strip_suffix("/v1")?).ok()?;
+    if !matches!(url.scheme(), "http" | "https") {
+        return None;
+    }
+    let host = match url.host_str()? {
+        "localhost" | "[::1]" => "127.0.0.1",
+        host => host,
+    };
+    let port = url.port_or_known_default()?;
+    let path = url.path().trim_end_matches('/').to_lowercase();
+    Some(format!("{}://{host}:{port}{path}", url.scheme()))
+}
+
 /// `server/<server>/<model>` as the server and the model. The model can hold more `/`.
 pub fn server_model(id: &str) -> Option<(&str, &str)> {
     let (server, model) = id.strip_prefix("server/").unwrap_or(id).split_once('/')?;

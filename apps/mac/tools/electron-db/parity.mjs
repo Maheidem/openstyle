@@ -82,6 +82,8 @@ const rules = {
   combine: bias.combinePrompt,
   sent_terms: (t) =>
     bias.vocabularyBiasTerms(t === null ? null : { kind: "prompt", text: t }),
+  server_base: (a) => `${shared.normalizeOmlxRoot(a)}/v1`,
+  server_key: shared.serverKey,
   estimate: budget.estimatePromptTokens,
   answer: text.maxOutputTokensForCleanup,
   split: (t, max) =>

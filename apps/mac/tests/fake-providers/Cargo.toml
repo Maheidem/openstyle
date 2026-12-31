@@ -11,5 +11,6 @@ serde_json.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]
+openstyle-core.workspace = true
 openstyle-providers.workspace = true
 tempfile.workspace = true

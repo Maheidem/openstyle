@@ -3,7 +3,7 @@
 //! TypeScript tests, and made ones from the words that the rules look for. All are fictional.
 
 use openstyle_providers::{
-    bias, budget, language,
+    bias, budget, http, language,
     pipeline::{self, Build, Input, Intensity, Llm, Stage},
     prompts::{self, Prompt, Target, Tones},
     stages::{self, Lang, contact, guard, layout, numbers, structure},
@@ -382,6 +382,19 @@ fn languages_and_vocabulary() {
         }
     }
     compare("language_of", cases);
+
+    let addresses = [
+        "http://localhost:8123",
+        "http://127.0.0.1:8123/v1/",
+        " HTTPS://Example.com/Proxy/v1/models ",
+        "http://[::1]:80",
+        "https://a.io:443/x//",
+        "http://a.io/v1x",
+        "http://10.0.0.2:1234/v1/audio/transcriptions",
+    ];
+    let cases = |f: &dyn Fn(&str) -> Value| addresses.map(|a| (vec![json!(a)], f(a))).into();
+    compare("server_base", cases(&|a| json!(http::server_base(a))));
+    compare("server_key", cases(&|a| json!(http::server_key(a))));
 
     // Short and long vocabularies, longest term first as in the app.
     let mut lists = vec![vec![], owned(&["", " "]), owned(&["Ana", "ana ", "Ánа"])];

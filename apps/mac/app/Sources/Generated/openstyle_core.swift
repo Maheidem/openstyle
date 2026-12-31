@@ -493,6 +493,38 @@ private let UNIFFI_CALLBACK_UNEXPECTED_ERROR: Int32 = 2
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
+    typealias FfiType = UInt32
+    typealias SwiftType = UInt32
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt32 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterInt64: FfiConverterPrimitive {
+    typealias FfiType = Int64
+    typealias SwiftType = Int64
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Int64 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: Int64, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterBool : FfiConverter {
     typealias FfiType = Int8
     typealias SwiftType = Bool
@@ -560,19 +592,85 @@ fileprivate struct FfiConverterString: FfiConverter {
     }
 }
 
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterData: FfiConverterRustBuffer {
+    typealias SwiftType = Data
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Data {
+        let len: Int32 = try readInt(&buf)
+        return Data(try readBytes(&buf, count: Int(len)))
+    }
+
+    public static func write(_ value: Data, into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        writeBytes(&buf, value)
+    }
+}
+
 
 
 
 public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     
     /**
-     * Opens the database on a thread of the core, away from the thread of the caller.
+     * Adds a server of the person and gives its id. A model of it is `server/<id>/<model>`.
      */
-    func foundationStatus() async throws  -> FoundationStatus
+    func addServer(address: String) throws  -> String
     
-    func hasSecret(name: String)  -> Bool
+    func addVocabulary(term: String, notes: String?) throws  -> Int64
     
-    func ping()  -> String
+    /**
+     * Ends each running dictation with `Cancelled`. It leaves no row in the history.
+     */
+    func cancelDictation() 
+    
+    /**
+     * False when the entry does not exist any more.
+     */
+    func changeVocabulary(id: Int64, term: String, notes: String?) throws  -> Bool
+    
+    func defaultModel(kind: ModelKind) throws  -> ModelChoice?
+    
+    /**
+     * From a finished 16 kHz mono WAV recording to the text and the history.
+     */
+    func dictate(wav: Data, options: DictationOptions) async throws  -> Dictation
+    
+    func dictationStatus()  -> DictationStatus
+    
+    func foundationStatus() throws  -> FoundationStatus
+    
+    /**
+     * Newest first. `limit` is at most 200.
+     */
+    func history(search: String, limit: UInt32, offset: UInt32) throws  -> HistoryPage
+    
+    /**
+     * The number of entries that are gone.
+     */
+    func removeVocabulary(ids: [Int64]) throws  -> UInt32
+    
+    func setDefaultModel(kind: ModelKind, model: ModelChoice) throws 
+    
+    /**
+     * The keys and values are those of the Electron app. `None` gives the default back.
+     */
+    func setSetting(key: String, value: String?) throws 
+    
+    func setting(key: String) throws  -> String?
+    
+    /**
+     * Stops the dictation and the local models. The app calls it before it ends.
+     */
+    func stop() 
+    
+    /**
+     * Newest first. `limit` is at most 200.
+     */
+    func vocabulary(search: String, limit: UInt32, offset: UInt32) throws  -> VocabularyPage
     
 }
 open class OpenstyleCore: OpenstyleCoreProtocol, @unchecked Sendable {
@@ -615,17 +713,18 @@ open class OpenstyleCore: OpenstyleCoreProtocol, @unchecked Sendable {
         return try! rustCall { uniffi_openstyle_core_fn_clone_openstylecore(self.handle, $0) }
     }
     /**
-     * `data_dir` is an absolute path and has no default.
-     * A folder with the database of the released app is refused.
-     * `vec0` is the sqlite-vec library in the app. macOS loads it only with the signature of the app.
+     * `data_dir` is an absolute path and has no default. A folder with the database of the
+     * released app is refused. `vec0` is the sqlite-vec library in the app: macOS loads it only
+     * with the signature of the app.
      */
-public convenience init(dataDir: String, vec0: String, secrets: SecretStore)throws  {
+public convenience init(dataDir: String, vec0: String, programs: Programs, secrets: SecretStore)throws  {
     let handle =
         try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
     uniffi_openstyle_core_fn_constructor_openstylecore_new(
         FfiConverterString.lower(dataDir),
         FfiConverterString.lower(vec0),
+        FfiConverterTypePrograms_lower(programs),
         FfiConverterTypeSecretStore_lower(secrets),uniffiCallStatus
     )
 }
@@ -645,39 +744,185 @@ public convenience init(dataDir: String, vec0: String, secrets: SecretStore)thro
 
     
     /**
-     * Opens the database on a thread of the core, away from the thread of the caller.
+     * Adds a server of the person and gives its id. A model of it is `server/<id>/<model>`.
      */
-open func foundationStatus()async throws  -> FoundationStatus  {
+open func addServer(address: String)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_add_server(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(address),uniffiCallStatus
+    )
+})
+}
+    
+open func addVocabulary(term: String, notes: String?)throws  -> Int64  {
+    return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_add_vocabulary(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(term),
+        FfiConverterOptionString.lower(notes),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Ends each running dictation with `Cancelled`. It leaves no row in the history.
+     */
+open func cancelDictation()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_cancel_dictation(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * False when the entry does not exist any more.
+     */
+open func changeVocabulary(id: Int64, term: String, notes: String?)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_change_vocabulary(
+            self.uniffiCloneHandle(),
+        FfiConverterInt64.lower(id),
+        FfiConverterString.lower(term),
+        FfiConverterOptionString.lower(notes),uniffiCallStatus
+    )
+})
+}
+    
+open func defaultModel(kind: ModelKind)throws  -> ModelChoice?  {
+    return try  FfiConverterOptionTypeModelChoice.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_default_model(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeModelKind_lower(kind),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * From a finished 16 kHz mono WAV recording to the text and the history.
+     */
+open func dictate(wav: Data, options: DictationOptions)async throws  -> Dictation  {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
-                uniffi_openstyle_core_fn_method_openstylecore_foundation_status(
-                        self.uniffiCloneHandle()
+                uniffi_openstyle_core_fn_method_openstylecore_dictate(
+                        self.uniffiCloneHandle(),FfiConverterData.lower(wav),FfiConverterTypeDictationOptions_lower(options)
                 )
             },
             pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
             completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
             freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
-            liftFunc: FfiConverterTypeFoundationStatus_lift,
+            liftFunc: FfiConverterTypeDictation_lift,
             errorHandler: FfiConverterTypeCoreError_lift
         )
 }
     
-open func hasSecret(name: String) -> Bool  {
-    return try!  FfiConverterBool.lift(try! rustCall() {
+open func dictationStatus() -> DictationStatus  {
+    return try!  FfiConverterTypeDictationStatus_lift(try! rustCall() {
         uniffiCallStatus in
-    uniffi_openstyle_core_fn_method_openstylecore_has_secret(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(name),uniffiCallStatus
+    uniffi_openstyle_core_fn_method_openstylecore_dictation_status(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
     
-open func ping() -> String  {
-    return try!  FfiConverterString.lift(try! rustCall() {
+open func foundationStatus()throws  -> FoundationStatus  {
+    return try  FfiConverterTypeFoundationStatus_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
-    uniffi_openstyle_core_fn_method_openstylecore_ping(
+    uniffi_openstyle_core_fn_method_openstylecore_foundation_status(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Newest first. `limit` is at most 200.
+     */
+open func history(search: String, limit: UInt32, offset: UInt32)throws  -> HistoryPage  {
+    return try  FfiConverterTypeHistoryPage_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_history(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(search),
+        FfiConverterUInt32.lower(limit),
+        FfiConverterUInt32.lower(offset),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The number of entries that are gone.
+     */
+open func removeVocabulary(ids: [Int64])throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_remove_vocabulary(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceInt64.lower(ids),uniffiCallStatus
+    )
+})
+}
+    
+open func setDefaultModel(kind: ModelKind, model: ModelChoice)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_set_default_model(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeModelKind_lower(kind),
+        FfiConverterTypeModelChoice_lower(model),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The keys and values are those of the Electron app. `None` gives the default back.
+     */
+open func setSetting(key: String, value: String?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_set_setting(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(key),
+        FfiConverterOptionString.lower(value),uniffiCallStatus
+    )
+}
+}
+    
+open func setting(key: String)throws  -> String?  {
+    return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_setting(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(key),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Stops the dictation and the local models. The app calls it before it ends.
+     */
+open func stop()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_stop(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Newest first. `limit` is at most 200.
+     */
+open func vocabulary(search: String, limit: UInt32, offset: UInt32)throws  -> VocabularyPage  {
+    return try  FfiConverterTypeVocabularyPage_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_vocabulary(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(search),
+        FfiConverterUInt32.lower(limit),
+        FfiConverterUInt32.lower(offset),uniffiCallStatus
     )
 })
 }
@@ -1006,6 +1251,55 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
         }
     }
 }
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeModelChoice: FfiConverterRustBuffer {
+    typealias SwiftType = ModelChoice?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeModelChoice.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeModelChoice.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceInt64: FfiConverterRustBuffer {
+    typealias SwiftType = [Int64]
+
+    public static func write(_ value: [Int64], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterInt64.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Int64] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Int64]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterInt64.read(from: &buf))
+        }
+        return seq
+    }
+}
 private let UNIFFI_RUST_FUTURE_POLL_READY: Int8 = 0
 private let UNIFFI_RUST_FUTURE_POLL_WAKE: Int8 = 1
 
@@ -1070,13 +1364,49 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_foundation_status() != 57585) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_add_server() != 38197) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_has_secret() != 39267) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_add_vocabulary() != 55965) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_ping() != 16197) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_dictation() != 45839) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_change_vocabulary() != 49805) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_default_model() != 48299) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_dictate() != 42976) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_dictation_status() != 2223) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_foundation_status() != 42378) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_history() != 59464) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_remove_vocabulary() != 50242) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_set_default_model() != 3884) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_set_setting() != 48894) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_setting() != 65298) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_stop() != 1466) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_vocabulary() != 26598) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_secretstore_get() != 59086) {
@@ -1085,7 +1415,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_secretstore_set() != 58279) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_constructor_openstylecore_new() != 45005) {
+    if (uniffi_openstyle_core_checksum_constructor_openstylecore_new() != 38016) {
         return InitializationResult.apiChecksumMismatch
     }
 

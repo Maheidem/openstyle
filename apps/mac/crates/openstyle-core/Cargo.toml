@@ -8,6 +8,7 @@ publish.workspace = true
 [dependencies]
 openstyle-db.workspace = true
 openstyle-model.workspace = true
+openstyle-providers.workspace = true
 tokio.workspace = true
 uniffi.workspace = true
 
