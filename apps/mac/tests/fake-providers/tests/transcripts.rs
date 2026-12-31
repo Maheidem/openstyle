@@ -327,7 +327,7 @@ async fn the_same_rows_as_the_electron_app() {
     ]);
     let vad = json!(
         (0..30)
-            .filter(|n| n % 9 != 4)
+            .filter(|n| !(5..12).contains(n)) // nobody speaks from 25 to 60 seconds
             .map(|n| json!({ "startMs": n * 5_000, "endMs": n * 5_000 + 3_900 }))
             .collect::<Vec<_>>()
     )
@@ -387,6 +387,14 @@ async fn the_same_rows_as_the_electron_app() {
     case.core
         .merge_speaker("a".into(), "1".into(), Some("2".into()))
         .unwrap();
+    // In another meeting, which has no second run: a voice that points to the first one follows it.
+    for (label, into) in [("3", "1"), ("1", "2")] {
+        let path = format!("/b/speakers/{label}");
+        requests.push(json!(["PATCH", path, { "mergedInto": into }]));
+        case.core
+            .merge_speaker("b".into(), label.into(), Some(into.into()))
+            .unwrap();
+    }
     set(&mut requests, Some(&second), Some(&vad));
     job(&mut requests, "a");
     case.run("a").await;
@@ -657,6 +665,66 @@ async fn a_dictation_comes_first() {
     );
     case.wait("a").await;
     assert_eq!(case.state("a"), (MeetingState::Transcribed, None));
+    // Also the search for the voices alone waits.
+    case.put("voices", Some(&turns(&VOICES)));
+    case.put("diarize.calls", None);
+    let core = case.core.clone();
+    let dictation = tokio::spawn(async move {
+        let options = DictationOptions {
+            skip_cleanup: true,
+            ..DictationOptions::default()
+        };
+        core.dictate(wav(&[900; 16_003]), options, Cancel::new(), None)
+            .await
+            .unwrap()
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let core = case.core.clone();
+    let voices = tokio::spawn(async move { core.identify_speakers("a".into()).await });
+    dictation.await.unwrap();
+    assert!(case.calls().is_empty(), "the diarizer waits");
+    voices.await.unwrap().unwrap();
+}
+
+/// For a short piece the model writes the vocabulary back, so it does not get it.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_a_long_piece_gets_the_vocabulary() {
+    let case = Case::new();
+    case.core.add_vocabulary("Openstyle".into(), None).unwrap();
+    case.core
+        .set_setting("owner_name".into(), Some("Ana Lima".into()))
+        .unwrap();
+    case.meeting(
+        "a",
+        &talk(&[(1_000, 6_000), (9_000, 6_000), (900, 100)], 3),
+        &[],
+    );
+    sql(
+        &case.data(),
+        "UPDATE meetings SET context = 'Tom Stone (Required)' WHERE id = 'a'",
+    );
+    case.run("a").await;
+    let seen = case.fake.seen();
+    let prompt = |r: &Value| r["body"]["prompt"].as_str().map(str::to_owned);
+    let sizes: Vec<_> = seen
+        .iter()
+        .filter(|r| r["path"] == "speech")
+        .map(|r| (r["body"]["file"]["bytes"].as_u64().unwrap(), prompt(r)))
+        .collect();
+    let short = |bytes: u64| bytes < 3 * 32_000;
+    assert!(
+        sizes.iter().any(|(b, _)| short(*b)) && sizes.iter().any(|(b, _)| !short(*b)),
+        "{sizes:?}"
+    );
+    for (bytes, prompt) in sizes {
+        assert_eq!(prompt.is_none(), short(bytes), "{bytes}");
+        if let Some(prompt) = prompt {
+            assert!(
+                prompt.contains("Ana Lima, Tom Stone, Openstyle"),
+                "{prompt}"
+            );
+        }
+    }
 }
 
 #[tokio::test(flavor = "multi_thread")]

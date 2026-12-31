@@ -156,7 +156,10 @@ pub async fn diarize(folder: &Path) {
     let text = match &*args[0] {
         "--probe" => fs::read_to_string(folder.join("probe")).or(Ok("READY".into())),
         "--vad" => fs::read_to_string(folder.join("vad")),
-        _ => fs::read_to_string(folder.join("voices")),
+        _ => {
+            tokio::time::sleep(Duration::from_millis(60)).await; // so that a test sees this phase
+            fs::read_to_string(folder.join("voices"))
+        }
     };
     match text {
         Ok(text) => println!("{text}"),

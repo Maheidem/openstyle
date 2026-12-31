@@ -156,3 +156,45 @@ impl<E: Ear> Work<'_, E> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{segmenter::Span, tracks};
+
+    #[test]
+    fn where_nobody_speaks() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.wav");
+        tracks::Track::create(&file).unwrap().finish().unwrap();
+        let silent = |channel, voiced_ms, speech_spans| {
+            let track = tracks::open(&file).unwrap();
+            let lane = Lane {
+                channel,
+                track,
+                chunks: vec![],
+            };
+            lane.is_silent(&Chunk {
+                start_ms: 0,
+                end_ms: 900,
+                speaker: None,
+                voiced_ms,
+                speech_spans,
+            })
+        };
+        let speech = || {
+            Some(vec![Span {
+                start_ms: 0,
+                end_ms: 5,
+            }])
+        };
+        for channel in [Channel::Mic, Channel::System] {
+            assert!(silent(channel, Some(900), Some(vec![])), "no speech found");
+            assert!(!silent(channel, Some(60), speech()));
+            assert!(!silent(channel, None, None), "nobody knows");
+        }
+        // Only the microphone has a room with noise.
+        assert!(silent(Channel::Mic, Some(40), speech()));
+        assert!(!silent(Channel::System, Some(40), speech()));
+    }
+}
