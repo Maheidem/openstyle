@@ -727,3 +727,33 @@ async fn a_secret_store_that_fails() {
     run("DROP TRIGGER no");
     assert!(case.core.remove_server(id).unwrap());
 }
+
+/// The same address again without a key changes no key: a removed one stays removed. After the server
+/// is gone, its old key is gone too.
+#[tokio::test]
+async fn a_server_again_without_a_key() {
+    let case = Case::new();
+    let file = case.dir.path().join("data/openstyle-native.sqlite");
+    let url = &case.fake.url;
+    let has_key = || case.core.servers().unwrap()[0].has_key;
+    let id = case.core.add_server(url.clone(), None).unwrap();
+    let mut sqlite = std::process::Command::new("/usr/bin/sqlite3");
+    let sql = "UPDATE own_servers SET api_key = 'old-server-key'";
+    assert!(sqlite.arg(&file).arg(sql).status().unwrap().success());
+    assert!(
+        has_key(),
+        "the key of the Electron app works until the person removes it"
+    );
+    assert_eq!(case.core.add_server(url.clone(), None).unwrap(), id);
+    assert!(has_key(), "nobody removed it");
+
+    case.core.set_server_key(id.clone(), None).unwrap();
+    for key in [None, Some(String::new())] {
+        assert_eq!(case.core.add_server(url.clone(), key).unwrap(), id);
+        assert!(!has_key(), "the old key does not come back");
+    }
+    assert!(case.core.remove_server(id.clone()).unwrap());
+    assert_eq!(case.secrets.at(&format!("server_key.{id}")), None);
+    assert_ne!(case.core.add_server(url.clone(), None).unwrap(), id);
+    assert!(!has_key(), "a new server has no key");
+}
