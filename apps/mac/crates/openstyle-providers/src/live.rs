@@ -147,7 +147,8 @@ impl<'a> Live<'a> {
                 },
                 _ = tick.tick() => protocol.tick(),
                 () = sleep_until(over), if end.is_some() => {
-                    return protocol.rest().ok_or_else(|| self.late(protocol.patience()));
+                    // There can be a part of the text, but the file has all of it.
+                    return Err(self.late(protocol.patience()));
                 }
             };
         }

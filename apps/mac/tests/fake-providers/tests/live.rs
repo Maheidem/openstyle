@@ -146,13 +146,19 @@ async fn faults_end_the_connection() {
     }
 }
 
-/// A provider that says nothing after the end does not hold the person for ever.
+/// A provider that says nothing after the end, or only a part, does not hold the person for ever.
+/// A part is not the text: the file goes out.
 #[tokio::test]
 async fn a_mute_provider_has_a_limit() {
     let fake = Fake::start();
     let start = Instant::now();
-    let error = speak(&fake, "soniox", "mute", 0).await.unwrap_err();
-    assert!(matches!(error, Error::Timeout(..)), "{error}");
+    let (mute, half) = tokio::join!(
+        speak(&fake, "soniox", "mute", 0),
+        speak(&fake, "soniox", "half", 0)
+    );
+    for error in [mute, half] {
+        assert!(matches!(error, Err(Error::Timeout(..))), "{error:?}");
+    }
     assert!((7..10).contains(&start.elapsed().as_secs()));
 }
 

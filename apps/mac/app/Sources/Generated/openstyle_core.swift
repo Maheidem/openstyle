@@ -1507,11 +1507,6 @@ public func FfiConverterTypeLiveSound_lift(_ handle: UInt64) throws -> LiveSound
 
 public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     
-    /**
-     * Adds a server of the person and gives its id. A model of it is `server/<id>/<model>`.
-     */
-    func addServer(address: String) throws  -> String
-    
     func addVocabulary(term: String, notes: String?) throws  -> Int64
     
     /**
@@ -1574,7 +1569,7 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func setting(key: String) throws  -> String?
     
     /**
-     * Cancels the dictations, starts no new one, and stops the local models. The app calls it
+     * Cancels the dictations and downloads, starts no new dictation, and stops the local models. The app calls it
      * before it ends.
      */
     func stop() 
@@ -1583,6 +1578,76 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
      * Newest first. `limit` is at most 200. `since`: UTC, `YYYY-MM-DD HH:MM:SS`.
      */
     func vocabulary(search: String, limit: UInt32, offset: UInt32) throws  -> VocabularyPage
+    
+    /**
+     * Adds a server of the person and gives its id. A model of it is `server/<id>/<model>`. An
+     * address that is already there keeps its id, and takes the new key when there is one.
+     */
+    func addServer(address: String, key: String?) throws  -> String
+    
+    func apiKeys() throws  -> [ApiKey]
+    
+    /**
+     * Ends a download, or forgets its error. It removes only the unfinished file of this app. False
+     * when there was none.
+     */
+    func cancelDownload(provider: String, id: String)  -> Bool
+    
+    /**
+     * Asks the provider whether it takes the key, with a request that costs nothing. `None`: it
+     * does. Else the text for the person.
+     */
+    func checkApiKey(provider: String, key: String) async  -> String?
+    
+    /**
+     * Asks an address for its models before the person adds it.
+     */
+    func checkServer(address: String, key: String?) async  -> ServerCheck
+    
+    /**
+     * Starts the download of a local model, or does nothing when it is there or on its way. Ask
+     * `models` for its progress and its error. `id`: as in `ModelChoice`.
+     */
+    func downloadModel(provider: String, id: String) throws 
+    
+    /**
+     * The models that the app knows: those of this Mac first, then the clouds. Those of a server
+     * come from `server_models`.
+     */
+    func models() throws  -> [ModelEntry]
+    
+    /**
+     * Also removes its key, and its models from the choices. False when it was not there.
+     */
+    func removeServer(id: String) throws  -> Bool
+    
+    /**
+     * Asks a server of the list for its models.
+     */
+    func serverModels(id: String) async throws  -> ServerCheck
+    
+    /**
+     * The servers of the person, the oldest first. It asks no server.
+     */
+    func servers() throws  -> [OwnServer]
+    
+    /**
+     * The key goes to the secret store of Swift and never to the database. `None` removes it, also
+     * the one that the Electron app stored in this database.
+     */
+    func setApiKey(provider: String, key: String?) throws 
+    
+    /**
+     * The hotkey of one language, or `None` for no hotkey. A hotkey starts one thing only.
+     */
+    func setLanguageHotkey(language: String, accelerator: String?) throws 
+    
+    func setToneRules(rules: [ToneRule]) throws 
+    
+    /**
+     * The apps and sites with their own tone. The last rule that fits counts.
+     */
+    func toneRules() throws  -> [ToneRule]
     
 }
 open class OpenstyleCore: OpenstyleCoreProtocol, @unchecked Sendable {
@@ -1654,19 +1719,6 @@ public convenience init(dataDir: String, vec0: String, programs: Programs, secre
 
     
 
-    
-    /**
-     * Adds a server of the person and gives its id. A model of it is `server/<id>/<model>`.
-     */
-open func addServer(address: String)throws  -> String  {
-    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
-        uniffiCallStatus in
-    uniffi_openstyle_core_fn_method_openstylecore_add_server(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(address),uniffiCallStatus
-    )
-})
-}
     
 open func addVocabulary(term: String, notes: String?)throws  -> Int64  {
     return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -1857,7 +1909,7 @@ open func setting(key: String)throws  -> String?  {
 }
     
     /**
-     * Cancels the dictations, starts no new one, and stops the local models. The app calls it
+     * Cancels the dictations and downloads, starts no new dictation, and stops the local models. The app calls it
      * before it ends.
      */
 open func stop()  {try! rustCall() {
@@ -1879,6 +1931,205 @@ open func vocabulary(search: String, limit: UInt32, offset: UInt32)throws  -> Vo
         FfiConverterString.lower(search),
         FfiConverterUInt32.lower(limit),
         FfiConverterUInt32.lower(offset),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Adds a server of the person and gives its id. A model of it is `server/<id>/<model>`. An
+     * address that is already there keeps its id, and takes the new key when there is one.
+     */
+open func addServer(address: String, key: String?)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_add_server(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(address),
+        FfiConverterOptionString.lower(key),uniffiCallStatus
+    )
+})
+}
+    
+open func apiKeys()throws  -> [ApiKey]  {
+    return try  FfiConverterSequenceTypeApiKey.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_api_keys(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Ends a download, or forgets its error. It removes only the unfinished file of this app. False
+     * when there was none.
+     */
+open func cancelDownload(provider: String, id: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_cancel_download(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(provider),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Asks the provider whether it takes the key, with a request that costs nothing. `None`: it
+     * does. Else the text for the person.
+     */
+open func checkApiKey(provider: String, key: String)async  -> String?  {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_check_api_key(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(provider),FfiConverterString.lower(key)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionString.lift,
+            errorHandler: nil
+            
+        )
+}
+    
+    /**
+     * Asks an address for its models before the person adds it.
+     */
+open func checkServer(address: String, key: String?)async  -> ServerCheck  {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_check_server(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(address),FfiConverterOptionString.lower(key)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeServerCheck_lift,
+            errorHandler: nil
+            
+        )
+}
+    
+    /**
+     * Starts the download of a local model, or does nothing when it is there or on its way. Ask
+     * `models` for its progress and its error. `id`: as in `ModelChoice`.
+     */
+open func downloadModel(provider: String, id: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_download_model(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(provider),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The models that the app knows: those of this Mac first, then the clouds. Those of a server
+     * come from `server_models`.
+     */
+open func models()throws  -> [ModelEntry]  {
+    return try  FfiConverterSequenceTypeModelEntry.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_models(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Also removes its key, and its models from the choices. False when it was not there.
+     */
+open func removeServer(id: String)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_remove_server(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Asks a server of the list for its models.
+     */
+open func serverModels(id: String)async throws  -> ServerCheck  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_server_models(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(id)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeServerCheck_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
+     * The servers of the person, the oldest first. It asks no server.
+     */
+open func servers()throws  -> [OwnServer]  {
+    return try  FfiConverterSequenceTypeOwnServer.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_servers(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The key goes to the secret store of Swift and never to the database. `None` removes it, also
+     * the one that the Electron app stored in this database.
+     */
+open func setApiKey(provider: String, key: String?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_set_api_key(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(provider),
+        FfiConverterOptionString.lower(key),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The hotkey of one language, or `None` for no hotkey. A hotkey starts one thing only.
+     */
+open func setLanguageHotkey(language: String, accelerator: String?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_set_language_hotkey(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(language),
+        FfiConverterOptionString.lower(accelerator),uniffiCallStatus
+    )
+}
+}
+    
+open func setToneRules(rules: [ToneRule])throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_set_tone_rules(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceTypeToneRule.lower(rules),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The apps and sites with their own tone. The last rule that fits counts.
+     */
+open func toneRules()throws  -> [ToneRule]  {
+    return try  FfiConverterSequenceTypeToneRule.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_tone_rules(
+            self.uniffiCloneHandle(),uniffiCallStatus
     )
 })
 }
@@ -2284,6 +2535,31 @@ fileprivate struct FfiConverterSequenceInt64: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeApiKey: FfiConverterRustBuffer {
+    typealias SwiftType = [ApiKey]
+
+    public static func write(_ value: [ApiKey], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeApiKey.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ApiKey] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ApiKey]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeApiKey.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeDictationHotkey: FfiConverterRustBuffer {
     typealias SwiftType = [DictationHotkey]
 
@@ -2301,6 +2577,81 @@ fileprivate struct FfiConverterSequenceTypeDictationHotkey: FfiConverterRustBuff
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeDictationHotkey.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeModelEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [ModelEntry]
+
+    public static func write(_ value: [ModelEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeModelEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ModelEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ModelEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeModelEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeOwnServer: FfiConverterRustBuffer {
+    typealias SwiftType = [OwnServer]
+
+    public static func write(_ value: [OwnServer], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeOwnServer.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [OwnServer] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [OwnServer]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeOwnServer.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeToneRule: FfiConverterRustBuffer {
+    typealias SwiftType = [ToneRule]
+
+    public static func write(_ value: [ToneRule], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeToneRule.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ToneRule] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ToneRule]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeToneRule.read(from: &buf))
         }
         return seq
     }
@@ -2372,9 +2723,6 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_cancel_cancel() != 13580) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_add_server() != 38197) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_openstyle_core_checksum_method_openstylecore_add_vocabulary() != 55965) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -2420,10 +2768,52 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_setting() != 65298) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_stop() != 21190) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_stop() != 53446) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_vocabulary() != 59968) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_add_server() != 18599) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_api_keys() != 5106) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_download() != 44664) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_check_api_key() != 36138) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_check_server() != 39282) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_download_model() != 41126) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_models() != 14217) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_remove_server() != 14358) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_server_models() != 2355) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_servers() != 40166) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_set_api_key() != 12203) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_set_language_hotkey() != 55353) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_set_tone_rules() != 49702) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_tone_rules() != 31169) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_secretstore_get() != 59086) {

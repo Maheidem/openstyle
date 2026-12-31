@@ -268,6 +268,8 @@ async fn talk(mut socket: axum::extract::ws::WebSocket, seen: Seen, uri: axum::h
                 }
             }),
             m if m.contains("mute") => None,
+            m if m.contains("half") => (value["type"] == "finalize")
+                .then(|| json!({ "tokens": [{ "text": "um send", "is_final": true }, { "text": " the", "is_final": false }] })),
             _ if value["type"] == "Finalize" => Some(
                 json!({ "type": "Results", "is_final": true, "from_finalize": true, "channel": { "alternatives": [{ "transcript": text }] } }),
             ),

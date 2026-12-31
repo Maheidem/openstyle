@@ -334,7 +334,7 @@ import XCTest
     func testASlowLocalModelHasAName() async throws {
         let home = screen.dir.appending(path: "hf"), folder = home.appending(path: "hub/models--mlx-community--Qwen3-ASR-0.6B-5bit/snapshots/1")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        try Data("{}".utf8).write(to: folder.appending(path: "config.json"))
+        try Data("{}".utf8).write(to: folder.appending(path: "model.safetensors"))
         let program = try XCTUnwrap(Bundle(for: Fake.self).path(forResource: "fake-providers", ofType: nil))
         let dir = screen.dir.appending(path: "second")
         screen.app.window?.close()
