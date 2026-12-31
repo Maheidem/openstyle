@@ -77,6 +77,21 @@ fn words(normal: &str) -> HashSet<&str> {
     normal.split(' ').filter(|w| !w.is_empty()).collect()
 }
 
+/// How many of the different words of two texts are in both, from 0 to 1.
+pub fn similarity(a: &str, b: &str) -> f64 {
+    let (a, b) = (normalize(a), normalize(b));
+    let (a, b) = (words(&a), words(&b));
+    if a.is_empty() || b.is_empty() {
+        return if a.is_empty() && b.is_empty() {
+            1.0
+        } else {
+            0.0
+        };
+    }
+    let both = a.intersection(&b).count();
+    both as f64 / (a.len() + b.len() - both) as f64
+}
+
 /// True when at least 0.6 of the different words are vocabulary: the model wrote the prompt back
 /// and not what the person said.
 pub fn is_vocab_leak(text: &str, terms: &[String]) -> bool {

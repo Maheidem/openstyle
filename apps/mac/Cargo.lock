@@ -1168,6 +1168,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "openstyle-meetings"
+version = "0.1.0"
+dependencies = [
+ "openstyle-providers",
+ "serde",
+ "serde_json",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "openstyle-model"
 version = "0.1.0"
 dependencies = [
