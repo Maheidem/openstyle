@@ -52,10 +52,13 @@ final class Fake {
             holdSound: { self.done.append("hold \($0)") },
             releaseSound: { try? await Task.sleep(for: self.releaseTakes); self.done.append("release") },
             cue: { self.done.append("cue \($0)") },
-            appInFront: { self.app }
+            appInFront: { self.app },
+            openApps: { self.apps },
+            openFolder: { self.done.append("open \($0.lastPathComponent)") }
         )
     }
     var microphoneError: Error?
+    var apps = [OpenApp(name: "Finder", url: URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")), OpenApp(name: "Linear", url: nil)]
     /// How long the helpers for the paste and for the end of a hold need.
     var pasteTakes = Duration.zero, releaseTakes = Duration.zero
 }

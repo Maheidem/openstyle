@@ -24,6 +24,8 @@ struct MainView: View {
                 case .home: HomeView(app: app)
                 case .dictations: DictationsView(app: app, model: app.dictations)
                 case .vocabulary: VocabularyView(model: app.vocabulary)
+                case .tone: ToneView(model: app.tone)
+                case .settings: SettingsView(app: app, model: app.settings)
                 }
             }
             .id(app.page) // each page starts at its top
@@ -35,7 +37,9 @@ struct MainView: View {
         .osDialog("Delete this term?", isPresented: shown(app.vocabulary, \.toDelete), message: "“\(app.vocabulary.toDelete?.term ?? "")” leaves your vocabulary.", confirm: "Delete", cancel: "Cancel", destructive: true) { [entry = app.vocabulary.toDelete] in
             if let entry { app.vocabulary.delete(entry) }
         }
+        .osDialog("Delete all dictations?", isPresented: Binding { app.settings.asksToClear } set: { app.settings.asksToClear = $0 }, message: "Each saved text leaves this Mac. You cannot get it back.", confirm: "Delete all", cancel: "Cancel", destructive: true) { app.settings.clearHistory() }
         .osModal(isPresented: shown(app.vocabulary, \.draft)) { VocabularyForm(model: app.vocabulary) }
+        .osModal(isPresented: Binding { app.tone.addsApp } set: { app.tone.addsApp = $0 }) { ToneAppsForm(model: app.tone) }
     }
 
     private func shown<Model: AnyObject, T>(_ model: Model, _ path: ReferenceWritableKeyPath<Model, T?>) -> Binding<Bool> {

@@ -263,6 +263,11 @@ impl Db {
         Ok(self.conn.execute(sql, [format!("-{days} days")])?)
     }
 
+    pub fn clear_history(&self) -> Result<u32, Error> {
+        let gone = self.conn.execute("DELETE FROM transcription_history", [])?;
+        Ok(gone as u32)
+    }
+
     /// `since`: UTC, `YYYY-MM-DD HH:MM:SS`.
     pub fn history(
         &self,

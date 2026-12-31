@@ -3,16 +3,16 @@ import Observation
 import OpenstyleDesignSystem
 
 enum Page: Int, CaseIterable {
-    case home, dictations, vocabulary
+    case home, dictations, vocabulary, tone, settings
 
-    var title: String { ["Home", "Dictations", "Vocabulary"][rawValue] }
-    var symbol: OSSymbol { [.home, .mic, .vocabulary][rawValue] }
+    var title: String { ["Home", "Dictations", "Vocabulary", "Cleanup", "Settings"][rawValue] }
+    var symbol: OSSymbol { [.home, .mic, .vocabulary, .tone, .settings][rawValue] }
 }
 
 /// The state of the app. The windows only show it, so it stays when they close.
 @MainActor @Observable final class AppModel {
     let core: OpenstyleCore, devices: Devices, output: TextOutput, flow: DictationFlow
-    let dictations: DictationsModel, vocabulary: VocabularyModel
+    let dictations: DictationsModel, vocabulary: VocabularyModel, tone: ToneModel, settings: SettingsModel
     var page = Page.home
     private(set) var hotkeys: [DictationHotkey] = []
     private(set) var microphoneAllowed: Bool?
@@ -30,6 +30,8 @@ enum Page: Int, CaseIterable {
         output = TextOutput(devices.board, press: devices.paste)
         flow = DictationFlow(core, devices, output)
         (dictations, vocabulary) = (DictationsModel(core), VocabularyModel(core))
+        (tone, settings) = (ToneModel(core, devices), SettingsModel(core))
+        settings.changed = { [weak self] in self?.settingsChanged() }
         flow.onSaved = { [weak self] in self?.dictations.load() }
         refresh()
     }
@@ -42,9 +44,21 @@ enum Page: Int, CaseIterable {
         listen()
     }
 
+    private func settingsChanged() {
+        refresh()
+        showTheme()
+        dictations.load()
+    }
+
+    /// The look of all windows. `nil`: that of macOS.
+    func showTheme() { NSApp.appearance = settings.theme.look.flatMap(NSAppearance.init) }
+
+    /// While the person records a hotkey, the old one must not start a dictation.
+    var recordsHotkey = false { didSet { if recordsHotkey != oldValue { listen() } } }
+
     /// Without the permission, the helper would start and hear nothing.
     private func listen() {
-        let wanted = accessibilityAllowed ? hotkeys : []
+        let wanted = accessibilityAllowed && !recordsHotkey ? hotkeys : []
         guard wanted != listening else { return }
         stops.forEach { $0() }
         (listening, hotkeyFault) = (wanted, false)
@@ -76,6 +90,7 @@ enum Page: Int, CaseIterable {
     /// Before the app ends: what the person typed is saved, the other apps get their sound back, and no process stays.
     func stop() async {
         vocabulary.saveDraft()
+        tone.savePrompt()
         await flow.stop()
         stops.forEach { $0() }
         (stops, listening) = ([], [])

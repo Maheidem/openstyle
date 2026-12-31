@@ -17,12 +17,13 @@ impl SecretStore for Secrets {
     fn get(&self, name: String) -> Option<String> {
         self.0.lock().unwrap().get(&name).cloned()
     }
-    fn set(&self, name: String, value: Option<String>) {
+    fn set(&self, name: String, value: Option<String>) -> Result<(), CoreError> {
         let mut all = self.0.lock().unwrap();
         match value {
             Some(value) => all.insert(name, value),
             None => all.remove(&name),
         };
+        Ok(())
     }
 }
 
@@ -456,6 +457,43 @@ async fn a_key_of_the_electron_app() {
     assert_eq!((run(row).as_str(), secret()), ("", None));
     let gone = case.core.set_server_key(id.clone(), Some("k".into()));
     assert!(gone.is_err());
+}
+
+#[test]
+fn languages_and_the_history() {
+    let case = Case::new();
+    let all = case.core.languages();
+    assert!(all.len() == 30 && all[0].name == "Arabic");
+    let set = |codes: &[&str]| {
+        let codes = codes.iter().map(|c| c.to_string()).collect();
+        case.core.set_own_languages(codes)
+    };
+    let setting = |key: &str| case.core.setting(key.into()).unwrap().unwrap_or_default();
+    assert!(case.core.own_languages().unwrap().is_empty());
+    set(&["pt"]).unwrap();
+    case.core
+        .set_setting("translate_mode".into(), Some("true".into()))
+        .unwrap();
+    case.core
+        .set_language_hotkey("pt".into(), Some("Control+Alt+P".into()))
+        .unwrap();
+    set(&["pt", "en"]).unwrap();
+    assert_eq!(
+        setting("translate_mode"),
+        "false",
+        "a translation has one target"
+    );
+    assert_eq!(case.core.dictation_hotkeys().unwrap().len(), 2);
+    set(&["en"]).unwrap();
+    assert_eq!(
+        case.core.dictation_hotkeys().unwrap().len(),
+        1,
+        "no hotkey without its language"
+    );
+    assert!(set(&["pt", "en", "es", "fr", "de", "it"]).is_err());
+    assert_eq!(case.core.own_languages().unwrap(), ["en"]);
+    assert!(case.core.preset_prompt("high".into()).unwrap().len() > 100);
+    assert_eq!(case.core.clear_history().unwrap(), 0);
 }
 
 #[test]

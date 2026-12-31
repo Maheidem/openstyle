@@ -17,7 +17,9 @@ impl SecretStore for NoSecrets {
             .contains(&&*name)
             .then(|| "k".into())
     }
-    fn set(&self, _: String, _: Option<String>) {}
+    fn set(&self, _: String, _: Option<String>) -> Result<(), CoreError> {
+        Ok(())
+    }
 }
 
 /// Two seconds without sound.

@@ -74,6 +74,7 @@ async function data() {
       polish: stages.POLISH_STAGE_PROMPT,
       tone: stages.TONE_STAGE_PROMPT,
       custom_fallback: shared.CLEANUP_PRESET_PROMPTS.low,
+      presets: shared.CLEANUP_PRESET_PROMPTS,
       transcript_user: config.TRANSCRIPT_EDIT_USER_PROMPT,
       auto_language: config.AUTO_LANGUAGE_CONSTRAINT,
       destination_priority: config.DESTINATION_PRIORITY_BLOCK,

@@ -36,8 +36,8 @@ static RT: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
 #[uniffi::export(with_foreign)]
 pub trait SecretStore: Send + Sync {
     fn get(&self, name: String) -> Option<String>;
-    /// `None` removes the secret.
-    fn set(&self, name: String, value: Option<String>);
+    /// `None` removes the secret. An error means that it is not stored, so the person can read it.
+    fn set(&self, name: String, value: Option<String>) -> Result<(), CoreError>;
 }
 
 #[derive(uniffi::Object)]

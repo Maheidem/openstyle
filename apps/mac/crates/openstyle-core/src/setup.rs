@@ -5,7 +5,7 @@ use openstyle_db::Error as DbError;
 use openstyle_model::*;
 use openstyle_providers::{
     data::{Card, DATA},
-    http, js,
+    http, js, language,
     models::State,
     prompts::{self, Assignment, Kind, Target},
     servers::{self, Fault, json_map},
@@ -24,6 +24,8 @@ const CLOUDS: [&str; 10] = [
     "openrouter",
     "vercel",
 ];
+
+const MOST_LANGUAGES: usize = 5;
 
 fn invalid(text: &str) -> CoreError {
     CoreError::Invalid { text: text.into() }
@@ -254,8 +256,7 @@ impl OpenstyleCore {
         let server = self.0.db().server(&id).map_err(database)?;
         server.ok_or_else(|| invalid("This server is not in the list any more."))?;
         let key = some(key).unwrap_or_default();
-        self.0.secrets.set(format!("server_key.{id}"), Some(key));
-        Ok(())
+        self.0.secrets.set(format!("server_key.{id}"), Some(key))
     }
 
     /// Asks a server of the list for its models.
@@ -270,7 +271,7 @@ impl OpenstyleCore {
     /// Also removes its key, and its models from the choices. False when it was not there.
     pub fn remove_server(&self, id: String) -> Result<bool, CoreError> {
         let gone = self.0.db().remove_server(&id).map_err(database)?;
-        self.0.secrets.set(format!("server_key.{id}"), None);
+        self.0.secrets.set(format!("server_key.{id}"), None)?;
         Ok(gone)
     }
 
@@ -304,8 +305,57 @@ impl OpenstyleCore {
         }
         let stored = self.0.db().api_key(&provider).map_err(database)?;
         let key = some(key).or(stored.map(|_| String::new()));
-        self.0.secrets.set(format!("api_key.{provider}"), key);
+        self.0.secrets.set(format!("api_key.{provider}"), key)
+    }
+
+    /// Removes all dictations and gives their number. Nobody can get them back.
+    pub fn clear_history(&self) -> Result<u32, CoreError> {
+        self.0.db().clear_history().map_err(database)
+    }
+
+    /// The languages that a person can choose, by their English names.
+    pub fn languages(&self) -> Vec<Language> {
+        let all = DATA.language_names.iter().map(|(code, name)| Language {
+            code: code.clone(),
+            name: name.clone(),
+        });
+        let mut all: Vec<_> = all.collect();
+        all.sort_by(|a, b| a.name.cmp(&b.name));
+        all
+    }
+
+    /// The languages of the settings, in their order. Empty: the model finds the language.
+    pub fn own_languages(&self) -> Result<Vec<String>, CoreError> {
+        let (all, one) = (
+            self.setting("languages".into())?,
+            self.setting("language".into())?,
+        );
+        Ok(language::stored_languages(all.as_deref(), one.as_deref()))
+    }
+
+    /// At most five. A translation needs exactly one, so it ends with another number. A language that
+    /// goes away takes its hotkey with it.
+    pub fn set_own_languages(&self, codes: Vec<String>) -> Result<(), CoreError> {
+        if codes.len() > MOST_LANGUAGES {
+            return Err(invalid("Choose at most five languages."));
+        }
+        let text = serde_json::to_string(&codes).expect("plain values");
+        self.set_setting("languages".into(), Some(text))?;
+        if codes.len() != 1 {
+            self.set_setting("translate_mode".into(), Some("false".into()))?;
+        }
+        let hotkeys = self.setting("language_hotkeys".into())?;
+        for (language, _) in json_map(hotkeys.as_deref()) {
+            if !codes.contains(&language) {
+                self.set_language_hotkey(language, None)?;
+            }
+        }
         Ok(())
+    }
+
+    /// The prompt behind `low`, `medium` or `high`: a start for an own one.
+    pub fn preset_prompt(&self, intensity: String) -> Option<String> {
+        DATA.prompts.presets.get(&intensity).cloned()
     }
 
     /// The apps and sites with their own tone. The last rule that fits counts.

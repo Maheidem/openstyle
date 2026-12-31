@@ -220,6 +220,13 @@ pub enum ToneTarget {
     Email,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Language {
+    /// ISO 639-1, for example `pt`.
+    pub code: String,
+    pub name: String,
+}
+
 /// An app or a site that the person gave a tone.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct ToneRule {

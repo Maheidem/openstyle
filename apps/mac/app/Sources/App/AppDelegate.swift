@@ -24,7 +24,7 @@ import SwiftUI
         guard let dir = Self.value("--data") else {
             return stop("Give a data folder: Openstyle --data <folder>. There is no default folder in this build.")
         }
-        do { try begin(URL(fileURLWithPath: dir), MemorySecrets(), .mac()) } catch { return stop(error.localizedDescription) }
+        do { try begin(URL(fileURLWithPath: dir), KeychainSecrets(), .mac()) } catch { return stop(error.localizedDescription) }
         NSApp.mainMenu = Menus.make(self)
         tray.addToMenuBar()
         // macOS does not tell when the person gives a permission.
@@ -60,6 +60,7 @@ import SwiftUI
     func begin(_ dir: URL, _ secrets: SecretStore, _ devices: Devices, _ programs: Programs = Programs()) throws {
         core = try OpenstyleCore(dataDir: dir.path, vec0: Self.vec0, programs: programs, secrets: secrets)
         model = AppModel(core, devices)
+        model.showTheme()
         model.openWindow = { [weak self] in self?.openWindow() }
         pill = PillPanel(model.flow)
         tray = Tray(model) { NSApp.terminate(nil) }
