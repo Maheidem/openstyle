@@ -40,6 +40,9 @@ enum Page: Int, CaseIterable {
         refresh()
     }
 
+    /// The person comes back to the app, perhaps after a change in System Settings or in the Keychain.
+    func comeBack() { refresh(); models.askKeychainAgain() }
+
     /// Reads what can change outside this app or in the settings. The app calls it when it comes to the front.
     func refresh() {
         (microphoneAllowed, accessibilityAllowed) = (devices.microphoneAllowed(), devices.accessibilityAllowed())
@@ -60,7 +63,12 @@ enum Page: Int, CaseIterable {
     /// While the person records a hotkey, the old one must not start a dictation.
     var recordsHotkey: Bool { !recorders.isEmpty }
     /// The recorders that are open, each with its language. `nil`: the one for all languages.
-    private var recorders: Set<String?> = [] { didSet { if recorders.isEmpty != oldValue.isEmpty { listen() } } }
+    private var recorders: Set<String?> = [] { didSet {
+        rearm?.cancel()
+        // A change from one recorder to another is empty for a moment. So the hotkeys come back only in the next turn.
+        if recorders.isEmpty { rearm = Task { [weak self] in if !Task.isCancelled { self?.listen() } } } else { listen() }
+    } }
+    @ObservationIgnored private var rearm: Task<Void, Never>?
 
     func records(_ on: Bool, for language: String?) {
         if on { recorders.insert(language) } else { recorders.remove(language) }

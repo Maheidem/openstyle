@@ -91,6 +91,7 @@ import XCTest
             XCTAssertTrue(screen.model.recordsHotkey && screen.mac.hotkeys.isEmpty, name)
             if name == "cancel" { try view.picture("settings-records-shortcut") }
             end()
+            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.1))
             XCTAssertFalse(screen.model.recordsHotkey, name)
             XCTAssertEqual(screen.mac.hotkeys.count, 1, name)
         }
@@ -116,19 +117,26 @@ import XCTest
             model.records(false, for: order[0]) // a cancel, and then it goes away
             XCTAssertTrue(screen.mac.hotkeys.isEmpty)
             model.records(false, for: order[1])
+            view.settle()
             XCTAssertEqual(screen.mac.hotkeys.count, count)
         }
         // On the page: the second one goes away with its language, in the middle of a recording.
         let second = "Shortcut for \(settings.name("pt"))"
         view.press("Shortcut")
-        view.press(second)
-        XCTAssertTrue(model.recordsHotkey && screen.mac.hotkeys.isEmpty)
+        let listens = screen.mac.listens
+        for name in [second, "Shortcut", second] {
+            view.press(name)
+            view.settle()
+            XCTAssertTrue(model.recordsHotkey && screen.mac.hotkeys.isEmpty, name)
+        }
+        XCTAssertEqual(screen.mac.listens, listens, "not even for a moment")
         try view.picture("settings-two-recorders")
         settings.choose("pt")
         view.settle()
         XCTAssertNil(view.voices.first { $0.label == second })
         XCTAssertFalse(model.recordsHotkey, "nothing records")
         XCTAssertEqual(screen.mac.hotkeys.count, count)
+        XCTAssertEqual(screen.mac.listens, listens + count, "one time each")
     }
 
     /// A shorter time deletes dictations at once, so it asks first.

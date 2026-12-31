@@ -36,7 +36,7 @@ import SwiftUI
         } }
     }
 
-    func applicationDidBecomeActive(_ notification: Notification) { model?.refresh() }
+    func applicationDidBecomeActive(_ notification: Notification) { model?.comeBack() }
 
     /// The app lives in the menu bar.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

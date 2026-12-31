@@ -49,7 +49,7 @@ struct ModelsView: View {
                 }
             }
         }
-        .task { await model.askServers() }
+        .task { await model.open() }
     }
 
     private func chosen(_ kind: ModelKind, _ title: String, _ none: String) -> some View {

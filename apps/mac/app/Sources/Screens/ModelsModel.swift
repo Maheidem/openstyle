@@ -26,6 +26,9 @@ import OpenstyleDesignSystem
     /// The Keychain does not answer.
     var keyFault: String? { cloudFault ?? servers.lazy.compactMap(\.fault).first }
     private var cloudFault: String?
+    @ObservationIgnored private var lastTry = Date.distantPast
+    /// In seconds. A test sets it.
+    @ObservationIgnored var rest = 2.0
     /// The list of one kind is open.
     var picks: ModelKind? { didSet { search = "" } }
     var search = ""
@@ -66,6 +69,7 @@ import OpenstyleDesignSystem
             let minutes = ((try? core.setting(key: key)) ?? nil).flatMap(Double.init) ?? usual
             keeps[kind] = minutes < 0 ? Self.forever : min(minutes.rounded(), 10)
         }
+        lastTry = Date() // the dialog of macOS is closed now
         follow()
     }
 
@@ -81,6 +85,14 @@ import OpenstyleDesignSystem
     }
 
     /// Asks each server for its models. The page calls it when it opens.
+    /// After an error of the Keychain only, and without a timer: each try can open the dialog of macOS. The end of that dialog also brings the app to the front, so a try directly after the last one does not count.
+    func askKeychainAgain() { if keyFault != nil, -lastTry.timeIntervalSinceNow >= rest { load() } }
+
+    func open() async {
+        if keyFault != nil { load() }
+        await askServers()
+    }
+
     func askServers() async {
         for server in servers {
             var answer: ServerCheck?, fault: String?

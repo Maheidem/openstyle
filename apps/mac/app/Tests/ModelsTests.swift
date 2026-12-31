@@ -171,11 +171,27 @@ import XCTest
             XCTAssertFalse(view.voices.contains { $0.label.contains("Asking") }, place)
         }
         try view.picture("models-keychain-fault-server")
-        // It answers again: the page asks by itself.
+        // It answers again. The person comes back to the app, and the open page is right by itself.
+        let back = { self.screen.app.applicationDidBecomeActive(Notification(name: NSApplication.didBecomeActiveNotification)) }
         screen.secrets.broken = false
-        models.load()
+        back()
+        XCTAssertNotNil(models.keyFault, "that was the end of the dialog of macOS: no second dialog")
+        models.rest = 0
+        back()
         XCTAssertNil(models.keyFault)
         await screen.until("asked again") { self.models.servers.first.flatMap { self.models.status($0)?.text } == good }
+        let asked = screen.secrets.asked.count
+        back()
+        XCTAssertEqual(screen.secrets.asked.count, asked, "without an error it does not touch the Keychain")
+        // The person leaves the page and opens it again.
+        screen.secrets.broken = true
+        models.load()
+        screen.model.page = .home
+        view.settle()
+        screen.secrets.broken = false
+        screen.model.page = .models
+        view.settle()
+        await screen.until("opened again") { self.models.keyFault == nil && self.models.servers.first.flatMap { self.models.status($0)?.text } == good }
     }
 
     /// The person closes the form while the provider still thinks.

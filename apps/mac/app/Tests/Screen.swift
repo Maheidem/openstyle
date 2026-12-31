@@ -29,6 +29,8 @@ final class Fake {
     var microphoneAllowed: Bool? = true, accessibilityAllowed = true, pasteFails = false, app: String? = "Notes"
     /// How often the app took the microphone.
     var takes = 0
+    /// How often the app began to listen to a hotkey.
+    var listens = 0
     var tone = Tone(), hotkeys: [String: HotkeyListener] = [:], escape: (() -> Void)?
     /// What the app did, in its order.
     var done: [String] = []
@@ -41,7 +43,7 @@ final class Fake {
             askForMicrophone: { self.done.append("ask"); self.microphoneAllowed = true; return true },
             accessibilityAllowed: { self.accessibilityAllowed },
             openSettings: { self.done.append("settings \($0)") },
-            listen: { key, listener in self.hotkeys[key] = listener; return { self.hotkeys[key] = nil } },
+            listen: { key, listener in self.listens += 1; self.hotkeys[key] = listener; return { self.hotkeys[key] = nil } },
             escape: { action in self.escape = action; return { self.escape = nil } },
             paste: {
                 if self.pasteFails { throw CoreError.Setup(text: "no permission") }
