@@ -19,3 +19,4 @@ pub mod segmenter;
 pub mod terms;
 pub mod tracks;
 pub mod works;
+pub mod transcribe;

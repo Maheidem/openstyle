@@ -92,28 +92,6 @@ pub fn similarity(a: &str, b: &str) -> f64 {
     both as f64 / (a.len() + b.len() - both) as f64
 }
 
-/// The label in front of the vocabulary. In an answer of a model it is never speech.
-pub fn has_prompt_label(text: &str) -> bool {
-    re!(r"\b(?:technical\s+)?terms:\s*", "i").test(text)
-}
-
-/// The model wrote the text before this one back, and not what the person said.
-pub fn is_context_echo(text: &str, context: &str) -> bool {
-    let (own, before) = (normalize(text), normalize(context));
-    let own_words: Vec<&str> = js::words(&own);
-    let before_words: Vec<&str> = js::words(&before);
-    if own_words.len() < 3 || before_words.is_empty() {
-        return false;
-    }
-    let inside = before_words
-        .windows(own_words.len())
-        .any(|w| w == own_words);
-    // It begins with the last four words or more.
-    let longest = own_words.len().min(before_words.len());
-    let goes_on = (4..=longest).any(|n| before_words.ends_with(&own_words[..n]));
-    inside || goes_on || similarity(text, context) >= 0.8
-}
-
 /// True when at least 0.6 of the different words are vocabulary: the model wrote the prompt back
 /// and not what the person said.
 pub fn is_vocab_leak(text: &str, terms: &[String]) -> bool {

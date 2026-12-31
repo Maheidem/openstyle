@@ -1393,30 +1393,6 @@ fn names_after_a_new_run() {
     compare("carry", cases);
 }
 
-#[test]
-fn echoes_of_the_text_before() {
-    use openstyle_providers::text::is_context_echo;
-    let mut random = Random(223);
-    let mut cases = vec![];
-    for i in 0..12_000 {
-        let context = random.text(14);
-        let words: Vec<&str> = context.split_whitespace().collect();
-        let from = random.below(words.len() + 1);
-        let to = from + random.below(words.len() - from + 1);
-        let text = match i % 4 {
-            0 => random.text(8),
-            1 => words[from..to].join(" "),
-            2 => format!("{} {}", words[from..].join(" "), random.text(4)),
-            _ => format!("{context} {}", random.text(2)),
-        };
-        let own = is_context_echo(&text, &context);
-        cases.push((vec![json!(text), json!(context)], json!(own)));
-    }
-    let echoes = cases.iter().filter(|(_, e)| *e == true).count();
-    assert!((3_000..10_000).contains(&echoes), "{echoes}");
-    compare("echo", cases);
-}
-
 /// `whatlang` against the library of the Electron app, on short texts of meetings. They need not agree.
 /// The new one must not be worse.
 #[test]

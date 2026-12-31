@@ -5,6 +5,7 @@ use openstyle_db::{self as db, Db, NewMeeting, State};
 use openstyle_meetings::{
     calendar::{self, Access, Guest},
     devices::{Memory, Plan, Snapshot, plan},
+    diarize::Diarizer,
     folders::{Folders, Place},
     import,
     recorder::{self, Mic, Recorder, Setup, Tracks},
@@ -42,6 +43,8 @@ pub struct Meetings {
     capture: Option<PathBuf>,
     calendar: Option<PathBuf>,
     ffmpeg: Option<PathBuf>,
+    /// Who speaks, and where somebody speaks.
+    pub diarizer: Option<Diarizer>,
     /// A recording starts or runs. There is only one.
     busy: Arc<AtomicBool>,
     now: Mutex<Option<Arc<Live>>>,
@@ -72,7 +75,7 @@ impl<T> Drop for Abort<T> {
     }
 }
 
-async fn run<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) -> T {
+pub async fn run<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) -> T {
     let mut work = Abort(RT.spawn(work));
     match (&mut work.0).await {
         Ok(done) => done,
@@ -88,9 +91,23 @@ impl Meetings {
             capture: helper("macos-meeting-capture"),
             calendar: helper("macos-calendar"),
             ffmpeg: programs.ffmpeg.as_ref().map(Into::into),
+            diarizer: helper("fluidaudio-diarize")
+                .zip(programs.voice_models.as_ref())
+                .map(|(program, models)| Diarizer {
+                    program,
+                    models: models.into(),
+                }),
             busy: Arc::default(),
             now: Mutex::default(),
             works: Works::default(),
+        }
+    }
+
+    /// The folder of this meeting, when it is really its own and there.
+    pub fn own(&self, id: &str, folder: &str) -> Option<PathBuf> {
+        match self.folders.find(id, folder) {
+            Place::Own(own) => Some(own),
+            Place::Gone | Place::Foreign => None,
         }
     }
 
@@ -334,7 +351,7 @@ impl Core {
         helper.filter(|_| on.as_deref() == Some("true"))
     }
 
-    fn row(&self, id: &str) -> Result<Meeting, CoreError> {
+    pub fn row(&self, id: &str) -> Result<Meeting, CoreError> {
         let row = self.db().meeting(id).map_err(database)?;
         row.map(meeting).ok_or_else(|| CoreError::Invalid {
             text: "This meeting is not there any more.".into(),

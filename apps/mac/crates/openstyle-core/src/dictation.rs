@@ -225,7 +225,7 @@ impl Core {
     }
 
     /// `None` for a local program, and for a cloud without a key.
-    fn endpoint(&self, model: &openstyle_db::Model) -> Result<Option<Endpoint>, CoreError> {
+    pub fn endpoint(&self, model: &openstyle_db::Model) -> Result<Option<Endpoint>, CoreError> {
         if model.provider == "server" {
             let Some((id, _)) = http::server_model(&model.id) else {
                 return Ok(None);
@@ -265,6 +265,27 @@ impl Core {
         known.then_some(model)
     }
 
+    /// The error for the person when this speech model cannot answer.
+    pub fn voice_endpoint(
+        &self,
+        voice: &openstyle_db::Model,
+    ) -> Result<Option<Endpoint>, CoreError> {
+        let setup = |text: &str| Err(CoreError::Setup { text: text.into() });
+        let endpoint = self.endpoint(voice)?;
+        match &*voice.provider {
+            "server" if endpoint.is_none() => setup("This server is not in your list any more."),
+            provider if endpoint.is_none() && http::cloud(provider).is_some() => {
+                setup(&format!("There is no API key for {provider}."))
+            }
+            _ => Ok(endpoint),
+        }
+    }
+
+    /// A dictation waits for its text now.
+    pub fn dictates(&self) -> bool {
+        !self.phases().running.is_empty()
+    }
+
     fn plan(&self) -> Result<Plan, CoreError> {
         let setup = |text: &str| CoreError::Setup { text: text.into() };
         let read = || -> Result<_, DbError> {
@@ -278,16 +299,7 @@ impl Core {
         };
         let (settings, vocabulary, voice, llm) = read().map_err(database)?;
         let voice = voice.ok_or_else(|| setup("No voice model is set up yet."))?;
-        let voice_endpoint = self.endpoint(&voice)?;
-        if voice_endpoint.is_none() {
-            if voice.provider == "server" {
-                return Err(setup("This server is not in your list any more."));
-            }
-            if http::cloud(&voice.provider).is_some() {
-                let provider = &voice.provider;
-                return Err(setup(&format!("There is no API key for {provider}.")));
-            }
-        }
+        let voice_endpoint = self.voice_endpoint(&voice)?;
         let on = settings.get("llm_cleanup").is_some_and(|v| v == "true");
         let own = |key: &str| settings.get(key).cloned();
         let stored = Stored {
@@ -379,12 +391,7 @@ impl Core {
         let plan = self.plan()?;
         let live = live.filter(|l| l.voice == (plan.voice.provider.clone(), plan.voice.id.clone()));
         let mut ask = plan.ask(&options, live.is_some());
-        let keep = match plan.voice.provider.as_str() {
-            // Whisper has no "always".
-            "local-whisper" => local::keep(plan.setting("whisper_keep_alive_minutes"), 10)
-                .or(Some(std::time::Duration::ZERO)),
-            _ => local::keep(plan.setting("mlx_asr_keep_alive_minutes"), 10),
-        };
+        let keep = keep(&plan.voice.provider, |key| plan.setting(key));
 
         let active = Active::new(self, DictationPhase::Transcribing);
         let heard = match live {
@@ -498,5 +505,15 @@ impl Core {
         result.cleanup_model_missing = cleaned.model_missing;
         result.cleanup_fault = cleaned.fault;
         Ok(result)
+    }
+}
+
+/// How long a local speech model stays ready.
+pub fn keep<'s>(provider: &str, setting: impl Fn(&str) -> Option<&'s str>) -> local::Keep {
+    match provider {
+        // Whisper has no "always".
+        "local-whisper" => local::keep(setting("whisper_keep_alive_minutes"), 10)
+            .or(Some(std::time::Duration::ZERO)),
+        _ => local::keep(setting("mlx_asr_keep_alive_minutes"), 10),
     }
 }

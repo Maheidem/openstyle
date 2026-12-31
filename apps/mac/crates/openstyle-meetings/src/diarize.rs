@@ -4,6 +4,11 @@
 use crate::segmenter::{Span, Turn};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::{
+    path::{Path, PathBuf},
+    time::Duration,
+};
+use tokio::process::Command;
 
 /// A text without a voice takes the nearest one, but not over a longer time.
 const NEAREST: f64 = 2000.0;
@@ -142,4 +147,67 @@ pub fn labels(winners: &[Option<Winner>]) -> Vec<Option<String>> {
     let label = |w: &Winner| voices.iter().position(|v| *v == w.speaker_id);
     let all = winners.iter().map(|w| w.as_ref().and_then(label));
     all.map(|n| n.map(|n| (n + 1).to_string())).collect()
+}
+
+/// `fluidaudio-diarize` and the folder with its models. All faults are quiet: a meeting without voices is
+/// better than no meeting.
+#[derive(Clone, Debug)]
+pub struct Diarizer {
+    pub program: PathBuf,
+    pub models: PathBuf,
+}
+
+impl Diarizer {
+    async fn run(&self, args: &[&std::ffi::OsStr], limit: Duration) -> Option<String> {
+        let mut command = Command::new(&self.program);
+        let command = command.args(args).arg("--models-dir").arg(&self.models);
+        let quiet = command
+            .stdin(std::process::Stdio::null())
+            .kill_on_drop(true);
+        let output = tokio::time::timeout(limit, quiet.output())
+            .await
+            .ok()?
+            .ok()?;
+        let good = output.status.success();
+        String::from_utf8(output.stdout).ok().filter(|_| good)
+    }
+
+    /// The models are there and work.
+    pub async fn is_ready(&self) -> bool {
+        let answer = self
+            .run(&["--probe".as_ref()], Duration::from_secs(30))
+            .await;
+        answer.is_some_and(|a| a.trim() == "READY")
+    }
+
+    /// Who speaks when in the track of the Mac.
+    pub async fn voices(&self, track: &Path, ms: i64) -> Option<Vec<Heard>> {
+        if !self.is_ready().await {
+            return None;
+        }
+        let limit = Duration::from_millis(ms.max(120_000) as u64);
+        parse(&self.run(&[track.as_ref()], limit).await?)
+    }
+
+    /// Where somebody speaks in a track (`vad.ts`). `None`: nobody knows.
+    pub async fn speech(&self, track: &Path, ms: i64) -> Option<Vec<Span>> {
+        if !self.models.join("silero-vad").exists() {
+            return None;
+        }
+        let limit = Duration::from_millis((ms / 2).max(60_000) as u64);
+        let output = self.run(&["--vad".as_ref(), track.as_ref()], limit).await?;
+        let all: Vec<Value> = serde_json::from_str(&output).ok()?;
+        let span = |s: &Value| {
+            let time = |key: &str| s[key].as_f64().map(|ms| ms.round() as i64);
+            Some(Span {
+                start_ms: time("startMs")?,
+                end_ms: time("endMs")?,
+            })
+        };
+        let all: Option<Vec<Span>> = all.iter().map(span).collect();
+        let mut all = all?;
+        all.retain(|s| s.end_ms > s.start_ms);
+        all.sort_by_key(|s| s.start_ms);
+        Some(all)
+    }
 }

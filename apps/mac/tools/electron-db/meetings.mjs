@@ -21,7 +21,6 @@ const { createResampler } = await server("audio/resample.ts");
 const calendar = await main("calendar.ts");
 const diarize = await server("meetings/diarize.ts");
 const carry = await server("meetings/speaker-carry.ts");
-const { isContextEcho } = await import(`${repo}/packages/stt/src/index.ts`);
 const { createRequire } = await import("node:module");
 const tinyld = createRequire(`${repo}/apps/server/package.json`)("tinyld");
 const repair = await server("meetings/track-repair.ts");
@@ -51,7 +50,6 @@ const rules = {
     const kept = carry.carrySpeakerRows(rows, map);
     return [Object.fromEntries(map), kept.rows, kept.lost];
   },
-  echo: isContextEcho,
   tinyld: (text, declared) =>
     language.pickDeclaredLanguage(text, declared, tinyld.detectAll),
   calendar: async (output, now) => {

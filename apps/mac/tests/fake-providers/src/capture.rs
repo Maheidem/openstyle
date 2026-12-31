@@ -145,3 +145,21 @@ pub async fn ffmpeg(folder: &Path) {
     }
     fs::copy(folder.join("sound"), to).expect("a sound");
 }
+
+/// A false `fluidaudio-diarize`. It prints the file `voices`, or `vad` for `--vad`. Without the file it
+/// fails. The file `probe` can say that the models are missing.
+pub async fn diarize(folder: &Path) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let calls = folder.join("diarize.calls");
+    let mut log = fs::File::options().create(true).append(true).open(calls);
+    writeln!(log.as_mut().expect("calls"), "{}", args[0]).expect("calls");
+    let text = match &*args[0] {
+        "--probe" => fs::read_to_string(folder.join("probe")).or(Ok("READY".into())),
+        "--vad" => fs::read_to_string(folder.join("vad")),
+        _ => fs::read_to_string(folder.join("voices")),
+    };
+    match text {
+        Ok(text) => println!("{text}"),
+        Err(_) => std::process::exit(1),
+    }
+}

@@ -1,0 +1,860 @@
+//! The transcription of a meeting through the API that Swift uses. The first test compares all rows with
+//! those of the real job of the Electron app. All names are fictional.
+
+mod common;
+
+use common::Fake;
+use openstyle_core::*;
+use serde_json::{Value, json};
+use std::{
+    collections::HashMap,
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::Arc,
+    time::{Duration, Instant},
+};
+
+const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
+
+struct NoSecrets;
+impl SecretStore for NoSecrets {
+    fn get(&self, _: String) -> Option<String> {
+        None
+    }
+    fn set(&self, _: String, _: Option<String>) {}
+}
+
+struct Case {
+    dir: tempfile::TempDir,
+    fake: Fake,
+    core: Arc<OpenstyleCore>,
+    server: String,
+}
+
+impl Case {
+    fn new() -> Self {
+        let (dir, fake) = (tempfile::tempdir().unwrap(), Fake::start());
+        for name in ["fluidaudio-diarize", "macos-meeting-capture"] {
+            std::os::unix::fs::symlink(common::PROGRAM, dir.path().join(name)).unwrap();
+        }
+        fs::create_dir_all(dir.path().join("models/silero-vad")).unwrap();
+        let text = |path: PathBuf| path.to_string_lossy().into_owned();
+        let programs = Programs {
+            helpers: Some(text(dir.path().into())),
+            voice_models: Some(text(dir.path().join("models"))),
+            whisper_server: Some(common::PROGRAM.into()),
+            whisper_models: Some(text(dir.path().join("whisper"))),
+            hf_home: Some(text(dir.path().join("hf"))),
+            false_cloud: Some(format!("{}/v1", fake.url)),
+            ..Programs::default()
+        };
+        let vec0 = format!("{ROOT}/../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib");
+        let core = OpenstyleCore::new(
+            text(dir.path().join("data")),
+            vec0,
+            programs,
+            Arc::new(NoSecrets),
+        )
+        .unwrap();
+        let server = core.add_server(fake.url.clone(), None).unwrap();
+        let case = Self {
+            dir,
+            fake,
+            core,
+            server,
+        };
+        case.model("sizes");
+        case
+    }
+    fn model(&self, name: &str) {
+        let model = ModelChoice {
+            provider: "server".into(),
+            id: self.model_id(name),
+            name: name.into(),
+        };
+        self.core
+            .set_default_model(ModelKind::Voice, model)
+            .unwrap();
+    }
+    fn model_id(&self, name: &str) -> String {
+        format!("server/{}/{name}", self.server)
+    }
+    fn data(&self) -> PathBuf {
+        self.dir.path().join("data")
+    }
+    fn folder(&self, id: &str) -> PathBuf {
+        self.data().join("meetings").join(id)
+    }
+    fn put(&self, name: &str, text: Option<&str>) {
+        let file = self.dir.path().join(name);
+        match text {
+            Some(text) => fs::write(file, text).unwrap(),
+            None => _ = fs::remove_file(file),
+        }
+    }
+    fn calls(&self) -> Vec<String> {
+        let calls = fs::read_to_string(self.dir.path().join("diarize.calls")).unwrap_or_default();
+        calls.lines().map(Into::into).collect()
+    }
+    /// A meeting with its sound, as the recorder leaves it.
+    fn meeting(&self, id: &str, mic: &[i16], system: &[i16]) {
+        let folder = self.folder(id);
+        fs::create_dir_all(&folder).unwrap();
+        for (name, sound) in [("mic.wav", mic), ("system.wav", system)] {
+            if !sound.is_empty() {
+                fs::write(folder.join(name), wav(sound)).unwrap();
+            }
+        }
+        let ms = mic.len().max(system.len()) / 16;
+        sql(
+            &self.data(),
+            &format!(
+                "INSERT INTO meetings (id, status, audio_dir, duration_ms, created_at) VALUES ('{id}', 'recorded', '{}', {ms}, unixepoch() * 1000)",
+                folder.display()
+            ),
+        );
+    }
+    async fn wait(&self, id: &str) -> Vec<MeetingJob> {
+        let (began, mut seen) = (Instant::now(), vec![]);
+        while let Some(job) = self.core.meeting_job(id.into()) {
+            assert!(began.elapsed() < Duration::from_secs(60), "{job:?}");
+            if seen.last() != Some(&job) {
+                seen.push(job);
+            }
+            tokio::time::sleep(Duration::from_millis(3)).await;
+        }
+        seen
+    }
+    async fn run(&self, id: &str) -> Vec<MeetingJob> {
+        self.core.transcribe_meeting(id.into()).unwrap();
+        self.wait(id).await
+    }
+    fn state(&self, id: &str) -> (MeetingState, Option<String>) {
+        let meeting = self.core.meeting(id.into()).unwrap();
+        (meeting.state, meeting.error)
+    }
+    fn transcript(&self, id: &str) -> Transcript {
+        self.core.transcript(id.into()).unwrap()
+    }
+}
+
+fn sql(data: &Path, sql: &str) -> String {
+    let file = data.join("openstyle-native.sqlite");
+    let sql = format!("PRAGMA trusted_schema = ON; PRAGMA foreign_keys = ON; {sql}");
+    let out = Command::new("/usr/bin/sqlite3")
+        .args(["-json", "-cmd", ".timeout 5000"])
+        .arg(file)
+        .arg(&sql)
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{sql} {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn wav(sound: &[i16]) -> Vec<u8> {
+    let size = sound.len() as u32 * 2;
+    let head = [
+        b"RIFF",
+        &(size + 36).to_le_bytes()[..],
+        b"WAVEfmt ",
+        &16u32.to_le_bytes(),
+        &1u16.to_le_bytes(),
+        &1u16.to_le_bytes(),
+        &16_000u32.to_le_bytes(),
+        &32_000u32.to_le_bytes(),
+        &2u16.to_le_bytes(),
+        &16u16.to_le_bytes(),
+        b"data",
+        &size.to_le_bytes(),
+    ]
+    .concat();
+    [head, sound.iter().flat_map(|s| s.to_le_bytes()).collect()].concat()
+}
+
+/// Speech and pauses by turns, in milliseconds, with a soft noise under them.
+fn talk(parts: &[(u32, u32)], seed: u64) -> Vec<i16> {
+    let mut state = seed | 1;
+    let mut noise = |loud: i64| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        ((state % (2 * loud as u64 + 1)) as i64 - loud) as i16
+    };
+    let mut out = vec![];
+    for (speech, pause) in parts {
+        out.extend((0..speech * 16).map(|i| noise(if i / 3_000 % 4 == 3 { 500 } else { 6_000 })));
+        out.extend((0..pause * 16).map(|_| noise(25)));
+    }
+    out
+}
+
+fn routes(data: &Path, requests: &[Value]) -> Vec<Value> {
+    let mut child = Command::new("node")
+        .arg(format!("{ROOT}/tools/electron-db/meeting-rows.mjs"))
+        .arg(data.join("openstyle-native.sqlite"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("node");
+    let lines: String = requests.iter().map(|r| format!("{r}\n")).collect();
+    let mut stdin = child.stdin.take().unwrap();
+    stdin.write_all(lines.as_bytes()).unwrap();
+    drop(stdin);
+    let out = String::from_utf8(child.wait_with_output().unwrap().stdout).unwrap();
+    let answers: Vec<Value> = out
+        .lines()
+        .filter(|l| l.starts_with('['))
+        .filter_map(|l| serde_json::from_str(l).ok())
+        .collect();
+    assert_eq!(answers.len(), requests.len(), "{out}");
+    for (request, answer) in requests.iter().zip(&answers) {
+        assert!(
+            [200, 202].contains(&answer[0].as_u64().unwrap()),
+            "{request} {answer}"
+        );
+    }
+    answers
+}
+
+/// All that a transcription writes, without the times of the rows.
+fn state(data: &Path) -> HashMap<String, Value> {
+    let tables = [
+        (
+            "segments",
+            "SELECT * FROM meeting_segments ORDER BY meeting_id, source, idx, id",
+        ),
+        (
+            "turns",
+            "SELECT * FROM meeting_diarizer_turns ORDER BY meeting_id, idx",
+        ),
+        (
+            "speakers",
+            "SELECT meeting_id, speaker_label, display_name, merged_into, confirmed_at IS NULL AS open, auto_assigned FROM meeting_speakers ORDER BY 1, 2",
+        ),
+        (
+            "meetings",
+            "SELECT id, status, error, stt_provider, stt_model, language, speaker_names_lost, transcript_source FROM meetings ORDER BY id",
+        ),
+    ];
+    let mut all: HashMap<String, Value> = HashMap::new();
+    for (name, query) in tables {
+        let rows = sql(data, query);
+        all.insert(
+            name.into(),
+            serde_json::from_str(&rows).unwrap_or(json!([])),
+        );
+    }
+    for folder in fs::read_dir(data.join("meetings")).unwrap() {
+        let folder = folder.unwrap();
+        let text = fs::read_to_string(folder.path().join("transcript.md")).unwrap_or_default();
+        all.insert(folder.file_name().to_string_lossy().into(), json!(text));
+    }
+    all
+}
+
+fn copy(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let to = to.join(entry.file_name());
+        match entry.file_type().unwrap().is_dir() {
+            true => copy(&entry.path(), &to),
+            false => _ = fs::copy(entry.path(), to).unwrap(),
+        }
+    }
+}
+
+fn turns(all: &[(&str, f64, f64)]) -> String {
+    let turn = |(who, start, end): &(&str, f64, f64)| json!({ "speakerId": who, "startTimeSeconds": start, "endTimeSeconds": end, "qualityScore": 0.8 });
+    json!({ "segments": all.iter().map(turn).collect::<Vec<_>>(), "embeddings": {} }).to_string()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_rows_as_the_electron_app() {
+    let case = Case::new();
+    case.core.add_vocabulary("Openstyle".into(), None).unwrap();
+    case.core.add_vocabulary("Friday".into(), None).unwrap();
+    case.core
+        .set_setting("languages".into(), Some("[\"pt\",\"en\"]".into()))
+        .unwrap();
+    // Each meeting has pieces of other lengths, so that some fail, are empty or hold only vocabulary.
+    let ids = ["a", "b", "c", "d", "e", "f"];
+    for (i, id) in ids.iter().enumerate() {
+        let i = i as u32;
+        let parts = |seed: u32| -> Vec<(u32, u32)> {
+            (0..14)
+                .map(|n| {
+                    (
+                        400 + (n * 1_733 + seed * 577) % 9_000,
+                        300 + (n * 2_111 + seed * 991) % 6_500,
+                    )
+                })
+                .collect()
+        };
+        let mic = talk(&parts(i * 2 + 1), 11 + u64::from(i));
+        let system = if *id == "c" {
+            vec![]
+        } else {
+            talk(&parts(i * 2 + 2), 91 + u64::from(i))
+        };
+        case.meeting(id, if *id == "d" { &[] } else { &mic }, &system);
+    }
+    let sync = json!({ "sampleRate": 16_000, "micT0": 5_000, "systemT0": 6_200, "sharedClock": false, "syncMarkers": [{ "wallclockMs": 6_200, "totalSamples": 0 }, { "wallclockMs": 36_260, "totalSamples": 480_000 }] });
+    fs::write(case.folder("b").join("sync.json"), sync.to_string()).unwrap();
+    let first = turns(&[
+        ("S1", 0.0, 7.0),
+        ("S2", 7.2, 15.0),
+        ("S1", 15.1, 15.6),
+        ("S3", 16.0, 60.0),
+        ("S2", 61.0, 100.0),
+        ("S1", 101.0, 140.0),
+    ]);
+    // The second run finds the same persons with other numbers, but one of them is split.
+    let second = turns(&[
+        ("A", 0.0, 7.0),
+        ("B", 7.2, 15.0),
+        ("C", 16.0, 38.0),
+        ("D", 38.0, 60.0),
+        ("B", 61.0, 100.0),
+        ("A", 101.0, 140.0),
+    ]);
+    let vad = json!(
+        (0..30)
+            .filter(|n| n % 9 != 4)
+            .map(|n| json!({ "startMs": n * 5_000, "endMs": n * 5_000 + 3_900 }))
+            .collect::<Vec<_>>()
+    )
+    .to_string();
+
+    // The Electron app gets a copy of all, with its own paths.
+    let theirs = case.dir.path().join("theirs");
+    copy(&case.data(), &theirs);
+    sql(
+        &theirs,
+        &format!(
+            "UPDATE meetings SET audio_dir = replace(audio_dir, '{}', '{}')",
+            case.data().display(),
+            theirs.display()
+        ),
+    );
+    let fakes = |voices: Option<&str>, vad: Option<&str>| json!(["", "fakes", { "voices": voices, "vad": vad, "model": case.model_id("sizes"), "language": "pt" }]);
+    let mut requests = vec![];
+    let job = |requests: &mut Vec<Value>, id: &str| {
+        requests.push(json!(["POST", format!("/{id}/transcribe"), null]));
+        requests.push(json!(["GET", format!("wait/{id}"), null]));
+    };
+    let set = |requests: &mut Vec<Value>, voices: Option<&str>, vad: Option<&str>| {
+        case.put("voices", voices);
+        case.put("vad", vad);
+        requests.push(fakes(voices, vad));
+    };
+    set(&mut requests, Some(&first), Some(&vad));
+    for id in ["a", "b", "c", "d"] {
+        job(&mut requests, id);
+        case.run(id).await;
+    }
+    // Neither voices nor speech: the helper fails.
+    set(&mut requests, None, None);
+    job(&mut requests, "e");
+    case.run("e").await;
+    case.core
+        .set_setting("meeting_diarization_enabled".into(), Some("false".into()))
+        .unwrap();
+    requests.push(json!(["", "fakes", { "voices": null, "vad": null, "model": case.model_id("sizes"), "language": "pt" }]));
+    job(&mut requests, "f");
+    case.run("f").await;
+    case.core
+        .set_setting("meeting_diarization_enabled".into(), None)
+        .unwrap();
+    // Names, and a second run that keeps those that are clear.
+    let name = |requests: &mut Vec<Value>, label: &str, body: Value| {
+        requests.push(json!(["PATCH", format!("/a/speakers/{label}"), body]))
+    };
+    for (label, own) in [("1", "Ana"), ("2", "Tom"), ("3", "Zoé")] {
+        name(&mut requests, label, json!({ "displayName": own }));
+        case.core
+            .name_speaker("a".into(), label.into(), Some(format!(" {own} ")))
+            .unwrap();
+    }
+    name(&mut requests, "1", json!({ "mergedInto": "2" }));
+    case.core
+        .merge_speaker("a".into(), "1".into(), Some("2".into()))
+        .unwrap();
+    set(&mut requests, Some(&second), Some(&vad));
+    job(&mut requests, "a");
+    case.run("a").await;
+    routes(&theirs, &requests);
+
+    let (own, mut theirs) = (state(&case.data()), state(&theirs));
+    // The one difference: when the model does not answer the question for the language, the Electron app
+    // stores the first language of the person for ever. Here the next run asks again.
+    let mut asks_again = 0;
+    for (a, b) in own["meetings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .zip(theirs.get_mut("meetings").unwrap().as_array_mut().unwrap())
+    {
+        if a["language"].is_null() {
+            assert_eq!(b["language"].take(), "pt");
+            asks_again += 1;
+        }
+    }
+    assert_eq!(asks_again, 1);
+    for name in own.keys() {
+        let (a, b) = (&own[name], &theirs[name]);
+        if let (Some(a), Some(b)) = (a.as_array(), b.as_array()) {
+            assert!(!a.is_empty(), "{name}");
+            for (a, b) in a.iter().zip(b) {
+                assert_eq!(a, b, "{name}");
+            }
+            assert_eq!(a.len(), b.len(), "{name}");
+        }
+        assert_eq!(a, b, "{name}");
+    }
+    // The meetings must show each kind of row, or this test proves less than it says.
+    let rows = own["segments"].as_array().unwrap();
+    let count = |key: &str, value: &str| rows.iter().filter(|r| r[key] == value).count();
+    println!(
+        "{} rows: {} ok, {} failed, {} empty, {} filtered; voices {} {} {}",
+        rows.len(),
+        count("status", "ok"),
+        count("status", "failed"),
+        count("status", "empty"),
+        count("status", "filtered"),
+        count("speaker_label", "1"),
+        count("speaker_label", "2"),
+        count("speaker_label", "3")
+    );
+    for (key, value) in [
+        ("status", "ok"),
+        ("status", "failed"),
+        ("status", "empty"),
+        ("status", "filtered"),
+        ("speaker_label", "3"),
+    ] {
+        assert!(count(key, value) > 0, "{value}");
+    }
+    assert!(
+        own["meetings"].to_string().contains("Zoé"),
+        "a name that has no place"
+    );
+}
+
+const VOICES: [(&str, f64, f64); 3] = [("S1", 0.0, 6.0), ("S2", 6.5, 13.0), ("S1", 13.5, 60.0)];
+
+/// Six pieces for each channel, all with a good length for the model `sizes`.
+fn sound(seed: u64) -> Vec<i16> {
+    talk(&[(6_000, 5_100); 6], seed)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_keeps_what_is_done() {
+    let case = Case::new();
+    case.model("sizes-300");
+    case.meeting("a", &sound(3), &sound(5));
+    case.core.transcribe_meeting("a".into()).unwrap();
+    // One job for each meeting.
+    assert!(
+        case.core.transcribe_meeting("a".into()).is_err()
+            && case.core.retry_failed("a".into()).is_err()
+    );
+    assert_eq!(
+        case.core.meeting("a".into()).unwrap().state,
+        MeetingState::Transcribing
+    );
+    while case.core.meeting_job("a".into()).unwrap().done < 2 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(case.core.cancel_meeting_job("a".into()));
+    assert!(
+        case.core.cancel_meeting_job("a".into()),
+        "a second one changes nothing"
+    );
+    assert!(case.core.meeting_job("a".into()).unwrap().cancelled);
+    let last = *case.wait("a").await.last().unwrap();
+    assert!(last.done < last.total, "{last:?}");
+    assert_eq!(
+        case.state("a"),
+        (MeetingState::Failed, Some("Cancelled by user".into()))
+    );
+    let rows = sql(&case.data(), "SELECT id FROM meeting_segments");
+    let rows = rows.matches("\"id\"").count() as u32;
+    assert!((2..last.total).contains(&rows), "{rows} of {}", last.total);
+    assert!(case.folder("a").join("transcript.md").exists());
+    assert!(!case.core.cancel_meeting_job("a".into()), "nothing runs");
+    // The whole run again.
+    case.model("sizes");
+    let seen = case.run("a").await;
+    assert!(
+        seen.iter()
+            .any(|j| j.kind == MeetingJobKind::Transcribe && j.total > last.done)
+    );
+    assert_eq!(case.state("a").0, MeetingState::Transcribed);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn failed_pieces_again() {
+    let case = Case::new();
+    case.put("voices", Some(&turns(&VOICES)));
+    case.model("broken");
+    case.meeting("a", &[], &sound(7));
+    case.run("a").await;
+    let before = case.transcript("a");
+    let (state, error) = case.state("a");
+    assert_eq!(state, MeetingState::Transcribed);
+    assert!(before.failed > 2 && before.lines.is_empty());
+    assert_eq!(
+        error,
+        Some(format!("{0} of {0} chunks failed", before.failed))
+    );
+    // The same model as in the run, also when the person has another one now.
+    case.model("sizes");
+    let count = case.core.retry_failed("a".into()).unwrap();
+    assert_eq!(
+        (count, case.wait("a").await[0].kind),
+        (before.failed, MeetingJobKind::Retry)
+    );
+    assert_eq!(case.transcript("a").failed, before.failed);
+    // That model is gone: now the one of the person.
+    sql(
+        &case.data(),
+        "DELETE FROM model_configs WHERE model_id LIKE '%/broken'",
+    );
+    case.core.retry_failed("a".into()).unwrap();
+    case.wait("a").await;
+    let after = case.transcript("a");
+    assert!(after.failed < before.failed && !after.lines.is_empty());
+    assert!(
+        after
+            .lines
+            .iter()
+            .any(|l| l.speaker.as_deref() == Some("2")),
+        "the voices stay"
+    );
+    let error = case.state("a").1;
+    assert_eq!(
+        error,
+        (after.failed > 0).then(|| format!("{} chunks failed", after.failed))
+    );
+    if after.failed == 0 {
+        assert_eq!(case.core.retry_failed("a".into()).unwrap(), 0);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn what_the_person_must_correct() {
+    let case = Case::new();
+    case.meeting("a", &sound(3), &[]);
+    // One request says that the key is wrong. The other pieces do not ask again.
+    case.model("refused");
+    let asked = case.fake.seen().len();
+    case.run("a").await;
+    assert_eq!(case.state("a").0, MeetingState::Failed);
+    assert!(case.fake.seen().len() <= asked + 1);
+    // No key, no server, no model: before any work.
+    case.core
+        .set_setting(
+            "meeting_stt_model".into(),
+            Some(json!({ "provider": "deepgram", "model_id": "deepgram/nova-3" }).to_string()),
+        )
+        .unwrap();
+    case.run("a").await;
+    assert_eq!(
+        case.state("a"),
+        (
+            MeetingState::Failed,
+            Some("There is no API key for deepgram.".into())
+        )
+    );
+    case.core
+        .set_setting("meeting_stt_model".into(), None)
+        .unwrap();
+    case.core.remove_server(case.server.clone()).unwrap();
+    case.run("a").await;
+    assert_eq!(case.state("a").0, MeetingState::Failed);
+    // What cannot start does not touch the old transcript.
+    case.meeting("live", &sound(3), &[]);
+    let other = case.dir.path().join("other");
+    sql(&case.data(), &format!("UPDATE meetings SET status = 'recording' WHERE id = 'live';
+        INSERT INTO meetings (id, status, audio_dir) VALUES ('gone', 'transcribed', NULL), ('foreign', 'transcribed', '{}')", other.display()));
+    for id in ["live", "gone", "foreign", "nothing"] {
+        assert!(
+            matches!(
+                case.core.transcribe_meeting(id.into()),
+                Err(CoreError::Invalid { .. })
+            ),
+            "{id}"
+        );
+        assert!(
+            case.core.retry_failed(id.into()).is_err()
+                && case.core.identify_speakers(id.into()).await.is_err()
+        );
+        assert!(case.core.meeting_job(id.into()).is_none());
+    }
+    assert_eq!(case.state("gone").0, MeetingState::Transcribed);
+    // The files are gone.
+    fs::remove_file(case.folder("a").join("mic.wav")).unwrap();
+    case.model("sizes");
+    case.run("a").await;
+    assert_eq!(case.state("a").0, MeetingState::Failed);
+}
+
+/// The model of the meeting is another local one than that of the dictation, so the dictation comes first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dictation_comes_first() {
+    let case = Case::new();
+    fs::create_dir(case.dir.path().join("whisper")).unwrap();
+    fs::write(case.dir.path().join("whisper/ggml-tiny.bin"), "x").unwrap();
+    case.core
+        .set_setting(
+            "meeting_stt_model".into(),
+            Some(
+                json!({ "provider": "local-whisper", "model_id": "local-whisper/tiny" })
+                    .to_string(),
+            ),
+        )
+        .unwrap();
+    case.meeting("a", &sound(3), &sound(5));
+    case.model("sizes-1200");
+    let core = case.core.clone();
+    let dictation = tokio::spawn(async move {
+        let options = DictationOptions {
+            skip_cleanup: true,
+            ..DictationOptions::default()
+        };
+        core.dictate(wav(&[900; 16_003]), options, Cancel::new(), None)
+            .await
+            .unwrap()
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    case.core.transcribe_meeting("a".into()).unwrap();
+    let mut early = 0;
+    while !dictation.is_finished() {
+        early = early.max(case.core.meeting_job("a".into()).map_or(99, |j| j.done));
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let ended = Instant::now();
+    while case
+        .core
+        .meeting_job("a".into())
+        .is_some_and(|j| j.done == 0)
+    {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(early, 0, "nothing while the person dictates");
+    assert!(
+        ended.elapsed() >= Duration::from_millis(400),
+        "and a while after it: {:?}",
+        ended.elapsed()
+    );
+    case.wait("a").await;
+    assert_eq!(case.state("a"), (MeetingState::Transcribed, None));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn voices_and_their_names() {
+    let case = Case::new();
+    case.put("voices", Some(&turns(&VOICES)));
+    case.meeting("a", &[], &sound(7));
+    assert!(
+        case.core.identify_speakers("a".into()).await.is_err(),
+        "no transcript yet"
+    );
+    let seen = case.run("a").await;
+    assert!(seen.iter().any(|j| j.finds_speakers), "{seen:?}");
+    assert_eq!(
+        case.calls(),
+        [
+            "--probe",
+            &case.folder("a").join("system.wav").to_string_lossy(),
+            "--vad"
+        ]
+    );
+    let labels = || -> Vec<String> {
+        case.transcript("a")
+            .speakers
+            .iter()
+            .map(|s| s.label.clone())
+            .collect()
+    };
+    assert_eq!(labels(), ["1", "2"]);
+    let name = |label: &str, name: Option<&str>| {
+        case.core
+            .name_speaker("a".into(), label.into(), name.map(Into::into))
+    };
+    let merge = |label: &str, into: Option<&str>| {
+        case.core
+            .merge_speaker("a".into(), label.into(), into.map(Into::into))
+    };
+    name("2", Some(" Ana Lima ")).unwrap();
+    let line = |label: &str| {
+        case.transcript("a")
+            .lines
+            .into_iter()
+            .find(|l| l.speaker.as_deref() == Some(label))
+            .unwrap()
+    };
+    assert_eq!(
+        (line("2").name.as_deref(), line("1").name),
+        (Some("Ana Lima"), None)
+    );
+    let page = || fs::read_to_string(case.folder("a").join("transcript.md")).unwrap();
+    assert!(page().contains("Ana Lima:") && page().contains("Them 1:"));
+    for bad in ["", "  ", &"x".repeat(81)] {
+        assert!(name("2", Some(bad)).is_err());
+    }
+    assert!(
+        name("9", Some("Tom")).is_err()
+            && merge("1", Some("9")).is_err()
+            && merge("1", Some("1")).is_err()
+    );
+    merge("1", Some("2")).unwrap();
+    assert!(merge("2", Some("1")).is_err(), "no circle");
+    assert!(
+        case.transcript("a")
+            .lines
+            .iter()
+            .all(|l| l.name.as_deref() == Some("Ana Lima"))
+    );
+    merge("1", None).unwrap();
+    name("2", None).unwrap();
+    assert!(!page().contains("Ana Lima"));
+    // Again, only the voices. A fault keeps the old ones and their names.
+    name("2", Some("Ana Lima")).unwrap();
+    for (file, text) in [("voices", None), ("probe", Some("MISSING"))] {
+        case.put("voices", Some(&turns(&VOICES)));
+        case.put(file, text);
+        assert!(case.core.identify_speakers("a".into()).await.is_err());
+        assert_eq!(line("2").name.as_deref(), Some("Ana Lima"), "{file}");
+    }
+    case.put("probe", None);
+    case.put("voices", Some(&turns(&[("X", 0.0, 60.0)])));
+    case.core.identify_speakers("a".into()).await.unwrap();
+    assert_eq!((labels(), line("1").name), (vec!["1".into()], None));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_language_of_a_meeting() {
+    let case = Case::new();
+    case.meeting("a", &sound(3), &[]);
+    let sent = || -> Vec<Value> {
+        case.fake
+            .seen()
+            .iter()
+            .filter(|r| r["path"] == "speech")
+            .map(|r| r["body"]["language"].clone())
+            .collect()
+    };
+    let language = || case.transcript("a").language;
+    case.run("a").await;
+    assert_eq!(
+        language(),
+        None,
+        "the person has no language in the settings"
+    );
+    assert!(sent().iter().all(Value::is_null));
+    let of = |list: &str| {
+        case.core
+            .set_setting("languages".into(), Some(list.into()))
+            .unwrap()
+    };
+    of("[\"pt\",\"en\"]");
+    let before = sent().len();
+    case.run("a").await;
+    assert_eq!(language().as_deref(), Some("en"), "the text is English");
+    let now = sent().split_off(before);
+    assert!(
+        now[0].is_null() && now[1..].iter().all(|l| l == "en"),
+        "{now:?}"
+    );
+    // It stays, and only the person changes it.
+    of("[\"pt\"]");
+    case.run("a").await;
+    assert_eq!(language().as_deref(), Some("en"));
+    let set = |l: Option<&str>| {
+        case.core
+            .set_meeting_language("a".into(), l.map(Into::into))
+    };
+    assert!(set(Some("x")).is_err());
+    set(None).unwrap();
+    case.run("a").await;
+    assert_eq!(language().as_deref(), Some("pt"));
+}
+
+/// The app ends in the middle. The next start says so, and the texts that are there stay.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_end_of_the_app_in_a_transcription() {
+    let case = Case::new();
+    case.model("sizes-300");
+    case.meeting("a", &sound(3), &sound(5));
+    case.core.transcribe_meeting("a".into()).unwrap();
+    while case.core.meeting_job("a".into()).unwrap().done < 2 {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    let (core, began) = (case.core.clone(), Instant::now());
+    tokio::task::spawn_blocking(move || core.stop())
+        .await
+        .unwrap();
+    assert!(began.elapsed() < Duration::from_secs(3));
+    case.wait("a").await;
+    assert_eq!(case.state("a").0, MeetingState::Transcribing);
+    let vec0 = format!("{ROOT}/../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib");
+    let next = OpenstyleCore::new(
+        case.data().to_string_lossy().into(),
+        vec0,
+        Programs::default(),
+        Arc::new(NoSecrets),
+    )
+    .unwrap();
+    let meeting = next.meeting("a".into()).unwrap();
+    assert_eq!(meeting.state, MeetingState::Failed);
+    assert!(meeting.error.unwrap().contains("app quit"));
+    assert!(!next.transcript("a".into()).unwrap().lines.is_empty());
+}
+
+/// The real helper and its models hear two voices that this Mac makes.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "it needs the real helper and its models"]
+async fn a_real_diarizer() {
+    let case = Case::new();
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("{name}=<path>"));
+    for (name, real) in [
+        ("fluidaudio-diarize", var("OPENSTYLE_DIARIZE")),
+        ("models", var("OPENSTYLE_VOICE_MODELS")),
+    ] {
+        let own = case.dir.path().join(name);
+        let _ = fs::remove_file(&own).or_else(|_| fs::remove_dir_all(&own));
+        std::os::unix::fs::symlink(real, own).unwrap();
+    }
+    let mut sound = vec![];
+    let text = "Good morning. I looked at the plan for the garden, and I think that we can start with the trees next week.";
+    for voice in ["Samantha", "Daniel", "Samantha", "Daniel"] {
+        let file = case.dir.path().join("say.wav");
+        let done = Command::new("/usr/bin/say")
+            .args(["-v", voice, "--data-format=LEI16@16000", "-o"])
+            .arg(&file)
+            .arg(text)
+            .status();
+        assert!(done.unwrap().success());
+        let bytes = openstyle_meetings::tracks::read(&file).unwrap().pcm;
+        sound.extend(bytes);
+        sound.extend([0; 16_000]);
+    }
+    case.meeting("a", &[], &sound);
+    case.run("a").await;
+    let transcript = case.transcript("a");
+    println!(
+        "real: {} texts, {} voices",
+        transcript.lines.len(),
+        transcript.speakers.len()
+    );
+    assert_eq!(transcript.speakers.len(), 2);
+}

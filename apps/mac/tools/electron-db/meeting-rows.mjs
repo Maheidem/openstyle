@@ -1,6 +1,7 @@
 // The routes of the Electron app write the rows of meetings into a database, for the tests of
 // openstyle-db. One JSON line `[method, path, body]` for each request, and one answer for each:
 // the status and the JSON. A path "import" sends the form fields of the body and a sound of a second.
+// "fakes" sets the output of the diarizer for the next jobs, and "wait" waits for the end of a job.
 //
 //   node meeting-rows.mjs <database> < requests
 import { readFileSync } from "node:fs";
@@ -29,6 +30,9 @@ globalThis.__dirname = repo;
 const route = async (name) =>
   (await import(`${repo}/apps/server/src/routes/${name}.ts`)).default;
 const meetings = await route("meetings");
+const { __setMeetingsTestOverrides } = await import(
+  `${repo}/apps/server/src/routes/meetings.ts`
+);
 const imports = await route("meetings-import");
 
 function sound() {
@@ -48,10 +52,60 @@ function sound() {
   return wav;
 }
 
+/** The same rule as the model `sizes` of tests/fake-providers. */
+async function transcribe({ audio }) {
+  const n = Math.floor(audio.length / 2);
+  if (n % 7 === 0) throw new Error("no");
+  if (n % 5 === 0) return { text: "" };
+  if (n % 11 === 0) return { text: "Openstyle Friday" };
+  return { text: `Part ${n} of the talk about the garden.` };
+}
+
+/** `voices` and `vad`: what the helper prints. Null: it fails. */
+function fakes({ voices, vad, model, language }) {
+  const helper = {
+    resolveBinaryPath: () => "helper",
+    resolveModelsDirPath: () => "models",
+    execFile: async (_file, [first]) => {
+      const stdout =
+        first === "--probe" ? "READY" : first === "--vad" ? vad : voices;
+      if (stdout === null) throw new Error("no");
+      return { stdout, stderr: "" };
+    },
+  };
+  __setMeetingsTestOverrides({
+    alignerReady: false,
+    startAlignerDownload: () => false,
+    diarizeDeps: helper,
+    vadDeps: helper,
+    createTranscriberDeps: async (extras) => ({
+      ...extras,
+      backoffBaseMs: 1,
+      getProvider: () => ({ transcribe }),
+      resolveConfig: () => ({
+        providerId: "server",
+        modelId: model,
+        apiKey: "k",
+        bias: null,
+        ...(language ? { language } : {}),
+      }),
+    }),
+  });
+}
+
 for await (const line of createInterface({ input: process.stdin })) {
   const [method, path, body] = JSON.parse(line);
   let answer;
-  if (path === "import") {
+  if (path === "fakes") {
+    fakes(body);
+    answer = new Response("{}");
+  } else if (path.startsWith("wait/")) {
+    for (;;) {
+      answer = await meetings.request(path.slice(4));
+      if ((await answer.clone().json()).job === null) break;
+      await new Promise((done) => setTimeout(done, 10));
+    }
+  } else if (path === "import") {
     const form = new FormData();
     const { file, ...fields } = body;
     for (const [name, value] of Object.entries(fields)) form.set(name, value);
