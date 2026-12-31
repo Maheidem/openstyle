@@ -35,7 +35,7 @@ final class DictationSession: @unchecked Sendable {
 
     /// Also for a second try after an error. The cancel of the Swift task ends the work in Rust: the bridge does not pass it on by itself.
     func transcribe(_ options: DictationOptions = DictationOptions()) async throws -> Dictation {
-        let (sound, cancel) = try lock.withLock {
+        let (sound, cancel): (Data, Cancel) = try lock.withLock { () throws -> (Data, Cancel) in // Xcode 26.3 needs the types
             if cancelled { throw CoreError.Cancelled }
             guard let sound else { throw CocoaError(.fileReadNoSuchFile) }
             token = Cancel()
