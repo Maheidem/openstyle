@@ -545,8 +545,7 @@ impl Upsampler {
         for _ in 0..count {
             let i = self.at.floor() as usize;
             let (a, b) = (samples[i], samples[(i + 1).min(last)]);
-            // As Math.round: a half goes up.
-            let value = (a + (b - a) * (self.at - i as f64) + 0.5).floor();
+            let value = js::round(a + (b - a) * (self.at - i as f64));
             out.extend((value as i16).to_le_bytes());
             self.at += step;
         }

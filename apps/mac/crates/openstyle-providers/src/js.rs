@@ -142,3 +142,10 @@ pub fn last(text: &str, n: usize) -> &str {
 pub fn capital(text: &str) -> String {
     text.to_uppercase()
 }
+
+/// `Math.round`: a half goes up. `(x + 0.5).floor()` is not the same: the sum of 0.49999999999999994
+/// and a half is 1.
+pub fn round(x: f64) -> f64 {
+    let down = x.floor();
+    if x - down < 0.5 { down } else { down + 1.0 }
+}

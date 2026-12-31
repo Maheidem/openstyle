@@ -390,3 +390,34 @@ Settings, Cleanup, Models and the first run, with `OpenstyleDesignSystem` 1.4.3.
 **Different from the Electron app, for now:** all tone tabs show without an advanced mode. No choice of the microphone, no position of the pill, no launch at login, no update channel, no proxy, no English or other language of the interface to choose, no presets of a model, no change between the cleanup built into a speech model and the one with AI, no deletion of a model. The first run has no try step.
 
 **Not proven yet, because a person must be there:** the real Keychain (`OPENSTYLE_KEYCHAIN=1` runs a test that writes and removes one item of its own), the arrow keys on the memory slider (a hidden test window gives no focus; its steps through VoiceOver work), a hotkey recorded with real keys, and the panel for the languages.
+
+## 13. Phase 2A-1 Evidence: the Rules of a Meeting (2026-12-31)
+
+Phase 2A has four parts: 2A-1 the rules, 2A-2 recording and data, 2A-3 transcription, 2A-4 Enhance, Summarize and the eval tool. This is the first one. The crate `openstyle-meetings` has no files, network, database or model, and the app does not use it yet.
+
+`tests/parity.rs` gives made input to the TypeScript of the Electron app (`tools/electron-db/meetings.mjs`) and to Rust. All texts, names and sounds in it are fictional.
+
+| Rule | Module | Cases, 0 different |
+|---|---|---|
+| Two channels to one transcript: drift, loops, texts for silence, repeats, echo; Markdown | `merge.rs` | 4,000 meetings, 21,212 texts for silence, 12,007 loops |
+| Pieces of speech by loudness, cut where the speaker changes | `segmenter.rs` | 540 made sounds at 8, 11 and 16 kHz |
+| Words of one piece between two speakers | `align.rs` | 12,000, and 20,003 with odd times |
+| Repeated words | `repeats.rs` | 12,007 |
+| Names and roles of speakers, joined voices | `names.rs` | 4,000 meetings, 521 names, 2,000 meetings with two rows for a voice |
+| Words for the speech model from the calendar and the context | `terms.rs` | 8,000 meetings, 16,000 lists |
+| A track with a wrong sample rate | `repair.rs` | 4,000, and 3,000 with markers at 0 and -0 |
+| The piece that tells the language | `segmenter.rs` | 4,000 |
+
+Errors were planted in the rules, and each one made a test fail, with one exception: the join of A, B, A in `splitAlignedChunk` can never act, because a cut is always after the end of a turn. Rust does not have this rule. The ECC review confirmed it with 600,000 cases.
+
+**Odd numbers.** The ECC review found faults with input that a good recording never has. They are corrected, and the test `odd_numbers` compares these cases with the TypeScript: words and turns that end before they start, `-0`, two rows for one voice, and numbers next to a half. `js::round` is the one place for `Math.round`, because `(x + 0.5).floor()` is wrong for 0.49999999999999994. The test `the_largest_times` proves that no time stops the app.
+
+**Different from the Electron app, on purpose:**
+
+- **Newer letters.** Node 26 knows Unicode 18, and the regular expressions of Rust (`regress`) know an older version. So 12,823 characters are letters or numbers only for Node: rare and historic scripts, for example U+A7DD. For all other characters the classes `\p{L}`, `\p{N}` and `\p{Lu}` are equal, and upper and lower case are equal for all 1,112,064 characters.
+- **Half characters.** JavaScript can cut a character above U+FFFF, for example an emoji, in two halves. A Rust text cannot hold a half, so Rust never sends one to a provider. For the same reason a name from an address that starts with such a letter (𐐨) gets its capital letter in Rust and not in JavaScript.
+- **Values without a meaning.** `NaN`, infinity, and `null` in the place of a missing value do not come from the database or the helpers. Rust has types for them and does not copy what JavaScript does. A number with many digits can differ in its last bit after JSON.
+
+**Not here on purpose:** the environment variables `OPENSTYLE_ASR_ATTENDEE_NAME_FORM` and `OPENSTYLE_ASR_MAX_ATTENDEE_NAMES` of the Eval Lab. Rust uses their usual values, first names and 20 persons.
+
+**Not proven yet:** a real recording. That comes with the eval tool in 2A-4.

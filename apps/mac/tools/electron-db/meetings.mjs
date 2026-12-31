@@ -1,0 +1,60 @@
+// Runs the meeting rules of the Electron app. One JSON line `[rule, ...values]` gives one answer.
+import { createInterface } from "node:readline";
+import { server } from "./source.mjs";
+
+process.env.OPENSTYLE_DB_PATH = ":memory:";
+const merge = await server("meetings/merge.ts");
+const { removeRepeatedWords } = await server("meetings/repeat-words.ts");
+const labels = await server("meetings/speaker-labels.ts");
+const segmenter = await server("meetings/segmenter.ts");
+const vad = await server("meetings/vad.ts");
+const context = await server("meetings/context-terms.ts");
+const bias = await server("meetings/bias-terms.ts");
+const vocabulary = await server("vocabulary-bias.ts");
+const speakers = await server("meetings/speaker-names.ts");
+const language = await server("meetings/language.ts");
+const repair = await server("meetings/track-repair.ts");
+
+const rules = {
+  loops: merge.collapseInSegmentLoops,
+  hallucination: merge.isHallucination,
+  filter_repeats: merge.filterConsecutiveRepeats,
+  merge: (mic, system, sync, terms) =>
+    merge.mergeTranscript(mic, system, sync ?? undefined, terms),
+  markdown: merge.formatTranscriptMarkdown,
+  repeated: removeRepeatedWords,
+  name: labels.normalizeName,
+  role: labels.isGenericRoleLabel,
+  rates: repair.matchRateMismatch,
+  repair: repair.planTrackRepair,
+  context: context.extractContextTerms,
+  hints: (owner, calendar_attendees, context) =>
+    bias.buildMeetingBiasTerms({ calendar_attendees, context }, owner),
+  vocabulary: vocabulary.mergeContextVocabTerms,
+  names: (segments, rows) => {
+    speakers.resolveSpeakerNames(segments, rows);
+    return segments;
+  },
+  probe: (mic, system) => {
+    const found = language.pickProbeSegment(mic, system);
+    return (
+      found && [found.source, { startMs: found.startMs, endMs: found.endMs }]
+    );
+  },
+  segment: (file, turns) => segmenter.segmentWavFile(file, turns),
+  speech: vad.attachSpeechSpans,
+  mixed: segmenter.isMixedChunk,
+  round: Math.round,
+  align: (start, words, turns, source) =>
+    segmenter.splitAlignedChunk(
+      { startMs: start, endMs: 0 },
+      words,
+      turns,
+      source ?? undefined,
+    ),
+};
+
+for await (const line of createInterface({ input: process.stdin })) {
+  const [rule, ...values] = JSON.parse(line);
+  process.stdout.write(`${JSON.stringify(rules[rule](...values) ?? null)}\n`);
+}
