@@ -143,3 +143,10 @@ unsup.tsv
 
 # pnpm proto working folders (specs/proto-tool.md)
 .proto/
+
+# Native Mac app (specs/native-mac-migration.md). The UniFFI bridge in
+# app/Sources/Generated/ is generated too, but it stays in git.
+apps/mac/target/
+apps/mac/build/
+apps/mac/app/*.xcodeproj
+apps/mac/app/Info.plist

@@ -1,0 +1,29 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "core-ffi", "tools/bindgen", "tests/fake-providers"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "UNLICENSED"
+publish = false
+
+[workspace.dependencies]
+openstyle-core = { path = "crates/openstyle-core" }
+openstyle-db = { path = "crates/openstyle-db" }
+openstyle-model = { path = "crates/openstyle-model" }
+rusqlite = { version = "0.44", features = ["bundled", "backup", "load_extension"] }
+tempfile = "3"
+thiserror = "2"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "time"] }
+# The bindgen tool and the library need the same exact version.
+uniffi = { version = "=0.33.0", features = ["tokio"] }
+
+[profile.release]
+# uniffi-bindgen reads its metadata from the library. Xcode strips the final app.
+strip = "debuginfo"
+# UniFFI changes a panic into a Swift error. "abort" would close the app.
+panic = "unwind"
+
+[profile.dev.package."*"]
+opt-level = 2
