@@ -355,6 +355,10 @@ jobs:
           git diff --exit-code -- app/Sources/Generated
           test -z "$(git status --porcelain -- app/Sources/Generated)"
 
+      # The checker comes from the version of the package that the app uses.
+      - name: Design system rules for the native app
+        run: scripts/design
+
       - name: Swift tests in the app
         timeout-minutes: 15
         run: scripts/screens

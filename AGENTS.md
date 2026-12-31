@@ -90,6 +90,7 @@ Toolchain: pnpm 10+ (pinned `10.32.1` via root `packageManager`), Node 22+. Inst
 | Build Linux app (AppImage/deb) | `pnpm --filter @openstyle/electron build:linux` |
 | Test the native Mac app (Rust) | `cd apps/mac && cargo nextest run --workspace` |
 | Test the native Mac app (Swift, hosted) | `apps/mac/scripts/screens` |
+| Check the native Mac app against the design system | `apps/mac/scripts/design` |
 | Build the native Mac app | `apps/mac/scripts/build [Debug\|Release]` |
 | Compile native helper binaries only | `pnpm --filter @openstyle/electron compile:native` |
 | Fetch/build the bundled ffmpeg (run once for local dev; Import needs it, `build:*` runs it automatically) | `pnpm --filter @openstyle/electron download:ffmpeg` |

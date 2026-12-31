@@ -206,6 +206,8 @@ Adopting Turnstyle's proven test architecture plus Openstyle's AI/ML eval gates:
 
 ## 8. Phase 0 Evidence
 
+Phase 0 is complete when PR #501 is on `main` with a green CI. What it does not prove is listed in each part below and moves to Phase 1. The owner has not yet confirmed macOS 15.0 on Apple Silicon as the minimum (section 4).
+
 ### Spike 0.1 — SQLite schema 68 + FTS5 + `vec0` (2026-12-31): proven on fictional data
 
 The server code of the Electron app makes and reads the test database (`apps/mac/tools/electron-db`, `node:sqlite`). Rust opens the same file (`crates/openstyle-db/src/electron.rs`). No test reads real data. Tests: `crates/openstyle-db/tests/electron.rs`.
@@ -238,6 +240,13 @@ Versions: SQLite 3.55.0 (bundled in `rusqlite` 0.44), `vec0` v0.1.9, SQLite 3.54
 | Backup and check | 38.5 ms |
 | Migration and check | 19.2 ms |
 | Restore and check | 71.4 ms |
+
+### Spike 0.2 — Design System for Swift (2026-12-31): connected
+
+- `OpenstyleDesignSystem` 1.1.0 (SwiftPM, exact version in `app/project.yml`, tag at `ecaa86e6`). `openstyle-designsystem-keeper` approved it with pictures in light and dark in [PR #1](https://github.com/Maheidem/openstyle-design-system/pull/1).
+- The hosted tests prove that Space Grotesk, Urbanist and JetBrains Mono come from inside `Openstyle.app`, and that the colors follow light and dark. `Openstyle --check` proves the fonts in the Release build.
+- `scripts/design` runs the checker of the same package version on `apps/mac`, locally and in the CI job `native-mac`: 0 new and 0 known deviations.
+- **Not seen yet, by the limit of that approval:** hover, keyboard focus, VoiceOver, the blur in a real window, and motion. The first screen of Phase 1 needs its own approval.
 
 ### Spike 0.3 — Microphone and helpers (2026-12-31): proven with false devices, a false helper and four real helpers
 

@@ -1,3 +1,4 @@
+import OpenstyleDesignSystem
 import Security
 import XCTest
 @testable import Openstyle
@@ -49,6 +50,28 @@ import XCTest
         XCTAssertEqual(SecCodeCopySigningInformation(try XCTUnwrap(code), SecCSFlags(rawValue: kSecCSSigningInformation), &info), errSecSuccess)
         let all = info as? [CFString: Any]
         return (all?[kSecCodeInfoTeamIdentifier] as? String, (all?[kSecCodeInfoFlags] as? NSNumber)?.uint32Value ?? 0)
+    }
+
+    func testTheDesignSystemAndItsFontsAreInTheApp() throws {
+        XCTAssertEqual(openstyleDesignSystemVersion, "1.1.0")
+        let fonts = Bundle.main.url(forResource: "OpenstyleDesignSystem_OpenstyleDesignSystem", withExtension: "bundle")
+        XCTAssertNotNil(fonts, "the package looks for its fonts in the app")
+        XCTAssertTrue(OSFonts.register())
+        for (style, family) in [(OSTextStyle.pageTitle, "Space Grotesk"), (.body, "Urbanist"), (.liveTimer, "JetBrains Mono")] {
+            // macOS gives another font, and no error, when one is missing.
+            XCTAssertEqual(style.nsFont.familyName, family)
+            let file = try XCTUnwrap(CTFontCopyAttribute(style.nsFont, kCTFontURLAttribute) as? URL)
+            XCTAssertTrue(file.path.hasPrefix(Bundle.main.bundlePath), "from the app and not from the Mac: \(file.path)")
+        }
+    }
+
+    func testTheColorsOfTheDesignSystemFollowLightAndDark() {
+        for (name, hex) in [(NSAppearance.Name.aqua, [0xF6, 0xF7, 0xF9]), (.darkAqua, [0x17, 0x18, 0x1B])] {
+            NSAppearance(named: name)!.performAsCurrentDrawingAppearance {
+                let c = screen.app.window!.backgroundColor.usingColorSpace(.sRGB)!
+                XCTAssertEqual([c.redComponent, c.greenComponent, c.blueComponent].map { Int(($0 * 255).rounded()) }, hex)
+            }
+        }
     }
 
     func testRustAsksSwiftForSecrets() {

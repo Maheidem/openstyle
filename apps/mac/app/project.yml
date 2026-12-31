@@ -1,5 +1,8 @@
 name: OpenstyleNative
 options: { bundleIdPrefix: com.openstyle.app, deploymentTarget: { macOS: "15.0" }, createIntermediateGroups: true }
+packages:
+  # The only place with the version: scripts/design takes the checker from the same download.
+  OpenstyleDesignSystem: { url: https://github.com/Maheidem/openstyle-design-system, exactVersion: 1.1.0 }
 settings:
   base:
     ARCHS: arm64
@@ -20,6 +23,7 @@ targets:
     platform: macOS
     sources: [{ path: Sources, excludes: ["Generated/ffi/**"] }]
     dependencies:
+      - package: OpenstyleDesignSystem
       # sqlite-vec. Rust loads it when it opens a database. Xcode signs the copy with the identity of the app: the Hardened Runtime refuses each other signature.
       - { framework: ../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib, embed: true, link: false, codeSign: true }
     postBuildScripts:
@@ -53,7 +57,10 @@ targets:
     type: bundle.unit-test
     platform: macOS
     sources: [Tests]
-    dependencies: [{ target: OpenstyleNative }]
+    dependencies:
+      - target: OpenstyleNative
+      # The package is in the app. A second copy in the tests would have its own state.
+      - { package: OpenstyleDesignSystem, link: false }
     postBuildScripts:
       # From target/ in ~/Documents, macOS would ask for permission to read that folder and block the test. The app can always read its own bundle.
       - name: False server

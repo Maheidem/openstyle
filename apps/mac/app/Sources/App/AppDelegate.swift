@@ -1,4 +1,5 @@
 import AppKit
+import OpenstyleDesignSystem
 
 /// Phase 0: hosts the tests and proves the bridge to Rust. There is no product screen here
 /// before the OpenstyleDesignSystem package exists (specs/native-mac-migration.md, section 3).
@@ -31,6 +32,7 @@ import AppKit
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 320), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.title = "Openstyle Native Dev"
         w.isReleasedWhenClosed = false
+        w.backgroundColor = OSColor.Neutral.background.nsColor
         w.center()
         w.makeKeyAndOrderFront(nil)
         window = w
