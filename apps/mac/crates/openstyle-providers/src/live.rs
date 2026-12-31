@@ -120,12 +120,12 @@ impl<'a> Live<'a> {
                         return Ok(text);
                     }
                     Step::Fault(text) => {
-                        // OpenAI writes the key that it refuses.
-                        let text = match key {
-                            "" => text,
-                            key => text.replace(key, "[key]"),
-                        };
                         let text = http::refusal(&text);
+                        // OpenAI writes the key that it refuses. A very short one is in other words.
+                        let text = match key.len() {
+                            0..8 => text,
+                            _ => text.replace(key, "[key]"),
+                        };
                         return Err(Error::Answer(format!("{}: {text}", self.provider)));
                     }
                 };
