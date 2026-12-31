@@ -115,6 +115,31 @@ fn assignments(setting: Option<&str>) -> Vec<Assignment> {
     list
 }
 
+/// The app in front: a name, or JSON with more.
+#[derive(Default)]
+pub struct Front {
+    pub name: Option<String>,
+    pub title: Option<String>,
+    pub url: Option<String>,
+}
+
+pub fn app(context: Option<&str>) -> Front {
+    let Some(raw) = context.filter(|c| !c.is_empty()) else {
+        return Front::default();
+    };
+    match serde_json::from_str::<AppContext>(raw) {
+        Ok(c) => Front {
+            name: c.app,
+            title: c.window_title.or(c.title),
+            url: c.url,
+        },
+        Err(_) => Front {
+            name: Some(raw.into()),
+            ..Front::default()
+        },
+    }
+}
+
 /// Which tone the app in front gets, and whether it is Discord.
 pub fn target(context: Option<&str>, setting: Option<&str>) -> (Target, bool) {
     let Some(raw) = context.filter(|c| !c.is_empty()) else {

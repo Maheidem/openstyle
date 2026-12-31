@@ -22,8 +22,10 @@ globalThis.fetch = async (url, init) => {
               : { file: v.name, type: v.type, bytes: v.size },
           ]),
         ).then((fields) => fields.sort(([a], [b]) => a.localeCompare(b)))
-      : JSON.parse(init.body);
-  const key = ["authorization", "x-api-key", "x-goog-api-key"]
+      : typeof init.body === "string"
+        ? JSON.parse(init.body)
+        : { type: headers.get("content-type"), bytes: init.body.length };
+  const key = ["authorization", "x-api-key", "x-goog-api-key", "xi-api-key"]
     .map((name) => headers.get(name))
     .find(Boolean);
   const version = headers.get("anthropic-version") ?? undefined;
@@ -50,6 +52,11 @@ globalThis.fetch = async (url, init) => {
       input_tokens: 1,
       output_tokens: 1,
     },
+    // ElevenLabs.
+    language_code: "eng",
+    language_probability: 1,
+    words: [],
+    results: { channels: [{ alternatives: [{ transcript: "ok" }] }] },
     // Anthropic and Google.
     type: "message",
     role: "assistant",
@@ -66,6 +73,8 @@ const speech = {
   openai: "OpenAITranscriptionProvider",
   groq: "GroqTranscriptionProvider",
   server: "ServerTranscriptionProvider",
+  deepgram: "DeepgramTranscriptionProvider",
+  elevenlabs: "ElevenLabsTranscriptionProvider",
 };
 const getProvider = async (id) => {
   const module = await server(`streaming/providers/${id}.ts`);
@@ -76,7 +85,9 @@ const { getLlmProvider } = await server("llm/registry.ts");
 const { createChatModel } = await server("providers.ts");
 const { postProcess } = await import("@openstyle/stt");
 
-const out = { speech: [], cleanup: [] };
+const { buildAsrVocabularyBias } = await server("vocabulary-bias.ts");
+
+const out = { speech: [], files: [], cleanup: [] };
 const audio = new Uint8Array(100);
 audio.set(new TextEncoder().encode("RIFF....WAVEfmt "));
 for (const [provider, model, apiKey] of [
@@ -99,6 +110,24 @@ for (const [provider, model, apiKey] of [
         bias,
       });
       out.speech.push({ provider, model, language, prompt, result, ...caught });
+    }
+for (const [provider, model] of [
+  ["deepgram", "deepgram/nova-3"],
+  ["deepgram", "nova-2-general"],
+  ["elevenlabs", "elevenlabs/scribe_v2"],
+  ["elevenlabs", "scribe_v2_realtime"],
+  ["elevenlabs", "scribe_v1"],
+])
+  for (const language of [undefined, "pt"])
+    for (const terms of [[], ["Ana Lima", "a b", "x".repeat(60)]]) {
+      await (await getProvider(provider)).transcribe({
+        audio,
+        model,
+        apiKey: `k-${provider}`,
+        language,
+        bias: buildAsrVocabularyBias(provider, model, terms),
+      });
+      out.files.push({ provider, model, language, terms, ...caught });
     }
 const own = JSON.stringify({
   temperature: 0.7,

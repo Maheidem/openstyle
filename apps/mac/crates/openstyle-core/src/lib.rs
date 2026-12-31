@@ -161,6 +161,8 @@ impl OpenstyleCore {
             mlx: programs.mlx_worker.map(Into::into),
             whisper: programs.whisper_server.map(Into::into),
             whisper_models: programs.whisper_models.map(Into::into),
+            coreml: programs.coreml_worker.map(Into::into),
+            coreml_models: programs.coreml_models.map(Into::into),
             models: programs.hf_home.map(Into::into),
         };
         Ok(Arc::new(Self(Arc::new(Core {

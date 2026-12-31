@@ -25,6 +25,11 @@ pub struct Programs {
     /// The folder with the `ggml-….bin` files.
     #[uniffi(default)]
     pub whisper_models: Option<String>,
+    #[uniffi(default)]
+    pub coreml_worker: Option<String>,
+    /// The folder with one folder for each Core ML model.
+    #[uniffi(default)]
+    pub coreml_models: Option<String>,
     /// The Hugging Face folder. A development build gives its own one here.
     #[uniffi(default)]
     pub hf_home: Option<String>,

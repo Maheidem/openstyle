@@ -103,6 +103,9 @@ pub fn cloud(provider: &str) -> Option<&'static str> {
         "anthropic" => "https://api.anthropic.com/v1",
         "google" => "https://generativelanguage.googleapis.com/v1beta",
         "mistral" => "https://api.mistral.ai/v1",
+        "deepgram" => "https://api.deepgram.com/v1",
+        "elevenlabs" => "https://api.elevenlabs.io/v1",
+        "soniox" => "https://stt-rt.soniox.com",
         _ => return None,
     })
 }
@@ -556,7 +559,7 @@ const REFUSAL: usize = 64 << 10;
 
 /// The start of the reason on one line, without the words that look like a key: some servers write
 /// the key that they refuse.
-fn refusal(body: &str) -> String {
+pub(crate) fn refusal(body: &str) -> String {
     let line = re!(r"[\s\u0000-\u001f\u007f]+", "").replace_all(body, |_| " ".into());
     let line = re!(r"\b(?:sk|gsk|key|xai|pk)[-_][\w*.-]{6,}|Bearer\s+\S+", "i")
         .replace_all(&line, |_| "[key]".into());

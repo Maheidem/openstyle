@@ -5,6 +5,7 @@ mod common;
 
 use common::Fake;
 use openstyle_providers::{
+    bias::{self, Hint},
     cleanup::{Cleanup, Model, Settings},
     http::{Endpoint, Http, server_base},
     local::Programs,
@@ -50,13 +51,16 @@ async fn speech_requests_on_the_wire() {
     for (i, call) in electron["speech"].as_array().unwrap().iter().enumerate() {
         let text = |name: &str| call[name].as_str();
         let (provider, model) = (text("provider").unwrap(), text("model").unwrap());
+        let hint = text("prompt").map(|p| Hint::Prompt(p.into()));
         let request = Request {
             provider,
             model,
             endpoint: endpoint(provider, model, &fake),
             audio: &audio,
             language: text("language"),
-            prompt: text("prompt"),
+            primary: None,
+            hint: hint.as_ref(),
+            context: None,
             mode: "clean",
             keep: None,
         };
@@ -130,5 +134,79 @@ async fn cleanup_requests_on_the_wire() {
             expected["reasoning_effort"] = json!("low"); // see openstyle-providers/tests/wire.rs
         }
         assert_eq!(seen["body"], expected, "{id}");
+    }
+}
+
+/// Deepgram and ElevenLabs, with a file.
+#[tokio::test]
+async fn file_requests_on_the_wire() {
+    let fake = Fake::start();
+    let speech = Speech::new(Http::new(Duration::ZERO), Programs::default());
+    let mut audio = b"RIFF....WAVEfmt ".to_vec();
+    audio.resize(100, 0);
+    let electron = electron();
+    let calls = electron["files"].as_array().unwrap();
+    assert_eq!(calls.len(), 20);
+    for (i, call) in calls.iter().enumerate() {
+        let (provider, model) = (
+            call["provider"].as_str().unwrap(),
+            call["model"].as_str().unwrap(),
+        );
+        let terms: Vec<String> = serde_json::from_value(call["terms"].clone()).unwrap();
+        let hint = bias::hint(provider, model, &terms, false, None);
+        let request = Request {
+            provider,
+            model,
+            endpoint: endpoint(provider, model, &fake),
+            audio: &audio,
+            language: call["language"].as_str(),
+            primary: None,
+            hint: hint.as_ref(),
+            context: None,
+            mode: "clean",
+            keep: None,
+        };
+        let heard = speech.transcribe(&request).await.unwrap();
+        assert!(heard.text.contains("tomorrow at nine am"), "{heard:?}");
+        let seen = &fake.seen()[i];
+        let mut key = call["key"].clone();
+        if provider == "deepgram" {
+            assert_eq!(key, "Token k-deepgram");
+            let url = call["url"].as_str().unwrap();
+            let sorted = |url: &str| {
+                let mut all: Vec<_> = url
+                    .split_once('?')
+                    .unwrap()
+                    .1
+                    .split('&')
+                    .map(str::to_owned)
+                    .collect();
+                all.sort();
+                all
+            };
+            assert_eq!(
+                sorted(seen["path"].as_str().unwrap()),
+                sorted(url),
+                "{call}"
+            );
+            assert_eq!(seen["body"], call["body"], "{call}");
+        } else {
+            key = json!("k-elevenlabs");
+            let mut fields = serde_json::Map::new();
+            for field in call["body"].as_array().unwrap() {
+                let old = fields.remove(field[0].as_str().unwrap());
+                let value = match old {
+                    None => field[1].clone(),
+                    Some(Value::Array(mut all)) => {
+                        all.push(field[1].clone());
+                        all.into()
+                    }
+                    Some(one) => json!([one, field[1]]),
+                };
+                fields.insert(field[0].as_str().unwrap().into(), value);
+            }
+            assert_eq!(seen["body"], Value::Object(fields), "{call}");
+        }
+        assert_eq!(seen["key"], key, "{call}");
     }
 }

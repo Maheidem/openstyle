@@ -255,6 +255,88 @@
       "file": "ggml-medium-q5_0.bin"
     }
   ],
+  "coreml_models": [
+    {
+      "id": "cohere-2-nano-coreml",
+      "backend": "whispernotes",
+      "family": "cohere-asr-v2",
+      "auto_language": false,
+      "vocabulary": false,
+      "languages": [
+        "ar",
+        "de",
+        "el",
+        "en",
+        "es",
+        "fr",
+        "it",
+        "ja",
+        "ko",
+        "nl",
+        "pl",
+        "pt",
+        "vi",
+        "zh"
+      ]
+    },
+    {
+      "id": "parakeet-tdt-0.6b-v3-coreml",
+      "backend": "fluidaudio",
+      "family": "parakeet",
+      "auto_language": true,
+      "vocabulary": true,
+      "languages": [
+        "bg",
+        "hr",
+        "cs",
+        "da",
+        "nl",
+        "en",
+        "et",
+        "fi",
+        "fr",
+        "de",
+        "el",
+        "hu",
+        "it",
+        "lv",
+        "lt",
+        "mt",
+        "pl",
+        "pt",
+        "ro",
+        "sk",
+        "sl",
+        "es",
+        "sv",
+        "ru",
+        "uk"
+      ]
+    },
+    {
+      "id": "cohere-2-full-coreml",
+      "backend": "fluidaudio",
+      "family": "cohere-asr-v2",
+      "auto_language": true,
+      "vocabulary": false,
+      "languages": [
+        "ar",
+        "de",
+        "el",
+        "en",
+        "es",
+        "fr",
+        "it",
+        "ja",
+        "ko",
+        "nl",
+        "pl",
+        "pt",
+        "vi",
+        "zh"
+      ]
+    }
+  ],
   "llm_models": [
     {
       "id": "gemma-4-e2b-qat-4bit",

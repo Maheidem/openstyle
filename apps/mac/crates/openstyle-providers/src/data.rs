@@ -12,6 +12,7 @@ pub struct Data {
     pub language_names: HashMap<String, String>,
     pub asr_models: Vec<AsrModel>,
     pub whisper_models: Vec<WhisperModel>,
+    pub coreml_models: Vec<CoreMlModel>,
     pub llm_models: Vec<LlmModel>,
     pub retired_models: HashMap<String, String>,
     pub presets: Vec<Preset>,
@@ -74,6 +75,18 @@ pub struct AsrModel {
 pub struct WhisperModel {
     pub id: String,
     pub file: String,
+}
+
+#[derive(Deserialize)]
+pub struct CoreMlModel {
+    pub id: String,
+    pub backend: String,
+    pub family: String,
+    /// It finds the language by itself.
+    pub auto_language: bool,
+    /// It takes the terms of the person.
+    pub vocabulary: bool,
+    pub languages: Vec<String>,
 }
 
 #[derive(Deserialize)]

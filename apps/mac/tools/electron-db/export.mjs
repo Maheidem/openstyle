@@ -52,6 +52,7 @@ async function data() {
   const llm = await server("mlx-llm/constants.ts");
   const whisper = await server("whisper/constants.ts");
   const cloud = await server("cloud-models.ts");
+  const coreml = await server("coreml-asr/constants.ts");
   const shared = await import(`${repo}/packages/validations/src/index.ts`);
   return {
     generated: "tools/electron-db/export.mjs",
@@ -76,6 +77,14 @@ async function data() {
       ...whisper.WHISPER_MODELS,
       ...whisper.LEGACY_WHISPER_MODELS,
     ].map((m) => ({ id: m.id, file: m.fileName })),
+    coreml_models: coreml.COREML_ASR_MODELS.map((m) => ({
+      id: m.id,
+      backend: m.backend,
+      family: m.family,
+      auto_language: m.supportsAutoLanguage,
+      vocabulary: m.supportsCustomVocab,
+      languages: m.languages,
+    })),
     llm_models: llm.MLX_LLM_MODELS.map((m) => ({
       id: m.id,
       hf_id: m.hfId,

@@ -58,7 +58,7 @@ impl Drop for Active<'_> {
 /// All that a dictation reads from the database, so that a change during it has no effect.
 struct Plan {
     settings: HashMap<String, String>,
-    terms: Vec<String>,
+    vocabulary: Vec<(String, Option<String>)>,
     voice: openstyle_db::Model,
     voice_endpoint: Option<Endpoint>,
     llm: Option<cleanup::Model>,
@@ -67,6 +67,22 @@ struct Plan {
 impl Plan {
     fn setting(&self, key: &str) -> Option<&str> {
         self.settings.get(key).map(String::as_str)
+    }
+
+    fn tones(&self) -> Tones {
+        let tone = |key: &str| self.setting(key).unwrap_or("off").to_owned();
+        Tones {
+            personal: tone("cleanup_personal_tone"),
+            work: tone("cleanup_work_tone"),
+            email: tone("cleanup_email_tone"),
+            overall: tone("cleanup_overall_tone"),
+        }
+    }
+
+    /// Nobody gets the app in front when no tone needs it.
+    fn context<'a>(&self, options: &'a DictationOptions) -> Option<&'a str> {
+        let needed = self.llm.is_some() && !self.tones().all_off();
+        options.app_context.as_deref().filter(|_| needed)
     }
 }
 
@@ -152,7 +168,7 @@ impl Core {
                 db.default_model("llm")?,
             ))
         };
-        let (settings, terms, voice, llm) = read().map_err(database)?;
+        let (settings, vocabulary, voice, llm) = read().map_err(database)?;
         let voice = voice.ok_or_else(|| setup("No voice model is set up yet."))?;
         let voice_endpoint = self.endpoint(&voice).map_err(database)?;
         if voice_endpoint.is_none() {
@@ -199,7 +215,7 @@ impl Core {
         };
         Ok(Plan {
             settings,
-            terms,
+            vocabulary,
             voice,
             voice_endpoint,
             llm,
@@ -224,8 +240,19 @@ impl Core {
         let languages =
             language::stored_languages(plan.setting("languages"), plan.setting("language"));
         let pin = language::pinned(options.language.as_deref(), &languages);
+        let primary = languages.first().cloned();
         let languages = language::effective(options.language.as_deref(), &languages);
-        let hint = bias::prompt(&plan.voice.provider, &plan.terms);
+        let terms: Vec<_> = plan
+            .vocabulary
+            .iter()
+            .map(|(term, _)| term.clone())
+            .collect();
+        let notes = bias::notes(&plan.vocabulary);
+        let hint = |live| {
+            let Plan { voice, .. } = &plan;
+            bias::hint(&voice.provider, &voice.id, &terms, live, notes.as_deref())
+        };
+        let hint = hint(false);
         let keep = match plan.voice.provider.as_str() {
             // Whisper has no "always".
             "local-whisper" => local::keep(plan.setting("whisper_keep_alive_minutes"), 10)
@@ -242,7 +269,9 @@ impl Core {
                 endpoint: plan.voice_endpoint.clone(),
                 audio: &wav,
                 language: languages.first().map(String::as_str),
-                prompt: hint.as_deref(),
+                primary: primary.as_deref(),
+                hint: hint.as_ref(),
+                context: plan.context(&options),
                 mode: match plan.setting("asr_transcript_mode") {
                     Some("verbatim") => "verbatim",
                     _ => "clean",
@@ -252,7 +281,10 @@ impl Core {
             .await
             .map_err(fault)?;
         let raw = text::sanitize_transcript(&heard.text);
-        let raw = text::strip_vocab_leak(&raw, &bias::sent_terms(hint.as_deref()));
+        let raw = text::strip_vocab_leak(
+            &raw,
+            &hint.as_ref().map(bias::Hint::sent).unwrap_or_default(),
+        );
         let mut result = Dictation {
             raw: String::new(),
             text: String::new(),
@@ -276,16 +308,10 @@ impl Core {
         } else {
             active.set(DictationPhase::Cleaning);
             let own = |key: &str| plan.setting(key).map(Into::into);
-            let tone = |key: &str| plan.setting(key).unwrap_or("off").to_owned();
             let settings = cleanup::Settings {
                 intensity: own("cleanup_intensity"),
                 custom_prompt: own("cleanup_custom_prompt"),
-                tones: Tones {
-                    personal: tone("cleanup_personal_tone"),
-                    work: tone("cleanup_work_tone"),
-                    email: tone("cleanup_email_tone"),
-                    overall: tone("cleanup_overall_tone"),
-                },
+                tones: plan.tones(),
                 assignments: own("cleanup_app_assignments"),
             };
             let context = options.app_context.as_deref();

@@ -174,10 +174,11 @@ impl Db {
     }
 
     /// For the speech engine: the longest term first, because an engine takes only a part.
-    pub fn vocabulary_terms(&self) -> Result<Vec<String>, Error> {
-        let sql = "SELECT term FROM vocabulary ORDER BY length(term) DESC, created_at DESC";
+    /// With their notes, the longest first.
+    pub fn vocabulary_terms(&self) -> Result<Vec<(String, Option<String>)>, Error> {
+        let sql = "SELECT term, notes FROM vocabulary ORDER BY length(term) DESC, created_at DESC";
         let mut query = self.conn.prepare_cached(sql)?;
-        let terms = query.query_map([], |r| r.get::<_, String>(0))?;
+        let terms = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(terms.collect::<Result<_, _>>()?)
     }
 

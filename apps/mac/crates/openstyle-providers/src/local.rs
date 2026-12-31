@@ -22,6 +22,9 @@ pub struct Programs {
     pub mlx: Option<PathBuf>,
     pub whisper: Option<PathBuf>,
     pub whisper_models: Option<PathBuf>,
+    /// `coreml-asr`, and the folder with one folder for each of its models.
+    pub coreml: Option<PathBuf>,
+    pub coreml_models: Option<PathBuf>,
     /// The Hugging Face folder with the models. `None`: the one of the environment.
     pub models: Option<PathBuf>,
 }
@@ -66,6 +69,8 @@ pub struct Running {
     worker: Worker,
     events: UnboundedReceiver<Event>,
     pub port: u16,
+    /// For a worker that loads its model after the start.
+    pub loaded: bool,
     next: u64,
     /// A request whose caller went away before the answer.
     open: Option<u64>,
@@ -93,6 +98,7 @@ impl Running {
             worker,
             events,
             port,
+            loaded: false,
             next: 1,
             open: None,
         })
@@ -219,7 +225,7 @@ pub struct Local {
 }
 
 /// True until it goes away, also when the caller cancels the start.
-struct Starts<'a>(&'a AtomicBool);
+pub struct Starts<'a>(&'a AtomicBool);
 
 impl<'a> Starts<'a> {
     fn new(flag: &'a AtomicBool) -> Self {
@@ -276,6 +282,11 @@ impl Local {
             old.worker.stop().await;
         }
         result
+    }
+
+    /// For a worker that loads its model after its start.
+    pub fn starting(&self) -> Starts<'_> {
+        Starts::new(&self.starts)
     }
 
     /// A model starts now.
