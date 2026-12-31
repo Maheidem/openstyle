@@ -6,13 +6,13 @@ use common::Fake;
 use openstyle_providers::{
     bias::Hint,
     http::{Endpoint, Error, Http, server_base},
-    live::{Live, Sound},
+    live::{Live, Sound, WAITING},
     local::Programs,
     speech::{Request, Speech},
 };
 use serde_json::Value;
 use std::time::{Duration, Instant};
-use tokio::sync::mpsc::unbounded_channel;
+use tokio::sync::mpsc::channel;
 
 const TEXT: &str = "um send the report tomorrow at nine am";
 const MODELS: [(&str, &str); 4] = [
@@ -42,13 +42,13 @@ async fn speak(fake: &Fake, provider: &str, model: &str, pause: u64) -> Result<S
         hint: None,
         context: None,
     };
-    let (sound, wait) = unbounded_channel();
+    let (sound, wait) = channel(WAITING);
     let speaker = async move {
         for _ in 0..10 {
-            let _ = sound.send(Sound::Chunk(vec![1; 3_200]));
+            let _ = sound.try_send(Sound::Chunk(vec![1; 3_200]));
             tokio::time::sleep(Duration::from_millis(pause)).await;
         }
-        let _ = sound.send(Sound::End);
+        let _ = sound.try_send(Sound::End);
         std::future::pending::<()>().await;
     };
     let http = Http::new(Duration::ZERO);
@@ -137,7 +137,7 @@ async fn faults_end_the_connection() {
             hint: None,
             context: None,
         };
-        let (_sound, wait) = unbounded_channel();
+        let (_sound, wait) = channel(WAITING);
         let error = live
             .run(&Http::new(Duration::ZERO), wait)
             .await
@@ -215,7 +215,7 @@ async fn real_providers_refuse_a_false_key() {
             hint: None,
             context: None,
         };
-        let (_sound, wait) = unbounded_channel();
+        let (_sound, wait) = channel(WAITING);
         let http = Http::new(Duration::ZERO);
         let end = tokio::time::timeout(Duration::from_secs(20), live.run(&http, wait)).await;
         println!("{provider}: {end:?}");
@@ -224,4 +224,34 @@ async fn real_providers_refuse_a_false_key() {
             Ok(Err(Error::Refused(_, 401, _) | Error::Answer(_)))
         ));
     }
+}
+
+/// The connection is there, but the provider never takes sound.
+#[tokio::test]
+async fn a_provider_that_is_never_ready_has_a_limit() {
+    let fake = Fake::start();
+    let start = Instant::now();
+    let error = speak(&fake, "openai", "never-transcribe", 0)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, Error::Timeout(..)), "{error}");
+    assert!((9..13).contains(&start.elapsed().as_secs()));
+}
+
+/// The address of ElevenLabs holds a token, and a server can write the address into its refusal.
+#[tokio::test]
+async fn no_error_shows_a_token() {
+    let fake = Fake::start();
+    let error = speak(&fake, "elevenlabs", "scribe_v2-leaks", 0)
+        .await
+        .unwrap_err();
+    let text = error.to_string();
+    assert!(
+        text.contains("token=[key]") && text.contains("403"),
+        "{text}"
+    );
+    assert!(
+        !text.contains("secret_123") && !text.contains("one-time"),
+        "{text}"
+    );
 }

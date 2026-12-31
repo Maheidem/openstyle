@@ -9,12 +9,13 @@ use crate::{
     local::Programs,
     speech,
 };
-use reqwest::{Client, Response, header::CONTENT_TYPE};
+use reqwest::{Client, Response, Url, header::CONTENT_TYPE, redirect::Policy};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
     collections::HashMap,
     io::Write,
+    net::Ipv4Addr,
     path::{Component, Path, PathBuf},
     sync::{
         Arc, Mutex, MutexGuard,
@@ -23,7 +24,10 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 use tempfile::NamedTempFile;
+use url::Host;
 
+/// The most redirects of one file.
+const HOPS: usize = 5;
 /// Room that stays free on the disk.
 const SPARE: u64 = 256 << 20;
 /// The Electron app reads and writes this file too.
@@ -54,11 +58,47 @@ struct Progress {
     done: AtomicU64,
     total: AtomicU64,
     since: Instant,
+    /// Held while files get their last place, so a cancel comes before it or after it.
+    cancelled: Mutex<bool>,
+}
+
+impl Progress {
+    fn new() -> Self {
+        Self {
+            done: AtomicU64::new(0),
+            total: AtomicU64::new(0),
+            since: Instant::now(),
+            cancelled: Mutex::new(false),
+        }
+    }
+
+    fn cancelled(&self) -> MutexGuard<'_, bool> {
+        self.cancelled.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Changes something outside the own temporary files, but not after a cancel.
+    fn last<T>(&self, change: impl FnOnce() -> Result<T, Error>) -> Result<T, Error> {
+        let cancelled = self.cancelled();
+        match *cancelled {
+            true => Err(Error::Answer("The download was cancelled.".into())),
+            false => change(),
+        }
+    }
 }
 
 enum Entry {
     Runs(Arc<Progress>, tokio::task::AbortHandle),
     Failed(String),
+}
+
+impl Entry {
+    /// After it, nothing of this download gets its last place any more.
+    fn end(self) {
+        if let Self::Runs(progress, work) = self {
+            *progress.cancelled() = true;
+            work.abort();
+        }
+    }
 }
 
 pub struct Models {
@@ -86,8 +126,23 @@ enum Job {
 
 impl Models {
     pub fn new(programs: Programs) -> Self {
-        // This client never has a key, so it can follow the way to the file server.
+        // This client never has a key, so it can follow the way to the file server. The false one of a
+        // test has no TLS.
+        let own = programs.hub.as_deref().and_then(|h| Url::parse(h).ok());
+        let way = Policy::custom(move |attempt| {
+            let test = own
+                .as_ref()
+                .is_some_and(|o| o.origin() == attempt.url().origin());
+            if attempt.previous().len() > HOPS {
+                attempt.error("too many redirects")
+            } else if test || public(attempt.url()) {
+                attempt.follow()
+            } else {
+                attempt.error("not a public address with TLS")
+            }
+        });
         let client = Client::builder()
+            .redirect(way)
             .connect_timeout(Duration::from_secs(15))
             .read_timeout(Duration::from_secs(60))
             .build();
@@ -191,11 +246,7 @@ impl Models {
         if self.there(&job) {
             return Ok(());
         }
-        let progress = Arc::new(Progress {
-            done: AtomicU64::new(0),
-            total: AtomicU64::new(0),
-            since: Instant::now(),
-        });
+        let progress = Arc::new(Progress::new());
         let (me, own, name) = (self.clone(), progress.clone(), key.clone());
         // The lock is held until the entry is there, so a fast end finds its entry.
         let work = tokio::spawn(async move {
@@ -219,20 +270,13 @@ impl Models {
 
     /// Ends a download, or forgets its error. False when there was none.
     pub fn cancel(&self, provider: &str, id: &str) -> bool {
-        match self.entries().remove(&(provider.into(), id.into())) {
-            Some(Entry::Runs(_, work)) => {
-                work.abort();
-                true
-            }
-            other => other.is_some(),
-        }
+        let entry = self.entries().remove(&(provider.into(), id.into()));
+        entry.map(Entry::end).is_some()
     }
 
     pub fn stop(&self) {
         for (_, entry) in self.entries().drain() {
-            if let Entry::Runs(_, work) = entry {
-                work.abort();
-            }
+            entry.end();
         }
     }
 
@@ -277,7 +321,7 @@ impl Models {
                     self.fetch(&model.hf_id, &sha, file, part.path(), &to, progress)
                         .await?;
                 }
-                finish(model, part, folder)
+                progress.last(|| finish(model, part, folder))
             }
         }
     }
@@ -316,8 +360,12 @@ impl Models {
             let inside = Path::new(path)
                 .components()
                 .all(|c| matches!(c, Component::Normal(_)));
+            let plain = !path.contains(['?', '#', '\\']) && !path.contains(char::is_control);
             files.push(File {
-                path: inside.then_some(path).ok_or_else(strange)?.into(),
+                path: (inside && plain)
+                    .then_some(path)
+                    .ok_or_else(strange)?
+                    .into(),
                 size: file["size"].as_u64().ok_or_else(strange)?,
                 blob,
                 sha256,
@@ -361,8 +409,10 @@ impl Models {
             .iter()
             .map(|f| json!({ "path": f.path, "size": f.size }));
         let list = json!({ "files": list.collect::<Vec<_>>() }).to_string();
-        std::fs::write(root.join(MANIFEST), list).map_err(disk)?;
-        std::fs::write(root.join("refs/main"), sha).map_err(disk)?;
+        progress.last(|| {
+            std::fs::write(root.join(MANIFEST), list).map_err(disk)?;
+            std::fs::write(root.join("refs/main"), sha).map_err(disk)
+        })?;
         for file in files {
             let blob = blobs.join(&file.blob);
             let size = std::fs::metadata(&blob).map(|m| m.len());
@@ -378,10 +428,12 @@ impl Models {
             }
             let up = "../".repeat(Path::new(&file.path).components().count() + 1);
             // Only a link that leads to nothing, or to an old size.
-            if link.is_symlink() {
-                std::fs::remove_file(&link).map_err(disk)?;
-            }
-            std::os::unix::fs::symlink(format!("{up}blobs/{}", file.blob), &link).map_err(disk)?;
+            progress.last(|| {
+                if link.is_symlink() {
+                    std::fs::remove_file(&link).map_err(disk)?;
+                }
+                std::os::unix::fs::symlink(format!("{up}blobs/{}", file.blob), &link).map_err(disk)
+            })?;
         }
         Ok(())
     }
@@ -398,13 +450,22 @@ impl Models {
         progress: &Progress,
     ) -> Result<(), Error> {
         old_parts(parts);
-        let url = format!("{}/{repo}/resolve/{sha}/{}", self.hub(), file.path);
+        let mut url = Url::parse(self.hub()).expect("an address of this app");
+        // It writes each part with percent signs where that is necessary.
+        let parts_of = repo
+            .split('/')
+            .chain(["resolve", sha])
+            .chain(file.path.split('/'));
+        url.path_segments_mut()
+            .expect("a web address")
+            .extend(parts_of);
         let before = progress.done.load(Relaxed);
         for wait in [2, 5, 10, 0] {
-            match self.stream(&url, file, parts, progress).await {
+            match self.stream(url.as_str(), file, parts, progress).await {
                 Ok(part) => {
                     std::fs::create_dir_all(to.parent().expect("in a folder")).map_err(disk)?;
-                    return part.persist(to).map(|_| ()).map_err(|e| disk(e.error));
+                    let done = || part.persist(to).map(|_| ()).map_err(|e| disk(e.error));
+                    return progress.last(done);
                 }
                 Err(e) if wait == 0 || !matches!(e, Error::Unreachable(..)) => return Err(e),
                 Err(_) => {}
@@ -519,7 +580,7 @@ impl Models {
             ],
         )
         .await?;
-        finish(model, done, folder)
+        progress.last(|| finish(model, done, folder))
     }
 }
 
@@ -530,11 +591,82 @@ fn finish(model: &CoreMlModel, part: tempfile::TempDir, to: &Path) -> Result<(),
     if !speech::coreml_there(model, part.path()) {
         return Err(Error::Answer("The model has not all its files.".into()));
     }
-    if to.exists() {
-        // An unfinished one of before: `there` said that it is not complete.
-        std::fs::remove_dir_all(to).map_err(disk)?;
+    if !to.exists() {
+        // It fails when another program made the folder just now and put a file there.
+        std::fs::rename(part.path(), to).map_err(disk)?;
+        let _ = part.keep(); // the temporary name is gone
+        return Ok(());
     }
-    std::fs::rename(part.keep(), to).map_err(disk)
+    // Something of before, not complete. All that is there stays; the missing files come in.
+    let mut files = vec![];
+    walk(part.path(), &mut files).map_err(disk)?;
+    let place = |file: &Path| to.join(file.strip_prefix(part.path()).expect("in the folder"));
+    let size = |file: &Path| std::fs::metadata(file).map(|m| m.len()).ok();
+    let is_mark = |file: &Path| file == part.path().join(".ready.json");
+    for file in files.iter().filter(|f| !is_mark(f)) {
+        let there = place(file);
+        if there.symlink_metadata().is_ok() && size(&there) != size(file) {
+            return Err(Error::Setup(format!(
+                "The model folder has another version of {}. Move the folder {} away and try again.",
+                there.file_name().unwrap_or_default().display(),
+                to.display()
+            )));
+        }
+    }
+    // The mark comes last: before it, nobody takes the folder as complete.
+    files.sort_by_key(|f| is_mark(f));
+    for file in &files {
+        let there = place(file);
+        std::fs::create_dir_all(there.parent().expect("in a folder")).map_err(disk)?;
+        // Unlike a move, a link never replaces a file.
+        match std::fs::hard_link(file, &there) {
+            Err(e) if e.kind() != std::io::ErrorKind::AlreadyExists => return Err(disk(e)),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn walk(folder: &Path, files: &mut Vec<PathBuf>) -> std::io::Result<()> {
+    for entry in std::fs::read_dir(folder)? {
+        let entry = entry?;
+        match entry.file_type()?.is_dir() {
+            true => walk(&entry.path(), files)?,
+            false => files.push(entry.path()),
+        }
+    }
+    Ok(())
+}
+
+/// A download can go here: TLS, and no address of this Mac or of a private network.
+fn public(url: &Url) -> bool {
+    let v4 = |ip: Ipv4Addr| {
+        let [a, b, ..] = ip.octets();
+        !(ip.is_private()
+            || ip.is_loopback()
+            || ip.is_link_local()
+            || ip.is_multicast()
+            || ip.is_documentation()
+            || a == 0
+            || a >= 240
+            || (a == 100 && (64..128).contains(&b))
+            || (a == 198 && (18..20).contains(&b)))
+    };
+    url.scheme() == "https"
+        && match url.host() {
+            Some(Host::Ipv4(ip)) => v4(ip),
+            // Only the public range, without the ones that hold an IPv4 address.
+            Some(Host::Ipv6(ip)) => match ip.segments() {
+                [0x2001, 0 | 0xdb8, ..] | [0x2002, ..] => false,
+                [first, ..] => first & 0xe000 == 0x2000,
+            },
+            Some(Host::Domain(name)) => {
+                let name = name.trim_end_matches('.').to_lowercase();
+                let last = name.rsplit('.').next().unwrap_or_default();
+                name.contains('.') && !matches!(last, "localhost" | "local" | "internal")
+            }
+            None => false,
+        }
 }
 
 fn part_folder(parent: &Path) -> Result<tempfile::TempDir, Error> {
@@ -603,6 +735,10 @@ fn good(response: Response) -> Result<Response, Error> {
 }
 
 fn lost(error: reqwest::Error) -> Error {
+    if error.is_redirect() {
+        let text = "Hugging Face sent the download to an address that this app does not trust.";
+        return Error::Answer(text.into());
+    }
     Error::Unreachable("Hugging Face".into(), error.without_url().to_string())
 }
 
@@ -665,4 +801,96 @@ fn all_there(folder: &Path, weights: &mut bool) -> bool {
             found => found.is_ok(),
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ID: &str = "parakeet-tdt-0.6b-v3-coreml";
+
+    fn model() -> &'static CoreMlModel {
+        DATA.coreml_models.iter().find(|m| m.id == ID).unwrap()
+    }
+
+    /// A finished download in its temporary folder.
+    fn part(parent: &Path) -> tempfile::TempDir {
+        let part = part_folder(parent).unwrap();
+        std::fs::create_dir(part.path().join("Encoder.mlmodelc")).unwrap();
+        part
+    }
+
+    /// A cancel during the last step waits for it. A cancel before it leaves all as it was.
+    #[test]
+    fn a_cancel_and_the_last_step() {
+        let parent = tempfile::tempdir().unwrap();
+        let to = parent.path().join(ID);
+        std::fs::create_dir(&to).unwrap();
+        std::fs::write(to.join("mine.txt"), "mine").unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let entry = |progress: &Arc<Progress>| {
+            let work = runtime.spawn(std::future::pending::<()>());
+            Entry::Runs(progress.clone(), work.abort_handle())
+        };
+
+        let early = Arc::new(Progress::new());
+        entry(&early).end();
+        let own = part(parent.path());
+        assert!(early.last(|| finish(model(), own, &to)).is_err());
+        let names = |folder: &Path| std::fs::read_dir(folder).unwrap().count();
+        assert_eq!(names(&to), 1, "nothing came and nothing went");
+        assert_eq!(names(parent.path()), 1, "the temporary folder is gone");
+    }
+
+    #[test]
+    fn a_cancel_waits_for_the_last_step() {
+        let progress = Arc::new(Progress::new());
+        let (started, wait) = std::sync::mpsc::channel();
+        let over = std::sync::atomic::AtomicBool::new(false);
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                let step = || {
+                    started.send(()).unwrap();
+                    std::thread::sleep(Duration::from_millis(200));
+                    over.store(true, Relaxed);
+                    Ok(())
+                };
+                progress.last(step).unwrap();
+            });
+            wait.recv().unwrap();
+            *progress.cancelled() = true;
+            assert!(over.load(Relaxed), "the step is complete, and not cut");
+        });
+        assert!(progress.last(|| Ok(())).is_err(), "and no other step comes");
+    }
+
+    #[test]
+    fn where_a_download_can_come_from() {
+        for (address, good) in [
+            ("https://cdn-lfs.huggingface.co/a", true),
+            ("https://cas-bridge.xethub.hf.co/a?X-Amz-Signature=b", true),
+            ("https://1.1.1.1/a", true),
+            ("https://[2606:4700::1111]/a", true),
+            ("http://cdn-lfs.huggingface.co/a", false),
+            ("file:///etc/passwd", false),
+            ("https://localhost/a", false),
+            ("https://x.localhost./a", false),
+            ("https://nas.local/a", false),
+            ("https://router/a", false),
+            ("https://127.0.0.1/a", false),
+            ("https://2130706433/a", false),
+            ("https://10.1.2.3/a", false),
+            ("https://172.16.0.1/a", false),
+            ("https://192.168.1.1/a", false),
+            ("https://169.254.169.254/a", false),
+            ("https://100.64.0.1/a", false),
+            ("https://0.0.0.0/a", false),
+            ("https://[::1]/a", false),
+            ("https://[::ffff:10.0.0.1]/a", false),
+            ("https://[fd00::1]/a", false),
+            ("https://[fe80::1]/a", false),
+        ] {
+            assert_eq!(public(&Url::parse(address).unwrap()), good, "{address}");
+        }
+    }
 }

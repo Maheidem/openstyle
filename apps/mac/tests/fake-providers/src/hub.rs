@@ -32,6 +32,7 @@ fn files(repo: &str) -> Vec<(&'static str, usize)> {
             ("config.json", 20),
             ("extra/notes.json", 20),
             ("Encoder.mlmodelc/weights/weight.bin", 300_000),
+            ("Encoder.mlmodelc/100% of it.json", 20),
         ],
         _ => vec![
             ("README.md", 10),
@@ -55,7 +56,13 @@ async fn list(Path((org, name)): Path<(String, String)>, headers: HeaderMap) -> 
     let siblings = files(&format!("{org}/{name}")).into_iter().map(|(path, size)| {
         let bytes = content(path, size);
         let hash: String = Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect();
-        let path = if mode() == "evil" { "../../../evil" } else { path };
+        let path = match mode().as_str() {
+            "evil" => "../../../evil".into(),
+            "question" => format!("{path}?x=1"),
+            "hash" => format!("{path}#x"),
+            "control" => format!("{path}\n"),
+            _ => path.to_owned(),
+        };
         // Only a large file has its SHA-256 in the list.
         match size > 1_000 {
             true => json!({ "rfilename": path, "size": size, "blobId": "aa", "lfs": { "sha256": hash, "size": size } }),
@@ -71,7 +78,14 @@ async fn resolve(Path((org, name, sha, path)): Path<(String, String, String, Str
     if sha != SHA {
         return StatusCode::NOT_FOUND.into_response();
     }
-    let to = format!("/cdn/{org}/{name}/{path}");
+    let path = path.replace('%', "%25").replace(' ', "%20");
+    let to = match mode().as_str() {
+        "to-http" => "http://192.0.2.1/x".into(),
+        "to-private" => "https://10.0.0.1/x".into(),
+        "to-this-mac" => "https://localhost/x".into(),
+        "around" => format!("/{org}/{name}/resolve/{sha}/{path}"),
+        _ => format!("/cdn/{org}/{name}/{path}"),
+    };
     (StatusCode::FOUND, [("location", to)]).into_response()
 }
 

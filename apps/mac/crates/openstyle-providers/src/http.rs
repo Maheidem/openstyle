@@ -563,6 +563,12 @@ pub(crate) fn refusal(body: &str) -> String {
     let line = re!(r"[\s\u0000-\u001f\u007f]+", "").replace_all(body, |_| " ".into());
     let line = re!(r"\b(?:sk|gsk|key|xai|pk)[-_][\w*.-]{6,}|Bearer\s+\S+", "i")
         .replace_all(&line, |_| "[key]".into());
+    // A part of an address can also hold one.
+    let line = re!(
+        r"\b((?:[\w-]*(?:token|api[_-]?key|secret|password|signature|credential)|key|sig|auth)=)[^&\s\x22'<>]+",
+        "i"
+    )
+    .replace_all(&line, |m| format!("{}[key]", m.get(1)));
     js::first(js::trim(&line), 300).into()
 }
 
@@ -590,5 +596,31 @@ pub fn with_key(request: RequestBuilder, key: Option<&str>) -> RequestBuilder {
     match key.filter(|k| !k.is_empty()) {
         Some(key) => request.bearer_auth(key),
         None => request,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::refusal;
+
+    #[test]
+    fn no_secret_of_an_address_is_in_an_error() {
+        for name in
+            "token api_key apikey api-key key access_token X-Amz-Signature sig single_use_token"
+                .split(' ')
+        {
+            let text = refusal(&format!(
+                "GET wss://a.io/x?model=nova&{name}=secret_123&b=2 failed"
+            ));
+            assert!(!text.contains("secret_123"), "{text}");
+            assert!(
+                text.contains("model=nova") && text.contains("&b=2 failed"),
+                "{text}"
+            );
+        }
+        assert_eq!(
+            refusal("the monkey=ape and key: none"),
+            "the monkey=ape and key: none"
+        );
     }
 }

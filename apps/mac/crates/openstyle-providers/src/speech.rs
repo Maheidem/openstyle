@@ -180,12 +180,12 @@ impl Speech {
             translate: false,
             ..live::Live::of(r)
         };
-        let (sound, wait) = tokio::sync::mpsc::unbounded_channel();
+        let (sound, wait) = tokio::sync::mpsc::channel(2);
         // Without the 44 bytes of the header, which are no sound.
-        let _ = sound.send(live::Sound::Chunk(
+        let _ = sound.try_send(live::Sound::Chunk(
             r.audio.get(44..).unwrap_or_default().into(),
         ));
-        let _ = sound.send(live::Sound::End);
+        let _ = sound.try_send(live::Sound::End);
         Ok(plain(&live.run(&self.http, wait).await?))
     }
 

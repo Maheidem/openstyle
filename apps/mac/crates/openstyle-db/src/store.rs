@@ -393,24 +393,10 @@ impl Db {
         Ok(self.conn.query_row(sql, [key], |r| r.get(0))?)
     }
 
-    /// The key that the Electron app stored. This app writes none here: a new one goes to the secret
-    /// store.
+    /// The key that the Electron app stored. This app only reads this table.
     pub fn api_key(&self, provider: &str) -> Result<Option<String>, Error> {
         let sql = "SELECT key FROM api_keys WHERE provider = ?1";
         let mut query = self.conn.prepare_cached(sql)?;
         Ok(query.query_row([provider], |r| r.get(0)).optional()?)
-    }
-
-    /// When the person removes a key or gives a new one.
-    pub fn forget_api_key(&self, provider: &str) -> Result<(), Error> {
-        let sql = "DELETE FROM api_keys WHERE provider = ?1";
-        self.conn.execute(sql, [provider])?;
-        Ok(())
-    }
-
-    pub fn forget_server_key(&self, id: &str) -> Result<(), Error> {
-        let sql = "UPDATE own_servers SET api_key = NULL WHERE id = ?1";
-        self.conn.execute(sql, [id])?;
-        Ok(())
     }
 }

@@ -197,6 +197,7 @@ async fn a_whisper_file_and_a_core_ml_folder() {
     let folder = "coreml/parakeet-tdt-0.6b-v3-coreml";
     let expected = [
         format!("{folder}/.ready.json"),
+        format!("{folder}/Encoder.mlmodelc/100% of it.json"),
         format!("{folder}/Encoder.mlmodelc/weights/weight.bin"),
         format!("{folder}/config.json"),
         "whisper/ggml-tiny-q5_1.bin".into(),
@@ -251,6 +252,13 @@ async fn downloads_that_go_wrong() {
         ("gone", "404"),
         ("wrong", "arrived with an error"),
         ("evil", "not valid"),
+        ("question", "not valid"),
+        ("hash", "not valid"),
+        ("control", "not valid"),
+        ("to-http", "does not trust"),
+        ("to-private", "does not trust"),
+        ("to-this-mac", "does not trust"),
+        ("around", "does not trust"),
     ] {
         case.fake.hub(mode);
         case.start(VOICE);
@@ -402,14 +410,30 @@ fn a_key_of_the_electron_app() {
     let keys = || case.core.api_keys().unwrap();
     assert_eq!(keys()[0].hint, "…1234");
     assert!(case.secrets.0.lock().unwrap().is_empty(), "it only reads");
-    assert_eq!(run("SELECT count(*) FROM api_keys").trim(), "1");
-    // The person gives a new one: the old one may not come back later.
+    // Whatever the person does, this table stays as it is, and the old key does not come back.
+    let row = "SELECT provider, key, created_at, status FROM api_keys";
+    let before = run(row);
+    assert!(before.contains("stored-1234"));
     case.core
         .set_api_key("soniox".into(), Some("new-key-5678".into()))
         .unwrap();
     assert_eq!(keys()[0].hint, "…5678");
+    assert_eq!(run(row), before);
     case.core.set_api_key("soniox".into(), None).unwrap();
     assert!(keys().is_empty());
+    assert_eq!(case.state("soniox/stt-rt-v5"), ModelState::NeedsKey);
+    assert_eq!(run(row), before);
+    // The same for a key of a server.
+    let url = &case.fake.url;
+    let id = case.core.add_server(url.clone(), None).unwrap();
+    run("UPDATE own_servers SET api_key = 'old-server-key'");
+    assert!(case.core.servers().unwrap()[0].has_key);
+    let again = case.core.add_server(url.clone(), Some("new".into()));
+    assert_eq!(again.unwrap(), id);
+    assert_eq!(
+        run("SELECT api_key FROM own_servers").trim(),
+        "old-server-key"
+    );
 }
 
 #[test]
@@ -478,4 +502,32 @@ async fn the_real_clouds_and_a_real_download() {
     }
     assert_eq!(case.state(WHISPER), ModelState::Ready);
     println!("{:?}", case.files());
+}
+
+/// The folder of a Core ML model has something of before. Nothing in it goes away.
+#[tokio::test]
+async fn a_download_into_a_folder_that_is_there() {
+    let case = Case::new();
+    let folder = case.dir.path().join("coreml/parakeet-tdt-0.6b-v3-coreml");
+    std::fs::create_dir_all(folder.join("extra")).unwrap();
+    std::fs::write(folder.join("extra/mine.txt"), "mine").unwrap();
+    case.start(PARAKEET);
+    assert_eq!(case.end(PARAKEET).await, ModelState::Ready);
+    let mine = || std::fs::read_to_string(folder.join("extra/mine.txt")).unwrap();
+    assert_eq!(mine(), "mine");
+    assert!(folder.join("Encoder.mlmodelc/weights/weight.bin").exists());
+    // Another version of one file: no mix, no loss.
+    std::fs::remove_file(folder.join(".ready.json")).unwrap();
+    std::fs::write(folder.join("config.json"), "another").unwrap();
+    case.start(PARAKEET);
+    let ModelState::Failed { text } = case.end(PARAKEET).await else {
+        panic!("a mix")
+    };
+    assert!(text.contains("config.json"), "{text}");
+    let config = std::fs::read_to_string(folder.join("config.json"));
+    assert_eq!(
+        (config.unwrap().as_str(), mine().as_str()),
+        ("another", "mine")
+    );
+    assert!(!case.files().iter().any(|f| f.contains("openstyle-part")));
 }

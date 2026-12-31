@@ -218,6 +218,11 @@ async fn live(
     if query(&uri, "model").as_deref() == Some("nova-3-refused") {
         return (StatusCode::UNAUTHORIZED, "bad key sk-abcdefgh").into_response();
     }
+    if uri.query().is_some_and(|q| q.contains("leaks")) {
+        let text =
+            format!("no way to {uri}&access_token=secret_123&api_key=secret_123&key=secret_123");
+        return (StatusCode::FORBIDDEN, text).into_response();
+    }
     see(&seen, &uri.to_string(), &headers, &Value::Null);
     upgrade
         .on_upgrade(move |socket| talk(socket, seen, uri))
@@ -231,11 +236,6 @@ async fn talk(mut socket: axum::extract::ws::WebSocket, seen: Seen, uri: axum::h
         .or(query(&uri, "model_id"))
         .unwrap_or_default();
     let (mut bytes, mut messages) = (0, vec![]);
-    let text = SPEECH.replace('\n', " ");
-    if path.ends_with("/realtime") && !path.contains("speech-to-text") {
-        let hello = json!({ "type": "session.created" }).to_string();
-        let _ = socket.send(Message::text(hello)).await;
-    }
     while let Some(Ok(message)) = socket.recv().await {
         let message = match message {
             Message::Binary(sound) => {
@@ -260,7 +260,13 @@ async fn talk(mut socket: axum::extract::ws::WebSocket, seen: Seen, uri: axum::h
         if sound.is_empty() {
             messages.push(value.clone());
         }
+        let text = match model.contains("empty") {
+            true => "  ".into(),
+            false => SPEECH.replace('\n', " "),
+        };
         let answer = match model.as_str() {
+            m if m.contains("never") => None,
+            _ if value["type"] == "session.update" => Some(json!({ "type": "session.created" })),
             m if m.contains("drops") && bytes > 6_000 => break,
             m if m.contains("fails") && bytes > 6_000 => Some(match path.as_str() {
                 "/v1/transcribe-websocket" => {

@@ -9,16 +9,21 @@ use crate::{
 use futures_util::{SinkExt, StreamExt};
 use std::time::Duration;
 use tokio::{
-    sync::mpsc::UnboundedReceiver,
-    time::{Instant, interval_at, sleep_until, timeout},
+    sync::mpsc::Receiver,
+    time::{Instant, interval_at, sleep_until, timeout, timeout_at},
 };
 use tokio_tungstenite::{
     connect_async,
     tungstenite::{Error as Socket, Message, client::IntoClientRequest},
 };
 
-/// For the token and for the connection.
-const CONNECT: Duration = Duration::from_secs(10);
+/// From the start until the provider takes sound: the token, the connection and its first answer.
+/// Also for one message that the network does not take.
+const READY: Duration = Duration::from_secs(10);
+
+/// The most sound that waits for the provider, as in the Electron app: 50 seconds of the recorder,
+/// 1.6 MB. When it is full, the file goes out.
+pub const WAITING: usize = 500;
 
 pub enum Sound {
     /// PCM16, 16 kHz mono, 100 to 250 ms.
@@ -55,11 +60,8 @@ impl<'a> Live<'a> {
 
     /// The text of the recording. The sound waits in the channel until the provider can take it, so
     /// the first words are not lost. An error means: send the file.
-    pub async fn run(
-        &self,
-        http: &Http,
-        mut sound: UnboundedReceiver<Sound>,
-    ) -> Result<String, Error> {
+    pub async fn run(&self, http: &Http, mut sound: Receiver<Sound>) -> Result<String, Error> {
+        let late = Instant::now() + READY;
         let endpoint = self.endpoint.ok_or_else(|| self.setup("has no address"))?;
         let key = endpoint.key.as_deref().unwrap_or_default();
         let setup = Setup {
@@ -85,7 +87,8 @@ impl<'a> Live<'a> {
             "deepgram" => Some(format!("Token {key}")),
             "openai" => Some(format!("Bearer {key}")),
             "elevenlabs" => {
-                let token = self.token(http, endpoint, key).await?;
+                let token = timeout_at(late, self.token(http, endpoint, key)).await;
+                let token = token.map_err(|_| self.late(READY))??;
                 url.query_pairs_mut().append_pair("token", &token);
                 None
             }
@@ -97,8 +100,8 @@ impl<'a> Live<'a> {
             let header = header.parse().map_err(|_| self.setup("has a wrong key"))?;
             request.headers_mut().insert("authorization", header);
         }
-        let connection = timeout(CONNECT, connect_async(request)).await;
-        let connection = connection.map_err(|_| self.late(CONNECT))?;
+        let connection = timeout_at(late, connect_async(request)).await;
+        let connection = connection.map_err(|_| self.late(READY))?;
         let (mut socket, _) = connection.map_err(|e| self.lost(e))?;
 
         let period = protocol.period().unwrap_or(Duration::from_secs(3600));
@@ -129,7 +132,9 @@ impl<'a> Live<'a> {
                         return Err(Error::Answer(format!("{}: {text}", self.provider)));
                     }
                 };
-                socket.send(message).await.map_err(|e| self.lost(e))?;
+                let sent = timeout(READY, socket.send(message)).await;
+                sent.map_err(|_| self.late(READY))?
+                    .map_err(|e| self.lost(e))?;
             }
             let over = end.unwrap_or_else(|| Instant::now() + Duration::from_secs(3600));
             steps = tokio::select! {
@@ -151,6 +156,7 @@ impl<'a> Live<'a> {
                     }
                 },
                 _ = tick.tick() => protocol.tick(),
+                () = sleep_until(late), if !ready => return Err(self.late(READY)),
                 () = sleep_until(over), if end.is_some() => {
                     // There can be a part of the text, but the file has all of it.
                     return Err(self.late(protocol.patience()));
@@ -174,7 +180,7 @@ impl<'a> Live<'a> {
             let request = c.post(url).header("xi-api-key", key);
             request.header("content-length", "0")
         };
-        let answer = http.once(self.provider, CONNECT, send).await?;
+        let answer = http.once(self.provider, READY, send).await?;
         let token = answer["token"].as_str().map(Into::into);
         token.ok_or_else(|| Error::Answer("ElevenLabs gave no token".into()))
     }

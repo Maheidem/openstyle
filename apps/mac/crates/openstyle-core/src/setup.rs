@@ -44,7 +44,7 @@ impl Core {
     /// A key that the person gave to this app comes before one that the Electron app stored.
     pub fn api_key(&self, provider: &str) -> Result<Option<String>, DbError> {
         match self.secrets.get(format!("api_key.{provider}")) {
-            Some(key) => Ok(Some(key)),
+            Some(key) => Ok(some(Some(key))), // an empty one: the person removed it
             None => self.db().api_key(provider),
         }
     }
@@ -243,7 +243,6 @@ impl OpenstyleCore {
         let id = self.0.db().add_server(base, &own).map_err(database)?;
         if let Some(key) = some(key) {
             self.0.secrets.set(format!("server_key.{id}"), Some(key));
-            self.0.db().forget_server_key(&id).map_err(database)?;
         }
         Ok(id)
     }
@@ -286,15 +285,16 @@ impl OpenstyleCore {
         run(work).await.err()
     }
 
-    /// The key goes to the secret store of Swift and never to the database. `None` removes it, also
-    /// the one that the Electron app stored in this database.
+    /// The key goes to the secret store of Swift. The table with the keys of the Electron app is only
+    /// read, so `None` leaves an empty secret when that table has a key: it hides it.
     pub fn set_api_key(&self, provider: String, key: Option<String>) -> Result<(), CoreError> {
         if !CLOUDS.contains(&&*provider) {
             return Err(invalid("This provider takes no API key."));
         }
-        let key = some(key);
+        let stored = self.0.db().api_key(&provider).map_err(database)?;
+        let key = some(key).or(stored.map(|_| String::new()));
         self.0.secrets.set(format!("api_key.{provider}"), key);
-        self.0.db().forget_api_key(&provider).map_err(database)
+        Ok(())
     }
 
     /// The apps and sites with their own tone. The last rule that fits counts.

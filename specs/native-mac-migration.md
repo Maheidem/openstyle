@@ -347,9 +347,11 @@ All providers of dictation, live connections, and the contracts for the screens 
 | Model list and downloads | `models.rs` | A false Hugging Face: good, lost, wrong, changed, cancelled |
 | Servers, keys, settings, tone rules, language hotkeys | `servers.rs`, `openstyle-core/src/setup.rs` | Rules compared with the server code, and `tests/fake-providers/tests/setup.rs` |
 
-**A live connection never risks the recording.** The sound goes to the provider and into the file. When the connection fails, or gives no text in 8 or 12 seconds, the whole file goes out.
+**A live connection never risks the recording.** The sound goes to the provider and into the file. The whole file goes out when the connection fails, when the provider does not take sound 10 seconds after the start, when 500 chunks (50 seconds, 1.6 MB) wait, when no text comes in 8 or 12 seconds after the end, and when the text is empty.
 
-**API keys.** A new key goes to the secret store of Swift and never into the database. A key in `api_keys` or `own_servers` still works and is not copied. It goes away only when the person removes it or gives a new one. Until 1C-screens, the secret store of the app is in memory only.
+**API keys.** A new key goes to the secret store of Swift and never into the database. A key in `api_keys` or `own_servers` still works and is not copied. The app never changes these keys: a new one in the secret store comes first, and an empty one there hides the stored one. So a removed key stays readable in the database file. Error texts hide each `token=`, `key=` and the like.
+
+**Downloads.** A cancel comes before the last step of a file or after it, never in the middle. A folder that is already there keeps all its files: only missing ones come in, and another version of a file stops the download. Names with `?`, `#`, `\`, control characters or `..` are refused. At most five redirects, only with TLS, and never to an address of this Mac or of a private network. A public name that leads to a private address is not found out. Until 1C-screens, the secret store of the app is in memory only.
 
 **Different from the Electron app, on purpose:**
 

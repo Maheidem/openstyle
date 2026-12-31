@@ -13,7 +13,7 @@ use std::{sync::Arc, time::Duration};
 struct NoSecrets;
 impl SecretStore for NoSecrets {
     fn get(&self, name: String) -> Option<String> {
-        ["api_key.deepgram", "api_key.soniox"]
+        ["api_key.deepgram", "api_key.soniox", "api_key.openai"]
             .contains(&&*name)
             .then(|| "k".into())
     }
@@ -577,5 +577,72 @@ fn a_model_for_files_has_no_live_connection() {
     assert!(
         case.core.listen_live(DictationOptions::default()).is_none(),
         "no key"
+    );
+}
+
+/// The sound that waits has a limit. After it, the connection ends and the file goes out.
+#[tokio::test]
+async fn too_much_waiting_sound_becomes_a_file() {
+    let case = Case::new();
+    case.cloud("openai", "never-transcribe");
+    let live = case.core.listen_live(DictationOptions::default()).unwrap();
+    let ended = || case.paths().iter().any(|p| p == "live");
+    for _ in 0..500 {
+        live.send(vec![0; 3_200]);
+    }
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(!ended(), "500 chunks can wait");
+    live.send(vec![0; 3_200]);
+    for _ in 0..400 {
+        if ended() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(ended(), "one more ends the connection");
+    let start = std::time::Instant::now();
+    let options = DictationOptions::default();
+    let done = case
+        .core
+        .dictate(wav(), options, Cancel::new(), Some(live))
+        .await;
+    assert_eq!(
+        done.unwrap().text.replace('\n', " "),
+        "Send the report tomorrow at 9 AM."
+    );
+    assert!(
+        start.elapsed() < Duration::from_secs(5),
+        "no wait for the limit"
+    );
+}
+
+/// The connection worked and gave nothing. The recording has sound, so the file goes out.
+#[tokio::test]
+async fn an_empty_live_text_becomes_a_file() {
+    let case = Case::new();
+    case.cloud("deepgram", "nova-3-empty");
+    let done = case.speak(DictationOptions::default()).await.unwrap();
+    assert_eq!(
+        done.text.replace('\n', " "),
+        "Send the report tomorrow at 9 AM."
+    );
+    let files = case
+        .fake
+        .seen()
+        .into_iter()
+        .filter(|s| s["body"]["type"] == "audio/wav");
+    let sizes: Vec<_> = files.map(|f| f["body"]["bytes"].clone()).collect();
+    assert_eq!(sizes, [wav().len()], "all of it, one time");
+}
+
+/// The provider never takes sound: the person waits at most ten seconds from the start.
+#[tokio::test]
+async fn a_live_connection_that_is_never_ready_becomes_a_file() {
+    let case = Case::new();
+    case.cloud("openai", "never-transcribe");
+    let done = case.speak(DictationOptions::default()).await.unwrap();
+    assert_eq!(
+        done.text.replace('\n', " "),
+        "Send the report tomorrow at 9 AM."
     );
 }

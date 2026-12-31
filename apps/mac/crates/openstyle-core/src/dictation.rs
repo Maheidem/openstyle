@@ -8,7 +8,7 @@ use openstyle_providers::{
     bias, cleanup,
     http::{self, Endpoint, Error},
     language,
-    live::{Live, Sound},
+    live::{self, Live, Sound},
     local,
     prompts::Tones,
     sampling::Stored,
@@ -20,7 +20,7 @@ use std::{
     time::Instant,
 };
 use tokio::{
-    sync::mpsc::{UnboundedSender, unbounded_channel},
+    sync::mpsc::{Sender, channel, error::TrySendError},
     task::JoinHandle,
 };
 
@@ -128,7 +128,7 @@ struct Ask {
 /// goes away before the end, the connection closes.
 #[derive(uniffi::Object)]
 pub struct LiveSound {
-    sound: UnboundedSender<Sound>,
+    sound: Sender<Sound>,
     work: Mutex<Option<JoinHandle<Result<String, Error>>>>,
     /// The model can be another one at the end of the recording.
     voice: (String, String),
@@ -138,19 +138,34 @@ pub struct LiveSound {
 impl LiveSound {
     /// PCM16, 16 kHz mono, in the chunks of the recorder: 100 ms.
     pub fn send(&self, chunk: Vec<u8>) {
-        let _ = self.sound.send(Sound::Chunk(chunk));
+        self.give(Sound::Chunk(chunk));
     }
 }
 
 impl LiveSound {
+    fn work(&self) -> MutexGuard<'_, Option<JoinHandle<Result<String, Error>>>> {
+        self.work.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Never waits: the recorder calls it. When the provider is too slow, the connection ends, and
+    /// with it the sound that waits. The recording has all of it.
+    fn give(&self, sound: Sound) {
+        if let Err(TrySendError::Full(_)) = self.sound.try_send(sound)
+            && let Some(work) = self.work().take()
+        {
+            work.abort();
+        }
+    }
+
     /// The text. `None`: take the file.
     async fn end(&self) -> Option<String> {
-        let work = self.work.lock().unwrap_or_else(|e| e.into_inner()).take()?;
-        let _ = self.sound.send(Sound::End);
+        self.give(Sound::End);
+        let work = self.work().take()?;
         // A cancel of the dictation drops this future, and then the connection must also end.
         let _end = Ends(work.abort_handle());
         match work.await {
-            Ok(Ok(text)) => Some(text),
+            // Nothing can be silence, or a provider that lost the sound.
+            Ok(Ok(text)) => Some(text).filter(|t| !text::sanitize_transcript(t).is_empty()),
             Ok(Err(e)) => {
                 eprintln!("The live connection gave no text, so the file goes out: {e}");
                 None
@@ -329,7 +344,7 @@ impl Core {
         let ask = plan.ask(options, true);
         let context = plan.context(options).map(str::to_owned);
         let (provider, http) = (voice.provider.clone(), self.http.clone());
-        let (sound, wait) = unbounded_channel();
+        let (sound, wait) = channel(live::WAITING);
         let work = RT.spawn(async move {
             let live = Live {
                 provider: &provider,

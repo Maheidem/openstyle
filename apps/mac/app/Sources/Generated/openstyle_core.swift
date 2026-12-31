@@ -1632,8 +1632,8 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func servers() throws  -> [OwnServer]
     
     /**
-     * The key goes to the secret store of Swift and never to the database. `None` removes it, also
-     * the one that the Electron app stored in this database.
+     * The key goes to the secret store of Swift. The table with the keys of the Electron app is only
+     * read, so `None` leaves an empty secret when that table has a key: it hides it.
      */
     func setApiKey(provider: String, key: String?) throws 
     
@@ -2087,8 +2087,8 @@ open func servers()throws  -> [OwnServer]  {
 }
     
     /**
-     * The key goes to the secret store of Swift and never to the database. `None` removes it, also
-     * the one that the Electron app stored in this database.
+     * The key goes to the secret store of Swift. The table with the keys of the Electron app is only
+     * read, so `None` leaves an empty secret when that table has a key: it hides it.
      */
 open func setApiKey(provider: String, key: String?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
@@ -2804,7 +2804,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_servers() != 40166) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_set_api_key() != 12203) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_set_api_key() != 58546) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_set_language_hotkey() != 55353) {
