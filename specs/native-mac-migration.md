@@ -390,3 +390,26 @@ Settings, Cleanup, Models and the first run, with `OpenstyleDesignSystem` 1.4.3.
 **Different from the Electron app, for now:** all tone tabs show without an advanced mode. No choice of the microphone, no position of the pill, no launch at login, no update channel, no proxy, no English or other language of the interface to choose, no presets of a model, no change between the cleanup built into a speech model and the one with AI, no deletion of a model. The first run has no try step.
 
 **Not proven yet, because a person must be there:** the real Keychain (`OPENSTYLE_KEYCHAIN=1` runs a test that writes and removes one item of its own), the arrow keys on the memory slider (a hidden test window gives no focus; its steps through VoiceOver work), a hotkey recorded with real keys, and the panel for the languages.
+
+## 13. Phase 2A-1 Evidence: the Rules of a Meeting (2026-12-31)
+
+Phase 2A has four parts: 2A-1 the rules, 2A-2 recording and data, 2A-3 transcription, 2A-4 Enhance, Summarize and the eval tool. This is the first one. The crate `openstyle-meetings` has no files, network, database or model, and the app does not use it yet.
+
+`tests/parity.rs` gives made input to the TypeScript of the Electron app (`tools/electron-db/meetings.mjs`) and to Rust. All texts, names and sounds in it are fictional.
+
+| Rule | Module | Cases, 0 different |
+|---|---|---|
+| Two channels to one transcript: drift, loops, texts for silence, repeats, echo; Markdown | `merge.rs` | 4,000 meetings, 21,212 texts for silence, 12,007 loops |
+| Pieces of speech by loudness, cut where the speaker changes | `segmenter.rs` | 540 made sounds at 8, 11 and 16 kHz |
+| Words of one piece between two speakers | `align.rs` | 12,000 |
+| Repeated words | `repeats.rs` | 12,007 |
+| Names and roles of speakers, joined voices | `names.rs` | 4,000 meetings, 521 names |
+| Words for the speech model from the calendar and the context | `terms.rs` | 8,000 meetings, 16,000 lists |
+| A track with a wrong sample rate | `repair.rs` | 4,000 |
+| The piece that tells the language | `segmenter.rs` | 4,000 |
+
+Errors were planted in the rules, and each one made a test fail, with one exception: the join of A, B, A in `splitAlignedChunk` can never act, because a cut is always after the end of a turn. Rust does not have this rule.
+
+**Not here on purpose:** the environment variables `OPENSTYLE_ASR_ATTENDEE_NAME_FORM` and `OPENSTYLE_ASR_MAX_ATTENDEE_NAMES` of the Eval Lab. Rust uses their usual values, first names and 20 persons.
+
+**Not proven yet:** a real recording. That comes with the eval tool in 2A-4.
