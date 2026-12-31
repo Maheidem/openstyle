@@ -5,29 +5,9 @@
 //
 // It runs apps/server/src directly, so a new schema in the server shows up in the Rust tests.
 import { existsSync, realpathSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-
-const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
-registerHooks({
-  resolve(specifier, context, next) {
-    // The packages point to dist/. The source needs no build step.
-    const own = /^@openstyle\/(\w+)$/.exec(specifier)?.[1];
-    if (own)
-      return next(
-        pathToFileURL(`${repo}/packages/${own}/src/index.ts`).href,
-        context,
-      );
-    try {
-      return next(specifier, context);
-    } catch (error) {
-      if (!/^\.\.?\/.*\.js$/.test(specifier)) throw error;
-      return next(`${specifier.slice(0, -3)}.ts`, context);
-    }
-  },
-});
+import { server, vec0 } from "./source.mjs";
 
 const [mode, path, count = "200"] = process.argv.slice(2);
 // Only a temporary folder. The data of a person is never there.
@@ -38,8 +18,7 @@ if (mode === "make" && existsSync(path)) throw new Error("The file exists.");
 if (mode === "check" && !existsSync(path)) throw new Error("No such file.");
 
 process.env.OPENSTYLE_DB_PATH = path;
-process.env.OPENSTYLE_SQLITE_VEC_PATH = `${repo}/apps/electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib`;
-const server = (file) => import(`${repo}/apps/server/src/lib/${file}`);
+process.env.OPENSTYLE_SQLITE_VEC_PATH = vec0;
 const { getDb, withTransaction, closeDb } = await server("db.ts");
 const vec = await server("search/vec-store.ts");
 const fts = await server("search/fts.ts");
