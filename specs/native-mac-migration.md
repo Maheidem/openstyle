@@ -297,4 +297,16 @@ Planted errors in the Rust rules make the comparison fail, so it is not blind. T
 - Cost, the ledger of model calls, and the later language check of a dictation without a language.
 - API keys are read from `api_keys` or asked from Swift, and never written.
 
-**Not proven yet:** a real microphone, a real speech or language model, and a real cloud. All tests use false devices, servers and workers.
+**Real local models (2026-12-31, by hand, `tests/fake-providers/tests/real.rs`).** The worker that ships with 3.3.0, offline, with synthetic speech and a temporary data folder. macOS blocked each write to the model caches and all network use of the worker, and the caches were the same before and after.
+
+| Step, one run | Time |
+|---|---|
+| Qwen3-ASR 1.7B, first dictation with the start of the worker | 0.97 s |
+| The same, warm, with a language and a vocabulary term | 0.14 s |
+| With the cleanup by SenseNova-Loop 9B, first, with its start | 6.94 s |
+| The same, warm | 0.66 s |
+| Stop of both models. No process was left | 0.03 s |
+
+Limits: the catalog copy of the speech model was not on this Mac. The test used the same model of another publisher, with its audio weights changed to 16 bits in a temporary folder. The default cleanup model, Gemma 4 E2B, was also not there.
+
+**Not proven yet:** a real microphone, a real cloud, the real Whisper server, and the catalog copies of the default models.

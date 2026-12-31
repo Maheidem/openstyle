@@ -88,7 +88,7 @@ pub enum StartError {
     Spawn(#[from] std::io::Error),
     #[error("the helper was not ready after {0:?}")]
     Timeout(Duration),
-    /// The last line of its standard error names the cause.
+    /// The end of its standard error names the cause.
     #[error("the helper stopped before it was ready (code {code:?}): {last}")]
     Exited { code: Option<i32>, last: String },
     #[error("the helper reported: {0}")]
@@ -291,7 +291,7 @@ impl Process {
                     sign = seen.recv(), if open => match sign {
                         Some(Sign::Ready(line)) => return Ok(line),
                         Some(Sign::Failed(text)) => return Err(StartError::Reported(text)),
-                        Some(Sign::Last(text)) => last = text,
+                        Some(Sign::Last(text)) => keep_end(&mut last, &text),
                         None => open = false,
                     },
                     () = connects(&spec.ready) => return Ok(None),
@@ -300,7 +300,7 @@ impl Process {
                         while let Ok(sign) = seen.try_recv() {
                             match sign {
                                 Sign::Failed(text) => return Err(StartError::Reported(text)),
-                                Sign::Last(text) => last = text,
+                                Sign::Last(text) => keep_end(&mut last, &text),
                                 Sign::Ready(_) => {}
                             }
                         }
@@ -369,6 +369,18 @@ async fn write_lines(mut to: ChildStdin, mut lines: mpsc::UnboundedReceiver<Stri
         if to.write_all(format!("{line}\n").as_bytes()).await.is_err() {
             return; // the helper is gone, and its exit tells the rest
         }
+    }
+}
+
+/// A Python program writes the cause some lines before its last one.
+fn keep_end(end: &mut String, line: &str) {
+    if !end.is_empty() {
+        end.push('\n');
+    }
+    end.push_str(line);
+    let extra = end.chars().count().saturating_sub(600);
+    if let Some((at, _)) = end.char_indices().nth(extra) {
+        end.drain(..at);
     }
 }
 
