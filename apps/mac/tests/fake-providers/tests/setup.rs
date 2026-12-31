@@ -35,6 +35,10 @@ struct Case {
 
 impl Case {
     fn new() -> Self {
+        Self::with(false)
+    }
+
+    fn with(real: bool) -> Self {
         let (dir, fake) = (tempfile::tempdir().unwrap(), Fake::start());
         let vec0 = concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -42,7 +46,7 @@ impl Case {
         );
         let at = |name: &str| Some(dir.path().join(name).to_string_lossy().into_owned());
         let programs = Programs {
-            false_cloud: Some(format!("{}/v1", fake.url)),
+            false_cloud: (!real).then(|| format!("{}/v1", fake.url)),
             mlx_worker: Some(PROGRAM.into()),
             coreml_worker: Some(PROGRAM.into()),
             whisper_models: at("whisper"),
@@ -443,4 +447,35 @@ fn tones_and_hotkeys() {
     let all = case.core.dictation_hotkeys().unwrap();
     let pins: Vec<_> = all.iter().filter_map(|h| h.language.as_deref()).collect();
     assert_eq!(pins, ["pt"]);
+}
+
+/// The real addresses, with keys that do not exist, and one small public file into a temporary
+/// folder. By hand: `cargo nextest run -p fake-providers --test setup --run-ignored only`.
+#[tokio::test]
+#[ignore = "it needs the internet"]
+async fn the_real_clouds_and_a_real_download() {
+    let case = Case::with(true);
+    for (provider, key) in [
+        ("openai", "sk-not-a-key"),
+        ("groq", "gsk_not-a-key"),
+        ("openrouter", "sk-or-not-a-key"),
+        ("anthropic", "not-a-key"),
+        ("google", "not-a-key"),
+        ("mistral", "not-a-key"),
+        ("deepgram", "not-a-key"),
+        ("elevenlabs", "not-a-key"),
+    ] {
+        let fault = case.core.check_api_key(provider.into(), key.into()).await;
+        println!("{provider}: {fault:?}");
+        assert!(fault.unwrap().contains("Invalid API key"), "{provider}");
+    }
+    case.start(WHISPER);
+    for _ in 0..12_000 {
+        if case.entry(WHISPER).is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(case.state(WHISPER), ModelState::Ready);
+    println!("{:?}", case.files());
 }

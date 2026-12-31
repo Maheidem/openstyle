@@ -201,6 +201,9 @@ fn query(uri: &axum::http::Uri, name: &str) -> Option<String> {
 
 async fn token(State(seen): State<Seen>, headers: HeaderMap) -> Response {
     see(&seen, "token", &headers, &Value::Null);
+    if headers.get("content-length").is_none() {
+        return StatusCode::LENGTH_REQUIRED.into_response(); // as the real one
+    }
     Json(json!({ "token": "one-time" })).into_response()
 }
 

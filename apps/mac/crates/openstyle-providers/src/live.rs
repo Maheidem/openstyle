@@ -120,6 +120,11 @@ impl<'a> Live<'a> {
                         return Ok(text);
                     }
                     Step::Fault(text) => {
+                        // OpenAI writes the key that it refuses.
+                        let text = match key {
+                            "" => text,
+                            key => text.replace(key, "[key]"),
+                        };
                         let text = http::refusal(&text);
                         return Err(Error::Answer(format!("{}: {text}", self.provider)));
                     }
@@ -164,7 +169,11 @@ impl<'a> Live<'a> {
     /// The key of ElevenLabs is not for a WebSocket.
     async fn token(&self, http: &Http, endpoint: &Endpoint, key: &str) -> Result<String, Error> {
         let url = format!("{}/single-use-token/realtime_scribe", endpoint.base);
-        let send = |c: &reqwest::Client| c.post(url).header("xi-api-key", key);
+        // Without a length, the real server answers 411.
+        let send = |c: &reqwest::Client| {
+            let request = c.post(url).header("xi-api-key", key);
+            request.header("content-length", "0")
+        };
         let answer = http.once(self.provider, CONNECT, send).await?;
         let token = answer["token"].as_str().map(Into::into);
         token.ok_or_else(|| Error::Answer("ElevenLabs gave no token".into()))

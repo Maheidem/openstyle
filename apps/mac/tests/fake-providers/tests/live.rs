@@ -190,3 +190,38 @@ async fn soniox_takes_a_whole_file() {
     assert_eq!(config["language_hints"][0], "en");
     assert_eq!(config["context"]["terms"][0], "Nguyen");
 }
+
+/// The real providers, with a key that does not exist: only the TLS connection and the refusal. By
+/// hand: `cargo nextest run -p fake-providers --test live --run-ignored only`.
+#[tokio::test]
+#[ignore = "it needs the internet"]
+async fn real_providers_refuse_a_false_key() {
+    for (provider, model) in [
+        ("deepgram", "nova-3"),
+        ("elevenlabs", "scribe_v2"),
+        ("openai", "gpt-4o-transcribe"),
+        ("soniox", "stt-rt-v5"),
+    ] {
+        let endpoint = Endpoint {
+            base: openstyle_providers::http::cloud(provider).unwrap().into(),
+            key: Some("not-a-key".into()),
+        };
+        let live = Live {
+            provider,
+            model,
+            endpoint: Some(&endpoint),
+            languages: &[],
+            translate: false,
+            hint: None,
+            context: None,
+        };
+        let (_sound, wait) = unbounded_channel();
+        let http = Http::new(Duration::ZERO);
+        let end = tokio::time::timeout(Duration::from_secs(20), live.run(&http, wait)).await;
+        println!("{provider}: {end:?}");
+        assert!(matches!(
+            end,
+            Ok(Err(Error::Refused(_, 401, _) | Error::Answer(_)))
+        ));
+    }
+}

@@ -365,4 +365,6 @@ All providers of dictation, live connections, and the contracts for the screens 
 
 **Not there yet:** deletion of a model, models that the person adds by name, the long cloud list of models.dev, a change of presets, proxy and own certificate, download of the MLX worker, and `coreml-asr` in the app bundle.
 
-**Not proven yet:** a real cloud, a real TLS connection, a real download, the real `coreml-asr`, and the archive of Cohere Transcribe 2 Nano: its content has a fixed hash, so a false one is refused before the last steps.
+**Real servers (2026-12-31, by hand, `--run-ignored only` in `tests/live.rs` and `tests/setup.rs`).** With keys that do not exist and without sound: the live connections of the four providers and the key checks of eight clouds end in the refusal of the provider. This found one error that no false server showed: ElevenLabs refuses a token request without a length. The false server is now as strict. One public Whisper file (31 MB) came from Hugging Face into a temporary folder, with its hash checked.
+
+**Not proven yet:** an accepted key, a real answer of a cloud, a real download of an MLX or Core ML model, the real `coreml-asr`, and the archive of Cohere Transcribe 2 Nano: its content has a fixed hash, so a false one is refused before the last steps.
