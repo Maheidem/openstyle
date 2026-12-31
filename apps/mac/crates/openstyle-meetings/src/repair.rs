@@ -1,6 +1,7 @@
 //! Finds a track of the Mac that was recorded with a wrong sample rate and plays too fast
 //! (`track-repair.ts`). This part only reads `sync.json`.
 
+use crate::segmenter::order;
 use serde::Serialize;
 use serde_json::{Map, Value};
 
@@ -55,7 +56,7 @@ fn is_uniform(markers: &Value, rate: f64, factor: f64) -> bool {
     let point = |m: &Value| Some((m["wallclockMs"].as_f64()?, m["totalSamples"].as_f64()?));
     let markers = markers.as_array().into_iter().flatten();
     let mut points: Vec<(f64, f64)> = markers.filter_map(point).collect();
-    points.sort_by(|a, b| a.0.total_cmp(&b.0));
+    points.sort_by(|a, b| order(a.0, b.0));
     let intervals = points
         .windows(2)
         .map(|p| (p[1].0 - p[0].0, p[1].1 - p[0].1));

@@ -2,7 +2,9 @@
 //! (`segmenter.ts`).
 
 use crate::merge::Channel;
+use openstyle_providers::js::round;
 use serde::{Deserialize, Serialize};
+use std::cmp::Ordering;
 
 const FRAME_MS: f64 = 20.0;
 /// The noise floor is the lowest level of the last 10 seconds without speech.
@@ -65,9 +67,9 @@ pub struct Chunk {
     pub speech_spans: Option<Vec<Span>>,
 }
 
-/// As `Math.round`: a half goes up.
-pub(crate) fn round(x: f64) -> f64 {
-    (x + 0.5).floor()
+/// The order of `a - b` in JavaScript: 0 and -0 are equal, so they keep their places.
+pub(crate) fn order(a: f64, b: f64) -> Ordering {
+    a.partial_cmp(&b).unwrap_or(Ordering::Equal)
 }
 
 /// A piece before its times are whole numbers.
@@ -351,7 +353,7 @@ fn pieces(
             end: round(t.end_time_seconds * 1000.0),
         };
         let mut turns: Vec<Slice> = turns.iter().map(slice).collect();
-        turns.sort_by(|a, b| a.start.total_cmp(&b.start));
+        turns.sort_by(|a, b| order(a.start, b.start));
         let mut cut = vec![];
         parts
             .into_iter()
@@ -441,5 +443,5 @@ pub fn language_probe(mic: &[Chunk], system: &[Chunk]) -> Option<(Channel, Span)
     // Of two equal ones the first, and `max_by_key` gives the last.
     all.into_iter()
         .rev()
-        .max_by_key(|(_, s)| s.end_ms - s.start_ms)
+        .max_by_key(|(_, s)| s.end_ms.saturating_sub(s.start_ms))
 }

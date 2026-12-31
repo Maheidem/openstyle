@@ -2,7 +2,7 @@
 //! of the Mac is "Them".
 
 use openstyle_providers::{
-    re,
+    js, re,
     text::{is_vocab_leak, normalize, similarity},
 };
 use serde::{Deserialize, Serialize};
@@ -205,8 +205,7 @@ fn correct_drift(mic: &mut [Segment], system: &mut [Segment], sync: &Sync) {
         let map = |t: i64| a * t as f64 + b - base;
         let far = |t: i64| (map(t) - t as f64).abs() > DRIFT;
         if segments.iter().any(|s| far(s.start_ms) || far(s.end_ms)) {
-            // As Math.round: a half goes up.
-            let round = |t: i64| (map(t) + 0.5).floor() as i64;
+            let round = |t: i64| js::round(map(t)) as i64;
             for s in segments {
                 (s.start_ms, s.end_ms) = (round(s.start_ms), round(s.end_ms));
             }
@@ -237,7 +236,8 @@ pub fn merge(
     let (mut mic, system) = (clean(mic), clean(system));
     mic.retain(|m| {
         !system.iter().any(|s| {
-            m.end_ms.min(s.end_ms) - m.start_ms.max(s.start_ms) > ECHO
+            let end = m.end_ms.min(s.end_ms);
+            end.saturating_sub(m.start_ms.max(s.start_ms)) > ECHO
                 && similarity(&m.text, &s.text) > ECHO_SIMILARITY
         })
     });
@@ -257,7 +257,7 @@ pub fn merge(
 
 /// `m:ss`, or `h:mm:ss` after an hour.
 pub fn clock(ms: i64) -> String {
-    let s = (ms as f64 / 1000.0 + 0.5).floor().max(0.0) as i64;
+    let s = js::round(ms as f64 / 1000.0).max(0.0) as i64;
     let (h, m, s) = (s / 3600, s % 3600 / 60, s % 60);
     match h {
         0 => format!("{m}:{s:02}"),

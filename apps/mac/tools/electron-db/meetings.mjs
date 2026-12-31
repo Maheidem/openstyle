@@ -44,6 +44,7 @@ const rules = {
   segment: (file, turns) => segmenter.segmentWavFile(file, turns),
   speech: vad.attachSpeechSpans,
   mixed: segmenter.isMixedChunk,
+  round: Math.round,
   align: (start, words, turns, source) =>
     segmenter.splitAlignedChunk(
       { startMs: start, endMs: 0 },

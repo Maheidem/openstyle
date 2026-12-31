@@ -1,12 +1,12 @@
 //! Splits the text of one piece between its speakers, with the time of each word (`splitAlignedChunk`
 //! in `segmenter.ts`).
 
-use crate::segmenter::{Turn, round};
+use crate::segmenter::{Turn, order};
 use openstyle_providers::{js, re};
 use serde::{Deserialize, Serialize};
 
 /// A shorter part is a false change of the diarizer.
-const SHORTEST: i64 = 1000;
+const SHORTEST: f64 = 1000.0;
 /// An overlap of two turns up to this is noise.
 const OVERLAP: f64 = 300.0;
 
@@ -57,20 +57,20 @@ fn ends_turn(word: &str) -> bool {
 struct Share {
     speaker: String,
     words: usize,
-    time: i64,
+    time: f64,
 }
 
 #[derive(Clone)]
 struct Group {
-    start: i64,
-    end: i64,
+    start: f64,
+    end: f64,
     text: String,
     /// In the order in which they came.
     shares: Vec<Share>,
 }
 
 impl Group {
-    fn length(&self) -> i64 {
+    fn length(&self) -> f64 {
         self.end - self.start
     }
 
@@ -110,13 +110,19 @@ fn join(groups: &mut Vec<Group>, at: usize, count: usize) {
 fn join_short(groups: &mut Vec<Group>) {
     let mut i = 0;
     while i < groups.len() {
-        let length = |i: Option<usize>| i.and_then(|i| groups.get(i)).map_or(-1, Group::length);
+        // -1 for no neighbour. A word that ends before it starts can be even shorter, and then the place
+        // without a neighbour wins and nothing is joined.
+        let length = |i: Option<usize>| i.and_then(|i| groups.get(i)).map_or(-1.0, Group::length);
         let (before, after) = (length(i.checked_sub(1)), length(Some(i + 1)));
-        if groups[i].length() >= SHORTEST || groups.len() == 1 {
+        let first = match after > before {
+            true => Some(i).filter(|i| i + 1 < groups.len()),
+            false => i.checked_sub(1),
+        };
+        let short = groups[i].length() < SHORTEST;
+        let Some(at) = first.filter(|_| short) else {
             i += 1;
             continue;
-        }
-        let at = if after > before { i } else { i - 1 };
+        };
         join(groups, at, 2);
         i = 0;
     }
@@ -148,7 +154,7 @@ pub fn is_mixed(start_ms: i64, end_ms: i64, turns: &[Turn]) -> bool {
 /// `source`: the text of the speech model. When it has the same number of words, the parts get its
 /// punctuation.
 pub fn split(start_ms: i64, words: &[Word], turns: &[Turn], source: Option<&str>) -> Split {
-    let ms = |seconds: f64| round(seconds * 1000.0);
+    let ms = |seconds: f64| js::round(seconds * 1000.0);
     let turns = turns.iter();
     let mut turns: Vec<(f64, f64, &String)> = turns
         .map(|t| {
@@ -159,10 +165,14 @@ pub fn split(start_ms: i64, words: &[Word], turns: &[Turn], source: Option<&str>
             )
         })
         .collect();
-    turns.sort_by(|a, b| a.0.total_cmp(&b.0));
+    turns.sort_by(|a, b| order(a.0, b.0));
     // The turn at this time, else the nearest one.
     let speaker = |at: f64| {
-        let far = |t: &(f64, f64, &String)| (t.0 - at).max(at - t.1).max(0.0);
+        let far = |t: &(f64, f64, &String)| match () {
+            _ if at < t.0 => t.0 - at,
+            _ if at > t.1 => at - t.1,
+            _ => 0.0,
+        };
         let mut best = turns.first()?;
         for turn in &turns[1..] {
             if far(turn) < far(best) {
@@ -177,9 +187,9 @@ pub fn split(start_ms: i64, words: &[Word], turns: &[Turn], source: Option<&str>
         if !word.start_ms.is_finite() || !word.end_ms.is_finite() {
             continue;
         }
-        let at = |ms: f64| round(start_ms as f64 + ms) as i64;
+        let at = |ms: f64| js::round(start_ms as f64 + ms);
         let (start, end) = (at(word.start_ms), at(word.end_ms));
-        let Some(speaker) = speaker((start + end) as f64 / 2.0) else {
+        let Some(speaker) = speaker((start + end) / 2.0) else {
             return Split::default();
         };
         let text = tokens.as_ref().map_or(js::trim(&word.text), |t| t[i]);
@@ -231,8 +241,8 @@ pub fn split(start_ms: i64, words: &[Word], turns: &[Turn], source: Option<&str>
         }
     }
     let part = |g: Group| Part {
-        start_ms: g.start,
-        end_ms: g.end.max(g.start + 1),
+        start_ms: g.start as i64,
+        end_ms: g.end.max(g.start + 1.0) as i64,
         speaker_id: g.speaker().into(),
         text: g.text,
     };

@@ -7,6 +7,7 @@ use openstyle_meetings::{
     segmenter::{self, Chunk, Span, Turn},
     terms,
 };
+use openstyle_providers::js;
 use serde_json::{Value, json};
 use std::{
     io::Write,
@@ -559,4 +560,232 @@ fn names_and_the_language_probe() {
     }
     compare("names", named);
     compare("probe", probes);
+}
+
+/// Numbers that a good recording never has. A broken file or helper can give them.
+#[test]
+fn odd_numbers() {
+    let mut random = Random(131);
+    let odd = [
+        0.49999999999999994,
+        -0.49999999999999994,
+        0.5,
+        -0.5,
+        -0.0,
+        0.0,
+        1.5,
+        -1.5,
+        2.5,
+        4503599627370497.0,
+        -4503599627370497.0,
+        9007199254740991.0,
+        1e300,
+        -1e300,
+        5e-324,
+    ];
+    // -0 is 0 in the JSON of JavaScript, and `+ 0.0` makes it so here.
+    let whole = |x: f64| {
+        if x.abs() < 9e15 {
+            json!(x as i64)
+        } else {
+            json!(x)
+        }
+    };
+    let mut numbers = odd.to_vec();
+    numbers.extend((0..4_000).map(|_| {
+        let half = random.below(2_000_000) as f64 / 2.0 - 500_000.0;
+        match random.below(3) {
+            0 => half.next_down(),
+            1 => half.next_up(),
+            _ => half,
+        }
+    }));
+    let one = |x: f64| (vec![json!(x)], whole(js::round(x)));
+    compare(
+        "round",
+        numbers
+            .iter()
+            .copied()
+            .filter(|x| x.abs() < 9e15)
+            .map(one)
+            .collect(),
+    );
+    for x in odd {
+        let own = js::round(x);
+        assert!(own == x || (own - x).abs() <= 0.5);
+    }
+
+    let mut cases = vec![];
+    // The one that the review found, and its mirror.
+    let of = |ms: [f64; 4], turns: [f64; 4]| {
+        let word = |text: &str, a, b| align::Word {
+            text: text.into(),
+            start_ms: a,
+            end_ms: b,
+        };
+        let turn = |id: &str, a, b| Turn {
+            speaker_id: id.into(),
+            start_time_seconds: a,
+            end_time_seconds: b,
+        };
+        (
+            vec![word("Hello.", ms[0], ms[1]), word("World", ms[2], ms[3])],
+            vec![turn("A", turns[0], turns[1]), turn("B", turns[2], turns[3])],
+        )
+    };
+    let mut all = vec![
+        of([0.0, 500.0, 1000.0, 0.0], [0.0, 0.4, 0.45, 0.46]),
+        of([500.0, 0.0, 1000.0, 1100.0], [0.0, 0.4, 0.9, 2.0]),
+        of(
+            [0.49999999999999994, 1.0, -0.0, 0.0],
+            [-0.0, 0.0, 0.0, -0.0],
+        ),
+    ];
+    for _ in 0..20_000 {
+        // The words and turns go forward, but some end before they start.
+        let mut at = 0.0;
+        let mut next = |r: &mut Random, most: usize| {
+            let start = match r.below(12) {
+                0 => *r.pick(&odd[..9]),
+                _ => at,
+            };
+            let long = r.below(most) as f64 / 2.0;
+            at += long;
+            match r.below(4) {
+                0 => (start + long, start),
+                1 => (start, start - long),
+                _ => (start, start + long),
+            }
+        };
+        let mut words = vec![];
+        for _ in 0..random.below(12) {
+            let (start_ms, end_ms) = next(&mut random, 2_400);
+            let text = (*random.pick(&["yes", "No.", "fine.", "ok?", "—"])).into();
+            words.push(align::Word {
+                text,
+                start_ms,
+                end_ms,
+            });
+        }
+        at = 0.0;
+        let mut next = |r: &mut Random| {
+            let start = if at == 0.0 { *r.pick(&[0.0, -0.0]) } else { at };
+            let long = r.below(5_000) as f64 / 2_000.0;
+            at += if r.below(5) == 0 { 0.0 } else { long };
+            if r.below(4) == 0 {
+                (start + long, start)
+            } else {
+                (start, start + long)
+            }
+        };
+        let turns = (0..random.below(7)).map(|_| {
+            let (start_time_seconds, end_time_seconds) = next(&mut random);
+            Turn {
+                speaker_id: format!("S{}", random.below(3)),
+                start_time_seconds,
+                end_time_seconds,
+            }
+        });
+        all.push((words, turns.collect()));
+    }
+    for (words, turns) in all {
+        let start = random.below(3) as i64;
+        let own = align::split(start, &words, &turns, None);
+        cases.push((
+            vec![json!(start), json!(words), json!(turns), Value::Null],
+            json!(own),
+        ));
+    }
+    let two = cases
+        .iter()
+        .filter(|(_, c)| c["parts"].as_array().unwrap().len() > 1);
+    assert!(two.count() > 500);
+    compare("align", cases);
+
+    // Markers at 0 and -0 keep their order.
+    let mut plans = vec![];
+    for _ in 0..3_000 {
+        let markers: Vec<Value> = (0..4).map(|_| {
+            let at = *random.pick(&[0.0, -0.0, 10_000.0, 20_000.0]);
+            json!({ "wallclockMs": at, "totalSamples": random.pick(&[0.0, 480_000.0, 960_000.0]) })
+        }).collect();
+        let journal = json!({ "sharedClock": true, "sampleRate": 16000, "micSamples": 320_000, "systemSamples": 960_000, "syncMarkers": markers, "epochs": [{ "reason": "start" }] });
+        let own = repair::plan(journal.as_object().unwrap());
+        plans.push((vec![journal], json!(own)));
+    }
+    assert!(plans.iter().any(|(_, p)| !p.is_null()));
+    compare("repair", plans);
+
+    // Two rows for one voice: the last counts.
+    let mut named = vec![];
+    for _ in 0..2_000 {
+        let segments: Vec<Merged> = (1..4).map(|n| serde_json::from_value(json!({ "speaker": "Them", "startMs": n, "endMs": n + 1, "text": "x", "speakerLabel": n.to_string() })).unwrap()).collect();
+        let rows: Vec<names::Known> = (0..random.below(7))
+            .map(|_| names::Known {
+                speaker_label: (1 + random.below(3)).to_string(),
+                display_name: [None, Some("Ana"), Some("Tom")][random.below(3)].map(Into::into),
+                merged_into: (random.below(3) == 0).then(|| (1 + random.below(3)).to_string()),
+            })
+            .collect();
+        let mut own = segments.clone();
+        names::resolve(&mut own, &rows);
+        named.push((vec![json!(segments), json!(rows)], json!(own)));
+    }
+    compare("names", named);
+}
+
+/// No time can stop the app. JavaScript has no whole numbers of this size, so there is nothing to compare.
+#[test]
+fn the_largest_times() {
+    let ends = [i64::MIN, i64::MIN + 1, -1, 0, 1, i64::MAX - 1, i64::MAX];
+    let mut all = vec![];
+    for start_ms in ends {
+        for end_ms in ends {
+            let text = format!("we ship number {start_ms} and {end_ms}");
+            all.push(Segment {
+                start_ms,
+                end_ms,
+                text,
+                ..Segment::default()
+            });
+        }
+    }
+    let sync: Sync = serde_json::from_value(json!({ "sampleRate": 16000, "epochs": [{ "channel": "mic", "t0WallclockMs": 1e300 }, { "channel": "system", "t0WallclockMs": -1e300 }] })).unwrap();
+    for sync in [None, Some(&sync)] {
+        let merged = merge::merge(all.clone(), all.clone(), sync, &[]);
+        assert!(!merge::markdown(&merged, false).is_empty());
+    }
+    let chunks: Vec<Chunk> = all
+        .iter()
+        .map(|s| {
+            serde_json::from_value(json!({ "startMs": s.start_ms, "endMs": s.end_ms })).unwrap()
+        })
+        .collect();
+    segmenter::language_probe(&chunks, &chunks);
+    for (a, b) in [
+        (-1e300, 1e300),
+        (1e300, -1e300),
+        (f64::MAX, f64::MAX),
+        (f64::NAN, 1.0),
+    ] {
+        let word = |text: &str, start_ms, end_ms| align::Word {
+            text: text.into(),
+            start_ms,
+            end_ms,
+        };
+        let turn = |id: &str, start, end| Turn {
+            speaker_id: id.into(),
+            start_time_seconds: start,
+            end_time_seconds: end,
+        };
+        for start in ends {
+            align::split(
+                start,
+                &[word("Yes.", a, b), word("No", b, a)],
+                &[turn("A", a, 0.0), turn("B", 0.0, b)],
+                None,
+            );
+            align::is_mixed(start, i64::MAX, &[turn("A", a, b), turn("B", b, a)]);
+        }
+    }
 }
