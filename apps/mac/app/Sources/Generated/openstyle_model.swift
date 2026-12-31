@@ -487,6 +487,22 @@ fileprivate final class UniffiHandleMap<T>: @unchecked Sendable {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
+    typealias FfiType = UInt64
+    typealias SwiftType = UInt64
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt64 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterInt64: FfiConverterPrimitive {
     typealias FfiType = Int64
     typealias SwiftType = Int64
@@ -572,6 +588,266 @@ fileprivate struct FfiConverterString: FfiConverter {
 
 
 /**
+ * One finished dictation.
+ */
+public struct Dictation: Equatable, Hashable {
+    /**
+     * The text of the speech engine. Empty when nobody spoke.
+     */
+    public var raw: String
+    /**
+     * The text for the person.
+     */
+    public var text: String
+    public var voiceModel: String
+    /**
+     * `None` when no language model helped.
+     */
+    public var llmModel: String?
+    public var audioMs: Int64
+    public var durationMs: Int64
+    /**
+     * The cleanup did not run, because its model is not on this Mac.
+     */
+    public var cleanupModelMissing: Bool
+    /**
+     * Why the cleanup did not work. The text is then the raw text or its light format.
+     */
+    public var cleanupFault: String?
+    /**
+     * `None`: the history is paused, or there was no text.
+     */
+    public var historyId: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The text of the speech engine. Empty when nobody spoke.
+         */raw: String, 
+        /**
+         * The text for the person.
+         */text: String, voiceModel: String, 
+        /**
+         * `None` when no language model helped.
+         */llmModel: String?, audioMs: Int64, durationMs: Int64, 
+        /**
+         * The cleanup did not run, because its model is not on this Mac.
+         */cleanupModelMissing: Bool, 
+        /**
+         * Why the cleanup did not work. The text is then the raw text or its light format.
+         */cleanupFault: String?, 
+        /**
+         * `None`: the history is paused, or there was no text.
+         */historyId: Int64?) {
+        self.raw = raw
+        self.text = text
+        self.voiceModel = voiceModel
+        self.llmModel = llmModel
+        self.audioMs = audioMs
+        self.durationMs = durationMs
+        self.cleanupModelMissing = cleanupModelMissing
+        self.cleanupFault = cleanupFault
+        self.historyId = historyId
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Dictation: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDictation: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Dictation {
+        return
+            try Dictation(
+                raw: FfiConverterString.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf), 
+                voiceModel: FfiConverterString.read(from: &buf), 
+                llmModel: FfiConverterOptionString.read(from: &buf), 
+                audioMs: FfiConverterInt64.read(from: &buf), 
+                durationMs: FfiConverterInt64.read(from: &buf), 
+                cleanupModelMissing: FfiConverterBool.read(from: &buf), 
+                cleanupFault: FfiConverterOptionString.read(from: &buf), 
+                historyId: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Dictation, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.raw, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterString.write(value.voiceModel, into: &buf)
+        FfiConverterOptionString.write(value.llmModel, into: &buf)
+        FfiConverterInt64.write(value.audioMs, into: &buf)
+        FfiConverterInt64.write(value.durationMs, into: &buf)
+        FfiConverterBool.write(value.cleanupModelMissing, into: &buf)
+        FfiConverterOptionString.write(value.cleanupFault, into: &buf)
+        FfiConverterOptionInt64.write(value.historyId, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDictation_lift(_ buf: RustBuffer) throws -> Dictation {
+    return try FfiConverterTypeDictation.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDictation_lower(_ value: Dictation) -> RustBuffer {
+    return FfiConverterTypeDictation.lower(value)
+}
+
+
+public struct DictationOptions: Equatable, Hashable {
+    /**
+     * The language of a language hotkey. It counts only when the person has it in the settings.
+     */
+    public var language: String?
+    /**
+     * The app in front, as JSON: `app`, `windowTitle`, `url`. It chooses the tone.
+     */
+    public var appContext: String?
+    /**
+     * Only the text of the speech engine.
+     */
+    public var skipCleanup: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The language of a language hotkey. It counts only when the person has it in the settings.
+         */language: String? = nil, 
+        /**
+         * The app in front, as JSON: `app`, `windowTitle`, `url`. It chooses the tone.
+         */appContext: String? = nil, 
+        /**
+         * Only the text of the speech engine.
+         */skipCleanup: Bool = false) {
+        self.language = language
+        self.appContext = appContext
+        self.skipCleanup = skipCleanup
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DictationOptions: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDictationOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DictationOptions {
+        return
+            try DictationOptions(
+                language: FfiConverterOptionString.read(from: &buf), 
+                appContext: FfiConverterOptionString.read(from: &buf), 
+                skipCleanup: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DictationOptions, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.language, into: &buf)
+        FfiConverterOptionString.write(value.appContext, into: &buf)
+        FfiConverterBool.write(value.skipCleanup, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDictationOptions_lift(_ buf: RustBuffer) throws -> DictationOptions {
+    return try FfiConverterTypeDictationOptions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDictationOptions_lower(_ value: DictationOptions) -> RustBuffer {
+    return FfiConverterTypeDictationOptions.lower(value)
+}
+
+
+/**
+ * Swift asks for it as often as it draws.
+ */
+public struct DictationStatus: Equatable, Hashable {
+    public var phase: DictationPhase
+    /**
+     * Since the start of the phase.
+     */
+    public var elapsedMs: UInt64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(phase: DictationPhase, 
+        /**
+         * Since the start of the phase.
+         */elapsedMs: UInt64) {
+        self.phase = phase
+        self.elapsedMs = elapsedMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DictationStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDictationStatus: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DictationStatus {
+        return
+            try DictationStatus(
+                phase: FfiConverterTypeDictationPhase.read(from: &buf), 
+                elapsedMs: FfiConverterUInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DictationStatus, into buf: inout [UInt8]) {
+        FfiConverterTypeDictationPhase.write(value.phase, into: &buf)
+        FfiConverterUInt64.write(value.elapsedMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDictationStatus_lift(_ buf: RustBuffer) throws -> DictationStatus {
+    return try FfiConverterTypeDictationStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDictationStatus_lower(_ value: DictationStatus) -> RustBuffer {
+    return FfiConverterTypeDictationStatus.lower(value)
+}
+
+
+/**
  * What the core can prove about itself and its database.
  */
 public struct FoundationStatus: Equatable, Hashable {
@@ -582,8 +858,7 @@ public struct FoundationStatus: Equatable, Hashable {
      * `wal` in a correct database.
      */
     public var journalMode: String
-    public var fts5: Bool
-    public var userVersion: Int64
+    public var schemaVersion: Int64
     /**
      * The version of sqlite-vec that the database loaded.
      */
@@ -594,7 +869,7 @@ public struct FoundationStatus: Equatable, Hashable {
     public init(coreVersion: String, dataDir: String, sqliteVersion: String, 
         /**
          * `wal` in a correct database.
-         */journalMode: String, fts5: Bool, userVersion: Int64, 
+         */journalMode: String, schemaVersion: Int64, 
         /**
          * The version of sqlite-vec that the database loaded.
          */vecVersion: String) {
@@ -602,8 +877,7 @@ public struct FoundationStatus: Equatable, Hashable {
         self.dataDir = dataDir
         self.sqliteVersion = sqliteVersion
         self.journalMode = journalMode
-        self.fts5 = fts5
-        self.userVersion = userVersion
+        self.schemaVersion = schemaVersion
         self.vecVersion = vecVersion
     }
 
@@ -627,8 +901,7 @@ public struct FfiConverterTypeFoundationStatus: FfiConverterRustBuffer {
                 dataDir: FfiConverterString.read(from: &buf), 
                 sqliteVersion: FfiConverterString.read(from: &buf), 
                 journalMode: FfiConverterString.read(from: &buf), 
-                fts5: FfiConverterBool.read(from: &buf), 
-                userVersion: FfiConverterInt64.read(from: &buf), 
+                schemaVersion: FfiConverterInt64.read(from: &buf), 
                 vecVersion: FfiConverterString.read(from: &buf)
         )
     }
@@ -638,8 +911,7 @@ public struct FfiConverterTypeFoundationStatus: FfiConverterRustBuffer {
         FfiConverterString.write(value.dataDir, into: &buf)
         FfiConverterString.write(value.sqliteVersion, into: &buf)
         FfiConverterString.write(value.journalMode, into: &buf)
-        FfiConverterBool.write(value.fts5, into: &buf)
-        FfiConverterInt64.write(value.userVersion, into: &buf)
+        FfiConverterInt64.write(value.schemaVersion, into: &buf)
         FfiConverterString.write(value.vecVersion, into: &buf)
     }
 }
@@ -660,6 +932,443 @@ public func FfiConverterTypeFoundationStatus_lift(_ buf: RustBuffer) throws -> F
 }
 
 
+public struct HistoryEntry: Equatable, Hashable {
+    public var id: Int64
+    public var raw: String
+    /**
+     * `None` when the cleanup changed nothing.
+     */
+    public var cleaned: String?
+    public var voiceProvider: String
+    public var voiceModel: String
+    public var llmProvider: String?
+    public var llmModel: String?
+    public var durationMs: Int64
+    public var audioMs: Int64
+    /**
+     * The words that the cleanup changed.
+     */
+    public var fixes: Int64
+    /**
+     * `model_missing`: the cleanup did not run, because its model is not on this Mac.
+     */
+    public var cleanupSkipped: String?
+    public var language: String?
+    /**
+     * UTC, `YYYY-MM-DD HH:MM:SS`.
+     */
+    public var createdAt: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: Int64, raw: String, 
+        /**
+         * `None` when the cleanup changed nothing.
+         */cleaned: String?, voiceProvider: String, voiceModel: String, llmProvider: String?, llmModel: String?, durationMs: Int64, audioMs: Int64, 
+        /**
+         * The words that the cleanup changed.
+         */fixes: Int64, 
+        /**
+         * `model_missing`: the cleanup did not run, because its model is not on this Mac.
+         */cleanupSkipped: String?, language: String?, 
+        /**
+         * UTC, `YYYY-MM-DD HH:MM:SS`.
+         */createdAt: String) {
+        self.id = id
+        self.raw = raw
+        self.cleaned = cleaned
+        self.voiceProvider = voiceProvider
+        self.voiceModel = voiceModel
+        self.llmProvider = llmProvider
+        self.llmModel = llmModel
+        self.durationMs = durationMs
+        self.audioMs = audioMs
+        self.fixes = fixes
+        self.cleanupSkipped = cleanupSkipped
+        self.language = language
+        self.createdAt = createdAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HistoryEntry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHistoryEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HistoryEntry {
+        return
+            try HistoryEntry(
+                id: FfiConverterInt64.read(from: &buf), 
+                raw: FfiConverterString.read(from: &buf), 
+                cleaned: FfiConverterOptionString.read(from: &buf), 
+                voiceProvider: FfiConverterString.read(from: &buf), 
+                voiceModel: FfiConverterString.read(from: &buf), 
+                llmProvider: FfiConverterOptionString.read(from: &buf), 
+                llmModel: FfiConverterOptionString.read(from: &buf), 
+                durationMs: FfiConverterInt64.read(from: &buf), 
+                audioMs: FfiConverterInt64.read(from: &buf), 
+                fixes: FfiConverterInt64.read(from: &buf), 
+                cleanupSkipped: FfiConverterOptionString.read(from: &buf), 
+                language: FfiConverterOptionString.read(from: &buf), 
+                createdAt: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HistoryEntry, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterString.write(value.raw, into: &buf)
+        FfiConverterOptionString.write(value.cleaned, into: &buf)
+        FfiConverterString.write(value.voiceProvider, into: &buf)
+        FfiConverterString.write(value.voiceModel, into: &buf)
+        FfiConverterOptionString.write(value.llmProvider, into: &buf)
+        FfiConverterOptionString.write(value.llmModel, into: &buf)
+        FfiConverterInt64.write(value.durationMs, into: &buf)
+        FfiConverterInt64.write(value.audioMs, into: &buf)
+        FfiConverterInt64.write(value.fixes, into: &buf)
+        FfiConverterOptionString.write(value.cleanupSkipped, into: &buf)
+        FfiConverterOptionString.write(value.language, into: &buf)
+        FfiConverterString.write(value.createdAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHistoryEntry_lift(_ buf: RustBuffer) throws -> HistoryEntry {
+    return try FfiConverterTypeHistoryEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHistoryEntry_lower(_ value: HistoryEntry) -> RustBuffer {
+    return FfiConverterTypeHistoryEntry.lower(value)
+}
+
+
+public struct HistoryPage: Equatable, Hashable {
+    public var items: [HistoryEntry]
+    public var total: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(items: [HistoryEntry], total: Int64) {
+        self.items = items
+        self.total = total
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HistoryPage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHistoryPage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HistoryPage {
+        return
+            try HistoryPage(
+                items: FfiConverterSequenceTypeHistoryEntry.read(from: &buf), 
+                total: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HistoryPage, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeHistoryEntry.write(value.items, into: &buf)
+        FfiConverterInt64.write(value.total, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHistoryPage_lift(_ buf: RustBuffer) throws -> HistoryPage {
+    return try FfiConverterTypeHistoryPage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHistoryPage_lower(_ value: HistoryPage) -> RustBuffer {
+    return FfiConverterTypeHistoryPage.lower(value)
+}
+
+
+public struct ModelChoice: Equatable, Hashable {
+    public var provider: String
+    public var id: String
+    public var name: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(provider: String, id: String, name: String) {
+        self.provider = provider
+        self.id = id
+        self.name = name
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ModelChoice: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeModelChoice: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ModelChoice {
+        return
+            try ModelChoice(
+                provider: FfiConverterString.read(from: &buf), 
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ModelChoice, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.provider, into: &buf)
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeModelChoice_lift(_ buf: RustBuffer) throws -> ModelChoice {
+    return try FfiConverterTypeModelChoice.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeModelChoice_lower(_ value: ModelChoice) -> RustBuffer {
+    return FfiConverterTypeModelChoice.lower(value)
+}
+
+
+/**
+ * The programs and folders of the app that the core uses. `None`: this build does not have it.
+ */
+public struct Programs: Equatable, Hashable {
+    public var mlxWorker: String?
+    public var whisperServer: String?
+    /**
+     * The folder with the `ggml-….bin` files.
+     */
+    public var whisperModels: String?
+    /**
+     * The Hugging Face folder. A development build gives its own one here.
+     */
+    public var hfHome: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(mlxWorker: String? = nil, whisperServer: String? = nil, 
+        /**
+         * The folder with the `ggml-….bin` files.
+         */whisperModels: String? = nil, 
+        /**
+         * The Hugging Face folder. A development build gives its own one here.
+         */hfHome: String? = nil) {
+        self.mlxWorker = mlxWorker
+        self.whisperServer = whisperServer
+        self.whisperModels = whisperModels
+        self.hfHome = hfHome
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Programs: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePrograms: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Programs {
+        return
+            try Programs(
+                mlxWorker: FfiConverterOptionString.read(from: &buf), 
+                whisperServer: FfiConverterOptionString.read(from: &buf), 
+                whisperModels: FfiConverterOptionString.read(from: &buf), 
+                hfHome: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Programs, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.mlxWorker, into: &buf)
+        FfiConverterOptionString.write(value.whisperServer, into: &buf)
+        FfiConverterOptionString.write(value.whisperModels, into: &buf)
+        FfiConverterOptionString.write(value.hfHome, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePrograms_lift(_ buf: RustBuffer) throws -> Programs {
+    return try FfiConverterTypePrograms.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePrograms_lower(_ value: Programs) -> RustBuffer {
+    return FfiConverterTypePrograms.lower(value)
+}
+
+
+public struct VocabularyEntry: Equatable, Hashable {
+    public var id: Int64
+    public var term: String
+    public var notes: String?
+    /**
+     * UTC, `YYYY-MM-DD HH:MM:SS`.
+     */
+    public var createdAt: String
+    public var updatedAt: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: Int64, term: String, notes: String?, 
+        /**
+         * UTC, `YYYY-MM-DD HH:MM:SS`.
+         */createdAt: String, updatedAt: String) {
+        self.id = id
+        self.term = term
+        self.notes = notes
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension VocabularyEntry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVocabularyEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VocabularyEntry {
+        return
+            try VocabularyEntry(
+                id: FfiConverterInt64.read(from: &buf), 
+                term: FfiConverterString.read(from: &buf), 
+                notes: FfiConverterOptionString.read(from: &buf), 
+                createdAt: FfiConverterString.read(from: &buf), 
+                updatedAt: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: VocabularyEntry, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterString.write(value.term, into: &buf)
+        FfiConverterOptionString.write(value.notes, into: &buf)
+        FfiConverterString.write(value.createdAt, into: &buf)
+        FfiConverterString.write(value.updatedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVocabularyEntry_lift(_ buf: RustBuffer) throws -> VocabularyEntry {
+    return try FfiConverterTypeVocabularyEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeVocabularyEntry_lower(_ value: VocabularyEntry) -> RustBuffer {
+    return FfiConverterTypeVocabularyEntry.lower(value)
+}
+
+
+public struct VocabularyPage: Equatable, Hashable {
+    public var items: [VocabularyEntry]
+    public var total: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(items: [VocabularyEntry], total: Int64) {
+        self.items = items
+        self.total = total
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension VocabularyPage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVocabularyPage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VocabularyPage {
+        return
+            try VocabularyPage(
+                items: FfiConverterSequenceTypeVocabularyEntry.read(from: &buf), 
+                total: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: VocabularyPage, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeVocabularyEntry.write(value.items, into: &buf)
+        FfiConverterInt64.write(value.total, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVocabularyPage_lift(_ buf: RustBuffer) throws -> VocabularyPage {
+    return try FfiConverterTypeVocabularyPage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeVocabularyPage_lower(_ value: VocabularyPage) -> RustBuffer {
+    return FfiConverterTypeVocabularyPage.lower(value)
+}
+
+
 public 
 enum CoreError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
@@ -669,6 +1378,22 @@ enum CoreError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
     )
     case Database(text: String
     )
+    /**
+     * What the person typed cannot be saved. The text says why.
+     */
+    case Invalid(text: String
+    )
+    /**
+     * A setting is missing: a model, a key, or a program.
+     */
+    case Setup(text: String
+    )
+    /**
+     * The recording gave no text. Nothing is in the history.
+     */
+    case Transcription(text: String
+    )
+    case Cancelled
 
     
 
@@ -704,6 +1429,16 @@ public struct FfiConverterTypeCoreError: FfiConverterRustBuffer {
         case 2: return .Database(
             text: try FfiConverterString.read(from: &buf)
             )
+        case 3: return .Invalid(
+            text: try FfiConverterString.read(from: &buf)
+            )
+        case 4: return .Setup(
+            text: try FfiConverterString.read(from: &buf)
+            )
+        case 5: return .Transcription(
+            text: try FfiConverterString.read(from: &buf)
+            )
+        case 6: return .Cancelled
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -725,6 +1460,25 @@ public struct FfiConverterTypeCoreError: FfiConverterRustBuffer {
             writeInt(&buf, Int32(2))
             FfiConverterString.write(text, into: &buf)
             
+        
+        case let .Invalid(text):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(text, into: &buf)
+            
+        
+        case let .Setup(text):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(text, into: &buf)
+            
+        
+        case let .Transcription(text):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(text, into: &buf)
+            
+        
+        case .Cancelled:
+            writeInt(&buf, Int32(6))
+        
         }
     }
 }
@@ -742,6 +1496,243 @@ public func FfiConverterTypeCoreError_lift(_ buf: RustBuffer) throws -> CoreErro
 #endif
 @Sendable public func FfiConverterTypeCoreError_lower(_ value: CoreError) -> RustBuffer {
     return FfiConverterTypeCoreError.lower(value)
+}
+
+
+
+public enum DictationPhase: Equatable, Hashable {
+    
+    case idle
+    case transcribing
+    case cleaning
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension DictationPhase: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDictationPhase: FfiConverterRustBuffer {
+    typealias SwiftType = DictationPhase
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DictationPhase {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .idle
+        
+        case 2: return .transcribing
+        
+        case 3: return .cleaning
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: DictationPhase, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .idle:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .transcribing:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .cleaning:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDictationPhase_lift(_ buf: RustBuffer) throws -> DictationPhase {
+    return try FfiConverterTypeDictationPhase.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDictationPhase_lower(_ value: DictationPhase) -> RustBuffer {
+    return FfiConverterTypeDictationPhase.lower(value)
+}
+
+
+
+
+public enum ModelKind: Equatable, Hashable {
+    
+    case voice
+    case llm
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ModelKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeModelKind: FfiConverterRustBuffer {
+    typealias SwiftType = ModelKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ModelKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .voice
+        
+        case 2: return .llm
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ModelKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .voice:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .llm:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeModelKind_lift(_ buf: RustBuffer) throws -> ModelKind {
+    return try FfiConverterTypeModelKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeModelKind_lower(_ value: ModelKind) -> RustBuffer {
+    return FfiConverterTypeModelKind.lower(value)
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionInt64: FfiConverterRustBuffer {
+    typealias SwiftType = Int64?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterInt64.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterInt64.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
+    typealias SwiftType = String?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterString.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeHistoryEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [HistoryEntry]
+
+    public static func write(_ value: [HistoryEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeHistoryEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [HistoryEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [HistoryEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeHistoryEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeVocabularyEntry: FfiConverterRustBuffer {
+    typealias SwiftType = [VocabularyEntry]
+
+    public static func write(_ value: [VocabularyEntry], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeVocabularyEntry.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [VocabularyEntry] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [VocabularyEntry]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeVocabularyEntry.read(from: &buf))
+        }
+        return seq
+    }
 }
 
 private enum InitializationResult {

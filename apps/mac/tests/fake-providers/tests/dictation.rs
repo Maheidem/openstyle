@@ -1,0 +1,379 @@
+//! From a recording to the text and the history, through the API that Swift uses.
+
+mod common;
+
+use common::{Fake, PROGRAM};
+use openstyle_core::{
+    Cancel, CoreError, Dictation, DictationOptions, DictationPhase, ModelChoice, ModelKind,
+    OpenstyleCore, Programs, SecretStore,
+};
+use std::{sync::Arc, time::Duration};
+
+struct NoSecrets;
+impl SecretStore for NoSecrets {
+    fn get(&self, _: String) -> Option<String> {
+        None
+    }
+    fn set(&self, _: String, _: Option<String>) {}
+}
+
+/// Two seconds without sound.
+fn wav() -> Vec<u8> {
+    [b"RIFF....WAVE".as_slice(), &[0; 32 + 64_000]].concat()
+}
+
+struct Case {
+    _dir: tempfile::TempDir,
+    fake: Fake,
+    core: Arc<OpenstyleCore>,
+    server: String,
+}
+
+impl Case {
+    fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let fake = Fake::start();
+        let vec0 = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
+        );
+        let programs = Programs {
+            mlx_worker: Some(PROGRAM.into()),
+            hf_home: Some(
+                common::hf_home(&[common::ASR[1], common::LLM])
+                    .keep()
+                    .to_string_lossy()
+                    .into(),
+            ),
+            ..Programs::default()
+        };
+        let folder = dir.path().to_string_lossy().into_owned();
+        let core = OpenstyleCore::new(folder, vec0.into(), programs, Arc::new(NoSecrets)).unwrap();
+        let server = core.add_server(fake.url.clone()).unwrap();
+        let case = Self {
+            _dir: dir,
+            fake,
+            core,
+            server,
+        };
+        case.model(ModelKind::Voice, "speech");
+        case.model(ModelKind::Llm, "chat");
+        case.set("llm_cleanup", "true");
+        case
+    }
+    fn model(&self, kind: ModelKind, name: &str) {
+        let id = format!("server/{}/{name}", self.server);
+        let model = ModelChoice {
+            provider: "server".into(),
+            id,
+            name: name.into(),
+        };
+        self.core.set_default_model(kind, model).unwrap();
+    }
+    fn set(&self, key: &str, value: &str) {
+        self.core
+            .set_setting(key.into(), Some(value.into()))
+            .unwrap();
+    }
+    async fn run(&self, options: DictationOptions) -> Result<Dictation, CoreError> {
+        self.core.dictate(wav(), options, Cancel::new()).await
+    }
+    fn rows(&self) -> i64 {
+        self.core.history(String::new(), 50, 0).unwrap().total
+    }
+}
+
+#[tokio::test]
+async fn from_the_recording_to_the_history() {
+    let case = Case::new();
+    case.set("languages", r#"["en","pt"]"#);
+    case.core.add_vocabulary("Fluxograma".into(), None).unwrap();
+    let done = case.run(DictationOptions::default()).await.unwrap();
+    assert_eq!(done.raw, "um send the report tomorrow at nine am");
+    assert_eq!(done.text, "Send the report tomorrow at 9 AM.");
+    assert_eq!((done.audio_ms, done.cleanup_fault), (2000, None));
+    assert!(done.llm_model.unwrap().ends_with("/chat"));
+    let page = case.core.history("report".into(), 50, 0).unwrap();
+    let row = &page.items[0];
+    assert_eq!((page.total, Some(row.id)), (1, done.history_id));
+    assert_eq!(
+        (row.raw.as_str(), row.cleaned.as_deref()),
+        (done.raw.as_str(), Some(done.text.as_str()))
+    );
+    assert_eq!(
+        (row.fixes, row.audio_ms, row.language.as_deref()),
+        (4, 2000, None)
+    );
+    let sent = &case.fake.seen()[0]["body"];
+    assert_eq!(
+        (&sent["language"], &sent["prompt"]),
+        (&"en".into(), &"Technical terms: Fluxograma".into())
+    );
+
+    // The hotkey for Portuguese, and one for a language that the person does not have.
+    let pin = |l: &str| DictationOptions {
+        language: Some(l.into()),
+        ..DictationOptions::default()
+    };
+    case.run(pin("PT")).await.unwrap();
+    case.run(pin("de")).await.unwrap();
+    let languages: Vec<_> = case
+        .fake
+        .seen()
+        .iter()
+        .filter(|r| r["path"] == "speech")
+        .map(|r| r["body"]["language"].clone())
+        .collect();
+    assert_eq!(languages, ["en", "pt", "en"]);
+    let rows = case.core.history(String::new(), 50, 0).unwrap().items;
+    assert_eq!(
+        (rows[1].language.as_deref(), rows[0].language.as_deref()),
+        (Some("pt"), None)
+    );
+    let prompts: Vec<String> = case
+        .fake
+        .seen()
+        .iter()
+        .filter(|r| r["path"] == "chat")
+        .map(|r| r["body"]["messages"][0]["content"].to_string())
+        .collect();
+    assert!(prompts[1].contains("the transcript language is Portuguese"));
+}
+
+#[tokio::test]
+async fn no_row_when_the_speech_fails_or_there_is_no_speech() {
+    let case = Case::new();
+    case.model(ModelKind::Voice, "broken");
+    let error = case.run(DictationOptions::default()).await.unwrap_err();
+    assert!(matches!(error, CoreError::Transcription { .. }), "{error}");
+    case.model(ModelKind::Voice, "nothing");
+    assert_eq!(
+        case.run(DictationOptions::default()).await.unwrap().text,
+        ""
+    );
+    // The engine heard nothing and wrote the vocabulary back.
+    for term in ["Fluxograma", "Ana Lima", "Openstyle", "Kubernetes"] {
+        case.core.add_vocabulary(term.into(), None).unwrap();
+    }
+    case.model(ModelKind::Voice, "echo");
+    let echo = case.run(DictationOptions::default()).await.unwrap();
+    assert_eq!((echo.raw.as_str(), echo.history_id), ("", None));
+    assert_eq!(case.rows(), 0);
+    assert!(
+        case.fake.seen().iter().all(|r| r["path"] == "speech"),
+        "no cleanup of nothing"
+    );
+}
+
+#[tokio::test]
+async fn the_text_comes_also_without_the_cleanup() {
+    let case = Case::new();
+    let raw = "um send the report tomorrow at nine am";
+    let skip = DictationOptions {
+        skip_cleanup: true,
+        ..DictationOptions::default()
+    };
+    assert_eq!(case.run(skip).await.unwrap().text, raw);
+    case.set("llm_cleanup", "false");
+    let off = case.run(DictationOptions::default()).await.unwrap();
+    assert_eq!((off.text.as_str(), off.llm_model), (raw, None));
+    assert!(case.fake.seen().iter().all(|r| r["path"] == "speech"));
+    let row = &case.core.history(String::new(), 1, 0).unwrap().items[0];
+    assert_eq!((row.cleaned.as_deref(), row.fixes), (None, 0));
+    case.set("llm_cleanup", "true");
+    case.model(ModelKind::Llm, "refused");
+    let fault = case.run(DictationOptions::default()).await.unwrap();
+    assert_eq!(
+        fault.text, "Send the report tomorrow at 9 AM.",
+        "the light format"
+    );
+    assert!(fault.cleanup_fault.unwrap().contains("401"));
+    assert_eq!(fault.llm_model, None);
+    case.set("history_paused", "true");
+    assert_eq!(
+        case.run(DictationOptions::default())
+            .await
+            .unwrap()
+            .history_id,
+        None
+    );
+    assert_eq!(case.rows(), 3);
+}
+
+#[tokio::test]
+async fn progress_and_cancel() {
+    let case = Case::new();
+    assert_eq!(case.core.dictation_status().phase, DictationPhase::Idle);
+    let until = async |phase| {
+        for _ in 0..500 {
+            if case.core.dictation_status().phase == phase {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("never {phase:?}");
+    };
+    for (kind, phase) in [
+        (ModelKind::Llm, DictationPhase::Cleaning),
+        (ModelKind::Voice, DictationPhase::Transcribing),
+    ] {
+        case.model(kind, "silent");
+        let core = case.core.clone();
+        let work = tokio::spawn(async move {
+            core.dictate(wav(), DictationOptions::default(), Cancel::new())
+                .await
+        });
+        until(phase).await;
+        case.core.cancel_dictations();
+        assert_eq!(work.await.unwrap().unwrap_err(), CoreError::Cancelled);
+        until(DictationPhase::Idle).await;
+    }
+    assert_eq!(case.rows(), 0);
+}
+
+/// A cancel at each possible moment: after it returns, no row comes. A finished dictation has one.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_row_after_a_cancel() {
+    let case = Case::new();
+    let mut ends = (0, 0);
+    for i in 0..300 {
+        let before = case.rows();
+        let (core, cancel) = (case.core.clone(), Cancel::new());
+        let token = cancel.clone();
+        let work = tokio::spawn(async move {
+            core.dictate(wav(), DictationOptions::default(), token)
+                .await
+        });
+        // From "before the start" to "after the end" of a dictation of some milliseconds.
+        let wait = Duration::from_micros(i * 40);
+        tokio::task::spawn_blocking(move || std::thread::sleep(wait))
+            .await
+            .unwrap();
+        cancel.cancel();
+        let rows = case.rows();
+        let result = work.await.unwrap();
+        assert_eq!(case.rows(), rows, "a row after the cancel");
+        match result {
+            Ok(done) => {
+                assert_eq!(done.history_id.is_some(), rows == before + 1);
+                ends.0 += 1;
+            }
+            Err(e) => {
+                assert_eq!((e, rows), (CoreError::Cancelled, before));
+                ends.1 += 1;
+            }
+        }
+    }
+    println!("{} finished, {} cancelled", ends.0, ends.1);
+    assert!(
+        ends.0 > 10 && ends.1 > 10,
+        "both sides of the race: {ends:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_cancel_before_the_start_and_a_stop_count() {
+    let case = Case::new();
+    let run = async |cancel| {
+        case.core
+            .dictate(wav(), DictationOptions::default(), cancel)
+            .await
+    };
+    let cancel = Cancel::new();
+    cancel.cancel();
+    assert_eq!(run(cancel).await.unwrap_err(), CoreError::Cancelled);
+    assert!(case.fake.seen().is_empty(), "nothing was sent");
+    let core = case.core.clone();
+    tokio::task::spawn_blocking(move || core.stop())
+        .await
+        .unwrap();
+    assert_eq!(run(Cancel::new()).await.unwrap_err(), CoreError::Cancelled);
+    assert_eq!(case.rows(), 0);
+}
+
+#[tokio::test]
+async fn the_history_tells_that_the_cleanup_model_is_missing() {
+    let case = Case::new();
+    let id = "local-mlx-llm/gemma-4-e4b-qat-4bit";
+    let model = ModelChoice {
+        provider: "local-mlx-llm".into(),
+        id: id.into(),
+        name: "x".into(),
+    };
+    case.core.set_default_model(ModelKind::Llm, model).unwrap();
+    let done = case.run(DictationOptions::default()).await.unwrap();
+    assert_eq!(
+        (done.raw == done.text, done.cleanup_model_missing),
+        (true, true)
+    );
+    let row = &case.core.history(String::new(), 1, 0).unwrap().items[0];
+    assert_eq!(row.cleanup_skipped.as_deref(), Some("model_missing"));
+}
+
+/// Swift cancels its task: the future goes away, and the work with it.
+#[tokio::test]
+async fn a_caller_that_goes_away_ends_its_dictation_only() {
+    let case = Case::new();
+    case.model(ModelKind::Voice, "silent");
+    let first = case.core.clone();
+    let first = tokio::spawn(async move {
+        first
+            .dictate(wav(), DictationOptions::default(), Cancel::new())
+            .await
+    });
+    while case.core.dictation_status().phase == DictationPhase::Idle {
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    // A second one beside it, with another model, comes to its end. The first still runs.
+    case.model(ModelKind::Voice, "speech");
+    assert!(
+        case.run(DictationOptions::default())
+            .await
+            .unwrap()
+            .history_id
+            .is_some()
+    );
+    assert_eq!(
+        case.core.dictation_status().phase,
+        DictationPhase::Transcribing
+    );
+    first.abort();
+    for _ in 0..200 {
+        if case.core.dictation_status().phase == DictationPhase::Idle {
+            assert_eq!(case.rows(), 1);
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    panic!("the work goes on without a caller");
+}
+
+#[tokio::test]
+async fn two_local_models_and_a_clean_end() {
+    let case = Case::new();
+    for (kind, provider, id) in [
+        (ModelKind::Voice, "local-mlx", "local-mlx/qwen3-0.6b-8bit"),
+        (
+            ModelKind::Llm,
+            "local-mlx-llm",
+            "local-mlx-llm/gemma-4-e2b-qat-4bit",
+        ),
+    ] {
+        let model = ModelChoice {
+            provider: provider.into(),
+            id: id.into(),
+            name: "x".into(),
+        };
+        case.core.set_default_model(kind, model).unwrap();
+    }
+    let done = case.run(DictationOptions::default()).await.unwrap();
+    assert_eq!(done.text, "Send the report tomorrow at 9 AM.");
+    let row = &case.core.history(String::new(), 1, 0).unwrap().items[0];
+    assert_eq!(row.language.as_deref(), Some("en"), "the engine found it");
+    assert_eq!(common::models(), 2);
+    let core = case.core.clone();
+    tokio::task::spawn_blocking(move || core.stop())
+        .await
+        .unwrap();
+    assert_eq!(common::models(), 0, "no model stays in the memory");
+}

@@ -1,7 +1,7 @@
 //! Spike 0.1: Rust and the Electron app on the same database. The server code of the Electron app
 //! makes the database in a temporary folder (tools/electron-db). All data is fictional.
 
-use openstyle_db::electron::{ElectronDb, Error, SCHEMA, check};
+use openstyle_db::{Db, Error, Model, NewHistory, SCHEMA, check};
 use rusqlite::{Connection, params};
 use std::{
     path::{Path, PathBuf},
@@ -49,8 +49,8 @@ impl Case {
     fn file(&self) -> PathBuf {
         self.path("freestyle.db")
     }
-    fn open(&self) -> ElectronDb {
-        ElectronDb::open(&self.file(), &vec0()).unwrap()
+    fn open(&self) -> Db {
+        Db::open(&self.file(), &vec0()).unwrap()
     }
     /// What the server code of the Electron app reads.
     fn electron(&self) -> serde_json::Value {
@@ -229,7 +229,7 @@ fn a_backup_has_the_wal_and_a_file_copy_does_not() {
     db.back_up(&case.path("backup.db")).unwrap();
     std::fs::copy(case.file(), case.path("only-the-main-file.db")).unwrap();
     let rows = |name: &str| {
-        let copy = ElectronDb::open(&case.path(name), &vec0()).unwrap();
+        let copy = Db::open(&case.path(name), &vec0()).unwrap();
         (
             count(&copy.conn, "SELECT count(*) FROM meeting_chunks"),
             nearest(&copy.conn, 31, 1, None)[0].0,
@@ -258,7 +258,7 @@ fn add_things(tx: &rusqlite::Transaction) -> Result<(), Error> {
         .map(drop)?)
 }
 
-fn is_as_before(db: &ElectronDb) {
+fn is_as_before(db: &Db) {
     check(&db.conn).unwrap();
     assert_eq!(db.schema_version().unwrap(), SCHEMA);
     assert_eq!(
@@ -314,13 +314,96 @@ fn a_backup_undoes_a_finished_migration() {
 #[test]
 fn refuses_another_schema_and_a_missing_file() {
     let case = Case::new(1);
-    assert!(ElectronDb::open(&case.path("missing.db"), &vec0()).is_err());
+    assert!(Db::open(&case.path("missing.db"), &vec0()).is_err());
     assert!(!case.path("missing.db").exists());
     case.open().migrate(67, |_| Ok(())).unwrap();
     assert!(matches!(
-        ElectronDb::open(&case.file(), &vec0()),
+        Db::open(&case.file(), &vec0()),
         Err(Error::Schema(67))
     ));
+}
+
+/// A new database of this app has the same tables, indexes and triggers as one of the Electron app.
+#[test]
+fn a_new_database_is_that_of_the_electron_app() {
+    let case = Case::new(1);
+    let folder = tempfile::tempdir().unwrap();
+    let own = Db::open_or_create(folder.path(), &vec0()).unwrap();
+    let parts = |db: &Db| -> Vec<(String, String, Option<String>)> {
+        let sql = "SELECT type, name, sql FROM sqlite_schema ORDER BY type, name";
+        let mut query = db.conn.prepare(sql).unwrap();
+        let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)));
+        let parts: Vec<_> = rows.unwrap().map(Result::unwrap).collect();
+        let lines = |s: String| {
+            s.trim_end()
+                .lines()
+                .map(str::trim_end)
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        parts
+            .into_iter()
+            .map(|(t, n, s): (_, _, Option<String>)| (t, n, s.map(lines)))
+            .collect()
+    };
+    let (own, electron) = (parts(&own), parts(&case.open()));
+    assert!(own.len() > 90);
+    let differ: Vec<_> = own.iter().zip(&electron).filter(|(a, b)| a != b).collect();
+    assert!(differ.is_empty(), "{differ:#?}");
+    assert_eq!(own.len(), electron.len());
+}
+
+/// The dictation rows of this app as the server code of the Electron app reads them.
+#[test]
+fn the_electron_app_reads_a_dictation_of_rust() {
+    let case = Case::new(1);
+    let mut db = case.open();
+    db.set_setting("languages", Some(r#"["pt","en"]"#)).unwrap();
+    db.set_setting("theme", Some("dark")).unwrap();
+    db.set_setting("theme", None).unwrap();
+    db.add_vocabulary(" Fluxograma ", Some("a chart")).unwrap();
+    let model = |id: &str| Model {
+        provider: "server".into(),
+        id: id.into(),
+        name: "N".into(),
+    };
+    db.set_default_model("voice", &model("server/a/old"))
+        .unwrap();
+    db.set_default_model("voice", &model("server/a/new"))
+        .unwrap();
+    let id = db
+        .add_server("http://127.0.0.1:1", "http://127.0.0.1:1")
+        .unwrap();
+    let row = NewHistory {
+        raw_text: "um a zebra".into(),
+        cleaned_text: Some("A zebra.".into()),
+        voice_provider: "server".into(),
+        voice_model: "server/a/new".into(),
+        audio_duration_ms: 1500,
+        fixes_count: 3,
+        cleanup_skipped: Some("model_missing".into()),
+        language: Some("pt".into()),
+        ..NewHistory::default()
+    };
+    assert_eq!(db.save_history(&row).unwrap(), Some(3));
+    drop(db);
+    let out = node(&["dictation", case.file().to_str().unwrap()]);
+    let seen: serde_json::Value = serde_json::from_str(out.lines().last().unwrap()).unwrap();
+    assert_eq!(
+        seen,
+        serde_json::json!({
+            "languages": ["pt", "en"], "theme": null, "fixes": 3,
+            "vocabulary": [
+                { "term": "Fluxograma", "notes": "a chart" },
+                { "term": "Openstyle", "notes": null }, { "term": "farol", "notes": null },
+            ],
+            "voice": { "provider": "server", "model_id": "server/a/new", "model_name": "N" },
+            "server": { "id": id, "base_url": "http://127.0.0.1:1", "api_key": null,
+                        "flavor": null, "server_key": "http://127.0.0.1:1" },
+            "history": { "raw_text": "um a zebra", "cleaned_text": "A zebra.", "language": "pt",
+                         "voice_model": "server/a/new", "audio_duration_ms": 1500, "fixes_count": 3, "cleanup_skipped": "model_missing" },
+        })
+    );
 }
 
 /// Prints the times for the evidence note: cargo nextest run --run-ignored only --no-capture times

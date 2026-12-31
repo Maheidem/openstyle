@@ -9,35 +9,29 @@ import XCTest
     override func setUp() async throws { screen = try Screen() }
     override func tearDown() async throws { screen.close() }
 
-    func testSwiftCallsRust() {
-        XCTAssertEqual(screen.app.core.ping(), "pong")
-    }
-
-    func testRustOpensItsDatabaseInTheFolderOfTheTest() async throws {
-        let s = try await screen.app.core.foundationStatus()
+    func testRustOpensItsDatabaseInTheFolderOfTheTest() throws {
+        let s = try screen.app.core.foundationStatus()
         XCTAssertEqual(s.dataDir, screen.dir.path)
         XCTAssertEqual(s.journalMode, "wal")
-        XCTAssertTrue(s.fts5)
+        XCTAssertEqual(s.schemaVersion, 68)
         XCTAssertTrue(FileManager.default.fileExists(atPath: screen.dir.appending(path: "openstyle-native.sqlite").path))
     }
 
-    func testRustLoadsTheVectorLibraryOfTheApp() async throws {
+    func testRustLoadsTheVectorLibraryOfTheApp() throws {
         XCTAssertTrue(AppDelegate.vec0.hasSuffix("/Openstyle.app/Contents/Frameworks/vec0.dylib"))
-        let s = try await screen.app.core.foundationStatus()
+        let s = try screen.app.core.foundationStatus()
         XCTAssertEqual(s.vecVersion, "v0.1.9")
         XCTAssertEqual(try signature(AppDelegate.vec0).team, try signature(Bundle.main.bundlePath).team)
     }
 
     /// Without this, the test above could pass because nothing checks the signature.
-    func testMacOSRefusesAVectorLibraryWithAForeignSignature() async throws {
+    func testMacOSRefusesAVectorLibraryWithAForeignSignature() throws {
         let hardened = try signature(Bundle.main.bundlePath).flags & 0x10000 != 0
         try XCTSkipUnless(hardened, "An ad-hoc build has no Hardened Runtime.")
         let foreign = try XCTUnwrap(Bundle(for: Self.self).path(forResource: "foreign-vec0", ofType: "dylib"))
-        let core = try OpenstyleCore(dataDir: screen.dir.path, vec0: foreign, secrets: MemorySecrets())
-        do {
-            _ = try await core.foundationStatus()
-            XCTFail("macOS loaded it")
-        } catch CoreError.Database {}
+        XCTAssertThrowsError(try OpenstyleCore(dataDir: screen.dir.path, vec0: foreign, programs: Programs(), secrets: MemorySecrets())) {
+            guard case CoreError.Database = $0 else { return XCTFail("\($0)") }
+        }
         // SQLite cuts the text before the cause. The system gives all of it.
         XCTAssertNil(dlopen(foreign, RTLD_NOW))
         let cause = String(cString: dlerror())
@@ -53,7 +47,7 @@ import XCTest
     }
 
     func testTheDesignSystemAndItsFontsAreInTheApp() throws {
-        XCTAssertEqual(openstyleDesignSystemVersion, "1.1.0")
+        XCTAssertEqual(openstyleDesignSystemVersion, "1.2.0")
         let fonts = Bundle.main.url(forResource: "OpenstyleDesignSystem_OpenstyleDesignSystem", withExtension: "bundle")
         XCTAssertNotNil(fonts, "the package looks for its fonts in the app")
         XCTAssertTrue(OSFonts.register())
@@ -74,14 +68,16 @@ import XCTest
         }
     }
 
-    func testRustAsksSwiftForSecrets() {
-        XCTAssertFalse(screen.app.core.hasSecret(name: "groq"))
-        screen.secrets.set(name: "groq", value: "test")
-        XCTAssertTrue(screen.app.core.hasSecret(name: "groq"))
+    /// A cloud needs a key. Rust asks for it, and never stores it.
+    func testRustAsksSwiftForSecrets() async throws {
+        let core = screen.app.core!, wav = Data("RIFF....WAVE".utf8) + Data(count: 3_232)
+        try core.setDefaultModel(kind: .voice, model: ModelChoice(provider: "groq", id: "groq/x", name: "X"))
+        do { _ = try await core.dictate(wav: wav, options: DictationOptions(), cancel: Cancel()); XCTFail("no key") } catch CoreError.Setup(let text) { XCTAssertTrue(text.contains("API key"), text) }
+        XCTAssertEqual(screen.secrets.asked, ["api_key.groq"])
     }
 
     func testAnErrorOfRustArrivesInSwift() {
-        XCTAssertThrowsError(try OpenstyleCore(dataDir: "relative", vec0: AppDelegate.vec0, secrets: MemorySecrets())) {
+        XCTAssertThrowsError(try OpenstyleCore(dataDir: "relative", vec0: AppDelegate.vec0, programs: Programs(), secrets: MemorySecrets())) {
             guard case CoreError.DataDir = $0 else { return XCTFail("\($0)") }
         }
     }

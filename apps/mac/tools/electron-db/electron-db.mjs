@@ -2,32 +2,13 @@
 //
 //   node electron-db.mjs make  <new file> [chunks]   a database that the server code made and filled
 //   node electron-db.mjs check <file>                what the server code reads from it, as JSON
+//   node electron-db.mjs dictation <file>            the same for the rows of a dictation
 //
 // It runs apps/server/src directly, so a new schema in the server shows up in the Rust tests.
 import { existsSync, realpathSync } from "node:fs";
-import { registerHooks } from "node:module";
 import { tmpdir } from "node:os";
 import { dirname, resolve, sep } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
-
-const repo = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
-registerHooks({
-  resolve(specifier, context, next) {
-    // The packages point to dist/. The source needs no build step.
-    const own = /^@openstyle\/(\w+)$/.exec(specifier)?.[1];
-    if (own)
-      return next(
-        pathToFileURL(`${repo}/packages/${own}/src/index.ts`).href,
-        context,
-      );
-    try {
-      return next(specifier, context);
-    } catch (error) {
-      if (!/^\.\.?\/.*\.js$/.test(specifier)) throw error;
-      return next(`${specifier.slice(0, -3)}.ts`, context);
-    }
-  },
-});
+import { server, vec0 } from "./source.mjs";
 
 const [mode, path, count = "200"] = process.argv.slice(2);
 // Only a temporary folder. The data of a person is never there.
@@ -35,11 +16,10 @@ const folder = realpathSync(dirname(resolve(path)));
 if (!folder.startsWith(realpathSync(tmpdir()) + sep))
   throw new Error("The database must be in the temporary folder.");
 if (mode === "make" && existsSync(path)) throw new Error("The file exists.");
-if (mode === "check" && !existsSync(path)) throw new Error("No such file.");
+if (mode !== "make" && !existsSync(path)) throw new Error("No such file.");
 
 process.env.OPENSTYLE_DB_PATH = path;
-process.env.OPENSTYLE_SQLITE_VEC_PATH = `${repo}/apps/electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib`;
-const server = (file) => import(`${repo}/apps/server/src/lib/${file}`);
+process.env.OPENSTYLE_SQLITE_VEC_PATH = vec0;
 const { getDb, withTransaction, closeDb } = await server("db.ts");
 const vec = await server("search/vec-store.ts");
 const fts = await server("search/fts.ts");
@@ -59,6 +39,29 @@ if (mode === "make") {
   const { fill } = await import("./fill.mjs");
   withTransaction(db, () =>
     fill({ db, vec, fts, vector, model: MODEL, chunks: Number(count) }),
+  );
+} else if (mode === "dictation") {
+  const { readSetting } = await server("db.ts");
+  const { getLanguagesSetting } = await server("language.ts");
+  const { loadVocabularyEntries } = await server("vocabulary.ts");
+  const { getDefaultModels } = await server("providers.ts");
+  const { findOwnServerByUrl } = await server("own-servers.ts");
+  const { countFixes } = await server("fixes.ts");
+  const history = db
+    .prepare(
+      "SELECT raw_text, cleaned_text, language, voice_model, audio_duration_ms, fixes_count, cleanup_skipped FROM transcription_history ORDER BY id DESC",
+    )
+    .get();
+  console.log(
+    JSON.stringify({
+      languages: getLanguagesSetting(),
+      theme: readSetting("theme") ?? null,
+      fixes: countFixes(history.raw_text, history.cleaned_text),
+      vocabulary: loadVocabularyEntries(),
+      voice: getDefaultModels().voice,
+      server: findOwnServerByUrl("http://localhost:1/v1"),
+      history,
+    }),
   );
 } else {
   const one = (sql, ...values) =>

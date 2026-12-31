@@ -12,12 +12,18 @@ publish = false
 openstyle-core = { path = "crates/openstyle-core" }
 openstyle-db = { path = "crates/openstyle-db" }
 openstyle-model = { path = "crates/openstyle-model" }
+openstyle-providers = { path = "crates/openstyle-providers" }
+openstyle-workers = { path = "crates/openstyle-workers" }
+regress = "0.11"
+reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "multipart"] }
 rusqlite = { version = "0.44", features = ["bundled", "backup", "load_extension"] }
 rustix = { version = "1", features = ["process"] }
-serde_json = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "process", "sync", "time"] }
+unicode-normalization = "0.1"
 # The bindgen tool and the library need the same exact version.
 uniffi = { version = "=0.33.0", features = ["tokio"] }
 

@@ -50,6 +50,7 @@ fn main() {
         }
         "refuse" => {
             eprintln!("error: unrecognized arguments: --new");
+            eprintln!("failed to run the script");
             exit(2)
         }
         "report" => {

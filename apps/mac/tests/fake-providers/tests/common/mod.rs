@@ -1,0 +1,80 @@
+#![allow(dead_code)] // each test file uses a part
+
+use serde_json::Value;
+use std::{
+    io::{BufRead, BufReader},
+    process::{Child, Command, Stdio},
+};
+
+pub const PROGRAM: &str = env!("CARGO_BIN_EXE_fake-providers");
+
+/// A false cloud. It stops with the test.
+pub struct Fake {
+    child: Child,
+    pub url: String,
+}
+
+impl Fake {
+    pub fn start() -> Self {
+        let mut child = Command::new(PROGRAM)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut line = String::new();
+        BufReader::new(child.stdout.take().unwrap())
+            .read_line(&mut line)
+            .unwrap();
+        Self {
+            child,
+            url: line.trim().into(),
+        }
+    }
+
+    /// The requests so far.
+    pub fn seen(&self) -> Vec<Value> {
+        let out = Command::new("/usr/bin/curl")
+            .args(["-s", &format!("{}/seen", self.url)])
+            .output()
+            .unwrap();
+        serde_json::from_slice(&out.stdout).unwrap()
+    }
+}
+
+impl Drop for Fake {
+    fn drop(&mut self) {
+        drop(self.child.stdin.take());
+        self.child.wait().unwrap();
+    }
+}
+
+/// The local models that this test runs.
+pub fn models() -> usize {
+    let me = std::process::id().to_string();
+    let out = Command::new("/usr/bin/pgrep")
+        .args(["-P", &me, "-f", "model"])
+        .output();
+    let text = String::from_utf8(out.unwrap().stdout).unwrap();
+    text.lines().count()
+}
+
+/// A Hugging Face folder with these models, as far as the app looks: one file for each.
+pub fn hf_home(models: &[&str]) -> tempfile::TempDir {
+    let home = tempfile::tempdir().unwrap();
+    for model in models {
+        let name = format!("hub/models--{}/snapshots/1", model.replace('/', "--"));
+        let folder = home.path().join(name);
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("config.json"), "{}").unwrap();
+    }
+    home
+}
+
+pub const ASR: [&str; 5] = [
+    "mlx-community/Qwen3-ASR-1.7B-8bit",
+    "mlx-community/Qwen3-ASR-0.6B-8bit",
+    "mlx-community/SenseVoiceSmall",
+    "mlx-community/parakeet-tdt-0.6b-v3",
+    "mlx-community/cohere-transcribe-2.0-nano-8bit",
+];
+pub const LLM: &str = "mlx-community/gemma-4-E2B-it-qat-4bit";

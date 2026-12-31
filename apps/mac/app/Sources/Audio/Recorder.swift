@@ -9,16 +9,18 @@ final class Recorder: @unchecked Sendable {
     private let source: AudioSource, wav: WavFile, chunk: (Data) -> Void
     /// All state below belongs to this queue. A slow disk does not hold the thread of the sound.
     private let queue = DispatchQueue(label: "openstyle.recorder")
+    private static let onQueue = DispatchSpecificKey<ObjectIdentifier>()
     private var converter: AVAudioConverter?
     private var rest = Data()
     private var failure: Error?
     private var done = false
 
-    /// `chunk` runs on the queue of the recorder, in the order of the sound.
+    /// `chunk` runs on the queue of the recorder, in the order of the sound. It may call `stop`.
     init(_ source: AudioSource, to file: URL, chunk: @escaping (Data) -> Void) throws {
         self.source = source
         self.chunk = chunk
         wav = try WavFile(file)
+        queue.setSpecific(key: Self.onQueue, value: ObjectIdentifier(self))
     }
 
     func start() throws {
@@ -28,16 +30,20 @@ final class Recorder: @unchecked Sendable {
         }
     }
 
-    /// Returns when the file is complete. An error of the disk or of the conversion arrives here.
+    /// Returns when the file is complete. An error of the disk or of the conversion arrives here. A second stop does nothing.
     func stop() throws {
         source.stop()
-        try queue.sync {
-            finishConverter()
-            deliver(all: true)
-            done = true
-            if let failure { throw failure }
-            try wav.close()
-        }
+        // From inside `chunk`, a wait for the own queue would never end.
+        if DispatchQueue.getSpecific(key: Self.onQueue) == ObjectIdentifier(self) { try end() } else { try queue.sync { try end() } }
+    }
+
+    private func end() throws {
+        if done { return }
+        done = true
+        finishConverter()
+        deliver(all: true)
+        if let failure { throw failure }
+        try wav.close()
     }
 
     private func take(_ buffer: AVAudioPCMBuffer) {

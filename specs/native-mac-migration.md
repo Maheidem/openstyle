@@ -138,7 +138,7 @@ Turnstyle's `Kit.swift` **MUST NOT** be copied visually into Openstyle:
 
 | Invariant | Decision / Rule | Status |
 |---|---|---|
-| **Minimum macOS & Arch** | **macOS 15.0+ (`arm64`)** — matches `coreml-asr/Package.swift` and GitHub runner `macos-15`, avoiding Turnstyle's macOS 27.0 cliff. macOS 26/27 APIs gated behind `#available`. | **Pending owner product sign-off** (drops macOS 14 & Intel) |
+| **Minimum macOS & Arch** | **macOS 15.0+ (`arm64`)** — matches `coreml-asr/Package.swift` and GitHub runner `macos-15`, avoiding Turnstyle's macOS 27.0 cliff. macOS 26/27 APIs gated behind `#available`. | **Confirmed** for Phase 1 and later: reported by `style-ecosystem-orchestrator` on 2026-12-31 from the instruction of the owner to go on (drops macOS 14 & Intel) |
 | **Signing & Hardened Runtime** | `ENABLE_HARDENED_RUNTIME: YES`, Developer ID Team `XQV5VD8YW3`, `Openstyle.entitlements` (`com.apple.security.device.audio-input`, `NSMicrophoneUsageDescription`, etc.), notarized DMG from early phases. | Required |
 | **Dev/CI Isolation (Mandatory)** | `--data <dir>`, dev bundle id `com.openstyle.app.native-dev`, `MemorySecrets()`, and isolated dev model cache are **mandatory** in dev, CI, and tests — never optional. | Required |
 | **Model Cache Coexistence** | Production cutover preserves `~/.cache/freestyle` (avoids re-downloading GBs of models). During parallel transition with Electron, dev builds use an isolated cache path or lockfile coordination to prevent concurrent write corruption. | Required |
@@ -180,6 +180,13 @@ Adopting Turnstyle's proven test architecture plus Openstyle's AI/ML eval gates:
 - **Exit Gate:** `cargo nextest` green, hosted Swift test green, Spike 0.1–0.3 verified with evidence, `openstyle-designsystem-keeper` signs off DS Swift package + CI check.
 
 ### Phase 1 — Dictation Vertical Slice
+
+Three pull requests, in this order (`style-ecosystem-orchestrator`, 2026-12-31):
+
+- **1A, engine without screens** (`feat/native-mac-dictation-core`): `openstyle-providers` (language, vocabulary bias, text rules, batch speech-to-text, cleanup), `settings`, `vocabulary` and `transcription_history` in schema 68, the UniFFI dictation API, and recorder to history in the hosted tests. Parity is measured against the TypeScript code.
+- **1B, shell and capture:** sidebar, Voice Pill, tray panel, hotkeys, fast paste, History, Vocabulary. Visual review by the keeper.
+- **1C, settings:** Tone, Models, Settings, Onboarding, streaming.
+
 - **Deliverables:** App shell (220 px sidebar) + always-dark Voice Pill (`voice-pill-motion.md`) + Tray Popover + Global & per-language hotkeys + Mic capture + Fast-Paste + Local/Cloud STT (`mlx-asr`, `coreml-asr`, `whisper-server`, cloud providers) + Vocab bias & `stripVocabLeak()` + LLM cleanup (task profiles) + History, Vocabulary, Tone, Models, Settings, Onboarding.
 - **Exit Gate:** Full Rust + Swift screen test suites green; 0 DS static violations; light/dark visual approval by `openstyle-designsystem-keeper`; real dictation smoke test on isolated `--data`.
 
@@ -206,7 +213,7 @@ Adopting Turnstyle's proven test architecture plus Openstyle's AI/ML eval gates:
 
 ## 8. Phase 0 Evidence
 
-Phase 0 is complete when PR #501 is on `main` with a green CI. What it does not prove is listed in each part below and moves to Phase 1. The owner has not yet confirmed macOS 15.0 on Apple Silicon as the minimum (section 4).
+Phase 0 is complete when PR #501 is on `main` with a green CI. What it does not prove is listed in each part below and moves to Phase 1.
 
 ### Spike 0.1 — SQLite schema 68 + FTS5 + `vec0` (2026-12-31): proven on fictional data
 
@@ -255,3 +262,54 @@ Versions: SQLite 3.55.0 (bundled in `rusqlite` 0.44), `vec0` v0.1.9, SQLite 3.54
 - **Real helpers** (`tests/helpers.rs`, compiled from `apps/electron/native`): `macos-click-watcher` starts, starts again after SIGKILL, and stops without a zombie. `macos-output-volume get`, `macos-media-control status` and `macos-meeting-capture --self-test` answer through `run`, for helpers that answer and end. On a Mac without a volume control or a media session, the test accepts the error text of the helper.
 - **Not proven yet, for Phase 1 with the owner present:** the class `Microphone` with a real device, and `macos-key-listener`, `macos-fast-paste` and the capture mode of `macos-meeting-capture`. They need a macOS permission, and the paste helper types into the front app.
 - `macos-key-listener` does not watch its input. If the app crashes, it stays alive. The MLX worker watches its input and stops.
+
+## 9. Phase 1A Evidence (2026-12-31)
+
+The dictation engine works from the sound of a false device to a row in the history (`app/Tests/DictationTests.swift`), without product screens.
+
+**Parity is measured.** The Rust tests run the TypeScript code of the Electron app on the same fictional texts and compare each answer (`crates/openstyle-providers/tests/parity.rs`, `tools/electron-db/parity.mjs`). The texts are those of the TypeScript tests, and made ones from the words that the rules look for.
+
+| Rule | Cases | Different |
+|---|---|---|
+| Clean speech and model text, vocabulary echo, count of changes | 30,546 | 0 |
+| Languages | 17,514 | 0 |
+| Vocabulary hint, 900 characters, context last | 392 | 0 |
+| Numbers, dates, times, money | 29,164 | 0 |
+| Addresses, lists, lines, layout, protected facts | 128,941 | 0 |
+| Prompts, tone, target app | 450 | 0 |
+| Token budget, cut and join of long texts | 16,987 | 0 |
+| Server addresses | 14 | 0 |
+| The whole staged pipeline with a fixed model | 7,291 | 0 |
+
+Planted errors in the Rust rules make the comparison fail, so it is not blind. The requests to `openai`, `groq`, `openrouter`, `vercel` and an own server are compared with those that the Electron app sends (28 speech and 14 cleanup requests: all fields, the key, and the name and type of the file). The prompts, the model catalogs and the SQL of schema 68 are generated from the server source, and a test fails when they are old.
+
+**Different on purpose:**
+
+- The MLX worker always runs offline. A missing model is an error and never a silent download.
+- A retired Groq model gets the reasoning option of its replacement. The Electron app chooses it by the old name.
+- An own server address with a `/` at the end gives `/v1` and not `//v1`.
+- A dictation can be cancelled at each moment, also before Rust starts it (`Cancel`). After the cancel returns, no row comes. The bridge does not pass the cancel of a Swift task on, so `DictationSession` does it.
+- No request follows a redirect, so a key stays with its server. The text of a refusal is one line of at most 300 characters without words that look like a key.
+
+**The same as in the Electron app, on purpose:** Low intensity needs no model for its work, but without a configured language model the text stays raw (`post-process.ts:503`; a test runs that function). A dictation with `gpt-live-transcribe` uses `gpt-transcribe`, because the first one has no file API; streaming comes in 1C.
+
+**Not there yet:**
+
+- Speech: `local-coreml`, `deepgram`, `elevenlabs`, `soniox`, and streaming. Cleanup: `anthropic`, `google` and `mistral`. The person gets the raw text and a clear reason.
+- Sampling presets of the person (`llm_profile_links`, `cleanup_sampling`, `llm_task_assignments`). The built-in values count. This belongs to Models in 1C.
+- Cost, the ledger of model calls, and the later language check of a dictation without a language.
+- API keys are read from `api_keys` or asked from Swift, and never written.
+
+**Real local models (2026-12-31, by hand, `tests/fake-providers/tests/real.rs`).** The worker that ships with 3.3.0, offline, with synthetic speech and a temporary data folder. macOS blocked each write to the model caches and all network use of the worker, and the caches were the same before and after.
+
+| Step, one run | Time |
+|---|---|
+| Qwen3-ASR 1.7B, first dictation with the start of the worker | 0.97 s |
+| The same, warm, with a language and a vocabulary term | 0.14 s |
+| With the cleanup by SenseNova-Loop 9B, first, with its start | 6.94 s |
+| The same, warm | 0.66 s |
+| Stop of both models. No process was left | 0.03 s |
+
+Limits: the catalog copy of the speech model was not on this Mac. The test used the same model of another publisher, with its audio weights changed to 16 bits in a temporary folder. The default cleanup model, Gemma 4 E2B, was also not there.
+
+**Not proven yet:** a real microphone, a real cloud, the real Whisper server, and the catalog copies of the default models.

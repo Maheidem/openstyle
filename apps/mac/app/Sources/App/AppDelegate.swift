@@ -22,13 +22,16 @@ import OpenstyleDesignSystem
         do { try begin(URL(fileURLWithPath: dir), MemorySecrets()) } catch { stop(error.localizedDescription) }
     }
 
+    /// A local model holds gigabytes, and the Whisper server does not see that the app is gone.
+    func applicationWillTerminate(_ notification: Notification) { core?.stop() }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !Self.testing }
 
     /// The signed copy of sqlite-vec in this app.
     nonisolated static var vec0: String { Bundle.main.privateFrameworksURL!.appending(path: "vec0.dylib").path }
 
-    func begin(_ dir: URL, _ secrets: SecretStore) throws {
-        core = try OpenstyleCore(dataDir: dir.path, vec0: Self.vec0, secrets: secrets)
+    func begin(_ dir: URL, _ secrets: SecretStore, _ programs: Programs = Programs()) throws {
+        core = try OpenstyleCore(dataDir: dir.path, vec0: Self.vec0, programs: programs, secrets: secrets)
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 320), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.title = "Openstyle Native Dev"
         w.isReleasedWhenClosed = false

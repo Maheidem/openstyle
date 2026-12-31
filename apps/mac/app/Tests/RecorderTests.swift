@@ -9,33 +9,6 @@ final class RecorderTests: XCTestCase {
     override func setUp() { file = FileManager.default.temporaryDirectory.appending(path: "\(UUID().uuidString).wav") }
     override func tearDown() { try? FileManager.default.removeItem(at: file) }
 
-    /// A tone of 440 Hz, as a device gives it.
-    private final class Tone: AudioSource {
-        var receive: ((AVAudioPCMBuffer) -> Void)?
-        var error: Error?
-        private(set) var stopped = false
-
-        func start(_ receive: @escaping (AVAudioPCMBuffer) -> Void) throws {
-            if let error { throw error }
-            self.receive = receive
-        }
-        func stop() { stopped = true; receive = nil }
-
-        /// `levels` has one value for each channel.
-        func play(seconds: Double, rate: Double, levels: [Float]) {
-            let format = AVAudioFormat(standardFormatWithSampleRate: rate, channels: AVAudioChannelCount(levels.count))!
-            var at = 0, left = Int(seconds * rate)
-            while left > 0 {
-                let n = min(left, 1_024), b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 1_024)!
-                b.frameLength = AVAudioFrameCount(n)
-                for (c, level) in levels.enumerated() { for i in 0..<n { b.floatChannelData![c][i] = level * Float(sin(2 * .pi * 440 * Double(at + i) / rate)) } }
-                receive?(b)
-                for c in levels.indices { for i in 0..<n { b.floatChannelData![c][i] = 1 } } // a device uses its buffer again
-                at += n; left -= n
-            }
-        }
-    }
-
     private func record(_ play: (Tone) -> Void) throws -> (chunks: [Data], samples: [Int16]) {
         let tone = Tone()
         var chunks: [Data] = []
@@ -101,6 +74,22 @@ final class RecorderTests: XCTestCase {
         wait(for: [first], timeout: 5)
         XCTAssertGreaterThanOrEqual(try AVAudioFile(forReading: file).length, 8 * 1_600, "a write can be in progress")
         try recorder.stop()
+    }
+
+    /// The end from inside the callback gives a complete file, and each sample one time.
+    func testAStopFromInsideTheCallback() throws {
+        let tone = Tone(), done = expectation(description: "stopped")
+        var chunks: [Data] = [], recorder: Recorder?, fault: Error?
+        recorder = try Recorder(tone, to: file) {
+            chunks.append($0)
+            if chunks.count == 4 { do { try recorder?.stop() } catch { fault = error }; done.fulfill() }
+        }
+        try recorder?.start()
+        tone.play(seconds: 1, rate: 16_000, levels: [0.5])
+        wait(for: [done], timeout: 5)
+        try recorder?.stop()
+        XCTAssertNil(fault)
+        XCTAssertEqual(try Data(contentsOf: file).dropFirst(44), chunks.reduce(Data(), +))
     }
 
     func testNeverWritesOverAFileAndReportsAMicrophoneThatIsNotAllowed() throws {
