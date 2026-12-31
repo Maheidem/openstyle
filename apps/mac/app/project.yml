@@ -1,0 +1,85 @@
+name: OpenstyleNative
+options: { bundleIdPrefix: com.openstyle.app, deploymentTarget: { macOS: "15.0" }, createIntermediateGroups: true }
+packages:
+  # The only place with the version: scripts/design takes the checker from the same download.
+  OpenstyleDesignSystem: { url: https://github.com/Maheidem/openstyle-design-system, exactVersion: 1.1.0 }
+settings:
+  base:
+    ARCHS: arm64
+    SWIFT_VERSION: "5.0"
+    SWIFT_STRICT_CONCURRENCY: minimal
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    CODE_SIGN_STYLE: Manual
+    CODE_SIGN_IDENTITY: "Developer ID Application"
+    ENABLE_HARDENED_RUNTIME: YES
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    SWIFT_INCLUDE_PATHS: "$(SRCROOT)/Sources/Generated/ffi"
+    LIBRARY_SEARCH_PATHS: "$(SRCROOT)/../build/lib"
+    OTHER_LDFLAGS: ["-lopenstyle_ffi", "-lc++", "-framework", "Security"]
+targets:
+  OpenstyleNative:
+    type: application
+    platform: macOS
+    sources: [{ path: Sources, excludes: ["Generated/ffi/**"] }]
+    dependencies:
+      - package: OpenstyleDesignSystem
+      # sqlite-vec. Rust loads it when it opens a database. Xcode signs the copy with the identity of the app: the Hardened Runtime refuses each other signature.
+      - { framework: ../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib, embed: true, link: false, codeSign: true }
+    postBuildScripts:
+      # The tests run in the Debug app. Without this, macOS brings it to the front when it starts. main.swift makes it a normal app again when it is not a test.
+      # The input makes Xcode write Info.plist first. Without it, Xcode can write the file later and the change is lost.
+      - name: Quiet tests
+        basedOnDependencyAnalysis: false
+        inputFiles: ["$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)"]
+        script: |
+          [ "$CONFIGURATION" = Debug ] || exit 0; P="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
+          /usr/libexec/PlistBuddy -c "Set :LSUIElement true" "$P" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" "$P"
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Openstyle Native Dev
+        CFBundleShortVersionString: "$(MARKETING_VERSION)"
+        CFBundleVersion: "$(CURRENT_PROJECT_VERSION)"
+        LSApplicationCategoryType: public.app-category.productivity
+        NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
+        NSMicrophoneUsageDescription: "Openstyle records your voice when you dictate or record a meeting."
+    settings:
+      base:
+        PRODUCT_NAME: Openstyle
+        # Never com.openstyle.app here: that is the installed app and its macOS permissions.
+        PRODUCT_BUNDLE_IDENTIFIER: com.openstyle.app.native-dev
+        CODE_SIGN_ENTITLEMENTS: Entitlements/Openstyle.entitlements
+      configs:
+        # Without this, Xcode adds get-task-allow (a debugger can attach), and Apple does not notarize the app.
+        Release: { CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO }
+  OpenstyleNativeTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources: [Tests]
+    dependencies:
+      - target: OpenstyleNative
+      # The package is in the app. A second copy in the tests would have its own state.
+      - { package: OpenstyleDesignSystem, link: false }
+    postBuildScripts:
+      # From target/ in ~/Documents, macOS would ask for permission to read that folder and block the test. The app can always read its own bundle.
+      - name: False server
+        basedOnDependencyAnalysis: false
+        script: mkdir -p "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH" && cp "$SRCROOT/../target/debug/fake-providers" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
+      # The library as npm gives it, with a foreign signature: the test proves that macOS refuses it.
+      - name: Foreign library
+        basedOnDependencyAnalysis: false
+        script: cp "$SRCROOT/../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/foreign-vec0.dylib"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.openstyle.app.native-dev.tests
+        GENERATE_INFOPLIST_FILE: YES
+        INFOPLIST_KEY_NSPrincipalClass: Quiet
+        TEST_HOST: "$(BUILT_PRODUCTS_DIR)/Openstyle.app/Contents/MacOS/Openstyle"
+        BUNDLE_LOADER: "$(TEST_HOST)"
+        # The library is in the app. A second copy in the tests would have its own state.
+        OTHER_LDFLAGS: []
+schemes:
+  OpenstyleNative:
+    build: { targets: { OpenstyleNative: all } }
+    test: { targets: [OpenstyleNativeTests] }

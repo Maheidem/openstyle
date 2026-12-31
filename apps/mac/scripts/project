@@ -1,0 +1,14 @@
+# Sourced by build and screens: makes the Xcode project and sets SIGN.
+export USER="${USER:-$(whoami)}" # xcodegen needs it
+mkdir -p build/results
+(cd app && xcodegen -q)
+# ADHOC=1 does the same as a Mac without the certificate.
+CERT=$([ -n "${ADHOC:-}" ] || security find-certificate -c "Developer ID Application" -p 2>/dev/null || true)
+if [ -n "$CERT" ]; then
+  SIGN=("DEVELOPMENT_TEAM=$(openssl x509 -noout -subject <<<"$CERT" | sed -E 's/.*OU ?= ?([A-Z0-9]+).*/\1/')")
+else
+  # An ad-hoc signature has no Team, so the Hardened Runtime would refuse vec0.dylib.
+  SIGN=("CODE_SIGN_IDENTITY=-" "ENABLE_HARDENED_RUNTIME=NO") # a Mac without the certificate, for example CI
+fi
+XCODE=(xcodebuild -project app/OpenstyleNative.xcodeproj -scheme OpenstyleNative -derivedDataPath build/dd -destination "platform=macOS,arch=arm64" "${SIGN[@]}")
+errors() { grep -E '(^/.*error:|^error:|: error:)' "$1" | sed "s|$PWD/||" | sort -u | cut -c1-300 | head -30 || true; } # no match is not the end of the script

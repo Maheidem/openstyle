@@ -1,0 +1,17 @@
+#!/bin/bash
+# Tests in the app, with a false server.   scripts/screens [TestClass[/test]]…
+set -euo pipefail; cd "$(dirname "$0")/.."
+cargo build -q -p fake-providers
+scripts/core debug
+. scripts/project
+ONLY=(); for t in "$@"; do ONLY+=("-only-testing:OpenstyleNativeTests/$t"); done
+B=build/results/$(date +%Y%m%d-%H%M%S).xcresult; rc=0
+"${XCODE[@]}" -configuration Debug -resultBundlePath "$B" ${ONLY[@]+"${ONLY[@]}"} -test-timeouts-enabled YES -maximum-test-execution-time-allowance 60 -parallel-testing-enabled YES -parallel-testing-worker-count 4 test > build/screens.log 2>&1 || rc=$?
+[ $rc = 0 ] || errors build/screens.log
+xcrun xcresulttool get test-results summary --path "$B" | python3 -I -c '
+import json,sys
+s=json.load(sys.stdin)
+for f in s.get("testFailures",[]): print("FAIL",f["testName"],f["failureText"][:400])
+print(s["result"],{k:s[k] for k in ("totalTestCount","passedTests","failedTests","skippedTests")})
+sys.exit(s["totalTestCount"]==0) # no test is not a pass' || rc=1
+exit $rc

@@ -1,0 +1,15 @@
+[package]
+name = "openstyle-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+openstyle-db.workspace = true
+openstyle-model.workspace = true
+tokio.workspace = true
+uniffi.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

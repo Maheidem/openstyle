@@ -2,9 +2,14 @@
   "$schema": "https://tr.designtokens.org/format/",
   "meta": {
     "name": "Openstyle Design System",
-    "version": "1.0.0",
+    "version": "1.1.0",
     "dtcgVersion": "2025.10",
-    "platforms": ["android-compose", "electron-web", "html-uikit"],
+    "platforms": [
+      "android-compose",
+      "electron-web",
+      "macos-swiftui",
+      "html-uikit"
+    ],
     "philosophy": "Editorial Calm, Zero Panic. 90% neutral paper and ink; Coral exclusively for live recording signals; Blue exclusively for active focus, progress, and selection."
   },
   "color": {
@@ -30,6 +35,12 @@
             "kotlinToken": "OpenstyleTheme.colors.card"
           }
         }
+      },
+      "surfaceRaised": {
+        "$type": "color",
+        "$value": "#FFFFFF",
+        "$description": "Surface of a floating layer: popover, menu, dialog, Ask Bubble. One step above surface in dark. NEVER for a card at rest (Light). Dark: #24272D.",
+        "$extensions": { "openstyle": { "dark": "#24272D" } }
       },
       "foreground": {
         "$type": "color",
@@ -288,6 +299,106 @@
           }
         }
       }
+    },
+    "folder": {
+      "slate": {
+        "$type": "color",
+        "$value": "#64748B",
+        "$description": "Folder accent, slate. Folder icon or dot only, always next to the folder name. NEVER for text, status or a fill (Light). Dark: #94A3B8.",
+        "$extensions": { "openstyle": { "dark": "#94A3B8" } }
+      },
+      "sage": {
+        "$type": "color",
+        "$value": "#5A7A68",
+        "$description": "Folder accent, sage. Same use as slate. NEVER as a success signal (Light). Dark: #86AD96.",
+        "$extensions": { "openstyle": { "dark": "#86AD96" } }
+      },
+      "ochre": {
+        "$type": "color",
+        "$value": "#9A7440",
+        "$description": "Folder accent, ochre. Same use as slate. NEVER as a warning signal (Light). Dark: #C9A46B.",
+        "$extensions": { "openstyle": { "dark": "#C9A46B" } }
+      },
+      "plum": {
+        "$type": "color",
+        "$value": "#7C5C78",
+        "$description": "Folder accent, plum. Same use as slate (Light). Dark: #B08EAE.",
+        "$extensions": { "openstyle": { "dark": "#B08EAE" } }
+      },
+      "sand": {
+        "$type": "color",
+        "$value": "#8A7B6A",
+        "$description": "Folder accent, sand. Same use as slate (Light). Dark: #B5A694.",
+        "$extensions": { "openstyle": { "dark": "#B5A694" } }
+      }
+    },
+    "material": {
+      "window": {
+        "$type": "color",
+        "$value": "#F6F7F9",
+        "$description": "Tint of the desktop window content over the system blur. With Reduce Transparency use color.neutral.background. Desktop only.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "rgba(23, 24, 27, 0.82)",
+            "appkitMaterial": "underWindowBackground"
+          }
+        }
+      },
+      "sidebar": {
+        "$type": "color",
+        "$value": "rgba(238, 240, 242, 0.90)",
+        "$description": "Tint of the desktop sidebar over the system blur. With Reduce Transparency use color.material.sidebarSolid. Desktop only.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "rgba(17, 18, 21, 0.84)",
+            "appkitMaterial": "underWindowBackground"
+          }
+        }
+      },
+      "sidebarSolid": {
+        "$type": "color",
+        "$value": "#EEF0F2",
+        "$description": "Opaque desktop sidebar: Reduce Transparency, and platforms without a window blur (Light). Dark: #111215.",
+        "$extensions": { "openstyle": { "dark": "#111215" } }
+      },
+      "topbar": {
+        "$type": "color",
+        "$value": "rgba(246, 247, 249, 0.96)",
+        "$description": "Tint of the desktop top bar over the content that scrolls. With Reduce Transparency use color.neutral.background.",
+        "$extensions": { "openstyle": { "dark": "rgba(23, 24, 27, 0.90)" } }
+      },
+      "border": {
+        "$type": "color",
+        "$value": "rgba(207, 213, 221, 0.78)",
+        "$description": "Hairline between translucent desktop panes. On an opaque surface use color.neutral.border.",
+        "$extensions": { "openstyle": { "dark": "rgba(62, 67, 78, 0.56)" } }
+      },
+      "scrim": {
+        "$type": "color",
+        "$value": "rgba(29, 33, 41, 0.35)",
+        "$description": "Layer over the window behind a dialog. NEVER behind a popover or a menu.",
+        "$extensions": { "openstyle": { "dark": "rgba(0, 0, 0, 0.50)" } }
+      }
+    },
+    "overlay": {
+      "capsule": {
+        "$type": "color",
+        "$value": "#19181A",
+        "$description": "Voice Pill and Meeting Capsule. The same in light and dark, because it floats over any app. NEVER for a surface inside a window: the inverted mobile pill is color.neutral.darkCapsuleBg.",
+        "$extensions": { "openstyle": { "dark": "#19181A" } }
+      },
+      "ink": {
+        "$type": "color",
+        "$value": "#F5F1E4",
+        "$description": "Text, icons and waveform on color.overlay.capsule. The same in light and dark.",
+        "$extensions": { "openstyle": { "dark": "#F5F1E4" } }
+      },
+      "border": {
+        "$type": "color",
+        "$value": "rgba(255, 255, 255, 0.10)",
+        "$description": "Hairline of color.overlay.capsule. It has no shadow. The same in light and dark.",
+        "$extensions": { "openstyle": { "dark": "rgba(255, 255, 255, 0.10)" } }
+      }
     }
   },
   "typography": {
@@ -419,9 +530,148 @@
         },
         "$description": "Uppercase section eyebrows, card metadata strings (AO VIVO · 07:21 · 15 DEZ), and mono badges."
       }
+    },
+    "desktop": {
+      "pageTitle": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Space Grotesk",
+          "fontWeight": 500,
+          "fontSize": "32px",
+          "lineHeight": "40px",
+          "letterSpacing": "-0.64px"
+        },
+        "$description": "Title of a page. One on each page. Desktop only."
+      },
+      "documentTitle": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Space Grotesk",
+          "fontWeight": 500,
+          "fontSize": "24px",
+          "lineHeight": "31px",
+          "letterSpacing": "-0.48px"
+        },
+        "$description": "Title of a meeting or a transcript, and of an onboarding step. Replaces 24 to 30."
+      },
+      "sectionTitle": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Space Grotesk",
+          "fontWeight": 500,
+          "fontSize": "20px",
+          "lineHeight": "26px",
+          "letterSpacing": "-0.4px"
+        },
+        "$description": "Title of a section, a dialog or an empty state. Replaces 17 to 22."
+      },
+      "liveTimer": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "JetBrains Mono",
+          "fontWeight": 600,
+          "fontSize": "40px",
+          "lineHeight": "46px",
+          "letterSpacing": "-1px"
+        },
+        "$description": "Elapsed time of a live recording, with tabular digits."
+      },
+      "prose": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Urbanist",
+          "fontWeight": 400,
+          "fontSize": "16.5px",
+          "lineHeight": "26px",
+          "letterSpacing": "0px"
+        },
+        "$description": "Transcript and summary text for long reading."
+      },
+      "title": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Urbanist",
+          "fontWeight": 600,
+          "fontSize": "16px",
+          "lineHeight": "22px",
+          "letterSpacing": "0px"
+        },
+        "$description": "Title of a card or a row group. Replaces 15 to 17."
+      },
+      "body": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Urbanist",
+          "fontWeight": 400,
+          "fontSize": "14px",
+          "lineHeight": "21px",
+          "letterSpacing": "0px"
+        },
+        "$description": "Default text: descriptions, inputs, excerpts. Replaces 13.5 to 14.5."
+      },
+      "label": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Urbanist",
+          "fontWeight": 500,
+          "fontSize": "13px",
+          "lineHeight": "18px",
+          "letterSpacing": "0px"
+        },
+        "$description": "Buttons, sidebar items, menu rows and field labels. Replaces 12.5 and 13."
+      },
+      "caption": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "Urbanist",
+          "fontWeight": 400,
+          "fontSize": "12px",
+          "lineHeight": "16px",
+          "letterSpacing": "0px"
+        },
+        "$description": "Help text and secondary metadata. The smallest Urbanist text. Replaces 11 to 12."
+      },
+      "monoLabel": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "JetBrains Mono",
+          "fontWeight": 500,
+          "fontSize": "12px",
+          "lineHeight": "16px",
+          "letterSpacing": "0.6px"
+        },
+        "$description": "Timestamps, player clock, shortcuts and model ids, with tabular digits."
+      },
+      "monoEyebrow": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "JetBrains Mono",
+          "fontWeight": 600,
+          "fontSize": "11.5px",
+          "lineHeight": "16px",
+          "letterSpacing": "0.9px"
+        },
+        "$description": "Uppercase label over a section."
+      },
+      "monoBadge": {
+        "$type": "typography",
+        "$value": {
+          "fontFamily": "JetBrains Mono",
+          "fontWeight": 600,
+          "fontSize": "10.5px",
+          "lineHeight": "14px",
+          "letterSpacing": "0.63px"
+        },
+        "$description": "Uppercase text in a badge. The smallest text of the desktop. Replaces 9 to 10.5."
+      }
     }
   },
   "spacing": {
+    "space05": {
+      "$type": "dimension",
+      "$value": "2dp",
+      "$description": "Gap between two parts of one control: items of a sidebar, a label and its note, segments."
+    },
     "space1": {
       "$type": "dimension",
       "$value": "4dp",
@@ -505,6 +755,128 @@
       "$type": "dimension",
       "$value": "56dp",
       "$description": "Minimum height of standardized Level 1 OpenstyleTopNavBar."
+    }
+  },
+  "desktop": {
+    "controlXs": {
+      "$type": "dimension",
+      "$value": "24px",
+      "$description": "Control in a dense row, and the smallest click target of the desktop."
+    },
+    "controlSm": {
+      "$type": "dimension",
+      "$value": "28px",
+      "$description": "Control in a toolbar or a card. Sidebar item."
+    },
+    "controlMd": {
+      "$type": "dimension",
+      "$value": "32px",
+      "$description": "Default height of buttons, inputs and selects."
+    },
+    "controlLg": {
+      "$type": "dimension",
+      "$value": "36px",
+      "$description": "Main action of an empty state or an onboarding step."
+    },
+    "capsuleHeight": {
+      "$type": "dimension",
+      "$value": "30px",
+      "$description": "Height of the Voice Pill and the Meeting Capsule."
+    },
+    "sidebarWidth": {
+      "$type": "dimension",
+      "$value": "220px",
+      "$description": "Width of the sidebar of the main window."
+    },
+    "hairline": {
+      "$type": "dimension",
+      "$value": "1px",
+      "$description": "Line of cards, inputs, badges and dividers."
+    },
+    "focusRing": {
+      "$type": "dimension",
+      "$value": "1.5px",
+      "$description": "Blue line of the one control that has the focus."
+    },
+    "iconSm": {
+      "$type": "dimension",
+      "$value": "12px",
+      "$description": "Symbol in a badge, a chip or a dense control."
+    },
+    "iconMd": {
+      "$type": "dimension",
+      "$value": "14px",
+      "$description": "Default symbol: buttons, sidebar items, rows."
+    },
+    "iconLg": {
+      "$type": "dimension",
+      "$value": "18px",
+      "$description": "Symbol of an empty state or of the audio player."
+    }
+  },
+  "shadow": {
+    "floating": {
+      "$type": "shadow",
+      "$value": {
+        "color": "rgba(29, 33, 41, 0.08)",
+        "offsetX": "0px",
+        "offsetY": "4px",
+        "blur": "16px",
+        "spread": "0px"
+      },
+      "$description": "Only for floating layers: popover, menu, select, dialog, Ask Bubble. NEVER for a card at rest, the Voice Pill or the Meeting Capsule.",
+      "$extensions": {
+        "openstyle": {
+          "dark": {
+            "color": "rgba(0, 0, 0, 0.32)",
+            "offsetX": "0px",
+            "offsetY": "4px",
+            "blur": "16px",
+            "spread": "0px"
+          }
+        }
+      }
+    }
+  },
+  "motion": {
+    "duration": {
+      "fast": {
+        "$type": "duration",
+        "$value": "100ms",
+        "$description": "Hover, press, and small floating layers."
+      },
+      "standard": {
+        "$type": "duration",
+        "$value": "150ms",
+        "$description": "Selection, switch, and a section that opens."
+      },
+      "leave": {
+        "$type": "duration",
+        "$value": "140ms",
+        "$description": "A surface that goes away. Always shorter than arrive."
+      },
+      "arrive": {
+        "$type": "duration",
+        "$value": "260ms",
+        "$description": "A surface that appears: Voice Pill, dialog, banner."
+      },
+      "liveCycle": {
+        "$type": "duration",
+        "$value": "1050ms",
+        "$description": "One cycle of the live equalizer. It repeats only while audio is recorded."
+      }
+    },
+    "curve": {
+      "arrive": {
+        "$type": "cubicBezier",
+        "$value": [0.22, 1, 0.36, 1],
+        "$description": "For arrive, fast and standard. Starts fast and stops softly."
+      },
+      "leave": {
+        "$type": "cubicBezier",
+        "$value": [0.4, 0, 1, 1],
+        "$description": "Only for leave. Starts softly and ends fast."
+      }
     }
   }
 }

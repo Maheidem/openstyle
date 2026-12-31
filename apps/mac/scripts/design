@@ -1,0 +1,7 @@
+#!/bin/bash
+# Design system rules for the app: raw colors, fonts, spacing, icons, controls and more. No deviation is allowed.
+# The checker is the one of the package version in app/project.yml, from the copy that SwiftPM downloads.
+set -euo pipefail; cd "$(dirname "$0")/.."
+. scripts/project
+"${XCODE[@]}" -resolvePackageDependencies > build/design.log 2>&1 || { errors build/design.log; exit 1; }
+node build/dd/SourcePackages/checkouts/openstyle-design-system/scripts/check.mjs desktop-macos --path "$PWD"

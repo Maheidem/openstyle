@@ -1,0 +1,257 @@
+# Openstyle Native macOS Migration Specification (Swift + Rust)
+
+- **Status:** Draft (Phase 0 Foundation)
+- **Owner:** `style-ecosystem-orchestrator`
+- **Contributors:** `openstyle-worker`, `openstyle-designsystem-keeper`, `turnstyle-worker`
+- **ECC Arbitration:** `style-ecosystem-ecc-agent` (`msg_6256f16cb17541c0a046aedd8780af3a`)
+- **Date:** 2026-12-31
+- **Design System Authority:** `openstyle-design-system` (`openstyle-designsystem-keeper`)
+
+---
+
+## 1. Goal and Motivation
+
+Openstyle Desktop (`3.3.0`) delivers a rich local-first dictation, meeting-notes, transcription, and Ask/RAG feature set on Apple Silicon, but its Electron + Node + Playwright architecture makes UI and E2E testing slow, brittle, and expensive to maintain.
+
+Turnstyle (`local-ai-chat`, `1.8.1`) has proven a faster, cleaner, and far more testable macOS architecture:
+- **Rust core** (`Cargo` workspace + `UniFFI 0.33.0` + `rusqlite` + `reqwest` + `tokio`) owning all business logic, persistence, and network/provider protocols;
+- **Native macOS shell** (`SwiftUI` + `AppKit` + `XcodeGen`) for thin UI, OS integrations, and high-throughput text/transcript views;
+- **Deterministic, quiet, fast test harness** (`cargo nextest` + local fake servers + hosted `TEST_HOST` Swift screen tests with `Quiet.swift` and `Screen.swift`).
+
+This specification defines the migration of Openstyle Desktop to Turnstyle's **Swift + Rust** technical stack inside `apps/mac/`, while enforcing **100% compliance with `openstyle-design-system`** (never copying Turnstyle's visual appearance) and **measured AI/ML/audio parity** before retiring Electron.
+
+---
+
+## 2. Architectural Definition
+
+> **Model:** Native macOS App Runtime (`Swift` + `Rust` via `UniFFI 0.33.0`) + **Supervised External Workers**.
+> Electron (`apps/electron` + `apps/server`) remains intact and shippable on `main` until `apps/mac` reaches full measured parity.
+
+### 2.1 Why NO Temporary Node.js Sidecar in `apps/mac`
+
+Embedding `apps/server` (Node.js) as a temporary sidecar inside `apps/mac` is **rejected**:
+1. Reintroduces Node runtime bundling, signing, and notarization overhead;
+2. Creates dual-owner risks on `freestyle.db` (SQLite schema 68);
+3. Forces throwaway HTTP loopback glue that must later be rewritten to UniFFI;
+4. Compromises Turnstyle's deterministic, zero-flakiness `cargo nextest` + hosted Swift test loop.
+
+Instead, `apps/mac` is built in **vertical slices**, directly on Swift + Rust from commit 1.
+
+### 2.2 Layer Responsibilities
+
+| Layer | Technology | Owns | Must NOT Own |
+|---|---|---|---|
+| **Core (`apps/mac/crates/`)** | Rust (edition 2024, multi-crate Cargo workspace, `uniffi = "=0.33.0"`, `tokio`, `rusqlite`, `reqwest`, `rmcp`) | Domain state machines, SQLite schema/queries/FTS5/`vec0`, settings, history, vocabulary, dictation pipeline, cloud STT/LLM providers, vocab bias & leak guard, Meeting Mode (segmenter, VAD, merge, retention, speaker names, workflow checkpoints, LLM inspector), Ask & hybrid retrieval, external worker supervision, MCP server | AppKit/SwiftUI UI state, macOS Keychain implementation, per-sample raw audio streams across FFI |
+| **App (`apps/mac/app/`)** | Swift (SwiftUI + AppKit, XcodeGen, `OpenstyleDesignSystem` SwiftPM) | Windows (`NSWindow + NSHostingView`), nonactivating overlays (`NSPanel`: Voice Pill, Meeting Capsule, Ask Bubble), Menu Bar / Tray Popover, AppKit hot paths (`NSTableView + TextKit 1` for long transcripts, `NSTextView` for editors), `@MainActor @Observable` view models, `SecretStore` (Keychain in prod / `MemorySecrets` in tests), macOS permissions & mic capture | Business logic, direct SQLite access, provider HTTP calls, hardcoded colors/fonts/radii/icons |
+| **Supervised External Workers** | Existing decoupled runtimes supervised by Rust | MLX Python worker (`mlx_asr_server.py`, PyInstaller — JSON stdin/stdout for ASR, local HTTP for LLM/embed/rerank), `whisper-server` (HTTP), `ffmpeg` (file-to-file audio decode), and initially the existing compiled Swift OS/CoreML helpers (`macos-key-listener`, `macos-fast-paste`, `macos-meeting-capture`, `macos-system-audio`, `macos-media-control`, `macos-output-volume`, `macos-calendar`, `macos-click-watcher`, `coreml-asr`, `fluidaudio-diarize`) | Direct DB writes, UI rendering |
+
+### 2.3 Swift ↔ Rust Boundary Rules
+
+- **Pin `uniffi = "=0.33.0"`** across workspace and `tools/bindgen` (exact version match required).
+- **`[profile.release]` MUST keep `panic = "unwind"`** (UniFFI converts panics into Swift errors; `abort` crashes the app) and `strip = "debuginfo"` (so `uniffi-bindgen` reads metadata from `libopenstyle_ffi.a`; Xcode strips symbols only on the final Release bundle).
+- **Pull-based streaming:** Long-running streams (live transcription, LLM token streaming, workflow progress) use Turnstyle's pull model (`next()` coalesced to ≤16 ms batches) for natural backpressure on `@MainActor`.
+- **No per-sample PCM over UniFFI:** Audio capture writes WAV segments to disk (handing Rust file paths) or sends chunked frames (100–250 ms PCM buffers, 4–10 calls/sec) for streaming providers.
+- **Supervised Swift helpers first:** Existing Swift OS/CoreML helpers remain crash-isolated supervised processes in Phases 0–1; promoting any helper in-process requires an explicit spike proving crash isolation, TCC permission stability, and lifecycle safety.
+
+### 2.4 Multi-Crate Rust Workspace Layout (`apps/mac/`)
+
+```text
+apps/mac/
+├── Cargo.toml                       # Workspace (resolver = "3", edition = "2024")
+├── rust-toolchain.toml              # Pinned Rust toolchain
+├── scripts/
+│   ├── core                         # cargo build openstyle-ffi + uniffi-bindgen + conditional copy
+│   ├── build                        # scripts/core + xcodegen + xcodebuild
+│   └── screens                      # cargo build fake-providers + parallel hosted screen tests
+├── crates/
+│   ├── openstyle-model/             # Shared UniFFI Records/Enums/Errors
+│   ├── openstyle-db/                # rusqlite (bundled, backup, load_extension) + FTS5 + vec0.dylib
+│   ├── openstyle-providers/         # Cloud/local STT & LLM HTTP/WS clients, task profiles, leak guard
+│   ├── openstyle-meetings/          # Segmenter, VAD, merge, retention, speaker names, workflow engine
+│   ├── openstyle-search/            # Hybrid FTS5 + sqlite-vec retrieval, Ask engine, citations
+│   ├── openstyle-workers/           # Process supervision (MLX worker, whisper-server, ffmpeg, helpers)
+│   ├── openstyle-mcp/               # rmcp MCP server (drop-in replacement for ELECTRON_RUN_AS_NODE)
+│   └── openstyle-core/              # Top-level Core/Session facade + UniFFI exports
+├── core-ffi/                        # staticlib wrapper (libopenstyle_ffi.a)
+├── tools/
+│   ├── bindgen/                     # uniffi_bindgen_main CLI
+│   └── eval-cli/                    # Headless bridge for meeting-benchmarks, meeting-eval, chat-eval
+├── tests/
+│   └── fake-providers/              # Deterministic local fake STT/LLM HTTP/WS server
+└── app/
+    ├── project.yml                  # XcodeGen specification (macOS 15.0+, arm64, Hardened Runtime)
+    ├── Entitlements/
+    │   └── Openstyle.entitlements   # com.apple.security.device.audio-input, etc.
+    ├── Sources/
+    │   ├── App/                     # main.swift, AppDelegate, window/panel orchestration, SecretStore
+    │   ├── Model/                   # @MainActor @Observable AppModel + feature stores
+    │   ├── Features/                # Thin SwiftUI/AppKit views (Dictation, Meetings, Ask, Settings, ...)
+    │   └── Generated/               # UniFFI Swift bindings + ffi/module.modulemap (checked into git)
+    └── Tests/
+        ├── Quiet.swift              # NSPrincipalClass quiet harness (no focus/clipboard theft)
+        ├── Screen.swift             # Per-test isolated --data dir + fake-providers + MemorySecrets
+        └── FoundationTests.swift    # Smoke + screen tests
+```
+
+---
+
+## 3. 100% Design System Compliance Contract
+
+> **Visual Reference:** `openstyle-design-system` + `feat/design-system-v1` (NEVER Electron `main` `3.3.0`, and NEVER Turnstyle's `Kit.swift` appearance).
+> **Gatekeeper:** `openstyle-designsystem-keeper` holds blocking approval over all UI, UX, tokens, components, and icons.
+
+### 3.1 Non-Negotiable Visual Differences from Turnstyle
+
+Turnstyle's `Kit.swift` **MUST NOT** be copied visually into Openstyle:
+- **Typography:** Openstyle uses bundled `Space Grotesk` (500 titles), `Urbanist` (body), and `JetBrains Mono` (timers with tabular numerals, timestamps, uppercase 11.5/600 section labels) — NOT system font.
+- **Geometry:** Openstyle buttons use pill radius `999` (not Turnstyle `7`/`14`); cards use radius `10` with zero resting shadow (not Turnstyle `12`); shell sidebar is `220 px`.
+- **Colors & Semantics:**
+  - Light/Dark surfaces, borders, text, focus blue (`#2563EB` / `#5B8DEF`), feedback, and speaker 1–4 strictly from `tokens/tokens.json`.
+  - **Coral (`#C5352C` / `#F07B72`, brand `#E4574D`) is strictly reserved for live recording** — never for progress bars, filled buttons, or card borders.
+  - **Voice Pill & Meeting Capsule** are always dark (`#19181A` / `#F5F1E4`); **Tray Popover & Ask Bubble** follow the active theme.
+  - **Reduced Motion & Reduced Transparency** must be respected natively (`@Environment(\.accessibilityReduceMotion)` / `accessibilityReduceTransparency`).
+
+### 3.2 Approved Native Platform Contract (`openstyle-designsystem-keeper`)
+
+1. **Icons — Closed Catalog Model (c):**
+   - **SF Symbols** is the default icon set on native macOS (explicitly approved platform difference vs Electron's Lucide icons — must NOT be flagged as visual regression in side-by-side comparisons).
+   - Canonical Lucide → SF Symbols mapping lives in `openstyle-design-system/icons/desktop-macos.json` (each entry specifies `id`, `sfSymbol`, size, usage, and source Lucide name; shared meanings use the same SF Symbol as Turnstyle, e.g. copy = `square.on.square`).
+   - Custom vectors are permitted **only** for brand elements (5-bar mark with coral peak, live equalizer) or concepts with no suitable SF Symbol, each requiring keeper approval and written rationale.
+   - Any icon outside `icons/desktop-macos.json` fails automated verification.
+2. **Dedicated Native Consumer (`consumers/desktop-macos.json`):**
+   - `platform: "macos-swiftui"`, referencing `components/desktop-macos.json` (with `swiftName`) and `icons/desktop-macos.json`.
+   - `knownDrift: []` and `max: 0` on every rule from Day 1.
+   - Created immediately after `apps/mac/` exists so `npm run check` passes without missing-folder errors.
+   - `consumers/desktop.json` remains for Electron until cutover.
+3. **Coordinated `tokens.json` Batch Update (before first product screen):**
+   - Single coordinated update with `openstyle-mobile-worker` (minimizing mobile sync churn): add `"macos-swiftui"`, desktop typography scale, window material/vibrancy tokens, dark elevated surface (`#24272D`), shadow/motion tokens, and the 5 approved neutral folder colors (`slate`, `sage`, `ochre`, `plum`, `sand`).
+4. **Generated Swift Package (`openstyle-design-system/swift/`):**
+   - Generator `tokens.json → Tokens.swift` (light/dark colors, typography, radii, spacing, shadows, motion).
+   - Shared SwiftPM package `OpenstyleDesignSystem` bundling `Space Grotesk`, `Urbanist`, `JetBrains Mono`, and product-themed primitives, pinned by tag/commit in `apps/mac`.
+5. **Dual CI + Visual Enforcement Gate:**
+   - **Static CI:** expanded `check.mjs` rejecting raw colors/fonts/radii/spacing outside tokens, raw SwiftUI controls in feature screens, unapproved icons, coral outside live recording, and generated `Tokens.swift` drift.
+   - **Visual Review:** every UI PR must attach real SwiftUI screenshots (Light, Dark, key states, Accessibility) and receive an explicit `openstyle-designsystem-keeper` approval artifact. **No product screen enters `apps/mac` before Phase 0 DS prerequisites complete.**
+
+---
+
+## 4. Platform, Identity, Packaging, and Data Invariants
+
+| Invariant | Decision / Rule | Status |
+|---|---|---|
+| **Minimum macOS & Arch** | **macOS 15.0+ (`arm64`)** — matches `coreml-asr/Package.swift` and GitHub runner `macos-15`, avoiding Turnstyle's macOS 27.0 cliff. macOS 26/27 APIs gated behind `#available`. | **Pending owner product sign-off** (drops macOS 14 & Intel) |
+| **Signing & Hardened Runtime** | `ENABLE_HARDENED_RUNTIME: YES`, Developer ID Team `XQV5VD8YW3`, `Openstyle.entitlements` (`com.apple.security.device.audio-input`, `NSMicrophoneUsageDescription`, etc.), notarized DMG from early phases. | Required |
+| **Dev/CI Isolation (Mandatory)** | `--data <dir>`, dev bundle id `com.openstyle.app.native-dev`, `MemorySecrets()`, and isolated dev model cache are **mandatory** in dev, CI, and tests — never optional. | Required |
+| **Model Cache Coexistence** | Production cutover preserves `~/.cache/freestyle` (avoids re-downloading GBs of models). During parallel transition with Electron, dev builds use an isolated cache path or lockfile coordination to prevent concurrent write corruption. | Required |
+| **Production Identity Cutover** | Final release preserves `com.openstyle.app` and Team `XQV5VD8YW3` so existing users keep macOS TCC grants (microphone, accessibility, system audio, calendar). | Required |
+| **SQLite Schema 68 Cutover** | Cutover requires stopped app, full backup **including WAL**, transactional migration, schema/FTS5/`vec0` verification, and tested rollback. `VACUUM INTO` is backup, not migration. | Required |
+| **Secrets (`api_keys` / Keychain)** | `api_keys` stays read-compatible; migrating secrets to macOS Keychain is **out of scope** without explicit owner authorization. | Reserved to owner |
+| **Auto-Updater & MCP Path** | Native release publishes compatible `latest-mac.yml` manifest for existing users, and ships a standalone Rust `rmcp` MCP server binary at the existing configured path (replacing `ELECTRON_RUN_AS_NODE`). | Required (Phase 3) |
+
+---
+
+## 5. Fast, Deterministic Testing & Quality Engineering
+
+Adopting Turnstyle's proven test architecture plus Openstyle's AI/ML eval gates:
+
+1. **Rust Core Tests (`cargo nextest`):** All domain, DB, provider, merge, search, and workflow logic tested headlessly against `tests/fake-providers` (zero external network or real models; target <30 s).
+2. **Hosted Swift Screen Tests (`TEST_HOST`):**
+   - Single unit-test bundle hosted inside Debug `Openstyle.app` (`INFOPLIST_KEY_NSPrincipalClass: Quiet`, Debug post-build `LSUIElement = true`, `AppDelegate.testing` early return so real user data is never touched).
+   - Every test gets a fresh temporary `--data` directory, local `fake-providers`, and `MemorySecrets()`.
+   - Interactions run via Accessibility identifiers; any unlabeled interactive control fails the test.
+   - Parallel execution across 4 workers (`xcodebuild ... -parallel-testing-enabled YES -parallel-testing-worker-count 4`).
+3. **Turnstyle Performance & AppKit Guardrails (from `docs/ledger/LEDGER.md`):**
+   - Use AppKit `NSTableView` + custom TextKit 1 drawing for long transcripts (never `NSTextBlock`, avoiding 30 ms/line stalls — Turnstyle F-172; never `NSHostingView` inside high-frequency scrolling rows).
+   - Never attach unbounded `withAnimation` loops to window-affecting layouts (F-183).
+   - Handle drag-and-drop cleanly when `NSTextView` is present (F-179).
+   - Flush/commit focused text fields on app termination (F-113).
+4. **AI/ML & Audio Parity Gates (`tools/eval-cli`):**
+   - `tools/eval-cli` exposes the Rust core to Openstyle's existing private benchmark/eval suites (`meeting-benchmarks`, `meeting-eval`, `chat-eval`) so every ported ML/audio pipeline is measured quantitatively against Electron 3.3.0 baselines before cutover.
+
+---
+
+## 6. Phased Vertical-Slice Delivery Roadmap
+
+### Phase 0 — Foundation & Mandatory Proof Spikes
+- **Deliverables:**
+  1. `apps/mac/` compiling scaffold (multi-crate Cargo workspace + `uniffi = "=0.33.0"` + `scripts/core` + `app/project.yml` + `Quiet.swift` hosted test proving Swift ↔ Rust roundtrip).
+  2. **Spike 0.1 (SQLite Schema 68 + `sqlite-vec`):** Rust `openstyle-db` opening an isolated copy of `freestyle.db` (schema 68), loading `vec0.dylib v0.1.9`, querying/writing FTS5 (`trigram`, `unicode61`) and `meeting_chunk_vec`, and proving safe backup + rollback.
+  3. **Spike 0.2 (Design System Swift Foundation):** Batch `tokens.json` update, `Tokens.swift` generator, `OpenstyleDesignSystem` SwiftPM package with bundled fonts, `consumers/desktop-macos.json` + `icons/desktop-macos.json` + `components/desktop-macos.json`, expanded `check.mjs` in CI.
+  4. **Spike 0.3 (Audio & Helpers):** Native Swift mic capture (16 kHz mono PCM16) + supervised helper lifecycle check (`macos-key-listener`, `macos-fast-paste`, `macos-meeting-capture`).
+- **Exit Gate:** `cargo nextest` green, hosted Swift test green, Spike 0.1–0.3 verified with evidence, `openstyle-designsystem-keeper` signs off DS Swift package + CI check.
+
+### Phase 1 — Dictation Vertical Slice
+- **Deliverables:** App shell (220 px sidebar) + always-dark Voice Pill (`voice-pill-motion.md`) + Tray Popover + Global & per-language hotkeys + Mic capture + Fast-Paste + Local/Cloud STT (`mlx-asr`, `coreml-asr`, `whisper-server`, cloud providers) + Vocab bias & `stripVocabLeak()` + LLM cleanup (task profiles) + History, Vocabulary, Tone, Models, Settings, Onboarding.
+- **Exit Gate:** Full Rust + Swift screen test suites green; 0 DS static violations; light/dark visual approval by `openstyle-designsystem-keeper`; real dictation smoke test on isolated `--data`.
+
+### Phase 2 — Meeting Mode Vertical Slice
+- **Deliverables:** Meeting Capsule + Dual-channel capture (`macos-meeting-capture` / fallback) + Rust Segmenter/VAD/Merge/Retention + FluidAudio diarization + Speaker naming + Audio/Meeting Import (`ffmpeg`) + Meeting Enhance/Summarize workflow with checkpoints & LLM Inspector + EventKit calendar link.
+- **Exit Gate:** `meeting-benchmarks` + `meeting-eval` + 3-judge council parity vs Electron 3.3.0 via `tools/eval-cli`; DS visual approval on all Meeting screens.
+
+### Phase 3 — Ask, Search, Folders, People, MCP, Updater & Cutover
+- **Deliverables:** Hybrid FTS5 + `vec0` retrieval + Ask engine & floating Ask Bubble + Folders/Open Items/People + standalone Rust `rmcp` MCP server + `latest-mac.yml` updater + Notarized DMG + Production DB cutover runbook.
+- **Exit Gate:** `chat-eval` (190 gold questions, 147 retrieval queries) parity via `tools/eval-cli`; installed-app E2E checklist; ECC audit; owner release sign-off.
+
+---
+
+## 7. Governance & Agent Ownership
+
+- **`style-ecosystem-orchestrator`:** Overall architecture, sequencing, AI/ML/audio audits, cross-repo coordination, and technical sign-off.
+- **`openstyle-worker`:** Implementation of `apps/mac/` (Rust crates + Swift app + tests + CI) and branch/PR lifecycle execution in `Maheidem/openstyle`.
+- **`openstyle-designsystem-keeper`:** Canonical tokens, `Tokens.swift` generator, `OpenstyleDesignSystem` SwiftPM package, `consumers/desktop-macos.json`, `icons/desktop-macos.json`, expanded `check.mjs`, and blocking visual review of every screen.
+- **`turnstyle-worker`:** Technical advisor for Swift/Rust/UniFFI/AppKit/Quiet/Screen patterns (no edits to `Maheidem/openstyle`).
+- **`style-ecosystem-ecc-agent`:** Independent technical arbitration and evidence-based validation on disputes, risk gates, and parity claims.
+- **`operator` (Marcos):** Product sign-off on macOS 15.0+/arm64 minimum target, `api_keys`/Keychain policy, and final release/installation on his primary Mac.
+
+---
+
+## 8. Phase 0 Evidence
+
+Phase 0 is complete when PR #501 is on `main` with a green CI. What it does not prove is listed in each part below and moves to Phase 1. The owner has not yet confirmed macOS 15.0 on Apple Silicon as the minimum (section 4).
+
+### Spike 0.1 — SQLite schema 68 + FTS5 + `vec0` (2026-12-31): proven on fictional data
+
+The server code of the Electron app makes and reads the test database (`apps/mac/tools/electron-db`, `node:sqlite`). Rust opens the same file (`crates/openstyle-db/src/electron.rs`). No test reads real data. Tests: `crates/openstyle-db/tests/electron.rs`.
+
+| Claim | Test |
+|---|---|
+| Rust reads schema 68, `trigram`, contentless `unicode61` and `vec0` KNN | `reads_what_the_electron_app_wrote` |
+| The Electron code reads what Rust wrote in all three indexes | `the_electron_app_reads_what_rust_wrote` |
+| A backup includes the WAL. A copy of `freestyle.db` alone loses rows | `a_backup_has_the_wal_and_a_file_copy_does_not` |
+| An additive migration rolls back completely after an SQL error or a broken foreign key, also in `vec0` | `a_failed_migration_changes_nothing` |
+| A backup undoes a finished migration, and the Electron code reads the result | `a_backup_undoes_a_finished_migration` |
+
+Findings:
+
+- **The version is in the table `schema_version`, and `PRAGMA user_version` is 0.** A check of `user_version == 68` would refuse each real database.
+- `vec0` refuses an `UPDATE` of `folder_id` (a partition key). A move is a delete and an insert, as in the server.
+- `vec0.dylib` 0.1.9 from npm has an ad-hoc signature, and the Hardened Runtime loads only libraries of the same Team. Xcode copies it to `Contents/Frameworks` and signs it with the identity of the app. Proven with our Team and the Hardened Runtime: the hosted Debug tests load it (`testRustLoadsTheVectorLibraryOfTheApp`) and macOS refuses the npm copy (`testMacOSRefusesAVectorLibraryWithAForeignSignature`); `scripts/build Release` verifies the signature and runs `Openstyle --check`, which loads it without a window.
+- An ad-hoc signature has no Team, so the Hardened Runtime also refuses `vec0.dylib` there. Ad-hoc builds (`ADHOC=1`, CI) run without the Hardened Runtime and skip the refusal test. Only a build with the certificate proves this point.
+- Xcode adds `get-task-allow` to a build outside an archive, and Apple does not notarize that. The Release configuration turns it off. Notarization itself is not tried yet.
+- Restore through the SQLite backup API and not through a file copy: an old `-wal` file beside a copied file can damage it.
+
+Versions: SQLite 3.55.0 (bundled in `rusqlite` 0.44), `vec0` v0.1.9, SQLite 3.54.1 in Node 26 on the test Mac. One run, 20,000 chunks of 768 dimensions, 20 MB, test build (`cargo nextest run -p openstyle-db --run-ignored only --no-capture times`):
+
+| Step | Time |
+|---|---|
+| Open with `vec0` | 0.4 ms |
+| 20 nearest, all folders / one folder | 15.0 ms / 14.7 ms |
+| Word search | 0.1 ms |
+| Write one chunk (row, vector, words) | 0.3 ms |
+| Backup and check | 38.5 ms |
+| Migration and check | 19.2 ms |
+| Restore and check | 71.4 ms |
+
+### Spike 0.2 — Design System for Swift (2026-12-31): connected
+
+- `OpenstyleDesignSystem` 1.1.0 (SwiftPM, exact version in `app/project.yml`, tag at `ecaa86e6`). `openstyle-designsystem-keeper` approved it with pictures in light and dark in [PR #1](https://github.com/Maheidem/openstyle-design-system/pull/1).
+- The hosted tests prove that Space Grotesk, Urbanist and JetBrains Mono come from inside `Openstyle.app`, and that the colors follow light and dark. `Openstyle --check` proves the fonts in the Release build.
+- `scripts/design` runs the checker of the same package version on `apps/mac`, locally and in the CI job `native-mac`: 0 new and 0 known deviations.
+- **Not seen yet, by the limit of that approval:** hover, keyboard focus, VoiceOver, the blur in a real window, and motion. The first screen of Phase 1 needs its own approval.
+
+### Spike 0.3 — Microphone and helpers (2026-12-31): proven with false devices, a false helper and four real helpers
+
+- **Microphone** (`app/Sources/Audio/`, `app/Tests/RecorderTests.swift`): sources of 16, 24, 44.1 and 48 kHz, one or two channels, give 16 kHz mono PCM16 in chunks of 100 ms with the same length, tone and level. A change of rate during the recording keeps the time (issue #170). The WAV header is correct after each write.
+- **Helpers** (`crates/openstyle-workers`): the four ready signals of the current helpers (JSON line, `READY` on the output, `READY` on the error output with audio frames, open port), time limit, restart with a growing delay and a limit, and a stop that leaves no process and no zombie, also for the children of a helper.
+- **Real helpers** (`tests/helpers.rs`, compiled from `apps/electron/native`): `macos-click-watcher` starts, starts again after SIGKILL, and stops without a zombie. `macos-output-volume get`, `macos-media-control status` and `macos-meeting-capture --self-test` answer through `run`, for helpers that answer and end. On a Mac without a volume control or a media session, the test accepts the error text of the helper.
+- **Not proven yet, for Phase 1 with the owner present:** the class `Microphone` with a real device, and `macos-key-listener`, `macos-fast-paste` and the capture mode of `macos-meeting-capture`. They need a macOS permission, and the paste helper types into the front app.
+- `macos-key-listener` does not watch its input. If the app crashes, it stays alive. The MLX worker watches its input and stops.

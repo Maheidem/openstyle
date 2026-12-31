@@ -1,0 +1,16 @@
+#!/bin/bash
+# Builds the Rust library and the Swift bridge for the app.   scripts/core [debug|release]
+set -euo pipefail; cd "$(dirname "$0")/.."
+M=${1:-debug}; F=(); [ "$M" = release ] && F=(--release)
+export MACOSX_DEPLOYMENT_TARGET=15.0
+cargo build -q ${F[@]+"${F[@]}"} -p openstyle-ffi
+rm -rf build/gen; mkdir -p build/lib build/gen
+cp "target/$M/libopenstyle_ffi.a" build/lib/
+cargo run -q -p bindgen -- generate build/lib/libopenstyle_ffi.a --language swift --no-format -o build/gen
+# Each Rust crate with UniFFI types gives one Swift file, one header and one module.
+cat build/gen/*.modulemap > build/gen/module.modulemap
+G=app/Sources/Generated; mkdir -p $G/ffi
+# Copy only what changed, so that Xcode does not compile it again.
+put() { cmp -s "$1" "$2" || cp "$1" "$2"; }
+for f in build/gen/*.swift; do put "$f" "$G/$(basename "$f")"; done
+for f in build/gen/*.h build/gen/module.modulemap; do put "$f" "$G/ffi/$(basename "$f")"; done

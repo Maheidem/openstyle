@@ -32,6 +32,7 @@ Openstyle is a local-first dictation **and meeting-notes** app — a fork of `fr
 **Monorepo** (pnpm workspace `apps/*`, `packages/*`; Turborepo task runner, no Nx; npm scope `@openstyle/*` — `@freestyle-voice/*` is dead):
 - `apps/electron` (`@openstyle/electron`) — Electron main + renderer, embeds the server.
 - `apps/server` (`@openstyle/server`) — Hono API server (dictation, meetings, models, settings); also independently buildable as a standalone Node entrypoint (`apps/server/src/startup.ts`). The desktop app spawns it.
+- `apps/mac` — the native Mac app in Swift and Rust (`specs/native-mac-migration.md`). Phase 0: a foundation without product screens, not shipped, and not part of the pnpm workspace. Rust workspace (`crates/`, `core-ffi/`), XcodeGen app (`app/`), UniFFI bridge in `app/Sources/Generated/` (made by `scripts/core`, kept in git). It never opens the data of the released app: `--data <folder>` is mandatory and its bundle id is `com.openstyle.app.native-dev`. The tests of `crates/openstyle-db` run the database code of `apps/server` with node on fictional data (`tools/electron-db`), so they need `pnpm install`, and a new `SCHEMA_VERSION` needs the same change in `crates/openstyle-db/src/electron.rs`. CI: job `native-mac` in `build.yml`; `ADHOC=1` signs as CI does. A program that a hosted test starts must be in the test bundle: from `~/Documents`, macOS asks for a folder permission and blocks the test.
 - `packages/stt` — provider-agnostic STT + text/cleanup utilities on the Vercel AI SDK; used only by `apps/server`.
 - `packages/utils` — shared utils incl. the logger (`src/logger.ts`).
 - `packages/validations` — shared Zod schemas; gives the Hono RPC client type safety with no codegen.
@@ -87,6 +88,10 @@ Toolchain: pnpm 10+ (pinned `10.32.1` via root `packageManager`), Node 22+. Inst
 | Build macOS app (.dmg/.zip) | `pnpm --filter @openstyle/electron build:mac` |
 | Build Windows app (NSIS .exe) | `pnpm --filter @openstyle/electron build:win` |
 | Build Linux app (AppImage/deb) | `pnpm --filter @openstyle/electron build:linux` |
+| Test the native Mac app (Rust) | `cd apps/mac && cargo nextest run --workspace` |
+| Test the native Mac app (Swift, hosted) | `apps/mac/scripts/screens` |
+| Check the native Mac app against the design system | `apps/mac/scripts/design` |
+| Build the native Mac app | `apps/mac/scripts/build [Debug\|Release]` |
 | Compile native helper binaries only | `pnpm --filter @openstyle/electron compile:native` |
 | Fetch/build the bundled ffmpeg (run once for local dev; Import needs it, `build:*` runs it automatically) | `pnpm --filter @openstyle/electron download:ffmpeg` |
 | Lint | `pnpm biome check .` |

@@ -1,0 +1,12 @@
+#!/bin/bash
+# Builds the app.   scripts/build [Debug|Release]   Result: build/dd/Build/Products/<configuration>/Openstyle.app
+set -euo pipefail; cd "$(dirname "$0")/.."
+C=${1:-Debug}
+scripts/core "$(tr '[:upper:]' '[:lower:]' <<<"$C")"
+. scripts/project
+"${XCODE[@]}" -configuration "$C" build > build/build.log 2>&1 || { errors build/build.log; exit 1; }
+APP="build/dd/Build/Products/$C/Openstyle.app"
+codesign --verify --deep --strict "$APP"
+DATA=$(mktemp -d); trap 'rm -rf "$DATA"' EXIT
+"$APP/Contents/MacOS/Openstyle" --check --data "$DATA/data"
+echo "build/dd/Build/Products/$C/Openstyle.app"

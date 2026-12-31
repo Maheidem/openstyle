@@ -26,6 +26,8 @@
     "sqlite3"
   ],
   "ignoreFiles": [
+    // The Rust tests of apps/mac/crates/openstyle-db start these with node.
+    "apps/mac/tools/electron-db/*.mjs",
     // Static marketing site: loaded from site/index.html, which knip does
     // not parse for script references.
     "site/main.js",

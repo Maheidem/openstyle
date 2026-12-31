@@ -1,0 +1,13 @@
+module openstyle_coreFFI {
+    header "openstyle_coreFFI.h"
+    export *
+    use "Darwin"
+    use "_Builtin_stdbool"
+    use "_Builtin_stdint"
+}module openstyle_modelFFI {
+    header "openstyle_modelFFI.h"
+    export *
+    use "Darwin"
+    use "_Builtin_stdbool"
+    use "_Builtin_stdint"
+}

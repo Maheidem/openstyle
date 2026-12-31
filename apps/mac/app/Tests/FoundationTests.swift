@@ -1,0 +1,102 @@
+import OpenstyleDesignSystem
+import Security
+import XCTest
+@testable import Openstyle
+
+@MainActor final class FoundationTests: XCTestCase {
+    private var screen: Screen!
+
+    override func setUp() async throws { screen = try Screen() }
+    override func tearDown() async throws { screen.close() }
+
+    func testSwiftCallsRust() {
+        XCTAssertEqual(screen.app.core.ping(), "pong")
+    }
+
+    func testRustOpensItsDatabaseInTheFolderOfTheTest() async throws {
+        let s = try await screen.app.core.foundationStatus()
+        XCTAssertEqual(s.dataDir, screen.dir.path)
+        XCTAssertEqual(s.journalMode, "wal")
+        XCTAssertTrue(s.fts5)
+        XCTAssertTrue(FileManager.default.fileExists(atPath: screen.dir.appending(path: "openstyle-native.sqlite").path))
+    }
+
+    func testRustLoadsTheVectorLibraryOfTheApp() async throws {
+        XCTAssertTrue(AppDelegate.vec0.hasSuffix("/Openstyle.app/Contents/Frameworks/vec0.dylib"))
+        let s = try await screen.app.core.foundationStatus()
+        XCTAssertEqual(s.vecVersion, "v0.1.9")
+        XCTAssertEqual(try signature(AppDelegate.vec0).team, try signature(Bundle.main.bundlePath).team)
+    }
+
+    /// Without this, the test above could pass because nothing checks the signature.
+    func testMacOSRefusesAVectorLibraryWithAForeignSignature() async throws {
+        let hardened = try signature(Bundle.main.bundlePath).flags & 0x10000 != 0
+        try XCTSkipUnless(hardened, "An ad-hoc build has no Hardened Runtime.")
+        let foreign = try XCTUnwrap(Bundle(for: Self.self).path(forResource: "foreign-vec0", ofType: "dylib"))
+        let core = try OpenstyleCore(dataDir: screen.dir.path, vec0: foreign, secrets: MemorySecrets())
+        do {
+            _ = try await core.foundationStatus()
+            XCTFail("macOS loaded it")
+        } catch CoreError.Database {}
+        // SQLite cuts the text before the cause. The system gives all of it.
+        XCTAssertNil(dlopen(foreign, RTLD_NOW))
+        let cause = String(cString: dlerror())
+        XCTAssertTrue(cause.contains("code signature") && cause.contains("different Team IDs"), cause)
+    }
+
+    private func signature(_ path: String) throws -> (team: String?, flags: UInt32) {
+        var code: SecStaticCode?, info: CFDictionary?
+        XCTAssertEqual(SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code), errSecSuccess)
+        XCTAssertEqual(SecCodeCopySigningInformation(try XCTUnwrap(code), SecCSFlags(rawValue: kSecCSSigningInformation), &info), errSecSuccess)
+        let all = info as? [CFString: Any]
+        return (all?[kSecCodeInfoTeamIdentifier] as? String, (all?[kSecCodeInfoFlags] as? NSNumber)?.uint32Value ?? 0)
+    }
+
+    func testTheDesignSystemAndItsFontsAreInTheApp() throws {
+        XCTAssertEqual(openstyleDesignSystemVersion, "1.1.0")
+        let fonts = Bundle.main.url(forResource: "OpenstyleDesignSystem_OpenstyleDesignSystem", withExtension: "bundle")
+        XCTAssertNotNil(fonts, "the package looks for its fonts in the app")
+        XCTAssertTrue(OSFonts.register())
+        for (style, family) in [(OSTextStyle.pageTitle, "Space Grotesk"), (.body, "Urbanist"), (.liveTimer, "JetBrains Mono")] {
+            // macOS gives another font, and no error, when one is missing.
+            XCTAssertEqual(style.nsFont.familyName, family)
+            let file = try XCTUnwrap(CTFontCopyAttribute(style.nsFont, kCTFontURLAttribute) as? URL)
+            XCTAssertTrue(file.path.hasPrefix(Bundle.main.bundlePath), "from the app and not from the Mac: \(file.path)")
+        }
+    }
+
+    func testTheColorsOfTheDesignSystemFollowLightAndDark() {
+        for (name, hex) in [(NSAppearance.Name.aqua, [0xF6, 0xF7, 0xF9]), (.darkAqua, [0x17, 0x18, 0x1B])] {
+            NSAppearance(named: name)!.performAsCurrentDrawingAppearance {
+                let c = screen.app.window!.backgroundColor.usingColorSpace(.sRGB)!
+                XCTAssertEqual([c.redComponent, c.greenComponent, c.blueComponent].map { Int(($0 * 255).rounded()) }, hex)
+            }
+        }
+    }
+
+    func testRustAsksSwiftForSecrets() {
+        XCTAssertFalse(screen.app.core.hasSecret(name: "groq"))
+        screen.secrets.set(name: "groq", value: "test")
+        XCTAssertTrue(screen.app.core.hasSecret(name: "groq"))
+    }
+
+    func testAnErrorOfRustArrivesInSwift() {
+        XCTAssertThrowsError(try OpenstyleCore(dataDir: "relative", vec0: AppDelegate.vec0, secrets: MemorySecrets())) {
+            guard case CoreError.DataDir = $0 else { return XCTFail("\($0)") }
+        }
+    }
+
+    func testTheFalseServerAnswers() async throws {
+        let (body, response) = try await URLSession.shared.data(from: screen.fake.url.appending(path: "health"))
+        XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+        XCTAssertEqual(String(decoding: body, as: UTF8.self), "ok")
+    }
+
+    func testRunsInsideTheDevelopmentAppAndStaysQuiet() {
+        XCTAssertEqual(Bundle.main.bundleIdentifier, "com.openstyle.app.native-dev")
+        XCTAssertEqual(Bundle.main.object(forInfoDictionaryKey: "LSUIElement") as? Bool, true, "macOS must not bring the app to the front")
+        XCTAssertTrue(AppDelegate.testing)
+        XCTAssertFalse(NSApp.isActive)
+        XCTAssertEqual(screen.app.window?.alphaValue, 0, "nobody sees the window of a test")
+    }
+}
