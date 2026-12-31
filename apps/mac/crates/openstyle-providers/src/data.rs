@@ -26,6 +26,8 @@ pub struct Prompts {
     pub polish: String,
     pub tone: String,
     pub custom_fallback: String,
+    /// The start of an own prompt: `low`, `medium` and `high`.
+    pub presets: HashMap<String, String>,
     pub transcript_user: String,
     pub auto_language: String,
     pub destination_priority: String,

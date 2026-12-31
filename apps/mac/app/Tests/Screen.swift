@@ -29,6 +29,8 @@ final class Fake {
     var microphoneAllowed: Bool? = true, accessibilityAllowed = true, pasteFails = false, app: String? = "Notes"
     /// How often the app took the microphone.
     var takes = 0
+    /// How often the app began to listen to a hotkey.
+    var listens = 0
     var tone = Tone(), hotkeys: [String: HotkeyListener] = [:], escape: (() -> Void)?
     /// What the app did, in its order.
     var done: [String] = []
@@ -41,7 +43,7 @@ final class Fake {
             askForMicrophone: { self.done.append("ask"); self.microphoneAllowed = true; return true },
             accessibilityAllowed: { self.accessibilityAllowed },
             openSettings: { self.done.append("settings \($0)") },
-            listen: { key, listener in self.hotkeys[key] = listener; return { self.hotkeys[key] = nil } },
+            listen: { key, listener in self.listens += 1; self.hotkeys[key] = listener; return { self.hotkeys[key] = nil } },
             escape: { action in self.escape = action; return { self.escape = nil } },
             paste: {
                 if self.pasteFails { throw CoreError.Setup(text: "no permission") }
@@ -52,10 +54,13 @@ final class Fake {
             holdSound: { self.done.append("hold \($0)") },
             releaseSound: { try? await Task.sleep(for: self.releaseTakes); self.done.append("release") },
             cue: { self.done.append("cue \($0)") },
-            appInFront: { self.app }
+            appInFront: { self.app },
+            openApps: { self.apps },
+            openFolder: { self.done.append("open \($0.lastPathComponent)") }
         )
     }
     var microphoneError: Error?
+    var apps = [OpenApp(name: "Finder", url: URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")), OpenApp(name: "Linear", url: nil)]
     /// How long the helpers for the paste and for the end of a hold need.
     var pasteTakes = Duration.zero, releaseTakes = Duration.zero
 }
@@ -68,6 +73,7 @@ final class Fake {
         fake = try Fake()
         dir = FileManager.default.temporaryDirectory.appending(path: "openstyle-\(UUID().uuidString)")
         try app.begin(dir, secrets, mac.devices)
+        app.model.finishSetup() // SetupTests looks at the first run
     }
 
     func close() {
@@ -129,6 +135,9 @@ extension Screen {
     }
     var enabled: Bool { element.isAccessibilityEnabled?() ?? true }
     var isControl: Bool { role.map(Self.controls.contains) == true }
+    var expanded: Bool { (element.value(forKey: "accessibilityValue") as? NSNumber)?.boolValue ?? false }
+    func increment() -> Bool { element.accessibilityPerformIncrement?() ?? false }
+    func decrement() -> Bool { element.accessibilityPerformDecrement?() ?? false }
     func press() -> Bool { element.accessibilityPerformPress?() ?? false }
 
     static func all(_ root: AnyObject) -> [Voice] {

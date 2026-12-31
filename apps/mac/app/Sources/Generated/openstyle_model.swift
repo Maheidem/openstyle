@@ -1250,6 +1250,66 @@ public func FfiConverterTypeHistoryPage_lift(_ buf: RustBuffer) throws -> Histor
 }
 
 
+public struct Language: Equatable, Hashable {
+    /**
+     * ISO 639-1, for example `pt`.
+     */
+    public var code: String
+    public var name: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * ISO 639-1, for example `pt`.
+         */code: String, name: String) {
+        self.code = code
+        self.name = name
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Language: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLanguage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Language {
+        return
+            try Language(
+                code: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Language, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.code, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLanguage_lift(_ buf: RustBuffer) throws -> Language {
+    return try FfiConverterTypeLanguage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLanguage_lower(_ value: Language) -> RustBuffer {
+    return FfiConverterTypeLanguage.lower(value)
+}
+
+
 public struct ModelChoice: Equatable, Hashable {
     public var provider: String
     public var id: String
@@ -1442,13 +1502,21 @@ public struct OwnServer: Equatable, Hashable {
     public var id: String
     public var address: String
     public var hasKey: Bool
+    /**
+     * Its key cannot be read, so nobody knows whether it has one.
+     */
+    public var keyFault: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, address: String, hasKey: Bool) {
+    public init(id: String, address: String, hasKey: Bool, 
+        /**
+         * Its key cannot be read, so nobody knows whether it has one.
+         */keyFault: String?) {
         self.id = id
         self.address = address
         self.hasKey = hasKey
+        self.keyFault = keyFault
     }
 
     
@@ -1469,7 +1537,8 @@ public struct FfiConverterTypeOwnServer: FfiConverterRustBuffer {
             try OwnServer(
                 id: FfiConverterString.read(from: &buf), 
                 address: FfiConverterString.read(from: &buf), 
-                hasKey: FfiConverterBool.read(from: &buf)
+                hasKey: FfiConverterBool.read(from: &buf), 
+                keyFault: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -1477,6 +1546,7 @@ public struct FfiConverterTypeOwnServer: FfiConverterRustBuffer {
         FfiConverterString.write(value.id, into: &buf)
         FfiConverterString.write(value.address, into: &buf)
         FfiConverterBool.write(value.hasKey, into: &buf)
+        FfiConverterOptionString.write(value.keyFault, into: &buf)
     }
 }
 

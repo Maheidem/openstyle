@@ -263,6 +263,19 @@ impl Db {
         Ok(self.conn.execute(sql, [format!("-{days} days")])?)
     }
 
+    /// The same dictations as `purge_history` removes.
+    pub fn older_than(&self, days: u32) -> Result<u32, Error> {
+        let sql =
+            "SELECT count(*) FROM transcription_history WHERE created_at < datetime('now', ?1)";
+        let days = format!("-{days} days");
+        Ok(self.conn.query_row(sql, [days], |r| r.get(0))?)
+    }
+
+    pub fn clear_history(&self) -> Result<u32, Error> {
+        let gone = self.conn.execute("DELETE FROM transcription_history", [])?;
+        Ok(gone as u32)
+    }
+
     /// `since`: UTC, `YYYY-MM-DD HH:MM:SS`.
     pub fn history(
         &self,
@@ -380,17 +393,37 @@ impl Db {
         Ok(gone)
     }
 
-    /// Adds a server without a key, or gives the id of the one with the same `key`: the address in
-    /// one form, so that `localhost` and `127.0.0.1` are one server.
-    pub fn add_server(&self, base_url: &str, key: &str) -> Result<String, Error> {
-        self.conn.execute(
-            "INSERT INTO own_servers (id, base_url, server_key)
-             VALUES ('srv_' || lower(hex(randomblob(4))), ?1, ?2)
-             ON CONFLICT(server_key) DO NOTHING",
-            [base_url, key],
-        )?;
+    /// The server with this `key`: the address in one form, so that `localhost` and `127.0.0.1` are one
+    /// server.
+    pub fn server_with(&self, key: &str) -> Result<Option<String>, Error> {
         let sql = "SELECT id FROM own_servers WHERE server_key = ?1";
-        Ok(self.conn.query_row(sql, [key], |r| r.get(0))?)
+        Ok(self.conn.query_row(sql, [key], |r| r.get(0)).optional()?)
+    }
+
+    /// An id that no server had before.
+    pub fn new_server_id(&self) -> Result<String, Error> {
+        let sql = "SELECT 'srv_' || lower(hex(randomblob(16)))";
+        self.unused_server_id(|| self.conn.query_row(sql, [], |r| r.get(0)))
+    }
+
+    /// Asks for ids until no server has it. The id is also the name of its key in the Keychain, so a
+    /// second server with the same id would take the key of the first.
+    fn unused_server_id(
+        &self,
+        mut next: impl FnMut() -> rusqlite::Result<String>,
+    ) -> Result<String, Error> {
+        loop {
+            let id = next()?;
+            if self.server(&id)?.is_none() {
+                return Ok(id);
+            }
+        }
+    }
+
+    pub fn add_server(&self, id: &str, base_url: &str, key: &str) -> Result<(), Error> {
+        let sql = "INSERT INTO own_servers (id, base_url, server_key) VALUES (?1, ?2, ?3)";
+        self.conn.execute(sql, [id, base_url, key])?;
+        Ok(())
     }
 
     /// The key that the Electron app stored. This app only reads this table.
@@ -398,5 +431,27 @@ impl Db {
         let sql = "SELECT key FROM api_keys WHERE provider = ?1";
         let mut query = self.conn.prepare_cached(sql)?;
         Ok(query.query_row([provider], |r| r.get(0)).optional()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_server_never_gets_the_id_of_another_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let vec0 = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
+        );
+        let db = Db::open_or_create(dir.path(), vec0.as_ref()).unwrap();
+        db.add_server("srv_a", "http://a", "http://a").unwrap();
+        db.add_server("srv_b", "http://b", "http://b").unwrap();
+        let mut ids = ["srv_a", "srv_b", "srv_a", "srv_c", "srv_d"].into_iter();
+        let id = db.unused_server_id(|| Ok(ids.next().unwrap().into()));
+        assert_eq!(id.unwrap(), "srv_c");
+        let id = db.new_server_id().unwrap();
+        assert!(id.len() == 36 && id != db.new_server_id().unwrap(), "{id}");
     }
 }

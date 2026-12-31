@@ -10,15 +10,17 @@ use std::{
 #[derive(Default)]
 struct Memory(Mutex<HashMap<String, String>>);
 impl SecretStore for Memory {
-    fn get(&self, name: String) -> Option<String> {
-        self.0.lock().unwrap().get(&name).cloned()
+    fn get(&self, name: String) -> Result<Option<String>, CoreError> {
+        let secret = { self.0.lock().unwrap().get(&name).cloned() };
+        Ok(secret)
     }
-    fn set(&self, name: String, value: Option<String>) {
+    fn set(&self, name: String, value: Option<String>) -> Result<(), CoreError> {
         let mut all = self.0.lock().unwrap();
         match value {
             Some(v) => all.insert(name, v),
             None => all.remove(&name),
         };
+        Ok(())
     }
 }
 

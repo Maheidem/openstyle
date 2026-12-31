@@ -1,0 +1,102 @@
+import OpenstyleDesignSystem
+import SwiftUI
+
+struct SettingsView: View {
+    let app: AppModel
+    let model: SettingsModel
+    @State private var choosesLanguage = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: OSSpace.space5) {
+            OSPageHeader("Settings")
+            if let fault = model.fault { OSNotice(fault, tone: .destructive) }
+            OSSection("Dictation") { OSList(framed: false) { dictation } }
+            OSSection("Languages") { OSList(framed: false) { languages } }
+            OSSection("Permissions") { OSList(framed: false) { permissions } }
+            OSSection("History") { OSList(framed: false) { history } }
+            OSSection("General") {
+                OSList(framed: false) {
+                    OSSettingRow("First steps", note: "Go through them again. Nothing changes by itself.") { OSButton("Show again", size: .sm) { app.setup = .welcome } }
+                    OSSettingRow("Theme", note: "Light, dark, or the look of your Mac.") {
+                        OSSegments("Theme", selection: Binding { model.theme } set: { model.set(theme: $0) }, options: [(.system, "System"), (.light, "Light"), (.dark, "Dark")])
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var dictation: some View {
+        OSSettingRow("Shortcut", note: model.toggles ? "Press it to start, and press it again to stop." : "Hold it to speak, and let it go to get the text.") {
+            OSHotkeyRecorder("Shortcut", hotkey: Binding { model.hotkey } set: { model.set(hotkey: $0) }, texts: texts(model.hotkey), isTaken: { model.isTaken($0, except: nil) }, onRecording: { app.records($0, for: nil) })
+        }
+        OSSettingRow("Activation") {
+            OSSegments("Activation", selection: Binding { model.toggles } set: { model.set(toggles: $0) }, options: [(false, "Hold"), (true, "Toggle")])
+        }
+        OSSettingRow("Text goes to", note: model.pastes ? "Openstyle pastes the text into the app in front." : "Openstyle copies the text. You paste it.") {
+            OSSegments("Text goes to", selection: Binding { model.pastes } set: { model.set(pastes: $0) }, options: [(true, "App in front"), (false, "Clipboard")])
+        }
+        OSSettingRow("Other sound", note: "What happens to music and videos while you speak.") {
+            OSSegments("Other sound", selection: Binding { model.sound } set: { model.set(sound: $0) }, options: [(.off, "Keep"), (.duck, "Quieter"), (.pause, "Pause")])
+        }
+        OSSettingRow("Sounds of Openstyle", note: "A soft tone at the start and at the end of a recording.") { OSToggle("Sounds of Openstyle", isOn: Binding { model.cues } set: { model.set(cues: $0) }, labelHidden: true) }
+    }
+
+    @ViewBuilder private var languages: some View {
+        OSSettingRow("Languages you speak", note: model.languageNote, stacked: true) {
+            OSFlow {
+                ForEach(model.languages, id: \.self) { code in OSToken(model.name(code), removeLabel: "Remove \(model.name(code))") { model.choose(code) } }
+                if model.languages.count < SettingsModel.mostLanguages {
+                    OSButton("Add language", symbol: .add, size: .sm) { choosesLanguage = true }
+                        .osPopover(isPresented: $choosesLanguage) {
+                            OSChoiceList(search: "Search languages", clear: "Clear search", empty: "No language matches", options: model.allLanguages.map { ($0.code, $0.name) }, selected: Set(model.languages)) {
+                                model.choose($0)
+                                choosesLanguage = false
+                            }
+                        }
+                }
+            }
+        }
+        if model.languages.count == 1 {
+            OSSettingRow("Translate", note: "Write in \(model.name(model.languages[0])) also when you speak another language.") { OSToggle("Translate", isOn: Binding { model.translates } set: { model.set(translates: $0) }, labelHidden: true) }
+        }
+        // With one language there is nothing to choose with a hotkey.
+        if model.languages.count > 1 {
+            ForEach(model.languages, id: \.self) { code in
+                OSSettingRow("Dictate in \(model.name(code))", note: "Optional. Only for this language.") {
+                    OSHotkeyRecorder("Shortcut for \(model.name(code))", hotkey: Binding { model.languageHotkeys[code] } set: { model.set(hotkey: $0, for: code) }, texts: texts(model.languageHotkeys[code]), canClear: true, isTaken: { model.isTaken($0, except: code) }, onRecording: { app.records($0, for: code) })
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var permissions: some View {
+        OSSettingRow("Microphone", note: "To hear your voice.") {
+            if app.microphoneAllowed == true { OSStatus("Allowed", tone: .success) } else {
+                OSButton(app.microphoneAllowed == nil ? "Allow microphone" : "Open System Settings", size: .sm) { Task { await app.allowMicrophone() } }
+            }
+        }
+        OSSettingRow("Accessibility", note: "To hear the shortcut and to paste into other apps.") {
+            if app.accessibilityAllowed { OSStatus("Allowed", tone: .success) } else {
+                OSButton("Open Accessibility settings", size: .sm) { app.devices.openSettings(.accessibility) }
+            }
+        }
+    }
+
+    @ViewBuilder private var history: some View {
+        OSSettingRow("Pause the history", note: "New dictations are not saved until you turn this off.") { OSToggle("Pause the history", isOn: Binding { model.paused } set: { model.set(paused: $0) }, labelHidden: true) }
+        OSSettingRow("Delete old dictations", note: "Openstyle deletes them when they are older than this.") {
+            OSSelect("Delete old dictations", selection: Binding { model.retention } set: { model.set(retention: $0) }, options: model.retentions.map { ($0, $0 == 0 ? "Never" : $0 == 1 ? "After 1 day" : "After \($0) days") })
+        }
+        OSSettingRow("All dictations", note: "You cannot get them back.") {
+            HStack(spacing: OSSpace.space3) {
+                OSButton("Delete all…", symbol: .trash, kind: .destructive, size: .sm) { model.asksToClear = true }
+                if let cleared = model.cleared { OSStatus(cleared, tone: .success) }
+            }
+        }
+    }
+
+    /// The words of the recorder. An empty one says "Set".
+    private func texts(_ shortcut: OSHotkey?) -> OSHotkeyRecorder.Texts {
+        .init(change: shortcut == nil ? "Set" : "Change", clear: "Clear", cancel: "Cancel", press: "Press the keys. Esc cancels", release: "Let go to save", needsModifier: "Add a modifier", taken: "Another dictation shortcut uses these keys")
+    }
+}

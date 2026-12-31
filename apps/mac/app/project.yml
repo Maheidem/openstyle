@@ -2,7 +2,7 @@ name: OpenstyleNative
 options: { bundleIdPrefix: com.openstyle.app, deploymentTarget: { macOS: "15.0" }, createIntermediateGroups: true }
 packages:
   # The only place with the version: scripts/design takes the checker from the same download.
-  OpenstyleDesignSystem: { url: https://github.com/Maheidem/openstyle-design-system, exactVersion: 1.2.2 }
+  OpenstyleDesignSystem: { url: https://github.com/Maheidem/openstyle-design-system, exactVersion: 1.4.3 }
 settings:
   base:
     ARCHS: arm64
@@ -77,7 +77,8 @@ targets:
       # From target/ in ~/Documents, macOS would ask for permission to read that folder and block the test. The app can always read its own bundle.
       - name: False server
         basedOnDependencyAnalysis: false
-        script: mkdir -p "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH" && cp "$SRCROOT/../target/debug/fake-providers" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
+        # A new file each time: with an overwritten one, macOS sometimes killed the server (Code Signature Invalid).
+        script: cd "$TARGET_BUILD_DIR" && mkdir -p "$UNLOCALIZED_RESOURCES_FOLDER_PATH" && rm -f "$UNLOCALIZED_RESOURCES_FOLDER_PATH/fake-providers" && cp "$SRCROOT/../target/debug/fake-providers" "$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
       # The library as npm gives it, with a foreign signature: the test proves that macOS refuses it.
       - name: Foreign library
         basedOnDependencyAnalysis: false

@@ -48,7 +48,7 @@ import XCTest
     /// The sound goes out while the person speaks, and no file after it. A cancel closes the connection.
     func testALiveModelGetsTheSoundOfTheRecorder() async throws {
         screen.app.window?.close()
-        screen.secrets.set(name: "api_key.deepgram", value: "k")
+        try screen.secrets.set(name: "api_key.deepgram", value: "k")
         try screen.app.begin(screen.dir.appending(path: "live"), screen.secrets, mac.devices, Programs(falseCloud: screen.fake.url.appending(path: "v1").absoluteString))
         try screen.app.core.setDefaultModel(kind: .voice, model: ModelChoice(provider: "deepgram", id: "deepgram/nova-3", name: "x"))
         await screen.dictate()

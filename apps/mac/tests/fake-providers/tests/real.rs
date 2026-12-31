@@ -8,16 +8,20 @@
 //! Spoken: "um send the quarterly report to Sarah tomorrow at nine thirty a m".
 
 use openstyle_core::{
-    Cancel, DictationOptions, ModelChoice, ModelKind, OpenstyleCore, Programs, SecretStore,
+    Cancel, CoreError, DictationOptions, ModelChoice, ModelKind, OpenstyleCore, Programs,
+    SecretStore,
 };
 use std::{process::Command, sync::Arc, time::Instant};
 
 struct NoSecrets;
 impl SecretStore for NoSecrets {
-    fn get(&self, _: String) -> Option<String> {
-        None
+    fn get(&self, _: String) -> Result<Option<String>, CoreError> {
+        let secret = { None };
+        Ok(secret)
     }
-    fn set(&self, _: String, _: Option<String>) {}
+    fn set(&self, _: String, _: Option<String>) -> Result<(), CoreError> {
+        Ok(())
+    }
 }
 
 /// The processes that this test started, and theirs.

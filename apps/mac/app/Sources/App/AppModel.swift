@@ -3,17 +3,19 @@ import Observation
 import OpenstyleDesignSystem
 
 enum Page: Int, CaseIterable {
-    case home, dictations, vocabulary
+    case home, dictations, vocabulary, tone, models, settings
 
-    var title: String { ["Home", "Dictations", "Vocabulary"][rawValue] }
-    var symbol: OSSymbol { [.home, .mic, .vocabulary][rawValue] }
+    var title: String { ["Home", "Dictations", "Vocabulary", "Cleanup", "Models", "Settings"][rawValue] }
+    var symbol: OSSymbol { [.home, .mic, .vocabulary, .tone, .models, .settings][rawValue] }
 }
 
 /// The state of the app. The windows only show it, so it stays when they close.
 @MainActor @Observable final class AppModel {
     let core: OpenstyleCore, devices: Devices, output: TextOutput, flow: DictationFlow
-    let dictations: DictationsModel, vocabulary: VocabularyModel
+    let dictations: DictationsModel, vocabulary: VocabularyModel, tone: ToneModel, settings: SettingsModel, models: ModelsModel
     var page = Page.home
+    /// The step of the first run. `nil`: the normal window.
+    var setup: SetupView.Step?
     private(set) var hotkeys: [DictationHotkey] = []
     private(set) var microphoneAllowed: Bool?
     private(set) var accessibilityAllowed = false
@@ -30,9 +32,16 @@ enum Page: Int, CaseIterable {
         output = TextOutput(devices.board, press: devices.paste)
         flow = DictationFlow(core, devices, output)
         (dictations, vocabulary) = (DictationsModel(core), VocabularyModel(core))
+        (tone, settings, models) = (ToneModel(core, devices), SettingsModel(core), ModelsModel(core))
+        setup = ((try? core.setting(key: "native_setup_done")) ?? nil) == "true" ? nil : .welcome
+        models.changed = { [weak self] in self?.refresh(); self?.tone.load() }
+        settings.changed = { [weak self] in self?.settingsChanged() }
         flow.onSaved = { [weak self] in self?.dictations.load() }
         refresh()
     }
+
+    /// The person comes back to the app, perhaps after a change in System Settings or in the Keychain.
+    func comeBack() { refresh(); models.askKeychainAgain() }
 
     /// Reads what can change outside this app or in the settings. The app calls it when it comes to the front.
     func refresh() {
@@ -42,9 +51,34 @@ enum Page: Int, CaseIterable {
         listen()
     }
 
+    private func settingsChanged() {
+        refresh()
+        showTheme()
+        dictations.load()
+    }
+
+    /// The look of all windows. `nil`: that of macOS.
+    func showTheme() { NSApp.appearance = settings.theme.look.flatMap(NSAppearance.init) }
+
+    /// While the person records a hotkey, the old one must not start a dictation.
+    var recordsHotkey: Bool { !recorders.isEmpty }
+    /// The recorders that are open, each with its language. `nil`: the one for all languages.
+    private var recorders: Set<String?> = [] { didSet {
+        rearm?.cancel()
+        // A change from one recorder to another is empty for a moment. So the hotkeys come back only in the next turn.
+        if recorders.isEmpty { rearm = Task { [weak self] in if !Task.isCancelled { self?.listen() } } } else { listen() }
+    } }
+    @ObservationIgnored private var rearm: Task<Void, Never>?
+    @ObservationIgnored private var stopped = false
+
+    func records(_ on: Bool, for language: String?) {
+        if on { recorders.insert(language) } else { recorders.remove(language) }
+    }
+
     /// Without the permission, the helper would start and hear nothing.
     private func listen() {
-        let wanted = accessibilityAllowed ? hotkeys : []
+        if stopped { return }
+        let wanted = accessibilityAllowed && !recordsHotkey ? hotkeys : []
         guard wanted != listening else { return }
         stops.forEach { $0() }
         (listening, hotkeyFault) = (wanted, false)
@@ -57,6 +91,11 @@ enum Page: Int, CaseIterable {
 
     func allowMicrophone() async {
         if microphoneAllowed == nil { microphoneAllowed = await devices.askForMicrophone() } else { devices.openSettings(.microphone) }
+    }
+
+    func finishSetup() {
+        try? core.setSetting(key: "native_setup_done", value: "true")
+        (setup, page) = (nil, .home)
     }
 
     func open(_ page: Page) {
@@ -75,7 +114,10 @@ enum Page: Int, CaseIterable {
 
     /// Before the app ends: what the person typed is saved, the other apps get their sound back, and no process stays.
     func stop() async {
+        stopped = true // nothing listens again while the rest ends
+        rearm?.cancel()
         vocabulary.saveDraft()
+        tone.savePrompt()
         await flow.stop()
         stops.forEach { $0() }
         (stops, listening) = ([], [])

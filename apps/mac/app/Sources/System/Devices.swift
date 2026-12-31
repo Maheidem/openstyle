@@ -3,6 +3,8 @@ import AVFoundation
 
 enum Permission: String { case microphone = "Privacy_Microphone", accessibility = "Privacy_Accessibility" }
 
+struct OpenApp: Hashable { let name: String, url: URL? }
+
 /// All that touches the Mac outside this app. The tests put their own functions here, so they never open a microphone, press a key, or show a question of macOS.
 @MainActor struct Devices {
     var microphone: () -> AudioSource
@@ -23,6 +25,9 @@ enum Permission: String { case microphone = "Privacy_Microphone", accessibility 
     var releaseSound: () async -> Void
     var cue: (Cue) -> Void
     var appInFront: () -> String?
+    /// The apps with a window, without this one.
+    var openApps: () -> [OpenApp]
+    var openFolder: (URL) -> Void
 
     static func mac() -> Devices {
         let helpers = Helpers(folder: Bundle.main.bundleURL.appending(path: "Contents/Helpers").path)
@@ -52,7 +57,12 @@ enum Permission: String { case microphone = "Privacy_Microphone", accessibility 
             holdSound: { await helpers.holdSound(how: $0) },
             releaseSound: { await helpers.releaseSound() },
             cue: { cues.play($0) },
-            appInFront: { NSWorkspace.shared.frontmostApplication?.localizedName }
+            appInFront: { NSWorkspace.shared.frontmostApplication?.localizedName },
+            openApps: {
+                let all = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0 != .current }
+                return all.compactMap { app in app.localizedName.map { OpenApp(name: $0, url: app.bundleURL) } }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+            },
+            openFolder: { NSWorkspace.shared.open($0) }
         )
     }
 }

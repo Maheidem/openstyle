@@ -185,6 +185,8 @@ pub struct OwnServer {
     pub id: String,
     pub address: String,
     pub has_key: bool,
+    /// Its key cannot be read, so nobody knows whether it has one.
+    pub key_fault: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -218,6 +220,13 @@ pub enum ToneTarget {
     Personal,
     Work,
     Email,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Language {
+    /// ISO 639-1, for example `pt`.
+    pub code: String,
+    pub name: String,
 }
 
 /// An app or a site that the person gave a tone.

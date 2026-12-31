@@ -35,9 +35,10 @@ static RT: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
 /// Keys and other secrets. Swift keeps them. The core never writes them to disk or to a log.
 #[uniffi::export(with_foreign)]
 pub trait SecretStore: Send + Sync {
-    fn get(&self, name: String) -> Option<String>;
-    /// `None` removes the secret.
-    fn set(&self, name: String, value: Option<String>);
+    /// `None`: there is no such secret. An error is something else: then nobody may take an older key.
+    fn get(&self, name: String) -> Result<Option<String>, CoreError>;
+    /// `None` removes the secret. An error means that it is not stored, so the person can read it.
+    fn set(&self, name: String, value: Option<String>) -> Result<(), CoreError>;
 }
 
 #[derive(uniffi::Object)]

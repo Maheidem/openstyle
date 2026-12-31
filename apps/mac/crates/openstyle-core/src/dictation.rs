@@ -225,15 +225,18 @@ impl Core {
     }
 
     /// `None` for a local program, and for a cloud without a key.
-    fn endpoint(&self, model: &openstyle_db::Model) -> Result<Option<Endpoint>, DbError> {
+    fn endpoint(&self, model: &openstyle_db::Model) -> Result<Option<Endpoint>, CoreError> {
         if model.provider == "server" {
             let Some((id, _)) = http::server_model(&model.id) else {
                 return Ok(None);
             };
-            let server = self.db().server(id)?;
-            return Ok(server.map(|s| Endpoint {
-                base: http::server_base(&s.base_url),
-                key: self.server_key(id, s.key),
+            let server = self.db().server(id).map_err(database)?;
+            let Some(server) = server else {
+                return Ok(None);
+            };
+            return Ok(Some(Endpoint {
+                base: http::server_base(&server.base_url),
+                key: self.server_key(id, server.key)?,
             }));
         }
         let Some(base) = self.cloud(&model.provider) else {
@@ -247,10 +250,8 @@ impl Core {
     }
 
     /// The model that the person chose for the cleanup alone, when it can still answer.
-    fn cleanup_model(&self, stored: &Stored) -> Result<Option<openstyle_db::Model>, DbError> {
-        let Some((provider, id)) = stored.cleanup_model() else {
-            return Ok(None);
-        };
+    fn cleanup_model(&self, stored: &Stored) -> Option<openstyle_db::Model> {
+        let (provider, id) = stored.cleanup_model()?;
         let model = openstyle_db::Model {
             name: id.clone(),
             provider,
@@ -258,9 +259,10 @@ impl Core {
         };
         let known = match model.provider.as_str() {
             "local-mlx-llm" => cleanup::knows(&model.id),
-            _ => self.endpoint(&model)?.is_some(),
+            // When its key cannot be read, no other model gets the text in its place.
+            _ => self.endpoint(&model).map_or(true, |e| e.is_some()),
         };
-        Ok(known.then_some(model))
+        known.then_some(model)
     }
 
     fn plan(&self) -> Result<Plan, CoreError> {
@@ -276,7 +278,7 @@ impl Core {
         };
         let (settings, vocabulary, voice, llm) = read().map_err(database)?;
         let voice = voice.ok_or_else(|| setup("No voice model is set up yet."))?;
-        let voice_endpoint = self.endpoint(&voice).map_err(database)?;
+        let voice_endpoint = self.endpoint(&voice)?;
         if voice_endpoint.is_none() {
             if voice.provider == "server" {
                 return Err(setup("This server is not in your list any more."));
@@ -296,17 +298,12 @@ impl Core {
             legacy: own("cleanup_sampling"),
         };
         // Without a default model there is no cleanup. A model for the cleanup alone replaces it.
-        let llm = match llm.filter(|_| on) {
-            Some(default) => Some(
-                self.cleanup_model(&stored)
-                    .map_err(database)?
-                    .unwrap_or(default),
-            ),
-            None => None,
-        };
+        let own = |default| self.cleanup_model(&stored).unwrap_or(default);
+        let llm = llm.filter(|_| on).map(own);
         let llm = match llm {
             Some(m) => Some(cleanup::Model {
-                endpoint: self.endpoint(&m).map_err(database)?,
+                // Without its key the cleanup says so, and the person still gets the words.
+                endpoint: self.endpoint(&m).unwrap_or_default(),
                 sampling: stored.sampling(&m.provider, &m.id),
                 provider: m.provider,
                 id: m.id,

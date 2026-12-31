@@ -7,22 +7,54 @@ use openstyle_core::*;
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
     time::Duration,
 };
 
 #[derive(Default)]
-struct Secrets(Mutex<HashMap<String, String>>);
-impl SecretStore for Secrets {
-    fn get(&self, name: String) -> Option<String> {
-        self.0.lock().unwrap().get(&name).cloned()
+struct Secrets(Mutex<HashMap<String, String>>, AtomicBool, AtomicBool);
+
+impl Secrets {
+    /// As a Keychain that is locked.
+    fn fails(&self, on: bool) {
+        self.1.store(on, Relaxed);
     }
-    fn set(&self, name: String, value: Option<String>) {
+    /// It takes a secret, and does not remove one.
+    fn keeps(&self, on: bool) {
+        self.2.store(on, Relaxed);
+    }
+    fn answer(&self) -> Result<(), CoreError> {
+        let text = "The Keychain does not answer.".into();
+        match self.1.load(Relaxed) {
+            true => Err(CoreError::Setup { text }),
+            false => Ok(()),
+        }
+    }
+    fn at(&self, name: &str) -> Option<String> {
+        self.0.lock().unwrap().get(name).cloned()
+    }
+}
+impl SecretStore for Secrets {
+    fn get(&self, name: String) -> Result<Option<String>, CoreError> {
+        self.answer()?;
+        let secret = { self.0.lock().unwrap().get(&name).cloned() };
+        Ok(secret)
+    }
+    fn set(&self, name: String, value: Option<String>) -> Result<(), CoreError> {
+        self.answer()?;
+        if value.is_none() && self.2.load(Relaxed) {
+            let text = "The Keychain is locked.".into();
+            return Err(CoreError::Setup { text });
+        }
         let mut all = self.0.lock().unwrap();
         match value {
             Some(value) => all.insert(name, value),
             None => all.remove(&name),
         };
+        Ok(())
     }
 }
 
@@ -384,10 +416,7 @@ async fn keys_of_the_clouds() {
     assert_eq!(case.state(nova), ModelState::Ready);
     let keys = case.core.api_keys().unwrap();
     assert_eq!((keys.len(), keys[0].hint.as_str()), (1, "…a1b2"));
-    assert_eq!(
-        case.secrets.get("api_key.deepgram".into()).unwrap(),
-        "secret-a1b2"
-    );
+    assert_eq!(case.secrets.at("api_key.deepgram").unwrap(), "secret-a1b2");
     set(None).unwrap();
     assert_eq!(case.state(nova), ModelState::NeedsKey);
     assert!(case.core.set_api_key("nobody".into(), None).is_err());
@@ -434,7 +463,7 @@ async fn a_key_of_the_electron_app() {
     let before = run(row);
     assert!(before.contains("old-server-key"));
     // No key any more: the stored one is hidden, for the list and for a request.
-    let secret = || case.secrets.get(format!("server_key.{id}"));
+    let secret = || case.secrets.at(&format!("server_key.{id}"));
     let sent = async || {
         case.core.server_models(id.clone()).await.unwrap();
         let mut seen = case.fake.seen().into_iter();
@@ -456,6 +485,43 @@ async fn a_key_of_the_electron_app() {
     assert_eq!((run(row).as_str(), secret()), ("", None));
     let gone = case.core.set_server_key(id.clone(), Some("k".into()));
     assert!(gone.is_err());
+}
+
+#[test]
+fn languages_and_the_history() {
+    let case = Case::new();
+    let all = case.core.languages();
+    assert!(all.len() == 30 && all[0].name == "Arabic");
+    let set = |codes: &[&str]| {
+        let codes = codes.iter().map(|c| c.to_string()).collect();
+        case.core.set_own_languages(codes)
+    };
+    let setting = |key: &str| case.core.setting(key.into()).unwrap().unwrap_or_default();
+    assert!(case.core.own_languages().unwrap().is_empty());
+    set(&["pt"]).unwrap();
+    case.core
+        .set_setting("translate_mode".into(), Some("true".into()))
+        .unwrap();
+    case.core
+        .set_language_hotkey("pt".into(), Some("Control+Alt+P".into()))
+        .unwrap();
+    set(&["pt", "en"]).unwrap();
+    assert_eq!(
+        setting("translate_mode"),
+        "false",
+        "a translation has one target"
+    );
+    assert_eq!(case.core.dictation_hotkeys().unwrap().len(), 2);
+    set(&["en"]).unwrap();
+    assert_eq!(
+        case.core.dictation_hotkeys().unwrap().len(),
+        1,
+        "no hotkey without its language"
+    );
+    assert!(set(&["pt", "en", "es", "fr", "de", "it"]).is_err());
+    assert_eq!(case.core.own_languages().unwrap(), ["en"]);
+    assert!(case.core.preset_prompt("high".into()).unwrap().len() > 100);
+    assert_eq!(case.core.clear_history().unwrap(), 0);
 }
 
 #[test]
@@ -552,4 +618,201 @@ async fn a_download_into_a_folder_that_is_there() {
         ("another", "mine")
     );
     assert!(!case.files().iter().any(|f| f.contains("openstyle-part")));
+}
+
+/// A Keychain that does not answer is not a Keychain without a key. An old key that the person
+/// replaced or removed must not come back.
+#[tokio::test]
+async fn a_secret_store_that_fails() {
+    let case = Case::new();
+    let file = case.dir.path().join("data/openstyle-native.sqlite");
+    let run = |sql: &str| {
+        let mut sqlite = std::process::Command::new("/usr/bin/sqlite3");
+        let out = sqlite.arg(&file).arg(sql).output();
+        String::from_utf8(out.unwrap().stdout).unwrap()
+    };
+    let url = &case.fake.url;
+    let id = case.core.add_server(url.clone(), None).unwrap();
+    run("INSERT INTO api_keys (provider, key) VALUES ('deepgram', 'old-key-1234')");
+    run("UPDATE own_servers SET api_key = 'old-server-key'");
+    let nova = "deepgram/nova-3";
+    assert_eq!(case.state(nova), ModelState::Ready, "the old key works");
+    case.core.set_api_key("deepgram".into(), None).unwrap();
+    case.core.set_server_key(id.clone(), None).unwrap();
+
+    case.secrets.fails(true);
+    assert_eq!(case.state(nova), ModelState::NeedsKey);
+    assert!(
+        case.entry(VOICE).is_some(),
+        "the local models stay in the list"
+    );
+    assert!(matches!(case.core.api_keys(), Err(CoreError::Setup { .. })));
+    let server = case.core.servers().unwrap().remove(0);
+    assert!(!server.has_key);
+    let fault = server.key_fault.expect("the page can say it");
+    assert!(fault.contains("Keychain"), "{fault}");
+    let asked = case.fake.seen().len();
+    assert!(case.core.server_models(id.clone()).await.is_err());
+    // A dictation tells it, and sends no old key.
+    for (provider, model) in [
+        ("deepgram", nova.to_owned()),
+        ("server", format!("server/{id}/speech")),
+    ] {
+        let model = ModelChoice {
+            provider: provider.into(),
+            id: model,
+            name: "x".into(),
+        };
+        case.core
+            .set_default_model(ModelKind::Voice, model)
+            .unwrap();
+        let wav = [b"RIFF....WAVE".as_slice(), &[0; 32 + 3_200]].concat();
+        assert!(case.core.listen_live(DictationOptions::default()).is_none());
+        let done = case
+            .core
+            .dictate(wav, DictationOptions::default(), Cancel::new(), None);
+        let Err(CoreError::Setup { text }) = done.await else {
+            panic!("{provider}")
+        };
+        assert!(text.contains("Keychain"), "{text}");
+    }
+    assert_eq!(case.fake.seen().len(), asked, "nobody got a request");
+
+    // The voice works and the cleanup model has no key: the person gets the words.
+    let choose = |kind, provider: &str, id: &str| {
+        let model = ModelChoice {
+            provider: provider.into(),
+            id: id.into(),
+            name: "x".into(),
+        };
+        case.core.set_default_model(kind, model).unwrap();
+    };
+    choose(ModelKind::Llm, "anthropic", "claude-haiku-5-5");
+    let set = |key: &str, value: &str| {
+        case.core
+            .set_setting(key.into(), Some(value.into()))
+            .unwrap()
+    };
+    set("llm_cleanup", "true");
+    case.fake.hub("ok");
+    case.start(VOICE);
+    assert_eq!(case.end(VOICE).await, ModelState::Ready);
+    choose(ModelKind::Voice, "local-mlx", VOICE);
+    let wav = [b"RIFF....WAVE".as_slice(), &[0; 32 + 3_200]].concat();
+    let done = case
+        .core
+        .dictate(wav, DictationOptions::default(), Cancel::new(), None)
+        .await
+        .unwrap();
+    assert!(
+        !done.text.is_empty() && done.cleanup_fault.is_some(),
+        "{done:?}"
+    );
+
+    // The key goes first, so nothing changes in the database.
+    let rows = run("SELECT * FROM own_servers");
+    let other = format!("{url}/omlx");
+    assert!(case.core.add_server(other, Some("k".into())).is_err());
+    assert!(case.core.add_server(url.clone(), Some("k".into())).is_err());
+    let key = Some("k".to_owned());
+    assert!(case.core.set_api_key("deepgram".into(), key).is_err());
+    assert_eq!(run("SELECT * FROM own_servers"), rows);
+
+    case.secrets.fails(false);
+    assert_eq!(case.state(nova), ModelState::NeedsKey, "still removed");
+    let server = case.core.servers().unwrap().remove(0);
+    assert!(!server.has_key && server.key_fault.is_none());
+}
+
+/// The database and the secret store are two places. What stays when one of them fails, or both.
+#[tokio::test]
+async fn a_server_and_its_key_in_two_places() {
+    let case = Case::new();
+    let file = case.dir.path().join("data/openstyle-native.sqlite");
+    let run = |sql: &str| {
+        let mut sqlite = std::process::Command::new("/usr/bin/sqlite3");
+        let out = sqlite.arg(&file).arg(sql).output().unwrap();
+        assert!(out.status.success(), "{sql}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let names = || case.secrets.0.lock().unwrap().len();
+    let words = |e: CoreError| e.to_string();
+    let url = &case.fake.url;
+    let add = |key: &str| case.core.add_server(url.clone(), Some(key.into()));
+
+    // The database refuses the new server: its key goes away again.
+    run("CREATE TRIGGER no BEFORE INSERT ON own_servers BEGIN SELECT RAISE(ABORT, 'refused'); END");
+    let e = words(add("k").unwrap_err());
+    assert!(e.contains("refused") && !e.contains("Keychain"), "{e}");
+    assert_eq!(names(), 0);
+    // The key cannot go away either: the person hears both.
+    case.secrets.keeps(true);
+    let e = words(add("k").unwrap_err());
+    assert!(
+        e.contains("refused") && e.contains("still in the Keychain: The Keychain is locked."),
+        "{e}"
+    );
+    assert!(case.core.servers().unwrap().is_empty());
+    assert_eq!(names(), 1);
+    case.secrets.keeps(false);
+    run("DROP TRIGGER no");
+    let id = add("k").unwrap();
+    assert_eq!(names(), 2, "the lost secret belongs to no server");
+
+    // The database refuses to remove it: the server keeps its key, also the one that hides an old key.
+    run("UPDATE own_servers SET api_key = 'old-server-key'");
+    case.core.set_server_key(id.clone(), None).unwrap();
+    run("CREATE TRIGGER no BEFORE DELETE ON own_servers BEGIN SELECT RAISE(ABORT, 'refused'); END");
+    let e = words(case.core.remove_server(id.clone()).unwrap_err());
+    assert!(e.contains("refused"), "{e}");
+    assert!(
+        !case.core.servers().unwrap()[0].has_key,
+        "the old key does not come back"
+    );
+    run("DROP TRIGGER no");
+
+    // The server goes and its key stays: the person hears it, and a new server does not get the key.
+    case.core
+        .set_server_key(id.clone(), Some("k".into()))
+        .unwrap();
+    case.secrets.keeps(true);
+    let e = words(case.core.remove_server(id.clone()).unwrap_err());
+    assert_eq!(
+        e,
+        "The server is removed. Its key is still in the Keychain: The Keychain is locked."
+    );
+    assert!(case.core.servers().unwrap().is_empty());
+    let new = case.core.add_server(url.clone(), None).unwrap();
+    assert_ne!(new, id);
+    assert!(!case.core.servers().unwrap()[0].has_key);
+}
+
+/// The same address again without a key changes no key: a removed one stays removed. After the server
+/// is gone, its old key is gone too.
+#[tokio::test]
+async fn a_server_again_without_a_key() {
+    let case = Case::new();
+    let file = case.dir.path().join("data/openstyle-native.sqlite");
+    let url = &case.fake.url;
+    let has_key = || case.core.servers().unwrap()[0].has_key;
+    let id = case.core.add_server(url.clone(), None).unwrap();
+    let mut sqlite = std::process::Command::new("/usr/bin/sqlite3");
+    let sql = "UPDATE own_servers SET api_key = 'old-server-key'";
+    assert!(sqlite.arg(&file).arg(sql).status().unwrap().success());
+    assert!(
+        has_key(),
+        "the key of the Electron app works until the person removes it"
+    );
+    assert_eq!(case.core.add_server(url.clone(), None).unwrap(), id);
+    assert!(has_key(), "nobody removed it");
+
+    case.core.set_server_key(id.clone(), None).unwrap();
+    for key in [None, Some(String::new())] {
+        assert_eq!(case.core.add_server(url.clone(), key).unwrap(), id);
+        assert!(!has_key(), "the old key does not come back");
+    }
+    assert!(case.core.remove_server(id.clone()).unwrap());
+    assert_eq!(case.secrets.at(&format!("server_key.{id}")), None);
+    assert_ne!(case.core.add_server(url.clone(), None).unwrap(), id);
+    assert!(!has_key(), "a new server has no key");
 }

@@ -1581,7 +1581,8 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     
     /**
      * Adds a server of the person and gives its id. A model of it is `server/<id>/<model>`. An
-     * address that is already there keeps its id, and takes the new key when there is one.
+     * address that is already there keeps its id, and takes the new key when there is one. Without
+     * a key it keeps the state that it has: `set_server_key` removes a key.
      */
     func addServer(address: String, key: String?) throws  -> String
     
@@ -1605,10 +1606,25 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func checkServer(address: String, key: String?) async  -> ServerCheck
     
     /**
+     * Removes all dictations and gives their number. Nobody can get them back.
+     */
+    func clearHistory() throws  -> UInt32
+    
+    /**
+     * How many dictations go away now when the person chooses these days.
+     */
+    func dictationsOlderThan(days: UInt32) throws  -> UInt32
+    
+    /**
      * Starts the download of a local model, or does nothing when it is there or on its way. Ask
      * `models` for its progress and its error. `id`: as in `ModelChoice`.
      */
     func downloadModel(provider: String, id: String) throws 
+    
+    /**
+     * The languages that a person can choose, by their English names.
+     */
+    func languages()  -> [Language]
     
     /**
      * The models that the app knows: those of this Mac first, then the clouds. Those of a server
@@ -1617,7 +1633,19 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func models() throws  -> [ModelEntry]
     
     /**
-     * Also removes its key, and its models from the choices. False when it was not there.
+     * The languages of the settings, in their order. Empty: the model finds the language.
+     */
+    func ownLanguages() throws  -> [String]
+    
+    /**
+     * The prompt behind `low`, `medium` or `high`: a start for an own one.
+     */
+    func presetPrompt(intensity: String)  -> String?
+    
+    /**
+     * Also removes its models from the choices, and then its key. False when it was not there. In this
+     * order, a crash or an error in the middle leaves only a secret for an id that nothing has. The
+     * other order could leave the server without the secret that hides an old key.
      */
     func removeServer(id: String) throws  -> Bool
     
@@ -1641,6 +1669,12 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
      * The hotkey of one language, or `None` for no hotkey. A hotkey starts one thing only.
      */
     func setLanguageHotkey(language: String, accelerator: String?) throws 
+    
+    /**
+     * At most five. A translation needs exactly one, so it ends with another number. A language that
+     * goes away takes its hotkey with it.
+     */
+    func setOwnLanguages(codes: [String]) throws 
     
     /**
      * The key goes to the secret store of Swift. `None` leaves an empty secret: it hides a key that
@@ -1943,7 +1977,8 @@ open func vocabulary(search: String, limit: UInt32, offset: UInt32)throws  -> Vo
     
     /**
      * Adds a server of the person and gives its id. A model of it is `server/<id>/<model>`. An
-     * address that is already there keeps its id, and takes the new key when there is one.
+     * address that is already there keeps its id, and takes the new key when there is one. Without
+     * a key it keeps the state that it has: `set_server_key` removes a key.
      */
 open func addServer(address: String, key: String?)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -2022,6 +2057,31 @@ open func checkServer(address: String, key: String?)async  -> ServerCheck  {
 }
     
     /**
+     * Removes all dictations and gives their number. Nobody can get them back.
+     */
+open func clearHistory()throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_clear_history(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * How many dictations go away now when the person chooses these days.
+     */
+open func dictationsOlderThan(days: UInt32)throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_dictations_older_than(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(days),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Starts the download of a local model, or does nothing when it is there or on its way. Ask
      * `models` for its progress and its error. `id`: as in `ModelChoice`.
      */
@@ -2033,6 +2093,18 @@ open func downloadModel(provider: String, id: String)throws   {try rustCallWithE
         FfiConverterString.lower(id),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * The languages that a person can choose, by their English names.
+     */
+open func languages() -> [Language]  {
+    return try!  FfiConverterSequenceTypeLanguage.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_languages(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -2049,7 +2121,34 @@ open func models()throws  -> [ModelEntry]  {
 }
     
     /**
-     * Also removes its key, and its models from the choices. False when it was not there.
+     * The languages of the settings, in their order. Empty: the model finds the language.
+     */
+open func ownLanguages()throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_own_languages(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The prompt behind `low`, `medium` or `high`: a start for an own one.
+     */
+open func presetPrompt(intensity: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_preset_prompt(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(intensity),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Also removes its models from the choices, and then its key. False when it was not there. In this
+     * order, a crash or an error in the middle leaves only a secret for an id that nothing has. The
+     * other order could leave the server without the secret that hides an old key.
      */
 open func removeServer(id: String)throws  -> Bool  {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -2115,6 +2214,19 @@ open func setLanguageHotkey(language: String, accelerator: String?)throws   {try
             self.uniffiCloneHandle(),
         FfiConverterString.lower(language),
         FfiConverterOptionString.lower(accelerator),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * At most five. A translation needs exactly one, so it ends with another number. A language that
+     * goes away takes its hotkey with it.
+     */
+open func setOwnLanguages(codes: [String])throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_set_own_languages(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(codes),uniffiCallStatus
     )
 }
 }
@@ -2209,12 +2321,15 @@ public func FfiConverterTypeOpenstyleCore_lift(_ handle: UInt64) throws -> Opens
  */
 public protocol SecretStore: AnyObject, Sendable {
     
-    func get(name: String)  -> String?
+    /**
+     * `None`: there is no such secret. An error is something else: then nobody may take an older key.
+     */
+    func get(name: String) throws  -> String?
     
     /**
-     * `None` removes the secret.
+     * `None` removes the secret. An error means that it is not stored, so the person can read it.
      */
-    func set(name: String, value: String?) 
+    func set(name: String, value: String?) throws 
     
 }
 /**
@@ -2273,8 +2388,11 @@ open class SecretStoreImpl: SecretStore, @unchecked Sendable {
     
 
     
-open func get(name: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    /**
+     * `None`: there is no such secret. An error is something else: then nobody may take an older key.
+     */
+open func get(name: String)throws  -> String?  {
+    return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
     uniffi_openstyle_core_fn_method_secretstore_get(
             self.uniffiCloneHandle(),
@@ -2284,9 +2402,9 @@ open func get(name: String) -> String?  {
 }
     
     /**
-     * `None` removes the secret.
+     * `None` removes the secret. An error means that it is not stored, so the person can read it.
      */
-open func set(name: String, value: String?)  {try! rustCall() {
+open func set(name: String, value: String?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
     uniffi_openstyle_core_fn_method_secretstore_set(
             self.uniffiCloneHandle(),
@@ -2337,17 +2455,18 @@ fileprivate struct UniffiCallbackInterfaceSecretStore {
                 guard let uniffiObj = try? FfiConverterTypeSecretStore.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
                 }
-                return uniffiObj.get(
+                return try uniffiObj.get(
                      name: try FfiConverterString.lift(name)
                 )
             }
 
             
             let writeReturn = { uniffiOutReturn.pointee = FfiConverterOptionString.lower($0) }
-            uniffiTraitInterfaceCall(
+            uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
                 makeCall: makeCall,
-                writeReturn: writeReturn
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeCoreError_lower
             )
         },
         set: { (
@@ -2365,7 +2484,7 @@ fileprivate struct UniffiCallbackInterfaceSecretStore {
                 guard let uniffiObj = try? FfiConverterTypeSecretStore.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
                 }
-                return uniffiObj.set(
+                return try uniffiObj.set(
                      name: try FfiConverterString.lift(name),
                      value: try FfiConverterOptionString.lift(value)
                 )
@@ -2373,10 +2492,11 @@ fileprivate struct UniffiCallbackInterfaceSecretStore {
 
             
             let writeReturn = { () }
-            uniffiTraitInterfaceCall(
+            uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
                 makeCall: makeCall,
-                writeReturn: writeReturn
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeCoreError_lower
             )
         }
     )
@@ -2555,6 +2675,31 @@ fileprivate struct FfiConverterSequenceInt64: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
+    typealias SwiftType = [String]
+
+    public static func write(_ value: [String], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterString.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [String]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterString.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeApiKey: FfiConverterRustBuffer {
     typealias SwiftType = [ApiKey]
 
@@ -2597,6 +2742,31 @@ fileprivate struct FfiConverterSequenceTypeDictationHotkey: FfiConverterRustBuff
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeDictationHotkey.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeLanguage: FfiConverterRustBuffer {
+    typealias SwiftType = [Language]
+
+    public static func write(_ value: [Language], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLanguage.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Language] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Language]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLanguage.read(from: &buf))
         }
         return seq
     }
@@ -2794,7 +2964,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_vocabulary() != 59968) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_add_server() != 18599) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_add_server() != 39876) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_api_keys() != 5106) {
@@ -2809,13 +2979,28 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_check_server() != 39282) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_clear_history() != 63893) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_dictations_older_than() != 8744) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_openstyle_core_checksum_method_openstylecore_download_model() != 41126) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_languages() != 44125) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_models() != 14217) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_remove_server() != 14358) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_own_languages() != 42876) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_preset_prompt() != 1590) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_remove_server() != 60099) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_server_models() != 2355) {
@@ -2830,6 +3015,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_set_language_hotkey() != 55353) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_set_own_languages() != 23289) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_openstyle_core_checksum_method_openstylecore_set_server_key() != 31749) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -2839,10 +3027,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_tone_rules() != 31169) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_secretstore_get() != 59086) {
+    if (uniffi_openstyle_core_checksum_method_secretstore_get() != 1890) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_secretstore_set() != 58279) {
+    if (uniffi_openstyle_core_checksum_method_secretstore_set() != 12323) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_livesound_send() != 42392) {

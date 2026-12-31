@@ -351,7 +351,7 @@ All providers of dictation, live connections, and the contracts for the screens 
 
 **API keys.** A new key goes to the secret store of Swift and never into the database. A key in `api_keys` or `own_servers` still works and is not copied. The app never changes these keys: a new one in the secret store comes first, and an empty one there hides the stored one. So a removed key stays readable in the database file. Error texts hide each `token=`, `key=` and the like.
 
-**Downloads.** A cancel comes before the last step of a file or after it, never in the middle. A folder that is already there keeps all its files: only missing ones come in, and another version of a file stops the download. Names with `?`, `#`, `\`, control characters or `..` are refused. At most five redirects, only with TLS, and never to an address of this Mac or of a private network. A public name that leads to a private address is not found out. Until 1C-screens, the secret store of the app is in memory only.
+**Downloads.** A cancel comes before the last step of a file or after it, never in the middle. A folder that is already there keeps all its files: only missing ones come in, and another version of a file stops the download. Names with `?`, `#`, `\`, control characters or `..` are refused. At most five redirects, only with TLS, and never to an address of this Mac or of a private network. A public name that leads to a private address is not found out. The app uses the Keychain (section 12), and the tests use memory.
 
 **Different from the Electron app, on purpose:**
 
@@ -370,3 +370,23 @@ All providers of dictation, live connections, and the contracts for the screens 
 **Real servers (2026-12-31, by hand, `--run-ignored only` in `tests/live.rs` and `tests/setup.rs`).** With keys that do not exist and without sound: the live connections of the four providers and the key checks of eight clouds end in the refusal of the provider. This found one error that no false server showed: ElevenLabs refuses a token request without a length. The false server is now as strict. One public Whisper file (31 MB) came from Hugging Face into a temporary folder, with its hash checked.
 
 **Not proven yet:** an accepted key, a real answer of a cloud, a real download of an MLX or Core ML model, the real `coreml-asr`, and the archive of Cohere Transcribe 2 Nano: its content has a fixed hash, so a false one is refused before the last steps.
+
+## 12. Phase 1C-screens Evidence (2026-12-31)
+
+Settings, Cleanup, Models and the first run, with `OpenstyleDesignSystem` 1.4.3. The tests press the controls through the accessibility tree (`SettingsTests`, `ModelsTests`), and `TEST_RUNNER_OPENSTYLE_EVIDENCE=<folder> scripts/screens` makes a light and a dark picture of each state.
+
+| Page | What it does | Proof |
+|---|---|---|
+| Settings | Hotkey and activation, languages with their own hotkeys, translation, where the text goes, other sound, own tones, permissions, history, theme | Each choice is stored and the other pages know it at once |
+| Cleanup | On or off, strength, own instructions, four tones, apps for a tone | The core takes each choice of the page. Unsaved instructions are saved at the end of the app |
+| Models | Voice and language model from this Mac, a cloud or a server; downloads; keys; servers; memory | A false Hugging Face, cloud and server: good, slow, refused, cancelled |
+| First run | Five steps. Each one can wait. It comes one time, and Settings shows it again | `testTheFirstRun` |
+
+- **Shortcuts while one is recorded:** all global shortcuts are off. They come back after a cancel, another page, another app and a closed window. Two recorders can be open: the shortcuts come back after the last one. The views go with their window; the state is in `AppModel`.
+- **A shorter time for the history** asks first when it deletes a dictation at once, and says how many. When it cannot count them, it saves nothing and says so.
+- **Keys:** `KeychainSecrets` for the app, `MemorySecrets` for the tests and for `--check`. Each data folder has its own items: the name has 16 hex characters of the SHA-256 of its real path. No native app is installed anywhere yet, so there are no items under an older name to move. An error of the Keychain is not "no key": then no older key of the Electron app is used, a dictation says it, and the cleanup gives the words without a model. The database and the Keychain are two places, and no transaction covers both. A new server: first the key, then the row. When the row fails, the key goes away again. A removal: first the row, then the key. So an error or a crash in the middle can leave a secret for an id that no server has. It never leaves a server without the secret that hides an old key. When both places fail, the person sees both errors. When the key of a server cannot be read, the page of the models says it. It tries again when the person opens the page or comes back to the app, and never with a timer, because each try can open a dialog of macOS. The person sees when the Keychain does not save a key. A key is checked with its provider first; without a connection the person can save it anyway. A closed form saves nothing.
+- **Honest limits on the page:** a model that this build cannot run says so and has no download. A tone rule for a website from the Electron app stays and says that this version looks only at the name of the app.
+
+**Different from the Electron app, for now:** all tone tabs show without an advanced mode. No choice of the microphone, no position of the pill, no launch at login, no update channel, no proxy, no English or other language of the interface to choose, no presets of a model, no change between the cleanup built into a speech model and the one with AI, no deletion of a model. The first run has no try step.
+
+**Not proven yet, because a person must be there:** the real Keychain (`OPENSTYLE_KEYCHAIN=1` runs a test that writes and removes one item of its own), the arrow keys on the memory slider (a hidden test window gives no focus; its steps through VoiceOver work), a hotkey recorded with real keys, and the panel for the languages.

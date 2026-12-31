@@ -47,7 +47,7 @@ import XCTest
     }
 
     func testTheDesignSystemAndItsFontsAreInTheApp() throws {
-        XCTAssertEqual(openstyleDesignSystemVersion, "1.2.2")
+        XCTAssertEqual(openstyleDesignSystemVersion, "1.4.3")
         let fonts = Bundle.main.url(forResource: "OpenstyleDesignSystem_OpenstyleDesignSystem", withExtension: "bundle")
         XCTAssertNotNil(fonts, "the package looks for its fonts in the app")
         XCTAssertTrue(OSFonts.register())
@@ -73,7 +73,7 @@ import XCTest
         let core = screen.app.core!, wav = Data("RIFF....WAVE".utf8) + Data(count: 3_232)
         try core.setDefaultModel(kind: .voice, model: ModelChoice(provider: "groq", id: "groq/x", name: "X"))
         do { _ = try await core.dictate(wav: wav, options: DictationOptions(), cancel: Cancel(), live: nil); XCTFail("no key") } catch CoreError.Setup(let text) { XCTAssertTrue(text.contains("API key"), text) }
-        XCTAssertEqual(screen.secrets.asked, ["api_key.groq"])
+        XCTAssertTrue(screen.secrets.asked.contains("api_key.groq"))
     }
 
     func testAnErrorOfRustArrivesInSwift() {

@@ -1,11 +1,10 @@
 //! What the Models, Tone and Settings screens read and change.
 
 use crate::{Core, CoreError, OpenstyleCore, RT, database, keys};
-use openstyle_db::Error as DbError;
 use openstyle_model::*;
 use openstyle_providers::{
     data::{Card, DATA},
-    http, js,
+    http, js, language,
     models::State,
     prompts::{self, Assignment, Kind, Target},
     servers::{self, Fault, json_map},
@@ -25,8 +24,14 @@ const CLOUDS: [&str; 10] = [
     "vercel",
 ];
 
+const MOST_LANGUAGES: usize = 5;
+
 fn invalid(text: &str) -> CoreError {
     CoreError::Invalid { text: text.into() }
+}
+
+fn still_there(e: &CoreError) -> String {
+    format!("Its key is still in the Keychain: {e}")
 }
 
 fn some(key: Option<String>) -> Option<String> {
@@ -41,17 +46,24 @@ impl Core {
         Some(self.cloud.clone().unwrap_or_else(|| base.into()))
     }
 
-    /// A key that the person gave to this app comes before one that the Electron app stored.
-    pub fn api_key(&self, provider: &str) -> Result<Option<String>, DbError> {
-        match self.secrets.get(format!("api_key.{provider}")) {
+    /// A key that the person gave to this app comes before one that the Electron app stored. The
+    /// stored one counts only when there is no other, and not when the secret store fails.
+    pub fn api_key(&self, provider: &str) -> Result<Option<String>, CoreError> {
+        match self.secrets.get(format!("api_key.{provider}"))? {
             Some(key) => Ok(some(Some(key))), // an empty one: the person removed it
-            None => self.db().api_key(provider),
+            None => self.db().api_key(provider).map_err(database),
         }
     }
 
     /// The same for a server of the person.
-    pub fn server_key(&self, id: &str, stored: Option<String>) -> Option<String> {
-        some(self.secrets.get(format!("server_key.{id}")).or(stored))
+    pub fn server_key(
+        &self,
+        id: &str,
+        stored: Option<String>,
+    ) -> Result<Option<String>, CoreError> {
+        Ok(some(
+            self.secrets.get(format!("server_key.{id}"))?.or(stored),
+        ))
     }
 
     async fn look(&self, address: &str, key: Option<&str>) -> ServerCheck {
@@ -171,7 +183,8 @@ impl OpenstyleCore {
         for m in &DATA.llm_models {
             local(llm, "local-mlx-llm", "Local MLX", &m.id, &m.card, mlx);
         }
-        let keys = self.api_keys()?;
+        // The local models stay in the list when the secret store fails. `api_keys` tells the error.
+        let keys = self.api_keys().unwrap_or_default();
         for m in &DATA.cloud_models {
             let has_key = keys.iter().any(|k| k.provider == m.provider);
             all.push(ModelEntry {
@@ -219,10 +232,14 @@ impl OpenstyleCore {
     /// The servers of the person, the oldest first. It asks no server.
     pub fn servers(&self) -> Result<Vec<OwnServer>, CoreError> {
         let all = self.0.db().servers().map_err(database)?;
-        let own = all.into_iter().map(|(id, server)| OwnServer {
-            address: server.base_url,
-            has_key: self.0.server_key(&id, server.key).is_some(),
-            id,
+        let own = all.into_iter().map(|(id, server)| {
+            let key = self.0.server_key(&id, server.key);
+            OwnServer {
+                address: server.base_url,
+                has_key: matches!(key, Ok(Some(_))),
+                key_fault: key.err().map(|e| e.to_string()),
+                id,
+            }
         });
         Ok(own.collect())
     }
@@ -234,16 +251,36 @@ impl OpenstyleCore {
     }
 
     /// Adds a server of the person and gives its id. A model of it is `server/<id>/<model>`. An
-    /// address that is already there keeps its id, and takes the new key when there is one.
+    /// address that is already there keeps its id, and takes the new key when there is one. Without
+    /// a key it keeps the state that it has: `set_server_key` removes a key.
     pub fn add_server(&self, address: String, key: Option<String>) -> Result<String, CoreError> {
         let own = http::server_key(&address);
         let own =
             own.ok_or_else(|| invalid("Write an address that starts with http:// or https://."))?;
         let base = http::server_base(&address);
         let base = base.strip_suffix("/v1").unwrap_or(&base);
-        let id = self.0.db().add_server(base, &own).map_err(database)?;
-        if let Some(key) = some(key) {
-            self.set_server_key(id.clone(), Some(key))?;
+        let known = self.0.db().server_with(&own).map_err(database)?;
+        if let Some(id) = known {
+            if let Some(key) = some(key) {
+                self.set_server_key(id.clone(), Some(key))?;
+            }
+            return Ok(id);
+        }
+        // The key goes first. A crash after it leaves a secret for an id that nothing has.
+        let id = self.0.db().new_server_id().map_err(database)?;
+        let name = format!("server_key.{id}");
+        let key = some(key);
+        let has_key = key.is_some();
+        if has_key {
+            self.0.secrets.set(name.clone(), key)?;
+        }
+        let added = self.0.db().add_server(&id, base, &own).map_err(database);
+        if let Err(e) = added {
+            if has_key && let Err(left) = self.0.secrets.set(name, None) {
+                let text = format!("{e} {}", still_there(&left));
+                return Err(CoreError::Setup { text });
+            }
+            return Err(e);
         }
         Ok(id)
     }
@@ -254,8 +291,7 @@ impl OpenstyleCore {
         let server = self.0.db().server(&id).map_err(database)?;
         server.ok_or_else(|| invalid("This server is not in the list any more."))?;
         let key = some(key).unwrap_or_default();
-        self.0.secrets.set(format!("server_key.{id}"), Some(key));
-        Ok(())
+        self.0.secrets.set(format!("server_key.{id}"), Some(key))
     }
 
     /// Asks a server of the list for its models.
@@ -263,21 +299,26 @@ impl OpenstyleCore {
         let server = self.0.db().server(&id).map_err(database)?;
         let server = server.ok_or_else(|| invalid("This server is not in the list any more."))?;
         let core = self.0.clone();
-        let key = self.0.server_key(&id, server.key);
+        let key = self.0.server_key(&id, server.key)?;
         Ok(run(async move { core.look(&server.base_url, key.as_deref()).await }).await)
     }
 
-    /// Also removes its key, and its models from the choices. False when it was not there.
+    /// Also removes its models from the choices, and then its key. False when it was not there. In this
+    /// order, a crash or an error in the middle leaves only a secret for an id that nothing has. The
+    /// other order could leave the server without the secret that hides an old key.
     pub fn remove_server(&self, id: String) -> Result<bool, CoreError> {
         let gone = self.0.db().remove_server(&id).map_err(database)?;
-        self.0.secrets.set(format!("server_key.{id}"), None);
+        let secret = self.0.secrets.set(format!("server_key.{id}"), None);
+        secret.map_err(|left| CoreError::Setup {
+            text: format!("The server is removed. {}", still_there(&left)),
+        })?;
         Ok(gone)
     }
 
     pub fn api_keys(&self) -> Result<Vec<ApiKey>, CoreError> {
         let mut all = vec![];
         for provider in CLOUDS {
-            if let Some(key) = self.0.api_key(provider).map_err(database)? {
+            if let Some(key) = self.0.api_key(provider)? {
                 all.push(ApiKey {
                     provider: provider.into(),
                     hint: servers::key_hint(&key),
@@ -304,8 +345,62 @@ impl OpenstyleCore {
         }
         let stored = self.0.db().api_key(&provider).map_err(database)?;
         let key = some(key).or(stored.map(|_| String::new()));
-        self.0.secrets.set(format!("api_key.{provider}"), key);
+        self.0.secrets.set(format!("api_key.{provider}"), key)
+    }
+
+    /// How many dictations go away now when the person chooses these days.
+    pub fn dictations_older_than(&self, days: u32) -> Result<u32, CoreError> {
+        self.0.db().older_than(days).map_err(database)
+    }
+
+    /// Removes all dictations and gives their number. Nobody can get them back.
+    pub fn clear_history(&self) -> Result<u32, CoreError> {
+        self.0.db().clear_history().map_err(database)
+    }
+
+    /// The languages that a person can choose, by their English names.
+    pub fn languages(&self) -> Vec<Language> {
+        let all = DATA.language_names.iter().map(|(code, name)| Language {
+            code: code.clone(),
+            name: name.clone(),
+        });
+        let mut all: Vec<_> = all.collect();
+        all.sort_by(|a, b| a.name.cmp(&b.name));
+        all
+    }
+
+    /// The languages of the settings, in their order. Empty: the model finds the language.
+    pub fn own_languages(&self) -> Result<Vec<String>, CoreError> {
+        let (all, one) = (
+            self.setting("languages".into())?,
+            self.setting("language".into())?,
+        );
+        Ok(language::stored_languages(all.as_deref(), one.as_deref()))
+    }
+
+    /// At most five. A translation needs exactly one, so it ends with another number. A language that
+    /// goes away takes its hotkey with it.
+    pub fn set_own_languages(&self, codes: Vec<String>) -> Result<(), CoreError> {
+        if codes.len() > MOST_LANGUAGES {
+            return Err(invalid("Choose at most five languages."));
+        }
+        let text = serde_json::to_string(&codes).expect("plain values");
+        self.set_setting("languages".into(), Some(text))?;
+        if codes.len() != 1 {
+            self.set_setting("translate_mode".into(), Some("false".into()))?;
+        }
+        let hotkeys = self.setting("language_hotkeys".into())?;
+        for (language, _) in json_map(hotkeys.as_deref()) {
+            if !codes.contains(&language) {
+                self.set_language_hotkey(language, None)?;
+            }
+        }
         Ok(())
+    }
+
+    /// The prompt behind `low`, `medium` or `high`: a start for an own one.
+    pub fn preset_prompt(&self, intensity: String) -> Option<String> {
+        DATA.prompts.presets.get(&intensity).cloned()
     }
 
     /// The apps and sites with their own tone. The last rule that fits counts.
