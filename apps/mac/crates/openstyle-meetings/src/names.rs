@@ -37,7 +37,7 @@ pub struct Known {
 /// Gives each text of the others the voice that it belongs to, and the name that the person confirmed.
 /// A voice without a row has no name yet.
 pub fn resolve(segments: &mut [Merged], known: &[Known]) {
-    let row = |label: &str| known.iter().rfind(|k| k.speaker_label == label);
+    let row = |label: &str| known.iter().find(|k| k.speaker_label == label);
     for m in segments.iter_mut().filter(|m| m.speaker == Speaker::Them) {
         let Some(label) = m.segment.speaker_label.as_mut().filter(|l| !l.is_empty()) else {
             continue;

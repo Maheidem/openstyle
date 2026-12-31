@@ -506,6 +506,19 @@ fn words_for_the_speech_model() {
             json!(terms::with_vocabulary(&a, &b)),
         ));
     }
+    // 25 guests with different names: only the first 20 count.
+    let guests: Vec<Value> = (b'a'..=b'y')
+        .map(|c| json!({ "name": format!("Guest{} Lima", c as char) }))
+        .collect();
+    let guests = json!(guests).to_string();
+    let own = terms::of_meeting(None, Some(&guests), None);
+    assert_eq!(own.len(), 20);
+    hints.push((vec![json!(null), json!(guests), json!(null)], json!(own)));
+    // The first spelling in the vocabulary counts.
+    let (one, words) = (["ana".to_owned()], ["ANA".to_owned(), "Ana".to_owned()]);
+    let own = terms::with_vocabulary(&one, &words);
+    assert_eq!(own, ["ANA"]);
+    vocabulary.push((vec![json!(one), json!(words)], json!(own)));
     compare("context", context);
     compare("hints", hints);
     compare("vocabulary", vocabulary);
