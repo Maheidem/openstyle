@@ -23,13 +23,11 @@ struct SettingsView: View {
                 }
             }
         }
-        // The recorder says nothing when the page goes away in the middle of a recording.
-        .onDisappear { app.recordsHotkey = false }
     }
 
     @ViewBuilder private var dictation: some View {
         OSSettingRow("Shortcut", note: model.toggles ? "Press it to start, and press it again to stop." : "Hold it to speak, and let it go to get the text.") {
-            OSHotkeyRecorder("Shortcut", hotkey: Binding { model.hotkey } set: { model.set(hotkey: $0) }, texts: texts(model.hotkey), isTaken: { model.isTaken($0, except: nil) }, onRecording: { app.recordsHotkey = $0 })
+            OSHotkeyRecorder("Shortcut", hotkey: Binding { model.hotkey } set: { model.set(hotkey: $0) }, texts: texts(model.hotkey), isTaken: { model.isTaken($0, except: nil) }, onRecording: { app.records($0, for: nil) })
         }
         OSSettingRow("Activation") {
             OSSegments("Activation", selection: Binding { model.toggles } set: { model.set(toggles: $0) }, options: [(false, "Hold"), (true, "Toggle")])
@@ -65,7 +63,7 @@ struct SettingsView: View {
         if model.languages.count > 1 {
             ForEach(model.languages, id: \.self) { code in
                 OSSettingRow("Dictate in \(model.name(code))", note: "Optional. Only for this language.") {
-                    OSHotkeyRecorder("Shortcut for \(model.name(code))", hotkey: Binding { model.languageHotkeys[code] } set: { model.set(hotkey: $0, for: code) }, texts: texts(model.languageHotkeys[code]), canClear: true, isTaken: { model.isTaken($0, except: code) }, onRecording: { app.recordsHotkey = $0 })
+                    OSHotkeyRecorder("Shortcut for \(model.name(code))", hotkey: Binding { model.languageHotkeys[code] } set: { model.set(hotkey: $0, for: code) }, texts: texts(model.languageHotkeys[code]), canClear: true, isTaken: { model.isTaken($0, except: code) }, onRecording: { app.records($0, for: code) })
                 }
             }
         }

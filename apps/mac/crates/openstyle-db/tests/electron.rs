@@ -371,10 +371,9 @@ fn the_electron_app_reads_a_dictation_of_rust() {
         .unwrap();
     db.set_default_model("voice", &model("server/a/new"))
         .unwrap();
-    let id = db
-        .add_server("http://127.0.0.1:1", "http://127.0.0.1:1")
-        .unwrap()
-        .0;
+    let (id, url) = (db.new_server_id().unwrap(), "http://127.0.0.1:1");
+    db.add_server(&id, url, url).unwrap();
+    assert_eq!(db.server_with(url).unwrap(), Some(id.clone()));
     let row = NewHistory {
         raw_text: "um a zebra".into(),
         cleaned_text: Some("A zebra.".into()),

@@ -185,6 +185,8 @@ pub struct OwnServer {
     pub id: String,
     pub address: String,
     pub has_key: bool,
+    /// Its key cannot be read, so nobody knows whether it has one.
+    pub key_fault: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]

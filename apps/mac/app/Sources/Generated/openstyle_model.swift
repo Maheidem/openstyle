@@ -1502,13 +1502,21 @@ public struct OwnServer: Equatable, Hashable {
     public var id: String
     public var address: String
     public var hasKey: Bool
+    /**
+     * Its key cannot be read, so nobody knows whether it has one.
+     */
+    public var keyFault: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, address: String, hasKey: Bool) {
+    public init(id: String, address: String, hasKey: Bool, 
+        /**
+         * Its key cannot be read, so nobody knows whether it has one.
+         */keyFault: String?) {
         self.id = id
         self.address = address
         self.hasKey = hasKey
+        self.keyFault = keyFault
     }
 
     
@@ -1529,7 +1537,8 @@ public struct FfiConverterTypeOwnServer: FfiConverterRustBuffer {
             try OwnServer(
                 id: FfiConverterString.read(from: &buf), 
                 address: FfiConverterString.read(from: &buf), 
-                hasKey: FfiConverterBool.read(from: &buf)
+                hasKey: FfiConverterBool.read(from: &buf), 
+                keyFault: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -1537,6 +1546,7 @@ public struct FfiConverterTypeOwnServer: FfiConverterRustBuffer {
         FfiConverterString.write(value.id, into: &buf)
         FfiConverterString.write(value.address, into: &buf)
         FfiConverterBool.write(value.hasKey, into: &buf)
+        FfiConverterOptionString.write(value.keyFault, into: &buf)
     }
 }
 

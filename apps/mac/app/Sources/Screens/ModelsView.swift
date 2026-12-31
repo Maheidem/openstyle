@@ -32,9 +32,8 @@ struct ModelsView: View {
                 } else {
                     OSList {
                         ForEach(model.servers) { server in
-                            let status = model.status(server)
                             OSRow(ModelsModel.host(server.address), note: server.hasKey ? "With an API key" : nil, symbol: .server) { EmptyView() } trailing: {
-                                OSStatus(status.text, tone: status.tone)
+                                if let status = model.status(server) { OSStatus(status.text, tone: status.tone) }
                                 OSIconButton("Remove \(ModelsModel.host(server.address))", symbol: .trash) { model.toRemove = .server(id: server.id, address: server.address) }
                             }
                         }

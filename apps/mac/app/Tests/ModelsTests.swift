@@ -154,6 +154,30 @@ import XCTest
         XCTAssertNil(models.keyFault)
     }
 
+    /// The key of a server cannot be read: the page says it, and does not wait for an answer that never comes.
+    func testTheKeychainFailsForAServer() async throws {
+        _ = try screen.app.core.addServer(address: screen.fake.url.absoluteString, key: "k")
+        models.load()
+        await models.askServers()
+        let good = models.status(models.servers[0])?.text
+        XCTAssertTrue(good?.contains("model") == true, good ?? "")
+        // First while it asks, then already in the list.
+        screen.secrets.broken = true
+        await models.askServers()
+        for place in ["asks", "list"] {
+            if place == "list" { models.load(); view.settle() }
+            XCTAssertNil(models.status(models.servers[0]), place)
+            XCTAssertEqual(models.keyFault, "The Keychain does not answer.", place)
+            XCTAssertFalse(view.voices.contains { $0.label.contains("Asking") }, place)
+        }
+        try view.picture("models-keychain-fault-server")
+        // It answers again: the page asks by itself.
+        screen.secrets.broken = false
+        models.load()
+        XCTAssertNil(models.keyFault)
+        await screen.until("asked again") { self.models.servers.first.flatMap { self.models.status($0)?.text } == good }
+    }
+
     /// The person closes the form while the provider still thinks.
     func testAClosedFormSavesNothing() async throws {
         models.form = .key(provider: "deepgram")
@@ -180,7 +204,7 @@ import XCTest
         models.address = screen.fake.url.absoluteString + "/omlx"
         models.saveForm()
         await screen.until("there") { self.models.servers.first?.check != nil }
-        XCTAssertEqual(models.servers.first.map { models.status($0).text }, "3 models")
+        XCTAssertEqual(models.servers.first.map { models.status($0)?.text }, "3 models")
         view.settle()
         try view.picture("models-server")
         let voice = models.groups(.voice).flatMap(\.lines).filter { $0.choice.provider == "server" }.map(\.choice.name)

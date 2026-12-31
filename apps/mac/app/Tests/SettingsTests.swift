@@ -99,19 +99,61 @@ import XCTest
         XCTAssertEqual(stored("hotkey"), "Control+Shift+D")
     }
 
+    /// Two recorders can be open. The hotkeys come back only after the last one.
+    func testTwoRecordersAtOnce() throws {
+        try screen.app.core.setOwnLanguages(codes: ["en", "pt"])
+        settings.load()
+        show(.settings, height: 1_500)
+        let model = screen.model
+        let count = screen.mac.hotkeys.count
+        XCTAssertGreaterThan(count, 0)
+        for order in [["pt", nil], [nil, "pt"]] {
+            model.records(true, for: nil)
+            model.records(true, for: "pt")
+            XCTAssertTrue(screen.mac.hotkeys.isEmpty)
+            model.records(false, for: order[0])
+            XCTAssertTrue(model.recordsHotkey && screen.mac.hotkeys.isEmpty, "the other one is still open")
+            model.records(false, for: order[0]) // a cancel, and then it goes away
+            XCTAssertTrue(screen.mac.hotkeys.isEmpty)
+            model.records(false, for: order[1])
+            XCTAssertEqual(screen.mac.hotkeys.count, count)
+        }
+        // On the page: the second one goes away with its language, in the middle of a recording.
+        let second = "Shortcut for \(settings.name("pt"))"
+        view.press("Shortcut")
+        view.press(second)
+        XCTAssertTrue(model.recordsHotkey && screen.mac.hotkeys.isEmpty)
+        try view.picture("settings-two-recorders")
+        settings.choose("pt")
+        view.settle()
+        XCTAssertNil(view.voices.first { $0.label == second })
+        XCTAssertFalse(model.recordsHotkey, "nothing records")
+        XCTAssertEqual(screen.mac.hotkeys.count, count)
+    }
+
     /// A shorter time deletes dictations at once, so it asks first.
     func testAShorterTimeAsksBeforeItDeletes() async throws {
         await screen.dictate()
         await screen.until("saved") { self.screen.model.dictations.total == 1 }
-        let old = Process()
-        old.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
-        old.arguments = [screen.dir.appending(path: "openstyle-native.sqlite").path, "PRAGMA trusted_schema = ON; UPDATE transcription_history SET created_at = datetime('now', '-20 days')"]
-        try old.run()
-        old.waitUntilExit()
-        XCTAssertEqual(old.terminationStatus, 0)
+        func run(_ sql: String) throws {
+            let sqlite = Process()
+            sqlite.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+            sqlite.arguments = [screen.dir.appending(path: "openstyle-native.sqlite").path, "PRAGMA trusted_schema = ON; \(sql)"]
+            try sqlite.run()
+            sqlite.waitUntilExit()
+            XCTAssertEqual(sqlite.terminationStatus, 0, sql)
+        }
+        try run("UPDATE transcription_history SET created_at = datetime('now', '-20 days')")
         show(.settings, height: 1_500)
         settings.set(retention: 90)
         XCTAssertNil(settings.shorter, "nothing goes away")
+        // The number is not known: it says so, and saves nothing.
+        try run("ALTER TABLE transcription_history RENAME TO away")
+        settings.set(retention: 7)
+        XCTAssertNotNil(settings.fault)
+        XCTAssertNil(settings.shorter)
+        XCTAssertEqual(stored("history_retention_days"), "90")
+        try run("ALTER TABLE away RENAME TO transcription_history")
         settings.set(retention: 7)
         XCTAssertEqual(settings.shorter?.count, 1)
         XCTAssertEqual(stored("history_retention_days"), "90")
@@ -228,12 +270,13 @@ import XCTest
             },
             add: { all, _ in item = (all as NSDictionary)[kSecValueData] as? Data; accessible.append((all as NSDictionary)[kSecAttrAccessible] as? String ?? ""); return errSecSuccess },
             update: { _, new in
+                XCTAssertEqual((new as NSDictionary).allKeys as? [String], [kSecValueData as String], "macOS can refuse a change of the access")
                 if status == errSecSuccess { item = (new as NSDictionary)[kSecValueData] as? Data }
                 return status
             },
             delete: { _ in status }
         )
-        func store(_ dir: String = "/tmp/a") -> KeychainSecrets { KeychainSecrets(URL(fileURLWithPath: dir), service: "test", keychain: calls) }
+        func store(_ dir: String = "a") -> KeychainSecrets { KeychainSecrets(screen.dir.appending(path: dir), service: "test", keychain: calls) }
         XCTAssertNil(try store().get(name: "a"), "not there")
         for fault in [errSecInteractionNotAllowed, errSecAuthFailed, errSecUserCanceled] {
             status = fault
@@ -253,8 +296,14 @@ import XCTest
         // What is no text is an error too.
         (status, item) = (errSecSuccess, Data([0xFF, 0xFE]))
         XCTAssertThrowsError(try store().get(name: "a"))
-        _ = try? store("/tmp/b").get(name: "a")
+        _ = try? store("b").get(name: "a")
         XCTAssertEqual(services.count, 2, "each data folder has its own")
+        XCTAssertTrue(services.allSatisfy { $0.wholeMatch(of: /test\.[0-9a-f]{16}/) != nil }, "\(services)")
+        // The same folder through a link, before and after it is there.
+        try FileManager.default.createSymbolicLink(at: screen.dir.appending(path: "link"), withDestinationURL: screen.dir)
+        services = []
+        for path in ["link/new", "link/new", "new", "./new/"] { _ = try? store(path).get(name: "a") }
+        XCTAssertEqual(services.count, 1, "\(services)")
     }
 
     /// Only with OPENSTYLE_KEYCHAIN=1: it writes one item of the tests into the Keychain and removes it.

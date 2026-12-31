@@ -9,7 +9,7 @@ import OpenstyleDesignSystem
         var id: String { choice.provider + " " + choice.id }
     }
     struct Group: Identifiable { let title: String, lines: [Line]; var id: String { title } }
-    struct Server: Identifiable { let id: String, address: String, hasKey: Bool, check: ServerCheck? }
+    struct Server: Identifiable { let id: String, address: String, hasKey: Bool, check: ServerCheck?, fault: String? }
     struct Provider: Identifiable { let id: String, name: String, hint: String? }
     /// A form that is open.
     enum Form: Equatable { case key(provider: String), server }
@@ -24,7 +24,8 @@ import OpenstyleDesignSystem
     static let forever = 11.0
     private(set) var fault: String?
     /// The Keychain does not answer.
-    private(set) var keyFault: String?
+    var keyFault: String? { cloudFault ?? servers.lazy.compactMap(\.fault).first }
+    private var cloudFault: String?
     /// The list of one kind is open.
     var picks: ModelKind? { didSet { search = "" } }
     var search = ""
@@ -48,13 +49,15 @@ import OpenstyleDesignSystem
         entries = (try? core.models()) ?? []
         chosen = [:]
         for kind in [ModelKind.voice, .llm] { chosen[kind] = (try? core.defaultModel(kind: kind)) ?? nil }
-        let known = Dictionary(uniqueKeysWithValues: servers.map { ($0.id, $0.check) })
-        servers = ((try? core.servers()) ?? []).map { Server(id: $0.id, address: $0.address, hasKey: $0.hasKey, check: known[$0.id] ?? nil) }
+        let old = Dictionary(uniqueKeysWithValues: servers.map { ($0.id, $0) })
+        servers = ((try? core.servers()) ?? []).map { Server(id: $0.id, address: $0.address, hasKey: $0.hasKey, check: $0.keyFault == nil ? old[$0.id]?.check : nil, fault: $0.keyFault) }
+        // The Keychain answers again.
+        if servers.contains(where: { $0.fault == nil && old[$0.id]?.fault != nil }) { Task { await askServers() } }
         var keys: [String: String] = [:]
         do {
             keys = Dictionary(uniqueKeysWithValues: try core.apiKeys().map { ($0.provider, $0.hint) })
-            keyFault = nil
-        } catch { keyFault = DictationFlow.words(error) }
+            cloudFault = nil
+        } catch { cloudFault = DictationFlow.words(error) }
         providers = entries.filter { !$0.local }.reduce(into: []) { all, entry in
             let id = entry.choice.provider
             if !all.contains(where: { $0.id == id }) { all.append(Provider(id: id, name: entry.providerName, hint: keys[id])) }
@@ -80,9 +83,10 @@ import OpenstyleDesignSystem
     /// Asks each server for its models. The page calls it when it opens.
     func askServers() async {
         for server in servers {
-            let answer = try? await core.serverModels(id: server.id)
+            var answer: ServerCheck?, fault: String?
+            do { answer = try await core.serverModels(id: server.id) } catch { fault = DictationFlow.words(error) }
             guard let i = servers.firstIndex(where: { $0.id == server.id }) else { continue }
-            servers[i] = Server(id: server.id, address: server.address, hasKey: server.hasKey, check: answer)
+            servers[i] = Server(id: server.id, address: server.address, hasKey: servers[i].hasKey, check: answer, fault: fault)
         }
     }
 
@@ -215,7 +219,9 @@ import OpenstyleDesignSystem
         }
     }
 
-    func status(_ server: Server) -> (text: String, tone: OSTone) {
+    /// `nil`: nobody asked it, because its key cannot be read. The notice of the page says why.
+    func status(_ server: Server) -> (text: String, tone: OSTone)? {
+        if server.fault != nil { return nil }
         guard let check = server.check else { return ("Asking…", .neutral) }
         switch check.answer {
         case .omlx, .openAiCompatible: return (check.models.count == 1 ? "1 model" : "\(check.models.count) models", .success)

@@ -30,6 +30,10 @@ fn invalid(text: &str) -> CoreError {
     CoreError::Invalid { text: text.into() }
 }
 
+fn still_there(e: &CoreError) -> String {
+    format!("Its key is still in the Keychain: {e}")
+}
+
 fn some(key: Option<String>) -> Option<String> {
     let key = key.map(|k| js::trim(&k).to_owned());
     key.filter(|k| !k.is_empty())
@@ -228,13 +232,14 @@ impl OpenstyleCore {
     /// The servers of the person, the oldest first. It asks no server.
     pub fn servers(&self) -> Result<Vec<OwnServer>, CoreError> {
         let all = self.0.db().servers().map_err(database)?;
-        let own = all.into_iter().map(|(id, server)| OwnServer {
-            address: server.base_url,
-            has_key: self
-                .0
-                .server_key(&id, server.key)
-                .is_ok_and(|k| k.is_some()),
-            id,
+        let own = all.into_iter().map(|(id, server)| {
+            let key = self.0.server_key(&id, server.key);
+            OwnServer {
+                address: server.base_url,
+                has_key: matches!(key, Ok(Some(_))),
+                key_fault: key.err().map(|e| e.to_string()),
+                id,
+            }
         });
         Ok(own.collect())
     }
@@ -254,13 +259,26 @@ impl OpenstyleCore {
             own.ok_or_else(|| invalid("Write an address that starts with http:// or https://."))?;
         let base = http::server_base(&address);
         let base = base.strip_suffix("/v1").unwrap_or(&base);
-        let (id, is_new) = self.0.db().add_server(base, &own).map_err(database)?;
-        if let Some(key) = some(key)
-            && let Err(e) = self.set_server_key(id.clone(), Some(key))
-        {
-            // Not a server without the key that the person gave.
-            if is_new {
-                self.0.db().remove_server(&id).map_err(database)?;
+        let known = self.0.db().server_with(&own).map_err(database)?;
+        if let Some(id) = known {
+            if let Some(key) = some(key) {
+                self.set_server_key(id.clone(), Some(key))?;
+            }
+            return Ok(id);
+        }
+        // The key goes first. A crash after it leaves a secret for an id that nothing has.
+        let id = self.0.db().new_server_id().map_err(database)?;
+        let name = format!("server_key.{id}");
+        let key = some(key);
+        let has_key = key.is_some();
+        if has_key {
+            self.0.secrets.set(name.clone(), key)?;
+        }
+        let added = self.0.db().add_server(&id, base, &own).map_err(database);
+        if let Err(e) = added {
+            if has_key && let Err(left) = self.0.secrets.set(name, None) {
+                let text = format!("{e} {}", still_there(&left));
+                return Err(CoreError::Setup { text });
             }
             return Err(e);
         }
@@ -285,17 +303,16 @@ impl OpenstyleCore {
         Ok(run(async move { core.look(&server.base_url, key.as_deref()).await }).await)
     }
 
-    /// Also removes its key, and its models from the choices. False when it was not there.
+    /// Also removes its models from the choices, and then its key. False when it was not there. In this
+    /// order, a crash or an error in the middle leaves only a secret for an id that nothing has. The
+    /// other order could leave the server without the secret that hides an old key.
     pub fn remove_server(&self, id: String) -> Result<bool, CoreError> {
-        let name = format!("server_key.{id}");
-        // First the secret: when it fails, nothing has changed. When the database fails, it comes back.
-        let secret = self.0.secrets.get(name.clone())?;
-        self.0.secrets.set(name.clone(), None)?;
-        let gone = self.0.db().remove_server(&id).map_err(database);
-        if gone.is_err() && secret.is_some() {
-            self.0.secrets.set(name, secret)?;
-        }
-        gone
+        let gone = self.0.db().remove_server(&id).map_err(database)?;
+        let secret = self.0.secrets.set(format!("server_key.{id}"), None);
+        secret.map_err(|left| CoreError::Setup {
+            text: format!("The server is removed. {}", still_there(&left)),
+        })?;
+        Ok(gone)
     }
 
     pub fn api_keys(&self) -> Result<Vec<ApiKey>, CoreError> {

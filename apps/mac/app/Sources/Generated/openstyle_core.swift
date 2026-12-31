@@ -1643,7 +1643,9 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func presetPrompt(intensity: String)  -> String?
     
     /**
-     * Also removes its key, and its models from the choices. False when it was not there.
+     * Also removes its models from the choices, and then its key. False when it was not there. In this
+     * order, a crash or an error in the middle leaves only a secret for an id that nothing has. The
+     * other order could leave the server without the secret that hides an old key.
      */
     func removeServer(id: String) throws  -> Bool
     
@@ -2144,7 +2146,9 @@ open func presetPrompt(intensity: String) -> String?  {
 }
     
     /**
-     * Also removes its key, and its models from the choices. False when it was not there.
+     * Also removes its models from the choices, and then its key. False when it was not there. In this
+     * order, a crash or an error in the middle leaves only a secret for an id that nothing has. The
+     * other order could leave the server without the secret that hides an old key.
      */
 open func removeServer(id: String)throws  -> Bool  {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -2996,7 +3000,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_preset_prompt() != 1590) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_remove_server() != 14358) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_remove_server() != 60099) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_server_models() != 2355) {

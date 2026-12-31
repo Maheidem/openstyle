@@ -393,17 +393,23 @@ impl Db {
         Ok(gone)
     }
 
-    /// Adds a server without a key, or gives the id of the one with the same `key`: the address in
-    /// one form, so that `localhost` and `127.0.0.1` are one server. Also tells whether it is new.
-    pub fn add_server(&self, base_url: &str, key: &str) -> Result<(String, bool), Error> {
-        let new = self.conn.execute(
-            "INSERT INTO own_servers (id, base_url, server_key)
-             VALUES ('srv_' || lower(hex(randomblob(4))), ?1, ?2)
-             ON CONFLICT(server_key) DO NOTHING",
-            [base_url, key],
-        )?;
+    /// The server with this `key`: the address in one form, so that `localhost` and `127.0.0.1` are one
+    /// server.
+    pub fn server_with(&self, key: &str) -> Result<Option<String>, Error> {
         let sql = "SELECT id FROM own_servers WHERE server_key = ?1";
-        Ok((self.conn.query_row(sql, [key], |r| r.get(0))?, new == 1))
+        Ok(self.conn.query_row(sql, [key], |r| r.get(0)).optional()?)
+    }
+
+    /// An id that no server had before.
+    pub fn new_server_id(&self) -> Result<String, Error> {
+        let sql = "SELECT 'srv_' || lower(hex(randomblob(4)))";
+        Ok(self.conn.query_row(sql, [], |r| r.get(0))?)
+    }
+
+    pub fn add_server(&self, id: &str, base_url: &str, key: &str) -> Result<(), Error> {
+        let sql = "INSERT INTO own_servers (id, base_url, server_key) VALUES (?1, ?2, ?3)";
+        self.conn.execute(sql, [id, base_url, key])?;
+        Ok(())
     }
 
     /// The key that the Electron app stored. This app only reads this table.

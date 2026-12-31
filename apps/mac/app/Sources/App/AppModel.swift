@@ -58,7 +58,13 @@ enum Page: Int, CaseIterable {
     func showTheme() { NSApp.appearance = settings.theme.look.flatMap(NSAppearance.init) }
 
     /// While the person records a hotkey, the old one must not start a dictation.
-    var recordsHotkey = false { didSet { if recordsHotkey != oldValue { listen() } } }
+    var recordsHotkey: Bool { !recorders.isEmpty }
+    /// The recorders that are open, each with its language. `nil`: the one for all languages.
+    private var recorders: Set<String?> = [] { didSet { if recorders.isEmpty != oldValue.isEmpty { listen() } } }
+
+    func records(_ on: Bool, for language: String?) {
+        if on { recorders.insert(language) } else { recorders.remove(language) }
+    }
 
     /// Without the permission, the helper would start and hear nothing.
     private func listen() {

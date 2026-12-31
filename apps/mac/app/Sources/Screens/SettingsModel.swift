@@ -80,8 +80,10 @@ import OpenstyleDesignSystem
     func set(paused: Bool) { set(["history_paused": String(paused)]) }
     /// Asks first when dictations go away at once.
     func set(retention: Int) {
-        let count = retention == 0 ? 0 : (try? core.dictationsOlderThan(days: UInt32(retention))) ?? 0
-        if count > 0 { shorter = (retention, Int(count)) } else { store(retention) }
+        do {
+            let count = retention == 0 ? 0 : try core.dictationsOlderThan(days: UInt32(retention))
+            if count > 0 { shorter = (retention, Int(count)) } else { store(retention) }
+        } catch { fault = DictationFlow.words(error) } // not known is not 0, so nothing is saved
     }
 
     /// The person said yes.

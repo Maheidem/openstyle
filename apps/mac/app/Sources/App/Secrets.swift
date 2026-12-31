@@ -39,8 +39,12 @@ final class KeychainSecrets: SecretStore, @unchecked Sendable {
     private var known: [String: String?] = [:]
 
     init(_ dir: URL, service: String = Bundle.main.bundleIdentifier ?? "com.openstyle.app.native-dev", keychain: Keychain = Keychain()) {
-        let path = dir.standardizedFileURL.resolvingSymlinksInPath().path
-        let folder = SHA256.hash(data: Data(path.utf8)).prefix(4).map { String(format: "%02x", $0) }.joined()
+        // `realpath` needs a path that exists. Else the first start would use another name than the next ones.
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let real = realpath(dir.path, nil)
+        defer { free(real) }
+        let path = real.map { String(cString: $0) } ?? dir.path
+        let folder = SHA256.hash(data: Data(path.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
         (self.service, self.keychain) = ("\(service).\(folder)", keychain)
     }
 
@@ -71,9 +75,9 @@ final class KeychainSecrets: SecretStore, @unchecked Sendable {
         try lock.withLock {
             var status: OSStatus
             if let value {
-                let data: [CFString: Any] = [kSecValueData: Data(value.utf8), kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+                let data: [CFString: Any] = [kSecValueData: Data(value.utf8)]
                 status = keychain.update(query(name) as CFDictionary, data as CFDictionary)
-                if status == errSecItemNotFound { status = keychain.add(query(name).merging(data) { $1 } as CFDictionary, nil) }
+                if status == errSecItemNotFound { status = keychain.add(query(name).merging(data) { $1 }.merging([kSecAttrAccessible: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]) { $1 } as CFDictionary, nil) }
             } else {
                 status = keychain.delete(query(name) as CFDictionary)
                 if status == errSecItemNotFound { status = errSecSuccess }

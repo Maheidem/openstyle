@@ -15,12 +15,16 @@ use std::{
 };
 
 #[derive(Default)]
-struct Secrets(Mutex<HashMap<String, String>>, AtomicBool);
+struct Secrets(Mutex<HashMap<String, String>>, AtomicBool, AtomicBool);
 
 impl Secrets {
     /// As a Keychain that is locked.
     fn fails(&self, on: bool) {
         self.1.store(on, Relaxed);
+    }
+    /// It takes a secret, and does not remove one.
+    fn keeps(&self, on: bool) {
+        self.2.store(on, Relaxed);
     }
     fn answer(&self) -> Result<(), CoreError> {
         let text = "The Keychain does not answer.".into();
@@ -41,6 +45,10 @@ impl SecretStore for Secrets {
     }
     fn set(&self, name: String, value: Option<String>) -> Result<(), CoreError> {
         self.answer()?;
+        if value.is_none() && self.2.load(Relaxed) {
+            let text = "The Keychain is locked.".into();
+            return Err(CoreError::Setup { text });
+        }
         let mut all = self.0.lock().unwrap();
         match value {
             Some(value) => all.insert(name, value),
@@ -639,7 +647,10 @@ async fn a_secret_store_that_fails() {
         "the local models stay in the list"
     );
     assert!(matches!(case.core.api_keys(), Err(CoreError::Setup { .. })));
-    assert!(!case.core.servers().unwrap()[0].has_key);
+    let server = case.core.servers().unwrap().remove(0);
+    assert!(!server.has_key);
+    let fault = server.key_fault.expect("the page can say it");
+    assert!(fault.contains("Keychain"), "{fault}");
     let asked = case.fake.seen().len();
     assert!(case.core.server_models(id.clone()).await.is_err());
     // A dictation tells it, and sends no old key.
@@ -698,34 +709,82 @@ async fn a_secret_store_that_fails() {
         "{done:?}"
     );
 
-    // Each change is whole or not at all.
+    // The key goes first, so nothing changes in the database.
     let rows = run("SELECT * FROM own_servers");
     let other = format!("{url}/omlx");
     assert!(case.core.add_server(other, Some("k".into())).is_err());
     assert!(case.core.add_server(url.clone(), Some("k".into())).is_err());
-    assert!(case.core.remove_server(id.clone()).is_err());
-    assert!(
-        case.core
-            .set_api_key("deepgram".into(), Some("k".into()))
-            .is_err()
-    );
+    let key = Some("k".to_owned());
+    assert!(case.core.set_api_key("deepgram".into(), key).is_err());
     assert_eq!(run("SELECT * FROM own_servers"), rows);
 
     case.secrets.fails(false);
     assert_eq!(case.state(nova), ModelState::NeedsKey, "still removed");
-    assert!(!case.core.servers().unwrap()[0].has_key);
-    // The database fails: the secret comes back.
-    case.core
-        .set_server_key(id.clone(), Some("new".into()))
-        .unwrap();
-    run("CREATE TRIGGER no BEFORE DELETE ON own_servers BEGIN SELECT RAISE(ABORT, 'no'); END");
-    assert!(case.core.remove_server(id.clone()).is_err());
-    assert_eq!(
-        case.secrets.at(&format!("server_key.{id}")).as_deref(),
-        Some("new")
+    let server = case.core.servers().unwrap().remove(0);
+    assert!(!server.has_key && server.key_fault.is_none());
+}
+
+/// The database and the secret store are two places. What stays when one of them fails, or both.
+#[tokio::test]
+async fn a_server_and_its_key_in_two_places() {
+    let case = Case::new();
+    let file = case.dir.path().join("data/openstyle-native.sqlite");
+    let run = |sql: &str| {
+        let mut sqlite = std::process::Command::new("/usr/bin/sqlite3");
+        let out = sqlite.arg(&file).arg(sql).output().unwrap();
+        assert!(out.status.success(), "{sql}");
+        String::from_utf8(out.stdout).unwrap()
+    };
+    let names = || case.secrets.0.lock().unwrap().len();
+    let words = |e: CoreError| e.to_string();
+    let url = &case.fake.url;
+    let add = |key: &str| case.core.add_server(url.clone(), Some(key.into()));
+
+    // The database refuses the new server: its key goes away again.
+    run("CREATE TRIGGER no BEFORE INSERT ON own_servers BEGIN SELECT RAISE(ABORT, 'refused'); END");
+    let e = words(add("k").unwrap_err());
+    assert!(e.contains("refused") && !e.contains("Keychain"), "{e}");
+    assert_eq!(names(), 0);
+    // The key cannot go away either: the person hears both.
+    case.secrets.keeps(true);
+    let e = words(add("k").unwrap_err());
+    assert!(
+        e.contains("refused") && e.contains("still in the Keychain: The Keychain is locked."),
+        "{e}"
+    );
+    assert!(case.core.servers().unwrap().is_empty());
+    assert_eq!(names(), 1);
+    case.secrets.keeps(false);
+    run("DROP TRIGGER no");
+    let id = add("k").unwrap();
+    assert_eq!(names(), 2, "the lost secret belongs to no server");
+
+    // The database refuses to remove it: the server keeps its key, also the one that hides an old key.
+    run("UPDATE own_servers SET api_key = 'old-server-key'");
+    case.core.set_server_key(id.clone(), None).unwrap();
+    run("CREATE TRIGGER no BEFORE DELETE ON own_servers BEGIN SELECT RAISE(ABORT, 'refused'); END");
+    let e = words(case.core.remove_server(id.clone()).unwrap_err());
+    assert!(e.contains("refused"), "{e}");
+    assert!(
+        !case.core.servers().unwrap()[0].has_key,
+        "the old key does not come back"
     );
     run("DROP TRIGGER no");
-    assert!(case.core.remove_server(id).unwrap());
+
+    // The server goes and its key stays: the person hears it, and a new server does not get the key.
+    case.core
+        .set_server_key(id.clone(), Some("k".into()))
+        .unwrap();
+    case.secrets.keeps(true);
+    let e = words(case.core.remove_server(id.clone()).unwrap_err());
+    assert_eq!(
+        e,
+        "The server is removed. Its key is still in the Keychain: The Keychain is locked."
+    );
+    assert!(case.core.servers().unwrap().is_empty());
+    let new = case.core.add_server(url.clone(), None).unwrap();
+    assert_ne!(new, id);
+    assert!(!case.core.servers().unwrap()[0].has_key);
 }
 
 /// The same address again without a key changes no key: a removed one stays removed. After the server
