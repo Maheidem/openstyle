@@ -1,7 +1,7 @@
 //! The meeting rules against the TypeScript of the Electron app, on made texts. All are fictional.
 
 use openstyle_meetings::{
-    align,
+    align, calendar,
     devices::{Confirmed, Memory, Snapshot, plan},
     frames::{Frames, Line, line},
     merge::{self, Merged, Segment, Sync},
@@ -1131,4 +1131,100 @@ fn a_track_that_grows() {
     assert_eq!(tracks::read(&crash).unwrap().pcm.len(), 16_004);
     let other = std::fs::read(folder.path().join(tracks::REPAIR)).unwrap();
     assert!(other.starts_with(b"not"));
+}
+
+#[test]
+fn the_calendar() {
+    let mut random = Random(173);
+    let now = 1_798_754_400_000i64;
+    let times: Vec<Value> = [
+        0,
+        1,
+        59,
+        86_399,
+        951_782_400,
+        1_798_754_399,
+        4_102_444_799i64,
+        -1,
+        -86_401,
+    ]
+    .map(|s| json!(s * 1000 + 7))
+    .into();
+    let many =
+        (0..3_000).map(|_| json!(random.below(5_000_000_000) as i64 * 1000 - 900_000_000_000));
+    let iso = times.into_iter().chain(many);
+    compare(
+        "iso",
+        iso.map(|t| (vec![t.clone()], json!(calendar::iso(t.as_i64().unwrap()))))
+            .collect(),
+    );
+
+    let long = "üé".repeat(600);
+    let texts = [
+        "",
+        "Weekly",
+        "ana@acme.com",
+        "https://meet.google.com/x",
+        &long,
+    ];
+    let mut cases = vec![];
+    for i in 0..6_000 {
+        let time = |r: &mut Random| {
+            let at = now + [-90, -30, -1, 0, 1, 4, 5, 6, 60][r.below(9)] * 60_000;
+            let text = calendar::iso(at);
+            match r.below(30) {
+                0 => json!("tomorrow"),
+                1 => json!(at),
+                2..15 => json!(text.replace(".000", "")),
+                _ => json!(text),
+            }
+        };
+        let guest = |r: &mut Random| match r.below(12) {
+            0 => json!(null),
+            1 => json!({ "name": 4 }),
+            _ => {
+                json!({ "name": *r.pick(&texts), "email": *r.pick(&texts), "isOrganizer": r.below(2) == 0 })
+            }
+        };
+        let event = |r: &mut Random| {
+            let count = if r.below(200) == 0 { 230 } else { r.below(4) };
+            let guests: Vec<Value> = (0..count).map(|_| guest(r)).collect();
+            let mut event = json!({ "id": format!("e{}", r.below(9)), "title": *r.pick(&texts), "start": time(r), "end": time(r), "isAllDay": r.below(9) == 0, "attendees": guests });
+            match r.below(12) {
+                0 => event["id"] = json!(""),
+                1 => event["attendees"] = json!("x"),
+                2..=6 => event["meetingUrl"] = json!(*r.pick(&texts)),
+                7 => event["meetingUrl"] = json!("u".repeat(2_049)),
+                _ => {}
+            }
+            event
+        };
+        let events: Vec<Value> = (0..random.below(6)).map(|_| event(&mut random)).collect();
+        let status = *random.pick(&[
+            "fullAccess",
+            "fullAccess",
+            "fullAccess",
+            "denied",
+            "writeOnly",
+            "maybe",
+        ]);
+        let output = match i % 50 {
+            0 => "{".into(),
+            1 => json!({ "status": "fullAccess" }).to_string(),
+            2 => "null".into(),
+            _ => json!({ "status": status, "events": events }).to_string(),
+        };
+        let own = calendar::parse(&output);
+        let (access, events) = own.map_or((None, None), |(a, e)| (Some(a), e));
+        let picked = events
+            .as_ref()
+            .and_then(|e| calendar::current(e, now).cloned());
+        let picked = picked.map(calendar::Event::clamp);
+        cases.push((
+            vec![json!(output), json!(now)],
+            json!([access, events, picked]),
+        ));
+    }
+    assert!(cases.iter().filter(|(_, c)| c[2].is_object()).count() > 900);
+    compare("calendar", cases);
 }

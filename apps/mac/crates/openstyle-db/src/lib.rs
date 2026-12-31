@@ -2,8 +2,10 @@
 //! cutover changes no data. The caller gives every path. There is no default, so no test and no
 //! development build can open the data of the released app by mistake.
 
+mod meetings;
 mod store;
 
+pub use meetings::{Event, Meeting, NewMeeting, Source, State};
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, backup::Backup};
 use std::{path::Path, time::Duration};
 pub use store::{History, Model, NewHistory, Page, Server, Vocabulary};

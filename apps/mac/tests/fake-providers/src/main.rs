@@ -498,6 +498,14 @@ async fn main() {
     if name == Some("coreml-asr") {
         coreml();
     }
+    if name == Some("macos-calendar") {
+        capture::calendar(program.parent().expect("a folder")).await;
+        return;
+    }
+    if name == Some("ffmpeg") {
+        capture::ffmpeg(program.parent().expect("a folder")).await;
+        return;
+    }
     if name == Some("macos-meeting-capture") {
         capture::run(program.parent().expect("a folder")).await;
         return;

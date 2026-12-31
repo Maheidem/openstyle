@@ -1142,6 +1142,7 @@ name = "openstyle-core"
 version = "0.1.0"
 dependencies = [
  "openstyle-db",
+ "openstyle-meetings",
  "openstyle-model",
  "openstyle-providers",
  "openstyle-workers",

@@ -220,9 +220,14 @@ impl Recorder {
         let _ = self.asks.send(Ask::Woke);
     }
 
+    /// Asks for the end, and does not wait for it.
+    pub fn leave(&self) {
+        let _ = self.asks.send(Ask::Stop);
+    }
+
     /// Ends the recording and saves it. After its end, it gives the same answer again.
     pub async fn stop(&self) -> End {
-        let _ = self.asks.send(Ask::Stop);
+        self.leave();
         self.ended().await
     }
 

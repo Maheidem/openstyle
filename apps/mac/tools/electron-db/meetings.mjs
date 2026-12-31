@@ -18,6 +18,7 @@ const devices = await main("meeting-devices.ts");
 const frames = await main("meeting-capture-protocol.ts");
 const audio = await server("audio/wav.ts");
 const { createResampler } = await server("audio/resample.ts");
+const calendar = await main("calendar.ts");
 const repair = await server("meetings/track-repair.ts");
 
 const rules = {
@@ -32,6 +33,17 @@ const rules = {
   role: labels.isGenericRoleLabel,
   rates: repair.matchRateMismatch,
   repair: repair.planTrackRepair,
+  calendar: async (output, now) => {
+    const run = async () => output;
+    const events = await calendar.listEvents(0, 1, run);
+    const picked = events && calendar.pickCurrentEvent(events, now);
+    return [
+      await calendar.calendarAuthStatus(run),
+      events,
+      picked && calendar.clampEvent(picked),
+    ];
+  },
+  iso: (ms) => new Date(ms).toISOString(),
   // What one start does with the setting, the list of the helper and the choice of the person.
   devices: (setting, line, chosenMicName, confirmed) => {
     const snapshot = devices.parseDeviceSnapshot(line);
@@ -101,5 +113,7 @@ const rules = {
 
 for await (const line of createInterface({ input: process.stdin })) {
   const [rule, ...values] = JSON.parse(line);
-  process.stdout.write(`${JSON.stringify(rules[rule](...values) ?? null)}\n`);
+  process.stdout.write(
+    `${JSON.stringify((await rules[rule](...values)) ?? null)}\n`,
+  );
 }

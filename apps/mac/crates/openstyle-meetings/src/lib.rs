@@ -2,8 +2,10 @@
 //! TypeScript of the Electron app (`tests/parity.rs`). `tracks` touches files, and `recorder` starts the helper.
 
 pub mod align;
+pub mod calendar;
 pub mod devices;
 pub mod frames;
+pub mod import;
 pub mod merge;
 pub mod names;
 pub mod recorder;

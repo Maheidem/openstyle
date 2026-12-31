@@ -7,6 +7,8 @@
 //! - `mute`: neither a line nor sound
 //! - `stubborn`: as `good`, but it does not end after SIGTERM
 //!
+//! With `--list-devices` it prints the file `devices`.
+//!
 //! Each frame has 20 ms. A sample of the microphone is `n * 100 + 1`, one of the Mac `n * 100 + 2`, and
 //! one of the last frame has 50 more.
 
@@ -16,6 +18,13 @@ use tokio::signal::unix::{SignalKind, signal};
 pub async fn run(folder: &Path) {
     let mut term = signal(SignalKind::terminate()).expect("a signal");
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args == ["--list-devices"] {
+        print!(
+            "{}",
+            fs::read_to_string(folder.join("devices")).unwrap_or_default()
+        );
+        return;
+    }
     let calls = folder.join("calls");
     let mut log = fs::File::options().create(true).append(true).open(&calls);
     writeln!(log.as_mut().expect("calls"), "{}", args.join(" ")).expect("calls");
@@ -77,4 +86,37 @@ pub async fn run(folder: &Path) {
             return;
         }
     }
+}
+
+/// A false `macos-calendar`. It writes its call into `calendar.calls` and prints the file `calendar`.
+/// Without that file it does not answer.
+pub async fn calendar(folder: &Path) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let calls = folder.join("calendar.calls");
+    let mut log = fs::File::options().create(true).append(true).open(calls);
+    writeln!(log.as_mut().expect("calls"), "{}", args.join(" ")).expect("calls");
+    match fs::read_to_string(folder.join("calendar")) {
+        Ok(text) => println!("{text}"),
+        Err(_) => tokio::time::sleep(Duration::from_secs(30)).await,
+    }
+}
+
+/// A false `ffmpeg`. It writes its arguments into `ffmpeg.calls`, and copies the file `sound` to the last
+/// one. The file `ffmpeg.mode` can say `fail` or `wait`.
+pub async fn ffmpeg(folder: &Path) {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    fs::write(folder.join("ffmpeg.calls"), args.join("\n")).expect("calls");
+    let mode = fs::read_to_string(folder.join("ffmpeg.mode")).unwrap_or_default();
+    let to = args
+        .last()
+        .and_then(|a| a.strip_prefix("file:"))
+        .expect("a file");
+    if mode == "wait" {
+        fs::write(to, "half").expect("a file");
+        tokio::time::sleep(Duration::from_secs(30)).await;
+    }
+    if mode == "fail" {
+        std::process::exit(1);
+    }
+    fs::copy(folder.join("sound"), to).expect("a sound");
 }

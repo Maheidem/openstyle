@@ -36,6 +36,11 @@ pub struct Programs {
     /// The Hugging Face folder. A development build gives its own one here.
     #[uniffi(default)]
     pub hf_home: Option<String>,
+    /// The folder with `macos-meeting-capture` and `macos-calendar`.
+    #[uniffi(default)]
+    pub helpers: Option<String>,
+    #[uniffi(default)]
+    pub ffmpeg: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
@@ -306,4 +311,116 @@ pub enum CoreError {
     Helper { text: String },
     #[error("The dictation was cancelled.")]
     Cancelled,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum MeetingState {
+    Recording,
+    /// The app went away in the middle of the recording. Its sound is saved.
+    Interrupted,
+    Recorded,
+    Transcribing,
+    Transcribed,
+    Summarized,
+    Failed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MeetingGuest {
+    pub name: String,
+    pub email: String,
+    pub is_organizer: bool,
+}
+
+/// An event of the calendar. All times here are milliseconds since 1970.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MeetingEvent {
+    pub id: String,
+    pub title: String,
+    pub start: i64,
+    pub end: i64,
+    /// Of the video call.
+    pub url: Option<String>,
+    pub guests: Vec<MeetingGuest>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Meeting {
+    pub id: String,
+    pub title: Option<String>,
+    pub started_at: Option<i64>,
+    pub ended_at: Option<i64>,
+    /// Without the pauses.
+    pub duration_ms: Option<i64>,
+    pub state: MeetingState,
+    /// False after the time that the person chose for the sound.
+    pub has_audio: bool,
+    pub error: Option<String>,
+    pub folder: Option<String>,
+    pub event: Option<MeetingEvent>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MeetingPage {
+    pub items: Vec<Meeting>,
+    pub total: i64,
+}
+
+/// What a recording or an import knows at its start.
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct MeetingOptions {
+    #[uniffi(default)]
+    pub title: Option<String>,
+    #[uniffi(default)]
+    pub folder: Option<String>,
+    /// `None`: a recording takes the event that runs now, when the person turned the calendar on.
+    #[uniffi(default)]
+    pub event: Option<MeetingEvent>,
+    /// Only for an import: when the meeting was. `None`: the start of the event, or now.
+    #[uniffi(default)]
+    pub started_at: Option<i64>,
+    /// Only for a recording: the name of the microphone. `None`: that of macOS.
+    #[uniffi(default)]
+    pub microphone: Option<String>,
+    /// Only for a recording: `key` of the devices that the person confirmed.
+    #[uniffi(default)]
+    pub confirmed: Option<String>,
+}
+
+/// The devices of the next recording.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MeetingDevices {
+    pub microphone: Option<String>,
+    pub speaker: Option<String>,
+    /// The microphone of the Bluetooth headset, which macOS chose by itself. It is not used.
+    pub skipped: Option<String>,
+    /// Not the devices of the last meeting: the person must confirm them.
+    pub changed: bool,
+    pub last_microphone: Option<String>,
+    pub last_speaker: Option<String>,
+    /// For `MeetingOptions.confirmed`.
+    pub key: String,
+}
+
+/// A recording that runs.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct RecordingState {
+    /// `now - started_at` is the recorded time, also after a pause.
+    pub started_at: i64,
+    /// The clock stands still since then.
+    pub paused_at: Option<i64>,
+    /// How loud the channels are, from 0 to 1.
+    pub microphone: f64,
+    pub speaker: f64,
+    /// The microphone is gone, and the sound of the Mac goes on.
+    pub microphone_lost: bool,
+}
+
+/// What macOS allows for the calendar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum CalendarAccess {
+    NotAsked,
+    /// The person or the administrator refused, or macOS lets the app only write.
+    Refused,
+    Allowed,
 }

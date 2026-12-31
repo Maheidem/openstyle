@@ -7,6 +7,7 @@ publish.workspace = true
 
 [dependencies]
 openstyle-db.workspace = true
+openstyle-meetings.workspace = true
 openstyle-model.workspace = true
 openstyle-providers.workspace = true
 openstyle-workers.workspace = true

@@ -43,7 +43,7 @@ registerHooks({
     // The main process imports its own files without an ending. No test here starts a program, so
     // Electron itself is not needed.
     if (name === "electron") {
-      const url = "data:text/javascript,export const app={}";
+      const url = "data:text/javascript,export const app={},screen={}";
       return { url, shortCircuit: true };
     }
     const own =

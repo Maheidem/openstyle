@@ -4,6 +4,7 @@ use crate::{
     repair::{self, Mismatch},
     segmenter::round,
 };
+use rustix::fs::{FlockOperation, flock};
 use serde_json::{Map, Value, json};
 use std::{
     fs::{self, File},
@@ -56,6 +57,8 @@ pub struct Track {
 impl Track {
     pub fn create(path: &Path) -> io::Result<Self> {
         let mut file = File::create_new(path)?;
+        // Until the file closes, also after a crash: `is_live` sees it.
+        flock(&file, FlockOperation::NonBlockingLockExclusive)?;
         file.write_all(&header(RATE, 0))?;
         Ok(Self {
             file,
@@ -98,6 +101,15 @@ impl Track {
     }
 }
 
+/// A recorder writes into this folder now, perhaps in another copy of the app.
+pub fn is_live(folder: &Path) -> bool {
+    let lock = |name| {
+        let file = File::open(folder.join(name)).ok()?;
+        flock(&file, FlockOperation::NonBlockingLockExclusive).err()
+    };
+    [MIC, SYSTEM].into_iter().any(|name| lock(name).is_some())
+}
+
 /// After a crash: gives each sound file of a meeting the header for its real length. The longest one in
 /// milliseconds, or `None` when there is none.
 pub fn repair_headers(folder: &Path) -> io::Result<Option<i64>> {
@@ -125,8 +137,18 @@ pub struct Sound {
     pub pcm: Vec<i16>,
 }
 
-/// The samples of a WAV file with one channel and 16 bits, also with other parts before them.
-pub fn read(path: &Path) -> io::Result<Sound> {
+/// A WAV file, with its place at the first sample.
+pub struct Open {
+    file: File,
+    pub rate: u32,
+    /// Of the sound, and never more than the file has.
+    pub bytes: u64,
+    /// 16 kHz, a header of 44 bytes, and then only sound.
+    pub plain: bool,
+}
+
+/// Opens a WAV file with one channel and 16 bits, also with other parts before the sound.
+pub fn open(path: &Path) -> io::Result<Open> {
     let bad = |text: &str| io::Error::new(io::ErrorKind::InvalidData, text);
     let mut file = File::open(path)?;
     let mut start = [0; 12];
@@ -156,15 +178,36 @@ pub fn read(path: &Path) -> io::Result<Sound> {
                     return Err(bad("not one channel with 16 bits"));
                 };
                 // The size can be larger than the file, for example after a crash.
-                let mut bytes = vec![];
-                file.take(size.into()).read_to_end(&mut bytes)?;
-                let pairs = bytes.as_chunks().0.iter();
-                let pcm = pairs.map(|b| i16::from_le_bytes(*b)).collect();
-                return Ok(Sound { rate, pcm });
+                let at = file.stream_position()?;
+                let there = file.metadata()?.len().saturating_sub(at);
+                return Ok(Open {
+                    file,
+                    rate,
+                    bytes: there.min(size.into()),
+                    plain: rate == RATE && at == HEADER as u64 && there == u64::from(size),
+                });
             }
             _ => _ = file.seek(SeekFrom::Current(i64::from(size) + i64::from(size % 2)))?,
         }
     }
+}
+
+impl Open {
+    pub fn ms(&self) -> i64 {
+        round(self.bytes as f64 / 2.0 / f64::from(self.rate) * 1000.0) as i64
+    }
+}
+
+/// All samples of a file.
+pub fn read(path: &Path) -> io::Result<Sound> {
+    let open = open(path)?;
+    let mut bytes = vec![];
+    open.file.take(open.bytes).read_to_end(&mut bytes)?;
+    let pcm = bytes.as_chunks().0.iter().map(|b| i16::from_le_bytes(*b));
+    Ok(Sound {
+        rate: open.rate,
+        pcm: pcm.collect(),
+    })
 }
 
 /// `from * up / down` samples for each `from` samples (`resample.ts`): a sinc filter with a Blackman
