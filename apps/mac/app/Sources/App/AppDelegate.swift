@@ -61,6 +61,7 @@ import SwiftUI
         core = try OpenstyleCore(dataDir: dir.path, vec0: Self.vec0, programs: programs, secrets: secrets)
         model = AppModel(core, devices)
         model.showTheme()
+        window = nil // it would show the old model
         model.openWindow = { [weak self] in self?.openWindow() }
         pill = PillPanel(model.flow)
         tray = Tray(model) { NSApp.terminate(nil) }

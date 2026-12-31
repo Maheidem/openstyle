@@ -71,6 +71,7 @@ final class Fake {
         fake = try Fake()
         dir = FileManager.default.temporaryDirectory.appending(path: "openstyle-\(UUID().uuidString)")
         try app.begin(dir, secrets, mac.devices)
+        app.model.finishSetup() // SetupTests looks at the first run
     }
 
     func close() {
@@ -132,6 +133,9 @@ extension Screen {
     }
     var enabled: Bool { element.isAccessibilityEnabled?() ?? true }
     var isControl: Bool { role.map(Self.controls.contains) == true }
+    var expanded: Bool { (element.value(forKey: "accessibilityValue") as? NSNumber)?.boolValue ?? false }
+    func increment() -> Bool { element.accessibilityPerformIncrement?() ?? false }
+    func decrement() -> Bool { element.accessibilityPerformDecrement?() ?? false }
     func press() -> Bool { element.accessibilityPerformPress?() ?? false }
 
     static func all(_ root: AnyObject) -> [Voice] {

@@ -6,6 +6,25 @@ struct MainView: View {
     let app: AppModel
 
     var body: some View {
+        Group { if app.setup != nil { SetupView(app: app) } else { pages } }
+        .ignoresSafeArea()
+        .osDialog("Delete this dictation?", isPresented: shown(app.dictations, \.toDelete), message: "The text leaves this Mac. You cannot get it back.", confirm: "Delete", cancel: "Cancel", destructive: true) { [entry = app.dictations.toDelete] in
+            if let entry { app.dictations.delete(entry) }
+        }
+        .osDialog("Delete this term?", isPresented: shown(app.vocabulary, \.toDelete), message: "“\(app.vocabulary.toDelete?.term ?? "")” leaves your vocabulary.", confirm: "Delete", cancel: "Cancel", destructive: true) { [entry = app.vocabulary.toDelete] in
+            if let entry { app.vocabulary.delete(entry) }
+        }
+        .osDialog("Delete all dictations?", isPresented: Binding { app.settings.asksToClear } set: { app.settings.asksToClear = $0 }, message: "Each saved text leaves this Mac. You cannot get it back.", confirm: "Delete all", cancel: "Cancel", destructive: true) { app.settings.clearHistory() }
+        .osDialog(removal.title, isPresented: shown(app.models, \.toRemove), message: removal.message, confirm: "Remove", cancel: "Cancel", destructive: true) { [what = app.models.toRemove] in
+            if let what { app.models.remove(what) }
+        }
+        .osModal(isPresented: shown(app.models, \.picks), size: .wide) { if let kind = app.models.picks { ModelPicker(model: app.models, kind: kind) } }
+        .osModal(isPresented: shown(app.models, \.form)) { if let form = app.models.form { ModelForm(model: app.models, form: form) } }
+        .osModal(isPresented: shown(app.vocabulary, \.draft)) { VocabularyForm(model: app.vocabulary) }
+        .osModal(isPresented: Binding { app.tone.addsApp } set: { app.tone.addsApp = $0 }) { ToneAppsForm(model: app.tone) }
+    }
+
+    private var pages: some View {
         HStack(spacing: 0) {
             OSSidebar {
                 HStack(spacing: OSSpace.space2) {
@@ -25,21 +44,20 @@ struct MainView: View {
                 case .dictations: DictationsView(app: app, model: app.dictations)
                 case .vocabulary: VocabularyView(model: app.vocabulary)
                 case .tone: ToneView(model: app.tone)
+                case .models: ModelsView(model: app.models)
                 case .settings: SettingsView(app: app, model: app.settings)
                 }
             }
             .id(app.page) // each page starts at its top
         }
-        .ignoresSafeArea()
-        .osDialog("Delete this dictation?", isPresented: shown(app.dictations, \.toDelete), message: "The text leaves this Mac. You cannot get it back.", confirm: "Delete", cancel: "Cancel", destructive: true) { [entry = app.dictations.toDelete] in
-            if let entry { app.dictations.delete(entry) }
+    }
+
+    private var removal: (title: String, message: String) {
+        switch app.models.toRemove {
+        case .key(let provider): ("Remove the API key?", "The models of \(app.models.name(provider)) do not work without it.")
+        case .server(_, let address): ("Remove this server?", "\(ModelsModel.host(address)) and its models leave the list. The server itself does not change.")
+        case nil: ("", "")
         }
-        .osDialog("Delete this term?", isPresented: shown(app.vocabulary, \.toDelete), message: "“\(app.vocabulary.toDelete?.term ?? "")” leaves your vocabulary.", confirm: "Delete", cancel: "Cancel", destructive: true) { [entry = app.vocabulary.toDelete] in
-            if let entry { app.vocabulary.delete(entry) }
-        }
-        .osDialog("Delete all dictations?", isPresented: Binding { app.settings.asksToClear } set: { app.settings.asksToClear = $0 }, message: "Each saved text leaves this Mac. You cannot get it back.", confirm: "Delete all", cancel: "Cancel", destructive: true) { app.settings.clearHistory() }
-        .osModal(isPresented: shown(app.vocabulary, \.draft)) { VocabularyForm(model: app.vocabulary) }
-        .osModal(isPresented: Binding { app.tone.addsApp } set: { app.tone.addsApp = $0 }) { ToneAppsForm(model: app.tone) }
     }
 
     private func shown<Model: AnyObject, T>(_ model: Model, _ path: ReferenceWritableKeyPath<Model, T?>) -> Binding<Bool> {

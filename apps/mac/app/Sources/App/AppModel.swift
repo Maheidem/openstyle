@@ -3,17 +3,19 @@ import Observation
 import OpenstyleDesignSystem
 
 enum Page: Int, CaseIterable {
-    case home, dictations, vocabulary, tone, settings
+    case home, dictations, vocabulary, tone, models, settings
 
-    var title: String { ["Home", "Dictations", "Vocabulary", "Cleanup", "Settings"][rawValue] }
-    var symbol: OSSymbol { [.home, .mic, .vocabulary, .tone, .settings][rawValue] }
+    var title: String { ["Home", "Dictations", "Vocabulary", "Cleanup", "Models", "Settings"][rawValue] }
+    var symbol: OSSymbol { [.home, .mic, .vocabulary, .tone, .models, .settings][rawValue] }
 }
 
 /// The state of the app. The windows only show it, so it stays when they close.
 @MainActor @Observable final class AppModel {
     let core: OpenstyleCore, devices: Devices, output: TextOutput, flow: DictationFlow
-    let dictations: DictationsModel, vocabulary: VocabularyModel, tone: ToneModel, settings: SettingsModel
+    let dictations: DictationsModel, vocabulary: VocabularyModel, tone: ToneModel, settings: SettingsModel, models: ModelsModel
     var page = Page.home
+    /// The step of the first run. `nil`: the normal window.
+    var setup: SetupView.Step?
     private(set) var hotkeys: [DictationHotkey] = []
     private(set) var microphoneAllowed: Bool?
     private(set) var accessibilityAllowed = false
@@ -30,7 +32,9 @@ enum Page: Int, CaseIterable {
         output = TextOutput(devices.board, press: devices.paste)
         flow = DictationFlow(core, devices, output)
         (dictations, vocabulary) = (DictationsModel(core), VocabularyModel(core))
-        (tone, settings) = (ToneModel(core, devices), SettingsModel(core))
+        (tone, settings, models) = (ToneModel(core, devices), SettingsModel(core), ModelsModel(core))
+        setup = ((try? core.setting(key: "native_setup_done")) ?? nil) == "true" ? nil : .welcome
+        models.changed = { [weak self] in self?.refresh(); self?.tone.load() }
         settings.changed = { [weak self] in self?.settingsChanged() }
         flow.onSaved = { [weak self] in self?.dictations.load() }
         refresh()
@@ -71,6 +75,11 @@ enum Page: Int, CaseIterable {
 
     func allowMicrophone() async {
         if microphoneAllowed == nil { microphoneAllowed = await devices.askForMicrophone() } else { devices.openSettings(.microphone) }
+    }
+
+    func finishSetup() {
+        try? core.setSetting(key: "native_setup_done", value: "true")
+        (setup, page) = (nil, .home)
     }
 
     func open(_ page: Page) {

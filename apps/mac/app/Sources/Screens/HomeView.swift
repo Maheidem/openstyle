@@ -56,6 +56,6 @@ struct HomeView: View {
         } else if app.hotkeyFault {
             OSNotice("Your shortcut does not work now. Openstyle tries again by itself.", tone: .destructive)
         }
-        if !app.hasVoiceModel { OSNotice("No voice model is chosen, so a dictation gives no text.", tone: .warning) }
+        if !app.hasVoiceModel { OSNotice("No voice model is chosen, so a dictation gives no text.", tone: .warning) { OSButton("Choose a model", size: .sm) { app.page = .models } } }
     }
 }

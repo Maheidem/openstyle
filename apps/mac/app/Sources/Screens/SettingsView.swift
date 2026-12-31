@@ -16,6 +16,7 @@ struct SettingsView: View {
             OSSection("History") { OSList(framed: false) { history } }
             OSSection("Display") {
                 OSList(framed: false) {
+                    OSSettingRow("First steps", note: "Go through them again. Nothing changes by itself.") { OSButton("Show again", size: .sm) { app.setup = .welcome } }
                     OSSettingRow("Theme", note: "Light, dark, or the look of your Mac.") {
                         OSSegments("Theme", selection: Binding { model.theme } set: { model.set(theme: $0) }, options: [(.system, "System"), (.light, "Light"), (.dark, "Dark")])
                     }

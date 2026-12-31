@@ -1,0 +1,211 @@
+import OpenstyleDesignSystem
+import XCTest
+@testable import Openstyle
+
+/// Models and the first run, pressed through VoiceOver, with a false provider, server and Hugging Face.
+@MainActor final class ModelsTests: XCTestCase {
+    private var screen: Screen!
+    private var core: OpenstyleCore { screen.app.core }
+    private var view: NSView { screen.app.window!.contentView! }
+    private var models: ModelsModel { screen.model.models }
+
+    /// An app whose build has the local programs, with its own model folders.
+    override func setUp() async throws {
+        screen = try Screen()
+        let program = try XCTUnwrap(Bundle(for: Fake.self).path(forResource: "fake-providers", ofType: nil))
+        screen.app.window?.close()
+        let at = { (name: String) in self.screen.dir.appending(path: name).path }
+        try screen.app.begin(screen.dir.appending(path: "second"), screen.secrets, screen.mac.devices, Programs(mlxWorker: program, whisperModels: at("whisper"), coremlModels: at("coreml"), falseCloud: screen.fake.url.appending(path: "v1").absoluteString, hfHome: at("hf")))
+        screen.model.finishSetup()
+        show(.models)
+    }
+    override func tearDown() async throws { screen.close() }
+
+    private func show(_ page: Page, height: CGFloat = 1_300) { screen.model.page = page; screen.app.window?.setContentSize(NSSize(width: 1_080, height: height)); view.settle() }
+    private func eachControlHasAName(_ place: String, file: StaticString = #filePath, line: UInt = #line) {
+        for control in view.voices.filter(\.isControl) where control.label.isEmpty { XCTFail("\(place): \(control.role?.rawValue ?? "") without a name", file: file, line: line) }
+    }
+    private func line(_ id: String, _ kind: ModelKind = .voice) -> ModelsModel.Line? { models.groups(kind).flatMap(\.lines).first { $0.choice.id == id } }
+
+    func testAModelIsDownloadedAndUsed() async throws {
+        eachControlHasAName("models")
+        try view.picture("models-empty")
+        view.press("Choose the voice model")
+        eachControlHasAName("picker")
+        try view.picture("models-picker")
+        view.press("Download Qwen3 Fast")
+        let id = "local-mlx/qwen3-0.6b-8bit"
+        await screen.until("ready") { self.line(id)?.state == .ready }
+        view.settle()
+        view.press("Use Qwen3 Fast")
+        XCTAssertNil(models.picks, "the panel closes")
+        XCTAssertEqual(try core.defaultModel(kind: .voice)?.id, id)
+        XCTAssertTrue(screen.model.hasVoiceModel, "Home knows it at once")
+        XCTAssertNil(models.problem(.voice))
+        try view.picture("models-chosen")
+    }
+
+    func testADownloadCanBeCancelled() async throws {
+        try await mode("slow")
+        models.picks = .voice
+        let id = "local-mlx/qwen3-0.6b-8bit"
+        models.download(try XCTUnwrap(line(id)))
+        await screen.until("half") { if case .downloading(let done, _, _) = self.line(id)?.state { done > 100_000 } else { false } }
+        view.settle()
+        try view.picture("models-downloading")
+        view.press("Cancel Qwen3 Fast")
+        XCTAssertEqual(line(id)?.state, .notDownloaded)
+        try await mode("html")
+        models.download(try XCTUnwrap(line(id)))
+        await screen.until("failed") { if case .failed = self.line(id)?.state { true } else { false } }
+        view.settle()
+        try view.picture("models-failed")
+        try await mode("ok")
+    }
+
+    private func mode(_ name: String) async throws {
+        var request = URLRequest(url: screen.fake.url.appending(path: "hub/\(name)"))
+        request.httpMethod = "POST"
+        _ = try await URLSession.shared.data(for: request)
+    }
+
+    func testAKeyIsCheckedBeforeItIsSaved() async throws {
+        view.press("Add key for Deepgram")
+        models.secret = "bad"
+        view.settle()
+        view.press("Save")
+        await screen.until("refused") { self.models.formFault != nil }
+        XCTAssertNil(screen.secrets.get(name: "api_key.deepgram"))
+        view.settle()
+        try view.picture("models-key-refused")
+        models.secret = "good-key-1234"
+        XCTAssertNil(models.formFault, "a new text has no error yet")
+        models.saveForm()
+        await screen.until("saved") { self.models.form == nil }
+        XCTAssertEqual(screen.secrets.get(name: "api_key.deepgram"), "good-key-1234")
+        XCTAssertEqual(line("deepgram/nova-3")?.state, .ready)
+        XCTAssertEqual(models.providers.first { $0.id == "deepgram" }?.hint, "…1234")
+        models.use(try XCTUnwrap(line("deepgram/nova-3")), .voice)
+        view.settle()
+        view.press("Remove key for Deepgram")
+        view.press("Remove")
+        XCTAssertEqual(models.problem(.voice), "It needs an API key.")
+    }
+
+    /// The Keychain refuses: the person must know, or the key is gone after the next start.
+    func testAKeyThatCannotBeSaved() async throws {
+        screen.secrets.broken = true
+        models.form = .key(provider: "deepgram")
+        models.secret = "good"
+        models.saveForm()
+        await screen.until("told") { self.models.formFault != nil }
+        XCTAssertEqual(models.formFault, "The Keychain did not save the key.")
+        XCTAssertNotNil(models.form)
+        screen.secrets.broken = false
+    }
+
+    /// The person closes the form while the provider still thinks.
+    func testAClosedFormSavesNothing() async throws {
+        models.form = .key(provider: "deepgram")
+        models.secret = "good"
+        models.saveForm()
+        let check = models.check
+        models.form = nil
+        await check?.value
+        XCTAssertNil(screen.secrets.get(name: "api_key.deepgram"))
+        XCTAssertFalse(models.checking)
+    }
+
+    func testAServer() async throws {
+        view.press("Add server")
+        for (address, words) in [("http://127.0.0.1:9", "Nothing answers"), (screen.fake.url.absoluteString + "/web", "no list of models")] {
+            models.address = address
+            models.saveForm()
+            await screen.until("told") { self.models.formFault != nil }
+            XCTAssertTrue(models.formFault?.contains(words) == true, models.formFault ?? "")
+        }
+        view.settle()
+        try view.picture("models-server-fault")
+        XCTAssertTrue(models.servers.isEmpty)
+        models.address = screen.fake.url.absoluteString + "/omlx"
+        models.saveForm()
+        await screen.until("there") { self.models.servers.first?.check != nil }
+        XCTAssertEqual(models.servers.first.map { models.status($0).text }, "3 models")
+        view.settle()
+        try view.picture("models-server")
+        let voice = models.groups(.voice).flatMap(\.lines).filter { $0.choice.provider == "server" }.map(\.choice.name)
+        let text = models.groups(.llm).flatMap(\.lines).filter { $0.choice.provider == "server" }.map(\.choice.name)
+        XCTAssertEqual([voice, text], [["qwen3-asr"], ["team/chat"]])
+        models.search = "asr qwen server"
+        XCTAssertEqual(models.groups(.voice).flatMap(\.lines).map(\.choice.name), ["qwen3-asr"])
+        models.search = ""
+        models.remove(.server(id: models.servers[0].id, address: ""))
+        XCTAssertTrue(models.servers.isEmpty)
+    }
+
+    /// Asked by the design keeper: the steps of the slider, and what VoiceOver says of a disclosure.
+    func testTheMemoryOfTheModels() throws {
+        let row = { self.view.voices.first { $0.label.hasPrefix("Memory") && $0.role != .staticText } }
+        let closed = try XCTUnwrap(row())
+        XCTAssertFalse(closed.expanded)
+        // OSDisclosure 1.4.0 says its state and does not open: a DisclosureGroup in accessibilityRepresentation takes no press, but a plain one does.
+        XCTExpectFailure("a fault of the design system") { XCTAssertTrue(closed.press()) }
+        models.showsMemory = true
+        view.settle()
+        XCTAssertTrue(try XCTUnwrap(row()).expanded, "VoiceOver says that it is open")
+        try view.picture("models-memory")
+        let slider = { try XCTUnwrap(self.view.voices.first { $0.role == .slider && $0.label == "Voice model" }) }
+        XCTAssertEqual(models.keeps[.voice], 10)
+        XCTAssertTrue(try slider().increment(), "up")
+        view.settle()
+        XCTAssertEqual(models.keepText(.voice), "Until you quit")
+        XCTAssertEqual(try core.setting(key: "mlx_asr_keep_alive_minutes"), "-1")
+        XCTAssertEqual(try core.setting(key: "whisper_keep_alive_minutes"), "10")
+        for _ in 0 ..< 2 { XCTAssertTrue(try slider().decrement(), "down"); view.settle() }
+        XCTAssertEqual(models.keepText(.voice), "9 minutes")
+        // Real arrow keys need the focus, and a hidden test window does not move it. A person must try them.
+    }
+
+    func testTheFirstRun() async throws {
+        screen.mac.microphoneAllowed = nil
+        screen.mac.accessibilityAllowed = false
+        screen.model.refresh()
+        screen.model.setup = .welcome
+        screen.app.window?.setContentSize(NSSize(width: 1_080, height: 820))
+        view.settle()
+        eachControlHasAName("welcome")
+        try view.picture("setup-1-welcome")
+        view.press("Start")
+        screen.model.settings.choose("pt")
+        view.settle()
+        try view.picture("setup-2-language")
+        view.press("Continue")
+        try view.picture("setup-3-permissions")
+        view.press("Allow microphone")
+        await screen.until("allowed") { self.screen.model.microphoneAllowed == true }
+        view.settle()
+        view.press("Open Accessibility settings")
+        XCTAssertEqual(screen.mac.done.suffix(2), ["ask", "settings accessibility"])
+        screen.mac.accessibilityAllowed = true
+        screen.model.refresh()
+        view.settle()
+        view.press("Continue")
+        try view.picture("setup-4-model")
+        eachControlHasAName("model")
+        view.press("Continue")
+        try view.picture("setup-5-almost")
+        screen.secrets.set2("api_key.deepgram", "k")
+        models.load()
+        models.use(try XCTUnwrap(line("deepgram/nova-3")), .voice)
+        view.settle()
+        try view.picture("setup-5-ready")
+        view.press("Open Openstyle")
+        XCTAssertNil(screen.model.setup)
+        XCTAssertEqual(AppModel(core, screen.mac.devices).setup, nil, "it comes one time")
+        show(.settings, height: 1_500)
+        view.press("Show again")
+        XCTAssertEqual(screen.model.setup, .welcome)
+    }
+}
+
+private extension MemorySecrets { func set2(_ name: String, _ value: String) { try? set(name: name, value: value) } }
