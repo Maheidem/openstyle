@@ -260,6 +260,33 @@ import XCTest
         await screen.until("no device") { if case let .failed(_, message) = flow.phase { message == "No microphone is connected." } else { false } }
     }
 
+    /// The person starts again while the last dictation is at work, and the microphone is gone.
+    func testAnOlderDictationDoesNotHideTheCardOfANewerStart() async throws {
+        try screen.use(.voice, "slow")
+        await screen.dictate()
+        mac.microphoneAllowed = false
+        mac.hotkeys["Control+Alt"]?.down()
+        await screen.until("told") { flow.phase != .transcribing }
+        let card = flow.phase
+        guard case .failed = card else { return XCTFail("\(String(describing: card))") }
+        await screen.until("the older text") { pasted == ["paste \(text) "] }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(flow.phase, card)
+        XCTAssertNotNil(screen.app.pill.panel)
+    }
+
+    /// But a failure of the older one is told: its sound would be lost.
+    func testAnOlderFailureIsToldAlsoAfterANewerOne() async throws {
+        try screen.use(.voice, "slow-broken")
+        await screen.dictate()
+        mac.microphoneAllowed = false
+        mac.hotkeys["Control+Alt"]?.down()
+        await screen.until("told") { flow.phase != .transcribing }
+        XCTAssertFalse(flow.canRetry)
+        await screen.until("the older one") { flow.canRetry }
+        XCTAssertEqual(flow.phase, .failed(title: "Transcription failed", message: "The server could not transcribe it (HTTP 500). Try again."))
+    }
+
     func testWithoutAccessibilityNoHelperStarts() async throws {
         mac.accessibilityAllowed = false
         screen.model.refresh()

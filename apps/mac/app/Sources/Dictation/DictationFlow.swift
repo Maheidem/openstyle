@@ -198,7 +198,7 @@ import os
             jobs.removeFirst()
             guard jobs.isEmpty, take == nil else { continue }
             delivers = false // before the phase: a retry can come at once
-            if case let .failed(title, message) = end { fail(title, message) } else if failed != nil { fail("Transcription failed", "One of your dictations gave no text.") } else { phase = end }
+            if case let .failed(title, message) = end { fail(title, message) } else if failed != nil { fail("Transcription failed", "One of your dictations gave no text.") } else if phase == .transcribing { phase = end } // the card of a newer start that failed stays
         }
         if !Task.isCancelled { delivers = false }
     }
@@ -226,6 +226,7 @@ import os
     }
 
     private func fail(_ title: String, _ message: String) {
+        expiry?.cancel() // of an older card
         canRetry = failed != nil
         phase = .failed(title: title, message: message)
         expiry = Task {
