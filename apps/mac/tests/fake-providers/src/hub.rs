@@ -32,7 +32,7 @@ fn files(repo: &str) -> Vec<(&'static str, usize)> {
             ("config.json", 20),
             ("extra/notes.json", 20),
             ("Encoder.mlmodelc/weights/weight.bin", 300_000),
-            ("Encoder.mlmodelc/100% of it.json", 20),
+            ("Encoder.mlmodelc/100%41 of it.json", 20),
         ],
         _ => vec![
             ("README.md", 10),

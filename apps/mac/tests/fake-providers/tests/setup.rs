@@ -197,7 +197,7 @@ async fn a_whisper_file_and_a_core_ml_folder() {
     let folder = "coreml/parakeet-tdt-0.6b-v3-coreml";
     let expected = [
         format!("{folder}/.ready.json"),
-        format!("{folder}/Encoder.mlmodelc/100% of it.json"),
+        format!("{folder}/Encoder.mlmodelc/100%41 of it.json"),
         format!("{folder}/Encoder.mlmodelc/weights/weight.bin"),
         format!("{folder}/config.json"),
         "whisper/ggml-tiny-q5_1.bin".into(),
