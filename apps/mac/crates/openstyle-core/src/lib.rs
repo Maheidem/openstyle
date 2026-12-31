@@ -4,6 +4,7 @@ mod dictation;
 mod helpers;
 mod keys;
 
+pub use dictation::LiveSound;
 pub use helpers::{Helpers, Hotkey, HotkeyListener};
 
 use openstyle_db::{Db, Error, Model};
@@ -48,6 +49,9 @@ struct Core {
     secrets: Arc<dyn SecretStore>,
     speech: Speech,
     cleanup: Cleanup,
+    http: http::Http,
+    /// Only in tests: the address of each cloud.
+    cloud: Option<String>,
     phases: Mutex<dictation::Phases>,
     /// `None` after the stop: no dictation starts any more.
     running: Mutex<Option<Vec<Weak<Cancel>>>>,
@@ -157,6 +161,7 @@ impl OpenstyleCore {
         let db = Db::open_or_create(&dir, vec0.as_ref()).map_err(database)?;
         db.purge_history().map_err(database)?;
         let http = http::Http::new(Duration::from_secs(2));
+        let cloud = programs.false_cloud.clone();
         let programs = local::Programs {
             mlx: programs.mlx_worker.map(Into::into),
             whisper: programs.whisper_server.map(Into::into),
@@ -170,7 +175,9 @@ impl OpenstyleCore {
             db: Mutex::new(db),
             secrets,
             speech: Speech::new(http.clone(), programs.clone()),
-            cleanup: Cleanup::new(http, programs),
+            cleanup: Cleanup::new(http.clone(), programs),
+            http,
+            cloud,
             phases: Mutex::default(),
             running: Mutex::new(Some(vec![])),
         }))))
@@ -195,6 +202,7 @@ impl OpenstyleCore {
         wav: Vec<u8>,
         options: DictationOptions,
         cancel: Arc<Cancel>,
+        live: Option<Arc<LiveSound>>,
     ) -> Result<Dictation, CoreError> {
         let core = self.0.clone();
         let work = {
@@ -206,7 +214,7 @@ impl OpenstyleCore {
                 return Err(CoreError::Cancelled);
             }
             let token = cancel.clone();
-            let work = RT.spawn(async move { core.dictate(wav, options, &token).await });
+            let work = RT.spawn(async move { core.dictate(wav, options, &token, live).await });
             state.work = Some(work.abort_handle());
             running.retain(|r| r.strong_count() > 0);
             running.push(Arc::downgrade(&cancel));
@@ -218,6 +226,12 @@ impl OpenstyleCore {
             Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
             Err(_) => Err(CoreError::Cancelled),
         }
+    }
+
+    /// Call it at the start of a recording, give it the sound, and then give it to `dictate` with the
+    /// file. `None` when the speech model takes only files. It returns at once.
+    pub fn listen_live(&self, options: DictationOptions) -> Option<Arc<LiveSound>> {
+        self.0.live(&options).map(Arc::new)
     }
 
     /// Cancels each running dictation.

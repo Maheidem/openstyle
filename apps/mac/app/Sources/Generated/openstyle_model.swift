@@ -1255,6 +1255,15 @@ public struct Programs: Equatable, Hashable {
      * The folder with the `ggml-….bin` files.
      */
     public var whisperModels: String?
+    public var coremlWorker: String?
+    /**
+     * The folder with one folder for each Core ML model.
+     */
+    public var coremlModels: String?
+    /**
+     * Only for tests: this address, up to `/v1`, in the place of each cloud.
+     */
+    public var falseCloud: String?
     /**
      * The Hugging Face folder. A development build gives its own one here.
      */
@@ -1265,13 +1274,22 @@ public struct Programs: Equatable, Hashable {
     public init(mlxWorker: String? = nil, whisperServer: String? = nil, 
         /**
          * The folder with the `ggml-….bin` files.
-         */whisperModels: String? = nil, 
+         */whisperModels: String? = nil, coremlWorker: String? = nil, 
+        /**
+         * The folder with one folder for each Core ML model.
+         */coremlModels: String? = nil, 
+        /**
+         * Only for tests: this address, up to `/v1`, in the place of each cloud.
+         */falseCloud: String? = nil, 
         /**
          * The Hugging Face folder. A development build gives its own one here.
          */hfHome: String? = nil) {
         self.mlxWorker = mlxWorker
         self.whisperServer = whisperServer
         self.whisperModels = whisperModels
+        self.coremlWorker = coremlWorker
+        self.coremlModels = coremlModels
+        self.falseCloud = falseCloud
         self.hfHome = hfHome
     }
 
@@ -1294,6 +1312,9 @@ public struct FfiConverterTypePrograms: FfiConverterRustBuffer {
                 mlxWorker: FfiConverterOptionString.read(from: &buf), 
                 whisperServer: FfiConverterOptionString.read(from: &buf), 
                 whisperModels: FfiConverterOptionString.read(from: &buf), 
+                coremlWorker: FfiConverterOptionString.read(from: &buf), 
+                coremlModels: FfiConverterOptionString.read(from: &buf), 
+                falseCloud: FfiConverterOptionString.read(from: &buf), 
                 hfHome: FfiConverterOptionString.read(from: &buf)
         )
     }
@@ -1302,6 +1323,9 @@ public struct FfiConverterTypePrograms: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.mlxWorker, into: &buf)
         FfiConverterOptionString.write(value.whisperServer, into: &buf)
         FfiConverterOptionString.write(value.whisperModels, into: &buf)
+        FfiConverterOptionString.write(value.coremlWorker, into: &buf)
+        FfiConverterOptionString.write(value.coremlModels, into: &buf)
+        FfiConverterOptionString.write(value.falseCloud, into: &buf)
         FfiConverterOptionString.write(value.hfHome, into: &buf)
     }
 }

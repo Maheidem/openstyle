@@ -141,7 +141,7 @@ async fn a_dictation_without_a_model_a_key_or_a_sound_says_what_is_missing() {
     let core = core(&tmp);
     let wav = || [b"RIFF....WAVE".as_slice(), &[0; 100]].concat();
     let run = async |wav| {
-        core.dictate(wav, DictationOptions::default(), Cancel::new())
+        core.dictate(wav, DictationOptions::default(), Cancel::new(), None)
             .await
             .unwrap_err()
     };

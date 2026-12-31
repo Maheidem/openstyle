@@ -1,18 +1,28 @@
 //! One dictation, as `transcription-pipeline.ts` does it: speech, the echo of the vocabulary, the
 //! cleanup, the history. No row is written when the speech engine fails.
 
-use crate::{Cancel, Core, database};
+use crate::{Cancel, Core, RT, database};
 use openstyle_db::{Error as DbError, NewHistory};
 use openstyle_model::{CoreError, Dictation, DictationOptions, DictationPhase, DictationStatus};
 use openstyle_providers::{
     bias, cleanup,
     http::{self, Endpoint, Error},
-    language, local,
+    language,
+    live::{Live, Sound},
+    local,
     prompts::Tones,
     sampling::Stored,
-    speech, text,
+    speech, stream, text,
 };
-use std::{collections::HashMap, sync::MutexGuard, time::Instant};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, MutexGuard},
+    time::Instant,
+};
+use tokio::{
+    sync::mpsc::{UnboundedSender, unbounded_channel},
+    task::JoinHandle,
+};
 
 /// The running dictations, the newest last: its number, its phase, and the start of the phase.
 #[derive(Default)]
@@ -69,6 +79,24 @@ impl Plan {
         self.settings.get(key).map(String::as_str)
     }
 
+    fn ask(&self, options: &DictationOptions, live: bool) -> Ask {
+        let stored =
+            language::stored_languages(self.setting("languages"), self.setting("language"));
+        let own = options.language.as_deref();
+        let terms = self.vocabulary.iter().map(|(term, _)| term.clone());
+        let terms: Vec<_> = terms.collect();
+        let notes = bias::notes(&self.vocabulary);
+        let Self { voice, .. } = self;
+        Ask {
+            pin: language::pinned(own, &stored),
+            languages: language::effective(own, &stored),
+            // Into one language only.
+            translate: stored.len() == 1 && self.setting("translate_mode") == Some("true"),
+            primary: stored.first().cloned(),
+            hint: bias::hint(&voice.provider, &voice.id, &terms, live, notes.as_deref()),
+        }
+    }
+
     fn tones(&self) -> Tones {
         let tone = |key: &str| self.setting(key).unwrap_or("off").to_owned();
         Tones {
@@ -83,6 +111,69 @@ impl Plan {
     fn context<'a>(&self, options: &'a DictationOptions) -> Option<&'a str> {
         let needed = self.llm.is_some() && !self.tones().all_off();
         options.app_context.as_deref().filter(|_| needed)
+    }
+}
+
+/// What the speech engine needs to know.
+struct Ask {
+    /// The language of a language hotkey.
+    pin: Option<String>,
+    languages: Vec<String>,
+    translate: bool,
+    primary: Option<String>,
+    hint: Option<bias::Hint>,
+}
+
+/// The sound of one recording on its way to a provider while the person speaks. When this value
+/// goes away before the end, the connection closes.
+#[derive(uniffi::Object)]
+pub struct LiveSound {
+    sound: UnboundedSender<Sound>,
+    work: Mutex<Option<JoinHandle<Result<String, Error>>>>,
+    /// The model can be another one at the end of the recording.
+    voice: (String, String),
+}
+
+#[uniffi::export]
+impl LiveSound {
+    /// PCM16, 16 kHz mono, in the chunks of the recorder: 100 ms.
+    pub fn send(&self, chunk: Vec<u8>) {
+        let _ = self.sound.send(Sound::Chunk(chunk));
+    }
+}
+
+impl LiveSound {
+    /// The text. `None`: take the file.
+    async fn end(&self) -> Option<String> {
+        let work = self.work.lock().unwrap_or_else(|e| e.into_inner()).take()?;
+        let _ = self.sound.send(Sound::End);
+        // A cancel of the dictation drops this future, and then the connection must also end.
+        let _end = Ends(work.abort_handle());
+        match work.await {
+            Ok(Ok(text)) => Some(text),
+            Ok(Err(e)) => {
+                eprintln!("The live connection gave no text, so the file goes out: {e}");
+                None
+            }
+            Err(_) => None,
+        }
+    }
+}
+
+impl Drop for LiveSound {
+    fn drop(&mut self) {
+        let work = self.work.get_mut().unwrap_or_else(|e| e.into_inner());
+        if let Some(work) = work.take() {
+            work.abort();
+        }
+    }
+}
+
+struct Ends(tokio::task::AbortHandle);
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -135,7 +226,7 @@ impl Core {
         let stored = self.db().api_key(&model.provider)?;
         let own = || self.secrets.get(format!("api_key.{}", model.provider));
         Ok(stored.or_else(own).map(|key| Endpoint {
-            base: base.into(),
+            base: self.cloud.clone().unwrap_or_else(|| base.into()),
             key: Some(key),
         }))
     }
@@ -222,11 +313,48 @@ impl Core {
         })
     }
 
+    /// `None` when the speech model takes only files.
+    pub fn live(&self, options: &DictationOptions) -> Option<LiveSound> {
+        let plan = self.plan().ok()?;
+        let Plan { voice, .. } = &plan;
+        let model = voice
+            .id
+            .split_once('/')
+            .map_or(&*voice.id, |(_, m)| m)
+            .to_owned();
+        let endpoint = plan.voice_endpoint.clone()?;
+        if !stream::supports(&voice.provider, &model) {
+            return None;
+        }
+        let ask = plan.ask(options, true);
+        let context = plan.context(options).map(str::to_owned);
+        let (provider, http) = (voice.provider.clone(), self.http.clone());
+        let (sound, wait) = unbounded_channel();
+        let work = RT.spawn(async move {
+            let live = Live {
+                provider: &provider,
+                model: &model,
+                endpoint: Some(&endpoint),
+                languages: &ask.languages,
+                translate: ask.translate,
+                hint: ask.hint.as_ref(),
+                context: context.as_deref(),
+            };
+            live.run(&http, wait).await
+        });
+        Some(LiveSound {
+            sound,
+            work: Mutex::new(Some(work)),
+            voice: (voice.provider.clone(), voice.id.clone()),
+        })
+    }
+
     pub async fn dictate(
         &self,
         wav: Vec<u8>,
         options: DictationOptions,
         cancel: &Cancel,
+        live: Option<Arc<LiveSound>>,
     ) -> Result<Dictation, CoreError> {
         let start = Instant::now();
         let header = wav.len() > 44 && wav.starts_with(b"RIFF") && &wav[8..12] == b"WAVE";
@@ -237,22 +365,8 @@ impl Core {
         }
         let audio_ms = (wav.len() as i64 - 44) / 32;
         let plan = self.plan()?;
-        let languages =
-            language::stored_languages(plan.setting("languages"), plan.setting("language"));
-        let pin = language::pinned(options.language.as_deref(), &languages);
-        let primary = languages.first().cloned();
-        let languages = language::effective(options.language.as_deref(), &languages);
-        let terms: Vec<_> = plan
-            .vocabulary
-            .iter()
-            .map(|(term, _)| term.clone())
-            .collect();
-        let notes = bias::notes(&plan.vocabulary);
-        let hint = |live| {
-            let Plan { voice, .. } = &plan;
-            bias::hint(&voice.provider, &voice.id, &terms, live, notes.as_deref())
-        };
-        let hint = hint(false);
+        let live = live.filter(|l| l.voice == (plan.voice.provider.clone(), plan.voice.id.clone()));
+        let mut ask = plan.ask(&options, live.is_some());
         let keep = match plan.voice.provider.as_str() {
             // Whisper has no "always".
             "local-whisper" => local::keep(plan.setting("whisper_keep_alive_minutes"), 10)
@@ -261,25 +375,42 @@ impl Core {
         };
 
         let active = Active::new(self, DictationPhase::Transcribing);
-        let heard = self
-            .speech
-            .transcribe(&speech::Request {
-                provider: &plan.voice.provider,
-                model: &plan.voice.id,
-                endpoint: plan.voice_endpoint.clone(),
-                audio: &wav,
-                language: languages.first().map(String::as_str),
-                primary: primary.as_deref(),
-                hint: hint.as_ref(),
-                context: plan.context(&options),
-                mode: match plan.setting("asr_transcript_mode") {
-                    Some("verbatim") => "verbatim",
-                    _ => "clean",
-                },
-                keep,
-            })
-            .await
-            .map_err(fault)?;
+        let heard = match live {
+            Some(live) => live.end().await,
+            None => None,
+        };
+        let heard = match heard {
+            Some(text) => speech::Transcript {
+                text,
+                language: None,
+            },
+            None => {
+                // The whole recording as a file. Also when the live connection did not work.
+                ask = plan.ask(&options, false);
+                let request = speech::Request {
+                    provider: &plan.voice.provider,
+                    model: &plan.voice.id,
+                    endpoint: plan.voice_endpoint.clone(),
+                    audio: &wav,
+                    language: ask.languages.first().map(String::as_str),
+                    primary: ask.primary.as_deref(),
+                    hint: ask.hint.as_ref(),
+                    context: plan.context(&options),
+                    mode: match plan.setting("asr_transcript_mode") {
+                        Some("verbatim") => "verbatim",
+                        _ => "clean",
+                    },
+                    keep,
+                };
+                self.speech.transcribe(&request).await.map_err(fault)?
+            }
+        };
+        let Ask {
+            pin,
+            languages,
+            hint,
+            ..
+        } = ask;
         let raw = text::sanitize_transcript(&heard.text);
         let raw = text::strip_vocab_leak(
             &raw,

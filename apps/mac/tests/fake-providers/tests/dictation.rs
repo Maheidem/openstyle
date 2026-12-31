@@ -9,10 +9,13 @@ use openstyle_core::{
 };
 use std::{sync::Arc, time::Duration};
 
+/// One key for the clouds of the live tests, and none for the others.
 struct NoSecrets;
 impl SecretStore for NoSecrets {
-    fn get(&self, _: String) -> Option<String> {
-        None
+    fn get(&self, name: String) -> Option<String> {
+        ["api_key.deepgram", "api_key.soniox"]
+            .contains(&&*name)
+            .then(|| "k".into())
     }
     fn set(&self, _: String, _: Option<String>) {}
 }
@@ -38,6 +41,7 @@ impl Case {
             "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
         );
         let programs = Programs {
+            false_cloud: Some(format!("{}/v1", fake.url)),
             mlx_worker: Some(PROGRAM.into()),
             hf_home: Some(
                 common::hf_home(&[common::ASR[1], common::ASR[3], common::LLM])
@@ -76,7 +80,7 @@ impl Case {
             .unwrap();
     }
     async fn run(&self, options: DictationOptions) -> Result<Dictation, CoreError> {
-        self.core.dictate(wav(), options, Cancel::new()).await
+        self.core.dictate(wav(), options, Cancel::new(), None).await
     }
     fn rows(&self) -> i64 {
         self.core.history(String::new(), None, 50, 0).unwrap().total
@@ -225,7 +229,7 @@ async fn progress_and_cancel() {
         case.model(kind, "silent");
         let core = case.core.clone();
         let work = tokio::spawn(async move {
-            core.dictate(wav(), DictationOptions::default(), Cancel::new())
+            core.dictate(wav(), DictationOptions::default(), Cancel::new(), None)
                 .await
         });
         until(phase).await;
@@ -246,7 +250,7 @@ async fn no_row_after_a_cancel() {
         let (core, cancel) = (case.core.clone(), Cancel::new());
         let token = cancel.clone();
         let work = tokio::spawn(async move {
-            core.dictate(wav(), DictationOptions::default(), token)
+            core.dictate(wav(), DictationOptions::default(), token, None)
                 .await
         });
         // From "before the start" to "after the end" of a dictation of some milliseconds.
@@ -281,7 +285,7 @@ async fn a_cancel_before_the_start_and_a_stop_count() {
     let case = Case::new();
     let run = async |cancel| {
         case.core
-            .dictate(wav(), DictationOptions::default(), cancel)
+            .dictate(wav(), DictationOptions::default(), cancel, None)
             .await
     };
     let cancel = Cancel::new();
@@ -323,7 +327,7 @@ async fn a_caller_that_goes_away_ends_its_dictation_only() {
     let first = case.core.clone();
     let first = tokio::spawn(async move {
         first
-            .dictate(wav(), DictationOptions::default(), Cancel::new())
+            .dictate(wav(), DictationOptions::default(), Cancel::new(), None)
             .await
     });
     while case.core.dictation_status().phase == DictationPhase::Idle {
@@ -398,7 +402,7 @@ async fn the_status_tells_that_a_local_model_starts() {
     let loads = async || {
         let core = case.core.clone();
         let work = tokio::spawn(async move {
-            core.dictate(wav(), DictationOptions::default(), Cancel::new())
+            core.dictate(wav(), DictationOptions::default(), Cancel::new(), None)
                 .await
         });
         let mut loads = false;
@@ -412,4 +416,166 @@ async fn the_status_tells_that_a_local_model_starts() {
     assert!(loads().await, "the first one starts it");
     assert!(!loads().await, "the second one finds it");
     assert!(!case.core.dictation_status().loading);
+}
+
+impl Case {
+    fn cloud(&self, provider: &str, model: &str) {
+        let model = ModelChoice {
+            provider: provider.into(),
+            id: format!("{provider}/{model}"),
+            name: "x".into(),
+        };
+        self.core
+            .set_default_model(ModelKind::Voice, model)
+            .unwrap();
+    }
+
+    /// One second of sound as the recorder gives it, then the end.
+    async fn speak(&self, options: DictationOptions) -> Result<Dictation, CoreError> {
+        let live = self
+            .core
+            .listen_live(options.clone())
+            .expect("a live model");
+        for _ in 0..10 {
+            live.send(vec![0; 3_200]);
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        self.core
+            .dictate(wav(), options, Cancel::new(), Some(live))
+            .await
+    }
+
+    fn paths(&self) -> Vec<String> {
+        let path = |s: &serde_json::Value| {
+            s["path"]
+                .as_str()
+                .unwrap()
+                .split('?')
+                .next()
+                .unwrap()
+                .to_owned()
+        };
+        self.fake.seen().iter().map(path).collect()
+    }
+}
+
+#[tokio::test]
+async fn a_live_dictation_sends_no_file() {
+    let case = Case::new();
+    case.core.add_vocabulary("Nguyen".into(), None).unwrap();
+    case.cloud("deepgram", "nova-3");
+    let done = case.speak(DictationOptions::default()).await.unwrap();
+    assert_eq!(done.raw, "um send the report tomorrow at nine am");
+    assert_eq!(done.text, "Send the report tomorrow at 9 AM.");
+    assert_eq!(case.rows(), 1);
+    let seen = case.fake.seen();
+    assert!(seen[0]["path"].as_str().unwrap().contains("keyterm=Nguyen"));
+    let files = seen
+        .iter()
+        .filter(|s| s["body"]["type"] == "audio/wav")
+        .count();
+    assert_eq!(files, 0, "{:?}", case.paths());
+}
+
+/// The person loses no word: the recording is there.
+#[tokio::test]
+async fn a_live_connection_that_ends_early_becomes_a_file() {
+    let case = Case::new();
+    for model in ["nova-3-drops", "nova-3-refused"] {
+        case.cloud("deepgram", model);
+        let before = case.rows();
+        let result = case.speak(DictationOptions::default()).await;
+        assert_eq!(
+            result.unwrap().text.replace('\n', " "),
+            "Send the report tomorrow at 9 AM.",
+            "{model}"
+        );
+        assert_eq!(case.rows(), before + 1);
+        let file = case
+            .fake
+            .seen()
+            .into_iter()
+            .rev()
+            .find(|s| s["body"]["type"] == "audio/wav");
+        assert_eq!(
+            file.unwrap()["body"]["bytes"],
+            wav().len(),
+            "{model}: all of it"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_cancel_closes_the_live_connection() {
+    let case = Case::new();
+    case.cloud("soniox", "mute");
+    // During the recording, and during the wait for the text.
+    for waits in [false, true] {
+        let live = case.core.listen_live(DictationOptions::default()).unwrap();
+        live.send(vec![0; 3_200]);
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        if waits {
+            let work = case.core.dictate(
+                wav(),
+                DictationOptions::default(),
+                Cancel::new(),
+                Some(live),
+            );
+            assert!(
+                tokio::time::timeout(Duration::from_millis(200), work)
+                    .await
+                    .is_err()
+            );
+        } else {
+            drop(live);
+        }
+        let ended = |c: &Case| c.paths().iter().filter(|p| *p == "live").count();
+        let count = 1 + usize::from(waits);
+        for _ in 0..200 {
+            if ended(&case) == count {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert_eq!(ended(&case), count, "the provider sees the end");
+    }
+    assert_eq!(case.rows(), 0);
+}
+
+/// The name of the app in front leaves this Mac only when a tone needs it.
+#[tokio::test]
+async fn the_app_in_front_stays_private() {
+    let case = Case::new();
+    case.cloud("soniox", "stt-rt-v4");
+    let options = DictationOptions {
+        app_context: Some(r#"{"app":"Private Mail"}"#.into()),
+        ..DictationOptions::default()
+    };
+    let told = || {
+        let seen = case.fake.seen();
+        let last = seen.iter().rev().find(|s| s["path"] == "live").unwrap();
+        last.to_string().contains("Private Mail")
+    };
+    for (tone, tells) in [(None, false), (Some("formal"), true)] {
+        case.core
+            .set_setting("cleanup_email_tone".into(), tone.map(Into::into))
+            .unwrap();
+        case.speak(options.clone()).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        assert_eq!(told(), tells);
+    }
+}
+
+#[test]
+fn a_model_for_files_has_no_live_connection() {
+    let case = Case::new();
+    assert!(
+        case.core.listen_live(DictationOptions::default()).is_none(),
+        "a server"
+    );
+    case.cloud("elevenlabs", "scribe_v2");
+    assert!(
+        case.core.listen_live(DictationOptions::default()).is_none(),
+        "no key"
+    );
 }

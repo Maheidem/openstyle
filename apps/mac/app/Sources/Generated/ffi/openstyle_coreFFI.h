@@ -362,7 +362,7 @@ RustBuffer uniffi_openstyle_core_fn_method_openstylecore_default_model(uint64_t 
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_DICTATE
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_DICTATE
-uint64_t uniffi_openstyle_core_fn_method_openstylecore_dictate(uint64_t ptr, RustBuffer wav, RustBuffer options, uint64_t cancel
+uint64_t uniffi_openstyle_core_fn_method_openstylecore_dictate(uint64_t ptr, RustBuffer wav, RustBuffer options, uint64_t cancel, RustBuffer live
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_DICTATION_HOTKEYS
@@ -383,6 +383,11 @@ RustBuffer uniffi_openstyle_core_fn_method_openstylecore_foundation_status(uint6
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_HISTORY
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_HISTORY
 RustBuffer uniffi_openstyle_core_fn_method_openstylecore_history(uint64_t ptr, RustBuffer search, RustBuffer since, uint32_t limit, uint32_t offset, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_LISTEN_LIVE
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_LISTEN_LIVE
+RustBuffer uniffi_openstyle_core_fn_method_openstylecore_listen_live(uint64_t ptr, RustBuffer options, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_REMOVE_HISTORY
@@ -443,6 +448,21 @@ RustBuffer uniffi_openstyle_core_fn_method_secretstore_get(uint64_t ptr, RustBuf
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_SECRETSTORE_SET
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_SECRETSTORE_SET
 void uniffi_openstyle_core_fn_method_secretstore_set(uint64_t ptr, RustBuffer name, RustBuffer value, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_LIVESOUND
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_LIVESOUND
+uint64_t uniffi_openstyle_core_fn_clone_livesound(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_FREE_LIVESOUND
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_FREE_LIVESOUND
+void uniffi_openstyle_core_fn_free_livesound(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_LIVESOUND_SEND
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_LIVESOUND_SEND
+void uniffi_openstyle_core_fn_method_livesound_send(uint64_t ptr, RustBuffer chunk, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_HELPERS
@@ -856,6 +876,12 @@ uint16_t uniffi_openstyle_core_checksum_method_openstylecore_history(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_LISTEN_LIVE
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_LISTEN_LIVE
+uint16_t uniffi_openstyle_core_checksum_method_openstylecore_listen_live(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_REMOVE_HISTORY
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_REMOVE_HISTORY
 uint16_t uniffi_openstyle_core_checksum_method_openstylecore_remove_history(void
@@ -907,6 +933,12 @@ uint16_t uniffi_openstyle_core_checksum_method_secretstore_get(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_SECRETSTORE_SET
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_SECRETSTORE_SET
 uint16_t uniffi_openstyle_core_checksum_method_secretstore_set(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_LIVESOUND_SEND
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_LIVESOUND_SEND
+uint16_t uniffi_openstyle_core_checksum_method_livesound_send(void
     
 );
 #endif

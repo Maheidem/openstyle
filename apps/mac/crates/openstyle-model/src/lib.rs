@@ -30,6 +30,9 @@ pub struct Programs {
     /// The folder with one folder for each Core ML model.
     #[uniffi(default)]
     pub coreml_models: Option<String>,
+    /// Only for tests: this address, up to `/v1`, in the place of each cloud.
+    #[uniffi(default)]
+    pub false_cloud: Option<String>,
     /// The Hugging Face folder. A development build gives its own one here.
     #[uniffi(default)]
     pub hf_home: Option<String>,

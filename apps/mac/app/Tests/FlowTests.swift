@@ -45,6 +45,35 @@ import XCTest
         XCTAssertEqual(mac.done.filter { !$0.hasPrefix("paste") }, ["cue start", "hold duck", "release", "cue stop"])
     }
 
+    /// The sound goes out while the person speaks, and no file after it. A cancel closes the connection.
+    func testALiveModelGetsTheSoundOfTheRecorder() async throws {
+        screen.app.window?.close()
+        screen.secrets.set(name: "api_key.deepgram", value: "k")
+        try screen.app.begin(screen.dir.appending(path: "live"), screen.secrets, mac.devices, Programs(falseCloud: screen.fake.url.appending(path: "v1").absoluteString))
+        try screen.app.core.setDefaultModel(kind: .voice, model: ModelChoice(provider: "deepgram", id: "deepgram/nova-3", name: "x"))
+        await screen.dictate()
+        await screen.until("pasted") { pasted.count == 1 }
+        var seen = try await requests()
+        XCTAssertEqual(seen.compactMap { $0["path"] as? String }.filter { $0.hasPrefix("/v1/listen") }.count, 1, "one connection and no file")
+        XCTAssertEqual(try XCTUnwrap(seen.last?["bytes"] as? Double), 32_000, accuracy: 100, "one second")
+        mac.hotkeys["Control+Alt"]?.down()
+        await screen.until("open") { mac.takes == 2 && mac.tone.receive != nil }
+        mac.tone.play(seconds: 0.5, rate: 48_000, levels: [0.4])
+        try await Task.sleep(for: .milliseconds(200))
+        flow.cancel()
+        for _ in 0..<200 where seen.filter({ $0["path"] as? String == "live" }).count < 2 {
+            try await Task.sleep(for: .milliseconds(10))
+            seen = try await requests()
+        }
+        XCTAssertEqual(seen.filter { $0["path"] as? String == "live" }.count, 2, "the provider sees the end")
+        await screen.app.end()
+    }
+
+    private func requests() async throws -> [[String: Any]] {
+        let (data, _) = try await URLSession.shared.data(from: screen.fake.url.appending(path: "seen"))
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
+    }
+
     func testTheMainWindowIsNotNeeded() async throws {
         screen.app.window?.close()
         await screen.dictate()

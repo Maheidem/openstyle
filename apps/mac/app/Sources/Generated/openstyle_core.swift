@@ -1374,6 +1374,137 @@ public func FfiConverterTypeHotkeyListener_lift(_ handle: UInt64) throws -> Hotk
 
 
 
+/**
+ * The sound of one recording on its way to a provider while the person speaks. When this value
+ * goes away before the end, the connection closes.
+ */
+public protocol LiveSoundProtocol: AnyObject, Sendable {
+    
+    /**
+     * PCM16, 16 kHz mono, in the chunks of the recorder: 100 ms.
+     */
+    func send(chunk: Data) 
+    
+}
+/**
+ * The sound of one recording on its way to a provider while the person speaks. When this value
+ * goes away before the end, the connection closes.
+ */
+open class LiveSound: LiveSoundProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_openstyle_core_fn_clone_livesound(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_openstyle_core_fn_free_livesound(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * PCM16, 16 kHz mono, in the chunks of the recorder: 100 ms.
+     */
+open func send(chunk: Data)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_livesound_send(
+            self.uniffiCloneHandle(),
+        FfiConverterData.lower(chunk),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLiveSound: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = LiveSound
+
+    public static func lift(_ handle: UInt64) throws -> LiveSound {
+        return LiveSound(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: LiveSound) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LiveSound {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: LiveSound, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLiveSound_lift(_ handle: UInt64) throws -> LiveSound {
+    return try FfiConverterTypeLiveSound.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLiveSound_lower(_ value: LiveSound) -> UInt64 {
+    return FfiConverterTypeLiveSound.lower(value)
+}
+
+
+
+
+
+
 public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     
     /**
@@ -1400,7 +1531,7 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
      * From a finished 16 kHz mono WAV recording to the text and the history. `cancel` ends it with
      * `Cancelled`, and then it leaves no row in the history.
      */
-    func dictate(wav: Data, options: DictationOptions, cancel: Cancel) async throws  -> Dictation
+    func dictate(wav: Data, options: DictationOptions, cancel: Cancel, live: LiveSound?) async throws  -> Dictation
     
     /**
      * The hotkey of the settings first, then those of the languages. A language does not get a hotkey
@@ -1416,6 +1547,12 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
      * Newest first. `limit` is at most 200. `since`: UTC, `YYYY-MM-DD HH:MM:SS`.
      */
     func history(search: String, since: String?, limit: UInt32, offset: UInt32) throws  -> HistoryPage
+    
+    /**
+     * Call it at the start of a recording, give it the sound, and then give it to `dictate` with the
+     * file. `None` when the speech model takes only files. It returns at once.
+     */
+    func listenLive(options: DictationOptions)  -> LiveSound?
     
     /**
      * False when the entry does not exist any more.
@@ -1583,12 +1720,12 @@ open func defaultModel(kind: ModelKind)throws  -> ModelChoice?  {
      * From a finished 16 kHz mono WAV recording to the text and the history. `cancel` ends it with
      * `Cancelled`, and then it leaves no row in the history.
      */
-open func dictate(wav: Data, options: DictationOptions, cancel: Cancel)async throws  -> Dictation  {
+open func dictate(wav: Data, options: DictationOptions, cancel: Cancel, live: LiveSound?)async throws  -> Dictation  {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_openstyle_core_fn_method_openstylecore_dictate(
-                        self.uniffiCloneHandle(),FfiConverterData.lower(wav),FfiConverterTypeDictationOptions_lower(options),FfiConverterTypeCancel_lower(cancel)
+                        self.uniffiCloneHandle(),FfiConverterData.lower(wav),FfiConverterTypeDictationOptions_lower(options),FfiConverterTypeCancel_lower(cancel),FfiConverterOptionTypeLiveSound.lower(live)
                 )
             },
             pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
@@ -1642,6 +1779,20 @@ open func history(search: String, since: String?, limit: UInt32, offset: UInt32)
         FfiConverterOptionString.lower(since),
         FfiConverterUInt32.lower(limit),
         FfiConverterUInt32.lower(offset),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Call it at the start of a recording, give it the sound, and then give it to `dictate` with the
+     * file. `None` when the speech model takes only files. It returns at once.
+     */
+open func listenLive(options: DictationOptions) -> LiveSound?  {
+    return try!  FfiConverterOptionTypeLiveSound.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_listen_live(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeDictationOptions_lower(options),uniffiCallStatus
     )
 })
 }
@@ -2060,6 +2211,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeLiveSound: FfiConverterRustBuffer {
+    typealias SwiftType = LiveSound?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeLiveSound.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeLiveSound.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeModelChoice: FfiConverterRustBuffer {
     typealias SwiftType = ModelChoice?
 
@@ -2212,7 +2387,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_default_model() != 48299) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_dictate() != 47715) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_dictate() != 54309) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_dictation_hotkeys() != 26952) {
@@ -2225,6 +2400,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_history() != 62471) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_listen_live() != 41707) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_remove_history() != 21457) {
@@ -2252,6 +2430,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_secretstore_set() != 58279) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_livesound_send() != 42392) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_helpers_hold_sound() != 61072) {
