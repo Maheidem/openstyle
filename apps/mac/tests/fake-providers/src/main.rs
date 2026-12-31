@@ -39,6 +39,15 @@ async fn fault(model: &str, seen: &Seen) -> Option<Response> {
         "broken" => refuse(StatusCode::INTERNAL_SERVER_ERROR, "it broke"),
         "busy-twice" if count(seen) < 3 => refuse(StatusCode::TOO_MANY_REQUESTS, "slow down"),
         "refused" => refuse(StatusCode::UNAUTHORIZED, "bad key"),
+        "tells-key" => refuse(
+            StatusCode::UNAUTHORIZED,
+            "wrong\n\tkey: sk-proj-abcdef123456 Bearer k",
+        ),
+        "refuses-long" => Some((StatusCode::FORBIDDEN, "x ".repeat(4 << 20)).into_response()),
+        "redirect" => {
+            let to = [("location", "/v1/elsewhere")];
+            Some((StatusCode::TEMPORARY_REDIRECT, to).into_response())
+        }
         "silent" => {
             tokio::time::sleep(Duration::from_secs(120)).await;
             None
@@ -61,7 +70,10 @@ async fn speech(State(seen): State<Seen>, headers: HeaderMap, mut form: Multipar
     while let Some(field) = form.next_field().await.unwrap() {
         let name = field.name().unwrap().to_owned();
         body[name] = match field.file_name().map(str::to_owned) {
-            Some(file) => json!({ "file": file, "bytes": field.bytes().await.unwrap().len() }),
+            Some(file) => {
+                let kind = field.content_type().unwrap_or_default().to_owned();
+                json!({ "file": file, "type": kind, "bytes": field.bytes().await.unwrap().len() })
+            }
             None => json!(field.text().await.unwrap()),
         };
     }
@@ -78,6 +90,12 @@ async fn speech(State(seen): State<Seen>, headers: HeaderMap, mut form: Multipar
         _ => SPEECH,
     };
     Json(json!({ "text": text, "language": "english" })).into_response()
+}
+
+/// The target of the redirect. Nobody may come here with a key.
+async fn elsewhere(State(seen): State<Seen>, headers: HeaderMap) -> &'static str {
+    see(&seen, "elsewhere", &headers, &Value::Null);
+    "{}"
 }
 
 /// Cleans the marked text with a fixed rule: no "um", a capital, a period.
@@ -147,6 +165,9 @@ fn worker(model: &str) -> ! {
         if request["context"] == "crash" {
             std::process::exit(9);
         }
+        if request["context"] == "wait" {
+            std::thread::sleep(Duration::from_secs(60));
+        }
         println!("a log line");
         say(json!({ "id": 999, "type": "final", "text": "of another request" }));
         let mut answer = json!({ "id": request["id"], "type": "final", "text": SPEECH });
@@ -186,6 +207,7 @@ async fn main() {
             get(|State(s): State<Seen>| async move { Json(s.lock().unwrap().clone()) }),
         )
         .route("/v1/audio/transcriptions", post(speech))
+        .route("/v1/elsewhere", post(elsewhere))
         .route("/inference", post(speech))
         .route("/v1/chat/completions", post(chat))
         .with_state(seen);

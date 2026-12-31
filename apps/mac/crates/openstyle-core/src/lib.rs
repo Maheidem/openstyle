@@ -7,7 +7,7 @@ pub use openstyle_model::*;
 use openstyle_providers::{cleanup::Cleanup, http, local, speech::Speech};
 use std::{
     path::PathBuf,
-    sync::{Arc, LazyLock, Mutex, MutexGuard},
+    sync::{Arc, LazyLock, Mutex, MutexGuard, Weak},
     time::Duration,
 };
 
@@ -41,18 +41,68 @@ struct Core {
     secrets: Arc<dyn SecretStore>,
     speech: Speech,
     cleanup: Cleanup,
-    phase: Mutex<dictation::Phase>,
-    running: Mutex<Vec<tokio::task::AbortHandle>>,
+    phases: Mutex<dictation::Phases>,
+    /// `None` after the stop: no dictation starts any more.
+    running: Mutex<Option<Vec<Weak<Cancel>>>>,
 }
 
 impl Core {
-    fn running(&self) -> MutexGuard<'_, Vec<tokio::task::AbortHandle>> {
+    fn running(&self) -> MutexGuard<'_, Option<Vec<Weak<Cancel>>>> {
         self.running.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     fn db(&self) -> MutexGuard<'_, Db> {
         // After a panic, SQLite has rolled the transaction back, so the database is good.
         self.db.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+/// The end of one dictation by the person. Swift makes it before the dictation, so that a cancel
+/// also counts before Rust has started.
+#[derive(Default, uniffi::Object)]
+pub struct Cancel(Mutex<CancelState>);
+
+#[derive(Default)]
+struct CancelState {
+    cancelled: bool,
+    work: Option<tokio::task::AbortHandle>,
+}
+
+impl Cancel {
+    fn state(&self) -> MutexGuard<'_, CancelState> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Runs `write` only when nobody cancelled. A cancel waits for its end, so after a cancel
+    /// nothing is written any more.
+    fn unless_cancelled<T>(&self, write: impl FnOnce() -> T) -> Option<T> {
+        let state = self.state();
+        (!state.cancelled).then(write)
+    }
+}
+
+#[uniffi::export]
+impl Cancel {
+    #[uniffi::constructor]
+    pub fn new() -> Arc<Self> {
+        Arc::default()
+    }
+
+    pub fn cancel(&self) {
+        let mut state = self.state();
+        state.cancelled = true;
+        if let Some(work) = state.work.take() {
+            work.abort();
+        }
+    }
+}
+
+/// Cancels when the caller does not wait any more.
+struct Waits(Arc<Cancel>);
+
+impl Drop for Waits {
+    fn drop(&mut self) {
+        self.0.cancel();
     }
 }
 
@@ -112,8 +162,8 @@ impl OpenstyleCore {
             secrets,
             speech: Speech::new(http.clone(), programs.clone()),
             cleanup: Cleanup::new(http, programs),
-            phase: Mutex::default(),
-            running: Mutex::default(),
+            phases: Mutex::default(),
+            running: Mutex::new(Some(vec![])),
         }))))
     }
 
@@ -129,19 +179,31 @@ impl OpenstyleCore {
         })
     }
 
-    /// From a finished 16 kHz mono WAV recording to the text and the history.
+    /// From a finished 16 kHz mono WAV recording to the text and the history. `cancel` ends it with
+    /// `Cancelled`, and then it leaves no row in the history.
     pub async fn dictate(
         &self,
         wav: Vec<u8>,
         options: DictationOptions,
+        cancel: Arc<Cancel>,
     ) -> Result<Dictation, CoreError> {
         let core = self.0.clone();
-        let work = RT.spawn(async move { core.dictate(wav, options).await });
-        {
+        let work = {
+            // In this order: a cancel or a stop at each moment finds the work, or stops it here.
             let mut running = self.0.running();
-            running.retain(|r| !r.is_finished());
-            running.push(work.abort_handle());
-        }
+            let running = running.as_mut().ok_or(CoreError::Cancelled)?;
+            let mut state = cancel.state();
+            if state.cancelled {
+                return Err(CoreError::Cancelled);
+            }
+            let token = cancel.clone();
+            let work = RT.spawn(async move { core.dictate(wav, options, &token).await });
+            state.work = Some(work.abort_handle());
+            running.retain(|r| r.strong_count() > 0);
+            running.push(Arc::downgrade(&cancel));
+            work
+        };
+        let _waits = Waits(cancel);
         match work.await {
             Ok(result) => result,
             Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
@@ -149,18 +211,27 @@ impl OpenstyleCore {
         }
     }
 
-    /// Ends each running dictation with `Cancelled`. It leaves no row in the history.
-    pub fn cancel_dictation(&self) {
-        self.0.running().drain(..).for_each(|r| r.abort());
+    /// Cancels each running dictation.
+    pub fn cancel_dictations(&self) {
+        let running = self.0.running().clone().unwrap_or_default();
+        running
+            .iter()
+            .filter_map(Weak::upgrade)
+            .for_each(|c| c.cancel());
     }
 
     pub fn dictation_status(&self) -> DictationStatus {
         self.0.status()
     }
 
-    /// Stops the dictation and the local models. The app calls it before it ends.
+    /// Cancels the dictations, starts no new one, and stops the local models. The app calls it
+    /// before it ends.
     pub fn stop(&self) {
-        self.cancel_dictation();
+        let running = self.0.running().take().unwrap_or_default();
+        running
+            .iter()
+            .filter_map(Weak::upgrade)
+            .for_each(|c| c.cancel());
         RT.block_on(async {
             tokio::join!(self.0.speech.stop(), self.0.cleanup.stop());
         });
@@ -237,15 +308,16 @@ impl OpenstyleCore {
         db.add_vocabulary(&term, notes.as_deref()).map_err(database)
     }
 
-    /// False when the entry does not exist any more.
+    /// `None` keeps what is there, and an empty note removes the note. False when the entry does not
+    /// exist any more.
     pub fn change_vocabulary(
         &self,
         id: i64,
-        term: String,
+        term: Option<String>,
         notes: Option<String>,
     ) -> Result<bool, CoreError> {
         let db = self.0.db();
-        db.change_vocabulary(id, &term, notes.as_deref())
+        db.change_vocabulary(id, term.as_deref(), notes.as_deref())
             .map_err(database)
     }
 
@@ -274,6 +346,7 @@ impl OpenstyleCore {
             duration_ms: h.duration_ms,
             audio_ms: h.audio_duration_ms,
             fixes: h.fixes_count,
+            cleanup_skipped: h.cleanup_skipped,
             language: h.language,
             created_at: h.created_at,
         };

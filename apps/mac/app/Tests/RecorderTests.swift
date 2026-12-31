@@ -76,6 +76,22 @@ final class RecorderTests: XCTestCase {
         try recorder.stop()
     }
 
+    /// The end from inside the callback gives a complete file, and each sample one time.
+    func testAStopFromInsideTheCallback() throws {
+        let tone = Tone(), done = expectation(description: "stopped")
+        var chunks: [Data] = [], recorder: Recorder?, fault: Error?
+        recorder = try Recorder(tone, to: file) {
+            chunks.append($0)
+            if chunks.count == 4 { do { try recorder?.stop() } catch { fault = error }; done.fulfill() }
+        }
+        try recorder?.start()
+        tone.play(seconds: 1, rate: 16_000, levels: [0.5])
+        wait(for: [done], timeout: 5)
+        try recorder?.stop()
+        XCTAssertNil(fault)
+        XCTAssertEqual(try Data(contentsOf: file).dropFirst(44), chunks.reduce(Data(), +))
+    }
+
     func testNeverWritesOverAFileAndReportsAMicrophoneThatIsNotAllowed() throws {
         let tone = Tone()
         tone.error = AudioError.microphoneNotAllowed

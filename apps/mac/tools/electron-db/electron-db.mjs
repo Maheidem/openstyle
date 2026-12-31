@@ -49,7 +49,7 @@ if (mode === "make") {
   const { countFixes } = await server("fixes.ts");
   const history = db
     .prepare(
-      "SELECT raw_text, cleaned_text, language, voice_model, audio_duration_ms, fixes_count FROM transcription_history ORDER BY id DESC",
+      "SELECT raw_text, cleaned_text, language, voice_model, audio_duration_ms, fixes_count, cleanup_skipped FROM transcription_history ORDER BY id DESC",
     )
     .get();
   console.log(

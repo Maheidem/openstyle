@@ -65,10 +65,70 @@ import XCTest
             phase = core.dictationStatus().phase
         }
         XCTAssertEqual(phase, .transcribing)
-        core.cancelDictation()
+        core.cancelDictations()
         let (_, ended) = try await result
         XCTAssertThrowsError(try ended.get()) { XCTAssertEqual($0 as? CoreError, .Cancelled) }
         XCTAssertEqual(try core.history(search: "", limit: 50, offset: 0).total, 0)
+    }
+
+    /// Swift cancels a task, and the work in Rust must end too.
+    func testTheCancelOfASwiftTaskEndsTheWorkInRust() async throws {
+        try use(.voice, "silent")
+        let tone = Tone(), session = try DictationSession(core, from: tone)
+        try session.start()
+        tone.play(seconds: 1, rate: 48_000, levels: [0.5])
+        let work = Task { try await session.finish() }
+        try await until(.transcribing)
+        work.cancel()
+        let result = await work.result
+        XCTAssertThrowsError(try result.get()) { XCTAssertEqual($0 as? CoreError, .Cancelled) }
+        XCTAssertEqual(core.dictationStatus().phase, .idle, "the end came at once")
+        // A task that is cancelled before it starts sends nothing.
+        let before = try await requests().count
+        let late = Task { while !Task.isCancelled { await Task.yield() }; return try await session.transcribe() }
+        late.cancel()
+        let second = await late.result
+        XCTAssertThrowsError(try second.get()) { XCTAssertEqual($0 as? CoreError, .Cancelled) }
+        let after = try await requests().count
+        XCTAssertEqual(after, before)
+        XCTAssertEqual(try core.history(search: "", limit: 50, offset: 0).total, 0)
+    }
+
+    func testACancelRemovesTheRecordingAtOnce() async throws {
+        let files = { try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path).filter { $0.hasPrefix("openstyle-") && $0.hasSuffix(".wav") } }
+        let old = Set(try files())
+        let tone = Tone(), session = try DictationSession(core, from: tone)
+        try session.start()
+        tone.play(seconds: 1, rate: 48_000, levels: [0.5])
+        let own = Set(try files()).subtracting(old)
+        XCTAssertFalse(own.isEmpty)
+        session.cancel()
+        XCTAssertTrue(tone.stopped)
+        XCTAssertTrue(own.isDisjoint(with: try files()), "the file is gone while the session still lives")
+        XCTAssertNil(session.recording)
+        do { _ = try await session.finish(); XCTFail("cancelled") } catch { XCTAssertEqual(error as? CoreError, .Cancelled) }
+        // The recording in the memory also goes, after a transcription that failed.
+        try use(.voice, "broken")
+        let (failed, _) = try await record()
+        XCTAssertNotNil(failed.recording)
+        failed.cancel()
+        XCTAssertNil(failed.recording)
+    }
+
+    /// The pill can cancel from the level callback, which runs on the queue of the recorder.
+    func testACancelFromInsideTheSoundCallbackDoesNotHang() throws {
+        let done = expectation(description: "cancelled"), tone = Tone()
+        done.assertForOverFulfill = false
+        var session: DictationSession?, chunks = 0
+        session = try DictationSession(core, from: tone) { _ in
+            chunks += 1
+            if chunks == 3 { session?.cancel(); done.fulfill() }
+        }
+        try session?.start()
+        tone.play(seconds: 2, rate: 48_000, levels: [0.5])
+        wait(for: [done], timeout: 5)
+        session?.cancel()
+        XCTAssertNil(session?.recording)
     }
 
     func testVocabularyOfThePersonGoesToTheSpeechEngine() async throws {
@@ -79,10 +139,19 @@ import XCTest
         XCTAssertEqual(prompt, "Technical terms: Fluxograma")
     }
 
+    private func until(_ phase: DictationPhase) async throws {
+        for _ in 0..<500 where core.dictationStatus().phase != phase { try await Task.sleep(for: .milliseconds(5)) }
+        XCTAssertEqual(core.dictationStatus().phase, phase)
+    }
+
     /// What the false server got first: the fields of the speech request.
     private func firstRequest() async throws -> [String: Any] {
+        let first = try await requests().first
+        return try XCTUnwrap(first?["body"] as? [String: Any])
+    }
+
+    private func requests() async throws -> [[String: Any]] {
         let (data, _) = try await URLSession.shared.data(from: screen.fake.url.appending(path: "seen"))
-        let all = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
-        return try XCTUnwrap(all.first?["body"] as? [String: Any])
+        return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [[String: Any]])
     }
 }

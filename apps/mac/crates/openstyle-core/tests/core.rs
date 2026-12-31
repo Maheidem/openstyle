@@ -1,5 +1,6 @@
 use openstyle_core::{
-    CoreError, DictationOptions, ModelChoice, ModelKind, OpenstyleCore, Programs, SecretStore,
+    Cancel, CoreError, DictationOptions, ModelChoice, ModelKind, OpenstyleCore, Programs,
+    SecretStore,
 };
 use std::{
     collections::HashMap,
@@ -43,13 +44,12 @@ fn refused(dir: &str) -> bool {
 
 fn core(dir: &tempfile::TempDir) -> Arc<OpenstyleCore> {
     let dir = dir.path().to_string_lossy().into_owned();
-    OpenstyleCore::new(
-        dir,
-        vec0(),
-        Programs::default(),
-        Arc::new(Memory::default()),
-    )
-    .unwrap()
+    // No model of this Mac: the tests must not depend on it.
+    let programs = Programs {
+        hf_home: Some(dir.clone()),
+        ..Programs::default()
+    };
+    OpenstyleCore::new(dir, vec0(), programs, Arc::new(Memory::default())).unwrap()
 }
 
 #[test]
@@ -105,7 +105,7 @@ fn settings_vocabulary_and_models() {
     let twice = core.add_vocabulary("Ana".into(), None);
     assert!(matches!(twice, Err(CoreError::Invalid { text }) if text.contains("already")));
     assert!(
-        core.change_vocabulary(id, "Ana Lima".into(), Some("a person".into()))
+        core.change_vocabulary(id, Some("Ana Lima".into()), Some("a person".into()))
             .unwrap()
     );
     let page = core.vocabulary("person".into(), 50, 0).unwrap();
@@ -141,7 +141,7 @@ async fn a_dictation_without_a_model_a_key_or_a_sound_says_what_is_missing() {
     let core = core(&tmp);
     let wav = || [b"RIFF....WAVE".as_slice(), &[0; 100]].concat();
     let run = async |wav| {
-        core.dictate(wav, DictationOptions::default())
+        core.dictate(wav, DictationOptions::default(), Cancel::new())
             .await
             .unwrap_err()
     };

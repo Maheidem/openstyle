@@ -1,12 +1,17 @@
 import Foundation
 
 /// One dictation: records from a source, then gives the recording to the core.
-/// The recording stays in the memory of the session, so that a failed transcription can run again. The file is gone after the stop.
-final class DictationSession {
+/// The file is gone after the stop. The recording stays in the memory of the session, so that a failed transcription can run again.
+final class DictationSession: @unchecked Sendable {
     private let core: OpenstyleCore, file: URL, recorder: Recorder
-    private(set) var recording: Data?
+    private let lock = NSLock()
+    /// For the running transcription. After `cancel`, no other one starts.
+    private var token = Cancel(), cancelled = false, sound: Data?
 
-    /// `chunk` gets the sound during the recording, for example for a level. It runs on the queue of the recorder.
+    /// `nil` before the stop and after a cancel.
+    var recording: Data? { lock.withLock { sound } }
+
+    /// `chunk` gets the sound during the recording, for example for a level. It runs on the queue of the recorder. It may call `cancel`.
     init(_ core: OpenstyleCore, from source: AudioSource, chunk: @escaping (Data) -> Void = { _ in }) throws {
         self.core = core
         file = FileManager.default.temporaryDirectory.appending(path: "openstyle-\(UUID().uuidString).wav")
@@ -17,23 +22,38 @@ final class DictationSession {
 
     func start() throws { try recorder.start() }
 
-    /// Ends the recording and gives the text. The row in the history is made by the core.
+    /// Ends the recording and gives the text. The core makes the row in the history.
     func finish(_ options: DictationOptions = DictationOptions()) async throws -> Dictation {
         try recorder.stop()
-        recording = try Data(contentsOf: file)
-        try FileManager.default.removeItem(at: file)
+        try lock.withLock {
+            if cancelled { throw CoreError.Cancelled }
+            sound = try Data(contentsOf: file)
+            try FileManager.default.removeItem(at: file)
+        }
         return try await transcribe(options)
     }
 
-    /// Also for a second try after an error.
+    /// Also for a second try after an error. The cancel of the Swift task ends the work in Rust: the bridge does not pass it on by itself.
     func transcribe(_ options: DictationOptions = DictationOptions()) async throws -> Dictation {
-        guard let recording else { throw CocoaError(.fileReadNoSuchFile) }
-        return try await core.dictate(wav: recording, options: options)
+        let (sound, cancel) = try lock.withLock {
+            if cancelled { throw CoreError.Cancelled }
+            guard let sound else { throw CocoaError(.fileReadNoSuchFile) }
+            token = Cancel()
+            return (sound, token)
+        }
+        return try await withTaskCancellationHandler {
+            try await core.dictate(wav: sound, options: options, cancel: cancel)
+        } onCancel: { cancel.cancel() }
     }
 
-    /// Ends the recording without a text.
+    /// Ends the recording or the transcription. No text, no row, and no recording is left when it returns.
     func cancel() {
+        lock.withLock {
+            cancelled = true
+            sound = nil
+            token.cancel()
+        }
         try? recorder.stop()
-        core.cancelDictation()
+        try? FileManager.default.removeItem(at: file)
     }
 }

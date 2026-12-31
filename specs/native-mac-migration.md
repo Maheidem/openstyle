@@ -281,14 +281,17 @@ The dictation engine works from the sound of a false device to a row in the hist
 | Server addresses | 14 | 0 |
 | The whole staged pipeline with a fixed model | 7,291 | 0 |
 
-Planted errors in the Rust rules make the comparison fail, so it is not blind. The requests to `openai`, `groq`, `openrouter`, `vercel` and an own server are compared with those that the Electron app sends (`tests/wire.rs`, 28 speech and 14 cleanup requests). The prompts, the model catalogs and the SQL of schema 68 are generated from the server source, and a test fails when they are old.
+Planted errors in the Rust rules make the comparison fail, so it is not blind. The requests to `openai`, `groq`, `openrouter`, `vercel` and an own server are compared with those that the Electron app sends (28 speech and 14 cleanup requests: all fields, the key, and the name and type of the file). The prompts, the model catalogs and the SQL of schema 68 are generated from the server source, and a test fails when they are old.
 
 **Different on purpose:**
 
 - The MLX worker always runs offline. A missing model is an error and never a silent download.
 - A retired Groq model gets the reasoning option of its replacement. The Electron app chooses it by the old name.
 - An own server address with a `/` at the end gives `/v1` and not `//v1`.
-- A dictation can be cancelled during the transcription or the cleanup. It leaves no row.
+- A dictation can be cancelled at each moment, also before Rust starts it (`Cancel`). After the cancel returns, no row comes. The bridge does not pass the cancel of a Swift task on, so `DictationSession` does it.
+- No request follows a redirect, so a key stays with its server. The text of a refusal is one line of at most 300 characters without words that look like a key.
+
+**The same as in the Electron app, on purpose:** Low intensity needs no model for its work, but without a configured language model the text stays raw (`post-process.ts:503`; a test runs that function). A dictation with `gpt-live-transcribe` uses `gpt-transcribe`, because the first one has no file API; streaming comes in 1C.
 
 **Not there yet:**
 

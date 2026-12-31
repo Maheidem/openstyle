@@ -55,6 +55,8 @@ pub struct Dictation {
     pub llm_model: Option<String>,
     pub audio_ms: i64,
     pub duration_ms: i64,
+    /// The cleanup did not run, because its model is not on this Mac.
+    pub cleanup_model_missing: bool,
     /// Why the cleanup did not work. The text is then the raw text or its light format.
     pub cleanup_fault: Option<String>,
     /// `None`: the history is paused, or there was no text.
@@ -120,6 +122,8 @@ pub struct HistoryEntry {
     pub audio_ms: i64,
     /// The words that the cleanup changed.
     pub fixes: i64,
+    /// `model_missing`: the cleanup did not run, because its model is not on this Mac.
+    pub cleanup_skipped: Option<String>,
     pub language: Option<String>,
     /// UTC, `YYYY-MM-DD HH:MM:SS`.
     pub created_at: String,

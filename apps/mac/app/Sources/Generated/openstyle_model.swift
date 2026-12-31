@@ -607,6 +607,10 @@ public struct Dictation: Equatable, Hashable {
     public var audioMs: Int64
     public var durationMs: Int64
     /**
+     * The cleanup did not run, because its model is not on this Mac.
+     */
+    public var cleanupModelMissing: Bool
+    /**
      * Why the cleanup did not work. The text is then the raw text or its light format.
      */
     public var cleanupFault: String?
@@ -628,6 +632,9 @@ public struct Dictation: Equatable, Hashable {
          * `None` when no language model helped.
          */llmModel: String?, audioMs: Int64, durationMs: Int64, 
         /**
+         * The cleanup did not run, because its model is not on this Mac.
+         */cleanupModelMissing: Bool, 
+        /**
          * Why the cleanup did not work. The text is then the raw text or its light format.
          */cleanupFault: String?, 
         /**
@@ -639,6 +646,7 @@ public struct Dictation: Equatable, Hashable {
         self.llmModel = llmModel
         self.audioMs = audioMs
         self.durationMs = durationMs
+        self.cleanupModelMissing = cleanupModelMissing
         self.cleanupFault = cleanupFault
         self.historyId = historyId
     }
@@ -665,6 +673,7 @@ public struct FfiConverterTypeDictation: FfiConverterRustBuffer {
                 llmModel: FfiConverterOptionString.read(from: &buf), 
                 audioMs: FfiConverterInt64.read(from: &buf), 
                 durationMs: FfiConverterInt64.read(from: &buf), 
+                cleanupModelMissing: FfiConverterBool.read(from: &buf), 
                 cleanupFault: FfiConverterOptionString.read(from: &buf), 
                 historyId: FfiConverterOptionInt64.read(from: &buf)
         )
@@ -677,6 +686,7 @@ public struct FfiConverterTypeDictation: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.llmModel, into: &buf)
         FfiConverterInt64.write(value.audioMs, into: &buf)
         FfiConverterInt64.write(value.durationMs, into: &buf)
+        FfiConverterBool.write(value.cleanupModelMissing, into: &buf)
         FfiConverterOptionString.write(value.cleanupFault, into: &buf)
         FfiConverterOptionInt64.write(value.historyId, into: &buf)
     }
@@ -939,6 +949,10 @@ public struct HistoryEntry: Equatable, Hashable {
      * The words that the cleanup changed.
      */
     public var fixes: Int64
+    /**
+     * `model_missing`: the cleanup did not run, because its model is not on this Mac.
+     */
+    public var cleanupSkipped: String?
     public var language: String?
     /**
      * UTC, `YYYY-MM-DD HH:MM:SS`.
@@ -953,7 +967,10 @@ public struct HistoryEntry: Equatable, Hashable {
          */cleaned: String?, voiceProvider: String, voiceModel: String, llmProvider: String?, llmModel: String?, durationMs: Int64, audioMs: Int64, 
         /**
          * The words that the cleanup changed.
-         */fixes: Int64, language: String?, 
+         */fixes: Int64, 
+        /**
+         * `model_missing`: the cleanup did not run, because its model is not on this Mac.
+         */cleanupSkipped: String?, language: String?, 
         /**
          * UTC, `YYYY-MM-DD HH:MM:SS`.
          */createdAt: String) {
@@ -967,6 +984,7 @@ public struct HistoryEntry: Equatable, Hashable {
         self.durationMs = durationMs
         self.audioMs = audioMs
         self.fixes = fixes
+        self.cleanupSkipped = cleanupSkipped
         self.language = language
         self.createdAt = createdAt
     }
@@ -997,6 +1015,7 @@ public struct FfiConverterTypeHistoryEntry: FfiConverterRustBuffer {
                 durationMs: FfiConverterInt64.read(from: &buf), 
                 audioMs: FfiConverterInt64.read(from: &buf), 
                 fixes: FfiConverterInt64.read(from: &buf), 
+                cleanupSkipped: FfiConverterOptionString.read(from: &buf), 
                 language: FfiConverterOptionString.read(from: &buf), 
                 createdAt: FfiConverterString.read(from: &buf)
         )
@@ -1013,6 +1032,7 @@ public struct FfiConverterTypeHistoryEntry: FfiConverterRustBuffer {
         FfiConverterInt64.write(value.durationMs, into: &buf)
         FfiConverterInt64.write(value.audioMs, into: &buf)
         FfiConverterInt64.write(value.fixes, into: &buf)
+        FfiConverterOptionString.write(value.cleanupSkipped, into: &buf)
         FfiConverterOptionString.write(value.language, into: &buf)
         FfiConverterString.write(value.createdAt, into: &buf)
     }

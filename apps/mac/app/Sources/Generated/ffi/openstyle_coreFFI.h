@@ -267,6 +267,27 @@ typedef struct UniffiVTableCallbackInterfaceSecretStore {
 } UniffiVTableCallbackInterfaceSecretStore;
 
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_CANCEL
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_CANCEL
+uint64_t uniffi_openstyle_core_fn_clone_cancel(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_FREE_CANCEL
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_FREE_CANCEL
+void uniffi_openstyle_core_fn_free_cancel(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CONSTRUCTOR_CANCEL_NEW
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CONSTRUCTOR_CANCEL_NEW
+uint64_t uniffi_openstyle_core_fn_constructor_cancel_new(RustCallStatus *_Nonnull out_status
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_CANCEL_CANCEL
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_CANCEL_CANCEL
+void uniffi_openstyle_core_fn_method_cancel_cancel(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_OPENSTYLECORE
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_OPENSTYLECORE
 uint64_t uniffi_openstyle_core_fn_clone_openstylecore(uint64_t handle, RustCallStatus *_Nonnull out_status
@@ -292,9 +313,9 @@ RustBuffer uniffi_openstyle_core_fn_method_openstylecore_add_server(uint64_t ptr
 int64_t uniffi_openstyle_core_fn_method_openstylecore_add_vocabulary(uint64_t ptr, RustBuffer term, RustBuffer notes, RustCallStatus *_Nonnull out_status
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_CANCEL_DICTATION
-#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_CANCEL_DICTATION
-void uniffi_openstyle_core_fn_method_openstylecore_cancel_dictation(uint64_t ptr, RustCallStatus *_Nonnull out_status
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_CANCEL_DICTATIONS
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_CANCEL_DICTATIONS
+void uniffi_openstyle_core_fn_method_openstylecore_cancel_dictations(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_CHANGE_VOCABULARY
@@ -309,7 +330,7 @@ RustBuffer uniffi_openstyle_core_fn_method_openstylecore_default_model(uint64_t 
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_DICTATE
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_DICTATE
-uint64_t uniffi_openstyle_core_fn_method_openstylecore_dictate(uint64_t ptr, RustBuffer wav, RustBuffer options
+uint64_t uniffi_openstyle_core_fn_method_openstylecore_dictate(uint64_t ptr, RustBuffer wav, RustBuffer options, uint64_t cancel
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_DICTATION_STATUS
@@ -642,6 +663,12 @@ void ffi_openstyle_core_rust_future_free_void(uint64_t handle
 void ffi_openstyle_core_rust_future_complete_void(uint64_t handle, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_CANCEL_CANCEL
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_CANCEL_CANCEL
+uint16_t uniffi_openstyle_core_checksum_method_cancel_cancel(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_ADD_SERVER
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_ADD_SERVER
 uint16_t uniffi_openstyle_core_checksum_method_openstylecore_add_server(void
@@ -654,9 +681,9 @@ uint16_t uniffi_openstyle_core_checksum_method_openstylecore_add_vocabulary(void
     
 );
 #endif
-#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_CANCEL_DICTATION
-#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_CANCEL_DICTATION
-uint16_t uniffi_openstyle_core_checksum_method_openstylecore_cancel_dictation(void
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_CANCEL_DICTATIONS
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_CANCEL_DICTATIONS
+uint16_t uniffi_openstyle_core_checksum_method_openstylecore_cancel_dictations(void
     
 );
 #endif
@@ -741,6 +768,12 @@ uint16_t uniffi_openstyle_core_checksum_method_secretstore_get(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_SECRETSTORE_SET
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_SECRETSTORE_SET
 uint16_t uniffi_openstyle_core_checksum_method_secretstore_set(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_CONSTRUCTOR_CANCEL_NEW
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_CONSTRUCTOR_CANCEL_NEW
+uint16_t uniffi_openstyle_core_checksum_constructor_cancel_new(void
     
 );
 #endif

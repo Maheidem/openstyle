@@ -44,6 +44,8 @@ pub struct Cleaned {
     pub used_model: bool,
     pub input_tokens: i64,
     pub output_tokens: i64,
+    /// The cleanup did not run: its model is not on this Mac.
+    pub model_missing: bool,
     /// The last fault, for the log and the screen.
     pub fault: Option<String>,
 }
@@ -99,6 +101,7 @@ impl Cleanup {
             fault,
             ..Default::default()
         };
+        // Also for `low`, which needs no model: the Electron app does the same.
         let Some(model) = model else {
             return as_is(None);
         };
@@ -120,7 +123,10 @@ impl Cleanup {
             };
         }
         if let Err(fault) = self.ready(model).await {
-            return as_is(Some(fault.to_string()));
+            return Cleaned {
+                model_missing: matches!(fault, Error::Missing(_)),
+                ..as_is(Some(fault.to_string()))
+            };
         }
         let local = DATA.llm_models.iter().find(|m| m.id == short(model));
         let session = Session {
@@ -172,6 +178,10 @@ impl Cleanup {
         let id = short(model);
         let known = DATA.llm_models.iter().find(|m| m.id == id);
         let def = known.ok_or_else(|| Error::Setup(format!("Unknown language model {id}.")))?;
+        self.programs.mlx_spec(&[])?; // first the program, then its model
+        if !self.programs.has_model(&def.hf_id) {
+            return Err(Error::Missing(id.into()));
+        }
         let spec = |port: u16| {
             let (port, window) = (port.to_string(), def.context_tokens.to_string());
             self.programs.mlx_spec(&[
@@ -221,7 +231,10 @@ impl Session<'_> {
         let answer = match &self.model.endpoint {
             Some(e) => {
                 let name = http::wire_model(provider, &self.model.id);
-                send(e.base.clone(), &name, e.key.as_deref()).await?
+                // The Electron app sends the word "local" to a server without a key.
+                let none = (provider == "server").then_some("local");
+                let key = e.key.as_deref().filter(|k| !k.is_empty()).or(none);
+                send(e.base.clone(), &name, key).await?
             }
             None => {
                 let def = DATA.llm_models.iter().find(|m| m.id == id);

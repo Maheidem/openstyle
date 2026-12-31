@@ -8,7 +8,7 @@
 //! Spoken: "um send the quarterly report to Sarah tomorrow at nine thirty a m".
 
 use openstyle_core::{
-    DictationOptions, ModelChoice, ModelKind, OpenstyleCore, Programs, SecretStore,
+    Cancel, DictationOptions, ModelChoice, ModelKind, OpenstyleCore, Programs, SecretStore,
 };
 use std::{process::Command, sync::Arc, time::Instant};
 
@@ -76,7 +76,7 @@ async fn real_worker_and_models() {
     let run = async |name: &str| {
         let start = Instant::now();
         let done = core
-            .dictate(wav.clone(), DictationOptions::default())
+            .dictate(wav.clone(), DictationOptions::default(), Cancel::new())
             .await
             .unwrap();
         println!(

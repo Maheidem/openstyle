@@ -21,6 +21,9 @@ pub enum Error {
     Answer(String),
     #[error("the local model does not run: {0}")]
     Worker(String),
+    /// The model is not on the disk. Nothing downloads it here.
+    #[error("The model {0} is not on this Mac.")]
+    Missing(String),
 }
 
 impl Error {
@@ -277,7 +280,11 @@ impl Http {
     /// `retry_wait`: the wait before a second try. The third waits twice as long.
     pub fn new(retry_wait: Duration) -> Self {
         Self {
-            client: Client::new(),
+            // A redirect could take the key to another server.
+            client: Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .expect("a client without files"),
             retry_wait,
         }
     }
@@ -294,12 +301,26 @@ impl Http {
             false => Error::Unreachable(name.into(), e.without_url().to_string()),
         };
         let response = request(&self.client).timeout(limit).send().await;
-        let response = response.map_err(fault)?;
+        let mut response = response.map_err(fault)?;
         let status = response.status();
-        let text = response.text().await.map_err(fault)?;
+        let most = if status == StatusCode::OK {
+            ANSWER
+        } else {
+            REFUSAL
+        };
+        let mut bytes = vec![];
+        while let Some(part) = response.chunk().await.map_err(fault)? {
+            bytes.extend_from_slice(&part);
+            if bytes.len() > most {
+                if status == StatusCode::OK {
+                    return Err(Error::Answer(format!("the answer of {name} is too long")));
+                }
+                break;
+            }
+        }
+        let text = String::from_utf8_lossy(&bytes);
         if status != StatusCode::OK {
-            let text = js::first(&text, 300).into();
-            return Err(Error::Refused(name.into(), status.as_u16(), text));
+            return Err(Error::Refused(name.into(), status.as_u16(), refusal(&text)));
         }
         serde_json::from_str(&text)
             .map_err(|_| Error::Answer(format!("{name} did not answer with JSON")))
@@ -324,6 +345,27 @@ impl Http {
         tokio::time::timeout(limit, tries)
             .await
             .unwrap_or_else(|_| Err(Error::Timeout(name.into(), limit)))
+    }
+}
+
+/// The most bytes of a good answer, and of a refusal.
+const ANSWER: usize = 16 << 20;
+const REFUSAL: usize = 64 << 10;
+
+/// The start of the reason on one line, without the words that look like a key: some servers write
+/// the key that they refuse.
+fn refusal(body: &str) -> String {
+    let line = re!(r"[\s\u0000-\u001f\u007f]+", "").replace_all(body, |_| " ".into());
+    let line = re!(r"\b(?:sk|gsk|key|xai|pk)[-_][\w*.-]{6,}|Bearer\s+\S+", "i")
+        .replace_all(&line, |_| "[key]".into());
+    js::first(js::trim(&line), 300).into()
+}
+
+/// The name of the recording in a request, as the Electron app gives it.
+pub fn file_name(provider: &str) -> &'static str {
+    match provider {
+        "openai" | "groq" => "audio.wav",
+        _ => "a.wav",
     }
 }
 

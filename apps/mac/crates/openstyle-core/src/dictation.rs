@@ -1,7 +1,7 @@
 //! One dictation, as `transcription-pipeline.ts` does it: speech, the echo of the vocabulary, the
 //! cleanup, the history. No row is written when the speech engine fails.
 
-use crate::{Core, database};
+use crate::{Cancel, Core, database};
 use openstyle_db::{Error as DbError, NewHistory};
 use openstyle_model::{CoreError, Dictation, DictationOptions, DictationPhase, DictationStatus};
 use openstyle_providers::{
@@ -11,24 +11,46 @@ use openstyle_providers::{
     prompts::Tones,
     speech, text,
 };
-use std::{collections::HashMap, time::Instant};
+use std::{collections::HashMap, sync::MutexGuard, time::Instant};
 
+/// The running dictations, the newest last: its number, its phase, and the start of the phase.
 #[derive(Default)]
-pub struct Phase(DictationPhase, Option<Instant>);
+pub struct Phases {
+    next: u64,
+    running: Vec<(u64, DictationPhase, Instant)>,
+}
 
-/// Sets the phase back, also after an error.
-struct Active<'a>(&'a Core);
+/// One running dictation. It leaves the list also after an error or a cancel.
+struct Active<'a> {
+    core: &'a Core,
+    id: u64,
+}
 
-impl Active<'_> {
+impl<'a> Active<'a> {
+    fn new(core: &'a Core, phase: DictationPhase) -> Self {
+        let mut phases = core.phases();
+        let id = phases.next;
+        phases.next += 1;
+        phases.running.push((id, phase, Instant::now()));
+        Self { core, id }
+    }
+
     fn set(&self, phase: DictationPhase) {
-        *self.0.phase.lock().unwrap_or_else(|e| e.into_inner()) =
-            Phase(phase, Some(Instant::now()));
+        for r in self
+            .core
+            .phases()
+            .running
+            .iter_mut()
+            .filter(|r| r.0 == self.id)
+        {
+            (r.1, r.2) = (phase, Instant::now());
+        }
     }
 }
 
 impl Drop for Active<'_> {
     fn drop(&mut self) {
-        self.set(DictationPhase::Idle);
+        self.core.phases().running.retain(|r| r.0 != self.id);
     }
 }
 
@@ -49,7 +71,9 @@ impl Plan {
 
 fn fault(error: Error) -> CoreError {
     match error {
-        Error::Setup(text) => CoreError::Setup { text },
+        Error::Setup(_) | Error::Missing(_) => CoreError::Setup {
+            text: error.to_string(),
+        },
         other => CoreError::Transcription {
             text: other.to_string(),
         },
@@ -57,15 +81,22 @@ fn fault(error: Error) -> CoreError {
 }
 
 impl Core {
+    fn phases(&self) -> MutexGuard<'_, Phases> {
+        self.phases.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Of the newest dictation.
     pub fn status(&self) -> DictationStatus {
-        let phase = self.phase.lock().unwrap_or_else(|e| e.into_inner());
-        DictationStatus {
-            phase: phase.0,
-            elapsed_ms: match (phase.0, phase.1) {
-                (DictationPhase::Idle, _) | (_, None) => 0,
-                (_, Some(since)) => since.elapsed().as_millis() as u64,
-            },
-        }
+        let phases = self.phases();
+        phases
+            .running
+            .last()
+            .map_or_else(DictationStatus::default, |(_, phase, since)| {
+                DictationStatus {
+                    phase: *phase,
+                    elapsed_ms: since.elapsed().as_millis() as u64,
+                }
+            })
     }
 
     /// `None` for a local program, and for a cloud without a key.
@@ -141,6 +172,7 @@ impl Core {
         &self,
         wav: Vec<u8>,
         options: DictationOptions,
+        cancel: &Cancel,
     ) -> Result<Dictation, CoreError> {
         let start = Instant::now();
         let header = wav.len() > 44 && wav.starts_with(b"RIFF") && &wav[8..12] == b"WAVE";
@@ -163,8 +195,7 @@ impl Core {
             _ => local::keep(plan.setting("mlx_asr_keep_alive_minutes"), 10),
         };
 
-        let active = Active(self);
-        active.set(DictationPhase::Transcribing);
+        let active = Active::new(self, DictationPhase::Transcribing);
         let heard = self
             .speech
             .transcribe(&speech::Request {
@@ -191,6 +222,7 @@ impl Core {
             llm_model: None,
             audio_ms,
             duration_ms: start.elapsed().as_millis() as i64,
+            cleanup_model_missing: false,
             cleanup_fault: None,
             history_id: None,
         };
@@ -237,6 +269,7 @@ impl Core {
             input_tokens: cleaned.input_tokens,
             output_tokens: cleaned.output_tokens,
             fixes_count: text::count_fixes(&raw, Some(&cleaned.text)),
+            cleanup_skipped: cleaned.model_missing.then(|| "model_missing".into()),
             // With a language sent, the engine only says it back.
             language: pin.or(heard.language.filter(|_| languages.is_empty())),
         };
@@ -247,13 +280,15 @@ impl Core {
             db.purge_history()?;
             Ok::<_, DbError>(id)
         };
-        result.history_id = saved().unwrap_or_else(|e| {
+        let saved = cancel.unless_cancelled(saved).ok_or(CoreError::Cancelled)?;
+        result.history_id = saved.unwrap_or_else(|e| {
             eprintln!("The history row was not saved: {e}");
             None
         });
         result.raw = raw;
         result.text = cleaned.text;
         result.llm_model = llm.map(|m| m.id);
+        result.cleanup_model_missing = cleaned.model_missing;
         result.cleanup_fault = cleaned.fault;
         Ok(result)
     }

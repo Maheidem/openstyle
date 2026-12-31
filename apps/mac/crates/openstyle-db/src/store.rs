@@ -35,6 +35,8 @@ pub struct NewHistory {
     pub input_tokens: i64,
     pub output_tokens: i64,
     pub fixes_count: i64,
+    /// `model_missing`: the cleanup did not run, because its model is not on this Mac.
+    pub cleanup_skipped: Option<String>,
     /// `None`: nobody knows it. The Electron app looks for it later.
     pub language: Option<String>,
 }
@@ -51,6 +53,7 @@ pub struct History {
     pub duration_ms: i64,
     pub audio_duration_ms: i64,
     pub fixes_count: i64,
+    pub cleanup_skipped: Option<String>,
     pub language: Option<String>,
     /// UTC, `YYYY-MM-DD HH:MM:SS`.
     pub created_at: String,
@@ -186,17 +189,20 @@ impl Db {
         Ok(self.conn.last_insert_rowid())
     }
 
-    /// False when the row does not exist.
+    /// `None` keeps what is there. An empty note removes the note. False when the row does not exist.
     pub fn change_vocabulary(
         &self,
         id: i64,
-        text: &str,
+        text: Option<&str>,
         note: Option<&str>,
     ) -> Result<bool, Error> {
-        let sql = "UPDATE vocabulary SET term = ?1, notes = ?2, updated_at = datetime('now') WHERE id = ?3";
+        let text = text.map(term).transpose()?;
+        let sql = "UPDATE vocabulary SET term = coalesce(?1, term),
+                     notes = CASE WHEN ?2 THEN ?3 ELSE notes END, updated_at = datetime('now')
+                   WHERE id = ?4";
         let changed = self
             .conn
-            .execute(sql, params![term(text)?, notes(note)?, id])
+            .execute(sql, params![text, note.is_some(), notes(note)?, id])
             .map_err(duplicate)?;
         Ok(changed > 0)
     }
@@ -221,8 +227,8 @@ impl Db {
             .prepare_cached(
                 "INSERT INTO transcription_history
                    (raw_text, cleaned_text, voice_provider, voice_model, llm_provider, llm_model,
-                    duration_ms, audio_duration_ms, input_tokens, output_tokens, fixes_count, language)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                    duration_ms, audio_duration_ms, input_tokens, output_tokens, fixes_count, cleanup_skipped, language)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
             )?
             .execute(params![
                 h.raw_text,
@@ -236,6 +242,7 @@ impl Db {
                 h.input_tokens,
                 h.output_tokens,
                 h.fixes_count,
+                h.cleanup_skipped,
                 h.language,
             ])?;
         Ok(Some(self.conn.last_insert_rowid()))
@@ -244,7 +251,10 @@ impl Db {
     /// Removes what is older than the days that the person set. No setting: nothing.
     pub fn purge_history(&self) -> Result<usize, Error> {
         let days = self.setting("history_retention_days")?;
-        let days = days.and_then(|d| d.trim().parse::<u32>().ok());
+        // Digits only: "+1" is no number of days, and a wrong one deletes data.
+        let digits = |d: &str| !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit());
+        let days = days.as_deref().map(str::trim).filter(|d| digits(d));
+        let days = days.and_then(|d| d.parse::<u32>().ok());
         let Some(days) = days.filter(|d| (1..=3650).contains(d)) else {
             return Ok(0);
         };
@@ -266,6 +276,7 @@ impl Db {
                 duration_ms: r.get("duration_ms")?,
                 audio_duration_ms: r.get("audio_duration_ms")?,
                 fixes_count: r.get("fixes_count")?,
+                cleanup_skipped: r.get("cleanup_skipped")?,
                 language: r.get("language")?,
                 created_at: r.get("created_at")?,
             })

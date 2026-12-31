@@ -16,6 +16,7 @@ const RAW: &str = "um send the report tomorrow at nine am";
 fn cleanup() -> Cleanup {
     let programs = Programs {
         mlx: Some(PROGRAM.into()),
+        models: Some(common::hf_home(&[common::LLM]).keep()),
         ..Programs::default()
     };
     Cleanup::new(Http::new(Duration::from_millis(10)), programs)
@@ -146,6 +147,18 @@ async fn the_person_always_gets_text() {
     );
 }
 
+/// A redirect could take the key and the text to another server.
+#[tokio::test]
+async fn no_request_follows_a_redirect() {
+    let fake = Fake::start();
+    let mut model = model("server", "server/s/redirect", &fake);
+    model.endpoint.as_mut().unwrap().key = Some("secret".into());
+    let cleaned = run(RAW, &settings("medium"), Some(&model)).await;
+    assert!(cleaned.fault.unwrap().contains("307"));
+    let paths: Vec<_> = fake.seen().iter().map(|r| r["path"].clone()).collect();
+    assert_eq!(paths, ["chat"]);
+}
+
 #[tokio::test]
 async fn a_text_that_the_model_finds_too_long_is_cut_in_two() {
     let fake = Fake::start();
@@ -181,6 +194,13 @@ async fn the_local_language_worker() {
         ..model.clone()
     };
     assert_eq!(run(&unknown).await.text, RAW);
+    // In the catalog, but not on this Mac: nothing starts, and nothing is downloaded.
+    let absent = Model {
+        id: "local-mlx-llm/gemma-4-e4b-qat-4bit".into(),
+        ..model.clone()
+    };
+    let cleaned = run(&absent).await;
+    assert_eq!((cleaned.text.as_str(), cleaned.model_missing), (RAW, true));
     // Longer than the window of 32768 tokens: cut before the model sees it.
     let long = "we ship the beta on friday. ".repeat(1500);
     let cleaned = cleanup
@@ -200,4 +220,31 @@ async fn the_local_language_worker() {
         1500
     );
     cleanup.stop().await;
+}
+
+/// `postProcess` of the Electron app itself, also for the case that a review doubted: Low needs no
+/// model for its work, but without one the text stays as it is.
+#[tokio::test]
+async fn low_is_that_of_the_electron_app_with_and_without_a_model() {
+    let tool = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/electron-db/low.mjs"
+    );
+    let out = std::process::Command::new("node")
+        .args([tool, RAW])
+        .output()
+        .unwrap();
+    let error = String::from_utf8_lossy(&out.stderr);
+    assert!(out.status.success(), "{error}");
+    let text = String::from_utf8(out.stdout).unwrap();
+    let electron: [String; 2] = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+    let fake = Fake::start();
+    let model = model("server", "server/s/m", &fake);
+    let own = [
+        run(RAW, &settings("low"), None).await.text,
+        run(RAW, &settings("low"), Some(&model)).await.text,
+    ];
+    assert_eq!(own, electron);
+    assert_eq!(own, [RAW, "Send the report tomorrow at 9 AM."]);
+    assert!(fake.seen().is_empty(), "low asks no model");
 }

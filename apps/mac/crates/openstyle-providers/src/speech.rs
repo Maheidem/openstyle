@@ -75,7 +75,8 @@ impl Speech {
         let endpoint = r.endpoint.as_ref();
         let endpoint =
             endpoint.ok_or_else(|| Error::Setup("The provider has no address.".into()))?;
-        // This one has no file API. Its sister has.
+        // `gpt-live-transcribe` has no file API. A dictation without streaming uses its sister, as in
+        // the Electron app (`streaming/providers/openai.ts`). Streaming comes in Phase 1C.
         let model = match http::wire_model(r.provider, r.model) {
             m if r.provider == "openai" && m == "gpt-live-transcribe" => "gpt-transcribe".into(),
             m => m,
@@ -83,7 +84,7 @@ impl Speech {
         let url = format!("{}/audio/transcriptions", endpoint.base);
         let send = || {
             self.http.once(r.provider, CLOUD, |client| {
-                let file = Part::bytes(r.audio.to_vec()).file_name("audio.wav");
+                let file = Part::bytes(r.audio.to_vec()).file_name(http::file_name(r.provider));
                 let file = file.mime_str("audio/wav").expect("a valid type");
                 let mut form = Form::new().part("file", file).text("model", model.clone());
                 for (name, value) in http::speech_fields(r.provider, &model, r.language, r.prompt) {
@@ -117,6 +118,11 @@ impl Speech {
         let id = r.model.strip_prefix("local-mlx/").unwrap_or(r.model);
         let known = DATA.asr_models.iter().find(|m| m.id == id);
         let model = known.ok_or_else(|| Error::Setup(format!("Unknown speech model {id}.")))?;
+        let mut spec = self.programs.mlx_spec(&["--model", &model.hf_id])?;
+        spec.start_timeout = Duration::from_secs(120);
+        if !self.programs.has_model(&model.hf_id) {
+            return Err(Error::Missing(id.into()));
+        }
         // The worker reads a file. It is gone when `file` goes.
         let file = tempfile::Builder::new()
             .prefix("openstyle-")
@@ -134,14 +140,14 @@ impl Speech {
         if let Some(prompt) = r.prompt {
             body["context"] = prompt.into();
         }
-        let spec = |_| {
-            let mut spec = self.programs.mlx_spec(&["--model", &model.hf_id])?;
-            spec.start_timeout = Duration::from_secs(120);
-            Ok(spec)
-        };
         let answer = self
             .mlx
-            .with(id, r.keep, spec, async |w| w.request(body, WORKER).await)
+            .with(
+                id,
+                r.keep,
+                |_| Ok(spec),
+                async |w| w.request(body, WORKER).await,
+            )
             .await?;
         // These two always say the same language, so it is no finding.
         let fixed = ["parakeet", "cohere-asr-v2"].contains(&model.family.as_str());
@@ -162,9 +168,7 @@ impl Speech {
         };
         let path = folder.join(&model.file);
         if !path.exists() {
-            return Err(Error::Setup(format!(
-                "The speech model {id} is not on this Mac."
-            )));
+            return Err(Error::Missing(id.into()));
         }
         let ask = async || {
             let spec = |port: u16| {
@@ -194,7 +198,7 @@ impl Speech {
         };
         // It can crash during the work: one more try with a new process.
         let answer = match ask().await {
-            Err(Error::Setup(e)) => return Err(Error::Setup(e)),
+            Err(e @ (Error::Setup(_) | Error::Missing(_))) => return Err(e),
             Err(_) => ask().await?,
             Ok(answer) => answer,
         };

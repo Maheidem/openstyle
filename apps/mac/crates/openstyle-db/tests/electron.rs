@@ -381,6 +381,7 @@ fn the_electron_app_reads_a_dictation_of_rust() {
         voice_model: "server/a/new".into(),
         audio_duration_ms: 1500,
         fixes_count: 3,
+        cleanup_skipped: Some("model_missing".into()),
         language: Some("pt".into()),
         ..NewHistory::default()
     };
@@ -400,7 +401,7 @@ fn the_electron_app_reads_a_dictation_of_rust() {
             "server": { "id": id, "base_url": "http://127.0.0.1:1", "api_key": null,
                         "flavor": null, "server_key": "http://127.0.0.1:1" },
             "history": { "raw_text": "um a zebra", "cleaned_text": "A zebra.", "language": "pt",
-                         "voice_model": "server/a/new", "audio_duration_ms": 1500, "fixes_count": 3 },
+                         "voice_model": "server/a/new", "audio_duration_ms": 1500, "fixes_count": 3, "cleanup_skipped": "model_missing" },
         })
     );
 }

@@ -613,6 +613,138 @@ fileprivate struct FfiConverterData: FfiConverterRustBuffer {
 
 
 
+/**
+ * The end of one dictation by the person. Swift makes it before the dictation, so that a cancel
+ * also counts before Rust has started.
+ */
+public protocol CancelProtocol: AnyObject, Sendable {
+    
+    func cancel() 
+    
+}
+/**
+ * The end of one dictation by the person. Swift makes it before the dictation, so that a cancel
+ * also counts before Rust has started.
+ */
+open class Cancel: CancelProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_openstyle_core_fn_clone_cancel(self.handle, $0) }
+    }
+public convenience init() {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_constructor_cancel_new(uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_openstyle_core_fn_free_cancel(handle, $0) }
+    }
+
+    
+
+    
+open func cancel()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_cancel_cancel(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCancel: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = Cancel
+
+    public static func lift(_ handle: UInt64) throws -> Cancel {
+        return Cancel(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: Cancel) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Cancel {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: Cancel, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCancel_lift(_ handle: UInt64) throws -> Cancel {
+    return try FfiConverterTypeCancel.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeCancel_lower(_ value: Cancel) -> UInt64 {
+    return FfiConverterTypeCancel.lower(value)
+}
+
+
+
+
+
+
 public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     
     /**
@@ -623,21 +755,23 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func addVocabulary(term: String, notes: String?) throws  -> Int64
     
     /**
-     * Ends each running dictation with `Cancelled`. It leaves no row in the history.
+     * Cancels each running dictation.
      */
-    func cancelDictation() 
+    func cancelDictations() 
     
     /**
-     * False when the entry does not exist any more.
+     * `None` keeps what is there, and an empty note removes the note. False when the entry does not
+     * exist any more.
      */
-    func changeVocabulary(id: Int64, term: String, notes: String?) throws  -> Bool
+    func changeVocabulary(id: Int64, term: String?, notes: String?) throws  -> Bool
     
     func defaultModel(kind: ModelKind) throws  -> ModelChoice?
     
     /**
-     * From a finished 16 kHz mono WAV recording to the text and the history.
+     * From a finished 16 kHz mono WAV recording to the text and the history. `cancel` ends it with
+     * `Cancelled`, and then it leaves no row in the history.
      */
-    func dictate(wav: Data, options: DictationOptions) async throws  -> Dictation
+    func dictate(wav: Data, options: DictationOptions, cancel: Cancel) async throws  -> Dictation
     
     func dictationStatus()  -> DictationStatus
     
@@ -663,7 +797,8 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func setting(key: String) throws  -> String?
     
     /**
-     * Stops the dictation and the local models. The app calls it before it ends.
+     * Cancels the dictations, starts no new one, and stops the local models. The app calls it
+     * before it ends.
      */
     func stop() 
     
@@ -768,26 +903,27 @@ open func addVocabulary(term: String, notes: String?)throws  -> Int64  {
 }
     
     /**
-     * Ends each running dictation with `Cancelled`. It leaves no row in the history.
+     * Cancels each running dictation.
      */
-open func cancelDictation()  {try! rustCall() {
+open func cancelDictations()  {try! rustCall() {
         uniffiCallStatus in
-    uniffi_openstyle_core_fn_method_openstylecore_cancel_dictation(
+    uniffi_openstyle_core_fn_method_openstylecore_cancel_dictations(
             self.uniffiCloneHandle(),uniffiCallStatus
     )
 }
 }
     
     /**
-     * False when the entry does not exist any more.
+     * `None` keeps what is there, and an empty note removes the note. False when the entry does not
+     * exist any more.
      */
-open func changeVocabulary(id: Int64, term: String, notes: String?)throws  -> Bool  {
+open func changeVocabulary(id: Int64, term: String?, notes: String?)throws  -> Bool  {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
     uniffi_openstyle_core_fn_method_openstylecore_change_vocabulary(
             self.uniffiCloneHandle(),
         FfiConverterInt64.lower(id),
-        FfiConverterString.lower(term),
+        FfiConverterOptionString.lower(term),
         FfiConverterOptionString.lower(notes),uniffiCallStatus
     )
 })
@@ -804,14 +940,15 @@ open func defaultModel(kind: ModelKind)throws  -> ModelChoice?  {
 }
     
     /**
-     * From a finished 16 kHz mono WAV recording to the text and the history.
+     * From a finished 16 kHz mono WAV recording to the text and the history. `cancel` ends it with
+     * `Cancelled`, and then it leaves no row in the history.
      */
-open func dictate(wav: Data, options: DictationOptions)async throws  -> Dictation  {
+open func dictate(wav: Data, options: DictationOptions, cancel: Cancel)async throws  -> Dictation  {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_openstyle_core_fn_method_openstylecore_dictate(
-                        self.uniffiCloneHandle(),FfiConverterData.lower(wav),FfiConverterTypeDictationOptions_lower(options)
+                        self.uniffiCloneHandle(),FfiConverterData.lower(wav),FfiConverterTypeDictationOptions_lower(options),FfiConverterTypeCancel_lower(cancel)
                 )
             },
             pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
@@ -902,7 +1039,8 @@ open func setting(key: String)throws  -> String?  {
 }
     
     /**
-     * Stops the dictation and the local models. The app calls it before it ends.
+     * Cancels the dictations, starts no new one, and stops the local models. The app calls it
+     * before it ends.
      */
 open func stop()  {try! rustCall() {
         uniffiCallStatus in
@@ -1364,22 +1502,25 @@ private let initializationResult: InitializationResult = {
     if bindings_contract_version != scaffolding_contract_version {
         return InitializationResult.contractVersionMismatch
     }
+    if (uniffi_openstyle_core_checksum_method_cancel_cancel() != 13580) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_openstyle_core_checksum_method_openstylecore_add_server() != 38197) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_add_vocabulary() != 55965) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_dictation() != 45839) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_dictations() != 10259) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_change_vocabulary() != 49805) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_change_vocabulary() != 35435) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_default_model() != 48299) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_dictate() != 42976) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_dictate() != 47715) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_dictation_status() != 2223) {
@@ -1403,7 +1544,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_setting() != 65298) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_stop() != 1466) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_stop() != 21190) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_vocabulary() != 26598) {
@@ -1413,6 +1554,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_secretstore_set() != 58279) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_constructor_cancel_new() != 8810) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_constructor_openstylecore_new() != 38016) {

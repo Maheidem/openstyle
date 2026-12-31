@@ -12,12 +12,14 @@ use std::time::{Duration, Instant};
 
 const TEXT: &str = "um send the report tomorrow at nine am";
 
+/// `folder`: the models of Whisper. The models of the worker stay as long as the test runs.
 fn speech(folder: Option<&std::path::Path>) -> Speech {
+    let home = common::hf_home(&common::ASR).keep();
     let programs = Programs {
         mlx: Some(PROGRAM.into()),
         whisper: Some(PROGRAM.into()),
         whisper_models: folder.map(Into::into),
-        models: None,
+        models: Some(home),
     };
     Speech::new(Http::new(Duration::from_millis(10)), programs)
 }
@@ -130,6 +132,49 @@ async fn faults_of_a_server_are_clear_and_tried_again_only_when_it_helps() {
     assert!(matches!(unknown, Err(Error::Setup(_))));
 }
 
+/// An error text holds no key and no flood.
+#[tokio::test]
+async fn a_short_clean_error() {
+    let fake = Fake::start();
+    let speech = speech(None);
+    let run = async |model| {
+        let error = speech
+            .transcribe(&request("groq", model, Some(&fake)))
+            .await;
+        error.unwrap_err()
+    };
+    assert!(matches!(run("redirect").await, Error::Refused(_, 307, _)));
+    let Error::Refused(_, 401, text) = run("tells-key").await else {
+        panic!("not refused")
+    };
+    assert_eq!(text, "wrong key: [key] [key]");
+    let Error::Refused(_, 403, text) = run("refuses-long").await else {
+        panic!("not refused")
+    };
+    assert!(text.len() <= 300, "{}", text.len());
+}
+
+/// The worker still works on a dictation that the person cancelled.
+#[tokio::test]
+async fn the_next_dictation_does_not_wait_for_a_cancelled_one() {
+    let speech = speech(None);
+    let mut r = request("local-mlx", "sensevoice-small", None);
+    speech.transcribe(&r).await.unwrap();
+    r.prompt = Some("wait");
+    let work = tokio::time::timeout(Duration::from_millis(100), speech.transcribe(&r));
+    assert!(work.await.is_err());
+    r.prompt = None;
+    let start = Instant::now();
+    assert_eq!(speech.transcribe(&r).await.unwrap().text, TEXT);
+    assert!(
+        start.elapsed() < Duration::from_secs(10),
+        "{:?}",
+        start.elapsed()
+    );
+    assert_eq!(common::models(), 1, "the busy one is gone");
+    speech.stop().await;
+}
+
 #[tokio::test]
 async fn the_mlx_worker_stays_for_the_next_dictation() {
     let speech = speech(None);
@@ -188,6 +233,15 @@ async fn a_model_that_is_not_there_is_an_error_and_no_download() {
     let r = request("local-mlx", "cohere-transcribe-2.0-nano-8bit", None);
     let error = speech.transcribe(&r).await.unwrap_err().to_string();
     assert!(error.contains("offline"), "{error}");
+    let absent = request("local-mlx", "qwen3-0.6b-5bit", None);
+    let start = Instant::now();
+    assert!(
+        matches!(speech.transcribe(&absent).await, Err(Error::Missing(m)) if m == "qwen3-0.6b-5bit")
+    );
+    assert!(
+        start.elapsed() < Duration::from_millis(100),
+        "no worker starts for it"
+    );
     let unknown = speech.transcribe(&request("local-mlx", "x", None)).await;
     assert!(matches!(unknown, Err(Error::Setup(_))));
     let none = Speech::new(Http::new(Duration::ZERO), Programs::default())
@@ -202,7 +256,7 @@ async fn the_whisper_server_and_its_model_file() {
     let speech = speech(Some(folder.path()));
     let r = request("local-whisper", "local-whisper/base-q5_1", None);
     assert!(
-        matches!(speech.transcribe(&r).await, Err(Error::Setup(_))),
+        matches!(speech.transcribe(&r).await, Err(Error::Missing(_))),
         "no file"
     );
     std::fs::write(folder.path().join("ggml-base-q5_1.bin"), "x").unwrap();
@@ -215,6 +269,25 @@ async fn the_whisper_server_and_its_model_file() {
         }
     );
     speech.stop().await;
+}
+
+/// A person can cancel in the middle. The model must not stay in the memory for ever.
+#[tokio::test]
+async fn an_idle_model_stops_also_after_a_cancel() {
+    let speech = speech(None);
+    let mut r = request("local-mlx", "sensevoice-small", None);
+    r.keep = Some(Duration::from_millis(100));
+    r.prompt = Some("wait");
+    let work = tokio::time::timeout(Duration::from_millis(400), speech.transcribe(&r));
+    assert!(work.await.is_err(), "cancelled during the work");
+    assert_eq!(common::models(), 1);
+    for _ in 0..100 {
+        if common::models() == 0 {
+            return;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    panic!("the model is still there");
 }
 
 #[tokio::test]

@@ -59,10 +59,28 @@ fn vocabulary_rows() {
         ["Openstyle", "Ana"],
         "the longest first"
     );
-    assert!(db.change_vocabulary(id, "Ana Lima", None).unwrap());
-    assert!(!db.change_vocabulary(99, "x", None).unwrap());
+    assert!(
+        db.change_vocabulary(id, Some("Ana Lima"), Some(" a person "))
+            .unwrap()
+    );
+    let row = |db: &Db| {
+        let row = db.vocabulary("Ana", (1, 0)).unwrap().items.remove(0);
+        (row.term, row.notes)
+    };
+    let note = Some("a person".to_owned());
+    assert_eq!(row(&db), ("Ana Lima".into(), note.clone()));
+    // Only the term, then only the note. The other part stays.
+    assert!(db.change_vocabulary(id, Some("Ana Li"), None).unwrap());
+    assert_eq!(row(&db), ("Ana Li".into(), note));
+    assert!(db.change_vocabulary(id, None, Some("")).unwrap());
+    assert_eq!(row(&db), ("Ana Li".into(), None));
     assert!(matches!(
-        db.change_vocabulary(id, "Openstyle", None),
+        db.change_vocabulary(id, Some(" "), None),
+        Err(Error::Invalid(_))
+    ));
+    assert!(!db.change_vocabulary(99, Some("x"), None).unwrap());
+    assert!(matches!(
+        db.change_vocabulary(id, Some("Openstyle"), None),
         Err(Error::Invalid(_))
     ));
     assert_eq!(db.remove_vocabulary(&[id, id, 99]).unwrap(), 1);
@@ -107,8 +125,21 @@ fn history_search_pause_and_retention() {
         )
         .unwrap();
     assert_eq!(db.purge_history().unwrap(), 0, "no setting: nothing goes");
-    db.set_setting("history_retention_days", Some("0")).unwrap();
-    assert_eq!(db.purge_history().unwrap(), 0);
+    for wrong in [
+        "0",
+        "+1",
+        "-1",
+        "1.5",
+        "1 day",
+        "٣",
+        "",
+        "3651",
+        "99999999999",
+    ] {
+        db.set_setting("history_retention_days", Some(wrong))
+            .unwrap();
+        assert_eq!(db.purge_history().unwrap(), 0, "{wrong}");
+    }
     db.set_setting("history_retention_days", Some("7")).unwrap();
     assert_eq!(db.purge_history().unwrap(), 1);
     db.set_setting("history_paused", Some("true")).unwrap();
