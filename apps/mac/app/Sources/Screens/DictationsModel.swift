@@ -92,8 +92,9 @@ import Observation
     static func time(_ entry: HistoryEntry) -> String { date(entry)?.formatted(date: .omitted, time: .shortened) ?? "" }
     /// For a short list without days: "10:20" today, and "Yesterday, 22:20" before.
     static func moment(_ entry: HistoryEntry) -> String {
-        let day = date(entry).map { day($0, .current, .now) } ?? ""
-        return day == "Today" ? time(entry) : "\(day), \(time(entry))"
+        // Not "day": Swift 6.2 would take the new constant for the function.
+        let name = date(entry).map { day($0, .current, .now) } ?? ""
+        return name == "Today" ? time(entry) : "\(name), \(time(entry))"
     }
     /// "server/ab12/whisper-large" is "whisper-large".
     static func model(_ entry: HistoryEntry) -> String { entry.voiceModel.split(separator: "/").last.map(String.init) ?? entry.voiceModel }
