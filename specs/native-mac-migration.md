@@ -41,7 +41,7 @@ Instead, `apps/mac` is built in **vertical slices**, directly on Swift + Rust fr
 
 | Layer | Technology | Owns | Must NOT Own |
 |---|---|---|---|
-| **Core (`apps/mac/core/`)** | Rust (edition 2024, multi-crate Cargo workspace, `uniffi = "=0.33.0"`, `tokio`, `rusqlite`, `reqwest`, `rmcp`) | Domain state machines, SQLite schema/queries/FTS5/`vec0`, settings, history, vocabulary, dictation pipeline, cloud STT/LLM providers, vocab bias & leak guard, Meeting Mode (segmenter, VAD, merge, retention, speaker names, workflow checkpoints, LLM inspector), Ask & hybrid retrieval, external worker supervision, MCP server | AppKit/SwiftUI UI state, macOS Keychain implementation, per-sample raw audio streams across FFI |
+| **Core (`apps/mac/crates/`)** | Rust (edition 2024, multi-crate Cargo workspace, `uniffi = "=0.33.0"`, `tokio`, `rusqlite`, `reqwest`, `rmcp`) | Domain state machines, SQLite schema/queries/FTS5/`vec0`, settings, history, vocabulary, dictation pipeline, cloud STT/LLM providers, vocab bias & leak guard, Meeting Mode (segmenter, VAD, merge, retention, speaker names, workflow checkpoints, LLM inspector), Ask & hybrid retrieval, external worker supervision, MCP server | AppKit/SwiftUI UI state, macOS Keychain implementation, per-sample raw audio streams across FFI |
 | **App (`apps/mac/app/`)** | Swift (SwiftUI + AppKit, XcodeGen, `OpenstyleDesignSystem` SwiftPM) | Windows (`NSWindow + NSHostingView`), nonactivating overlays (`NSPanel`: Voice Pill, Meeting Capsule, Ask Bubble), Menu Bar / Tray Popover, AppKit hot paths (`NSTableView + TextKit 1` for long transcripts, `NSTextView` for editors), `@MainActor @Observable` view models, `SecretStore` (Keychain in prod / `MemorySecrets` in tests), macOS permissions & mic capture | Business logic, direct SQLite access, provider HTTP calls, hardcoded colors/fonts/radii/icons |
 | **Supervised External Workers** | Existing decoupled runtimes supervised by Rust | MLX Python worker (`mlx_asr_server.py`, PyInstaller — JSON stdin/stdout for ASR, local HTTP for LLM/embed/rerank), `whisper-server` (HTTP), `ffmpeg` (file-to-file audio decode), and initially the existing compiled Swift OS/CoreML helpers (`macos-key-listener`, `macos-fast-paste`, `macos-meeting-capture`, `macos-system-audio`, `macos-media-control`, `macos-output-volume`, `macos-calendar`, `macos-click-watcher`, `coreml-asr`, `fluidaudio-diarize`) | Direct DB writes, UI rendering |
 
@@ -201,3 +201,45 @@ Adopting Turnstyle's proven test architecture plus Openstyle's AI/ML eval gates:
 - **`turnstyle-worker`:** Technical advisor for Swift/Rust/UniFFI/AppKit/Quiet/Screen patterns (no edits to `Maheidem/openstyle`).
 - **`style-ecosystem-ecc-agent`:** Independent technical arbitration and evidence-based validation on disputes, risk gates, and parity claims.
 - **`operator` (Marcos):** Product sign-off on macOS 15.0+/arm64 minimum target, `api_keys`/Keychain policy, and final release/installation on his primary Mac.
+
+---
+
+## 8. Phase 0 Evidence
+
+### Spike 0.1 — SQLite schema 68 + FTS5 + `vec0` (2026-12-31): proven on fictional data
+
+The server code of the Electron app makes and reads the test database (`apps/mac/tools/electron-db`, `node:sqlite`). Rust opens the same file (`crates/openstyle-db/src/electron.rs`). No test reads real data. Tests: `crates/openstyle-db/tests/electron.rs`.
+
+| Claim | Test |
+|---|---|
+| Rust reads schema 68, `trigram`, contentless `unicode61` and `vec0` KNN | `reads_what_the_electron_app_wrote` |
+| The Electron code reads what Rust wrote in all three indexes | `the_electron_app_reads_what_rust_wrote` |
+| A backup includes the WAL. A copy of `freestyle.db` alone loses rows | `a_backup_has_the_wal_and_a_file_copy_does_not` |
+| An additive migration rolls back completely after an SQL error or a broken foreign key, also in `vec0` | `a_failed_migration_changes_nothing` |
+| A backup undoes a finished migration, and the Electron code reads the result | `a_backup_undoes_a_finished_migration` |
+
+Findings:
+
+- **The version is in the table `schema_version`, and `PRAGMA user_version` is 0.** A check of `user_version == 68` would refuse each real database.
+- `vec0` refuses an `UPDATE` of `folder_id` (a partition key). A move is a delete and an insert, as in the server.
+- `vec0.dylib` 0.1.9 has an ad-hoc signature. The Hardened Runtime loads only libraries of the same Team, so the app build must sign it with our certificate, as the Electron build does. **Not proven yet inside the signed native app.**
+- Restore through the SQLite backup API and not through a file copy: an old `-wal` file beside a copied file can damage it.
+
+Versions: SQLite 3.55.0 (bundled in `rusqlite` 0.44), `vec0` v0.1.9, SQLite 3.54.1 in Node 26 on the test Mac. One run, 20,000 chunks of 768 dimensions, 20 MB, test build (`cargo nextest run -p openstyle-db --run-ignored only --no-capture times`):
+
+| Step | Time |
+|---|---|
+| Open with `vec0` | 0.4 ms |
+| 20 nearest, all folders / one folder | 15.0 ms / 14.7 ms |
+| Word search | 0.1 ms |
+| Write one chunk (row, vector, words) | 0.3 ms |
+| Backup and check | 38.5 ms |
+| Migration and check | 19.2 ms |
+| Restore and check | 71.4 ms |
+
+### Spike 0.3 — Microphone and helpers (2026-12-31): proven with false devices and a false helper
+
+- **Microphone** (`app/Sources/Audio/`, `app/Tests/RecorderTests.swift`): sources of 16, 24, 44.1 and 48 kHz, one or two channels, give 16 kHz mono PCM16 in chunks of 100 ms with the same length, tone and level. A change of rate during the recording keeps the time (issue #170). The WAV header is correct after each write.
+- **Helpers** (`crates/openstyle-workers`): the four ready signals of the current helpers (JSON line, `READY` on the output, `READY` on the error output with audio frames, open port), time limit, restart with a growing delay and a limit, and a stop that leaves no process and no zombie, also for the children of a helper.
+- **Not proven yet:** the class `Microphone` with a real device (it needs a macOS permission), and the real helpers `macos-key-listener`, `macos-fast-paste` and `macos-meeting-capture` under this supervisor.
+- `macos-key-listener` does not watch its input. If the app crashes, it stays alive. The MLX worker watches its input and stops.

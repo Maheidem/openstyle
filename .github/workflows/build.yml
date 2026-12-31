@@ -3,6 +3,8 @@
 # - checks (Linux): lint, knip, types, unit tests, meeting eval checks.
 # - app-macos (macos-15): electron unit tests, typecheck + bundle, E2E.
 #   No xvfb and no apt. The Mac-only specs run here.
+# - native-mac (macos-15): the Swift and Rust app in apps/mac. Also when the
+#   database code of the server changes: its tests run on that schema.
 # - worker (macos-15): on release/** pushes, on a manual run with
 #   package=true, or on a PR that changes the worker files.
 # - package (macos-15): signs and notarizes. Only on release/** pushes and on
@@ -42,6 +44,7 @@ jobs:
       worker: ${{ steps.paths.outputs.worker }}
       package: ${{ steps.paths.outputs.package }}
       ui: ${{ steps.paths.outputs.ui }}
+      native: ${{ steps.paths.outputs.native }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -64,6 +67,7 @@ jobs:
               echo "worker=$1"
               echo "package=$1"
               echo "ui=false"
+              echo "native=true"
             } >> "$GITHUB_OUTPUT"
           }
 
@@ -84,7 +88,7 @@ jobs:
             "${{ github.event.pull_request.base.sha }}...HEAD" > changed-files.txt
 
           # A PR never builds the package (owner decision 2026-10-27).
-          code=false app=false worker=false ui=false
+          code=false app=false worker=false ui=false native=false
           echo "Changed files:"
           while IFS= read -r file; do
             echo "- $file"
@@ -111,6 +115,11 @@ jobs:
                 worker=true ;;
             esac
 
+            case "$file" in
+              apps/mac/*|apps/server/src/lib/schema.ts|apps/server/src/lib/db.ts|apps/server/src/lib/search/*|.github/workflows/build.yml)
+                native=true ;;
+            esac
+
           done < changed-files.txt
 
           {
@@ -119,6 +128,7 @@ jobs:
             echo "worker=$worker"
             echo "package=false"
             echo "ui=$ui"
+            echo "native=$native"
           } >> "$GITHUB_OUTPUT"
 
   # Lint, knip, server types and every unit test that needs no Electron.
@@ -294,6 +304,69 @@ jobs:
         with:
           name: e2e-traces
           path: apps/electron/test-results
+          retention-days: 7
+          if-no-files-found: ignore
+
+  # The native Mac app (specs/native-mac-migration.md). It needs no secret: without
+  # a certificate, apps/mac/scripts/project signs ad hoc. No test opens a
+  # microphone or shows a question of macOS.
+  native-mac:
+    name: Native Mac app (Rust + Swift)
+    needs: [changes]
+    if: needs.changes.outputs.native == 'true'
+    runs-on: macos-15
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: apps/mac
+    steps:
+      - uses: actions/checkout@v4
+
+      # The database tests run the server code with node, and load its vec0.dylib.
+      - uses: ./.github/actions/setup
+
+      - name: Select Xcode 26.3
+        run: sudo xcode-select -s /Applications/Xcode_26.3.app
+
+      - name: Install XcodeGen and nextest
+        run: brew install --quiet xcodegen cargo-nextest
+
+      - name: Cache Rust build
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            apps/mac/target
+          key: ${{ runner.os }}-${{ runner.arch }}-native-mac-${{ hashFiles('apps/mac/Cargo.lock', 'apps/mac/rust-toolchain.toml') }}
+
+      - name: Check Rust format
+        run: cargo fmt --check
+
+      - name: Clippy
+        run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+      - name: Rust tests
+        run: cargo nextest run --workspace --locked
+
+      - name: Check that the Swift bridge in git is current
+        run: |
+          scripts/core debug
+          git status --porcelain -- app/Sources/Generated
+          git diff --exit-code -- app/Sources/Generated
+          test -z "$(git status --porcelain -- app/Sources/Generated)"
+
+      - name: Swift tests in the app
+        timeout-minutes: 15
+        run: scripts/screens
+
+      - name: Upload Swift test results
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: native-mac-results
+          path: |
+            apps/mac/build/screens.log
+            apps/mac/build/results
           retention-days: 7
           if-no-files-found: ignore
 
@@ -653,6 +726,7 @@ jobs:
       - changes
       - checks
       - app-macos
+      - native-mac
       - worker
       - package
     runs-on: ubuntu-latest
