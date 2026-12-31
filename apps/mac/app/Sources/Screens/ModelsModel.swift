@@ -29,8 +29,9 @@ import OpenstyleDesignSystem
     var picks: ModelKind? { didSet { search = "" } }
     var search = ""
     var form: Form? { didSet { if form != oldValue { (secret, address, formFault, checking) = ("", "", nil, false); check?.cancel() } } }
-    var secret = "" { didSet { formFault = nil } }
-    var address = "" { didSet { formFault = nil } }
+    // A field writes its own text back when it appears. That is no change.
+    var secret = "" { didSet { if secret != oldValue { formFault = nil } } }
+    var address = "" { didSet { if address != oldValue { formFault = nil } } }
     private(set) var formFault: String?
     private(set) var checking = false
     var toRemove: Removal?

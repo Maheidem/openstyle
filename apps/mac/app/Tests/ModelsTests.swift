@@ -140,6 +140,8 @@ import XCTest
         models.saveForm()
         await screen.until("told") { self.models.formFault != nil }
         XCTAssertEqual(models.formFault, "The Keychain did not save the key.")
+        models.secret = "good" // as the field does when it appears
+        XCTAssertNotNil(models.formFault, "the same text is no change")
         XCTAssertNotNil(models.form)
         models.form = nil
         models.load()
