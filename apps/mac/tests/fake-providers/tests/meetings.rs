@@ -163,6 +163,7 @@ async fn a_recording_from_the_start_to_the_list() {
     assert!(matches!(second, Err(CoreError::Invalid { .. })));
     ms(200).await;
     recording.pause().await.unwrap();
+    ms(200).await;
     assert!(heard.0.lock().unwrap().last().unwrap().paused_at.is_some());
     ms(400).await;
     recording.resume().await.unwrap();
@@ -420,7 +421,7 @@ async fn the_event_of_now() {
         .stop()
         .await
         .unwrap();
-    assert!(meeting.event.is_none() && began.elapsed() < Duration::from_secs(4));
+    assert!(meeting.event.is_none() && began.elapsed() < Duration::from_millis(2_700));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -523,6 +524,12 @@ async fn an_import() {
     .await;
     assert!(cancelled.is_err());
     ms(300).await;
+    let id = &case.calls("ffmpeg.pid")[0];
+    let alive = Command::new("/bin/kill")
+        .args(["-0", id])
+        .stderr(std::process::Stdio::null())
+        .status();
+    assert!(!alive.unwrap().success(), "the program ends too");
     assert_eq!(
         (case.folders().len(), core.meetings(99, 0).unwrap().total),
         (count, 3)

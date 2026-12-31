@@ -112,6 +112,8 @@ pub async fn ffmpeg(folder: &Path) {
         .and_then(|a| a.strip_prefix("file:"))
         .expect("a file");
     if mode == "wait" {
+        let id = std::process::id().to_string();
+        fs::write(folder.join("ffmpeg.pid"), id).expect("a file");
         fs::write(to, "half").expect("a file");
         tokio::time::sleep(Duration::from_secs(30)).await;
     }

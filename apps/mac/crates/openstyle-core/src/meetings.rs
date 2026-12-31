@@ -30,6 +30,7 @@ const CALENDAR: Duration = Duration::from_millis(1_500);
 /// Swift gets the recording here. The calls come from a thread of Rust, in their order.
 #[uniffi::export(with_foreign)]
 pub trait MeetingListener: Send + Sync {
+    /// A pause can return a moment before this call.
     fn changed(&self, state: RecordingState);
     /// It is saved: after a stop, after the longest time, or after a fault.
     fn ended(&self, meeting: Meeting);
@@ -466,8 +467,9 @@ impl Core {
         });
         *self.meetings.now.lock().unwrap_or_else(|e| e.into_inner()) = None;
         drop(busy);
-        tell.send_replace(Some(meeting.clone()));
-        listener.ended(meeting);
+        // First the listener, and then those who wait for the end.
+        listener.ended(meeting.clone());
+        tell.send_replace(Some(meeting));
     }
 
     async fn import_meeting(
