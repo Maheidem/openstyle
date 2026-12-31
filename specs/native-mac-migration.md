@@ -421,3 +421,40 @@ Errors were planted in the rules, and each one made a test fail, with one except
 **Not here on purpose:** the environment variables `OPENSTYLE_ASR_ATTENDEE_NAME_FORM` and `OPENSTYLE_ASR_MAX_ATTENDEE_NAMES` of the Eval Lab. Rust uses their usual values, first names and 20 persons.
 
 **Not proven yet:** a real recording. That comes with the eval tool in 2A-4.
+
+## 14. Phase 2A-2 Evidence: Recording and Data of a Meeting (2026-12-31)
+
+The core can record a meeting, import a file, read the calendar, and clean up after a crash. No screen uses it yet: that is phase 2B.
+
+| Part | Where (`crates/`) | Proof |
+|---|---|---|
+| Choice of the microphone | `openstyle-meetings/src/devices.rs` | 20,000 cases equal to `meeting-devices.ts`, also the microphone of a Bluetooth headset that macOS chose by itself |
+| Two tracks, repair after a crash and of a wrong rate | `tracks.rs` | The repaired sound is equal to that of the Electron app, sample by sample |
+| Recorder | `recorder.rs` | 13 tests with a false capture helper: pause, longest time, lost microphone, faults |
+| Rows of `meetings` | `openstyle-db/src/meetings.rs` | The real routes of the Electron app write the same 16 rows (`tools/electron-db/meeting-rows.mjs`) |
+| Import | `import.rs` | A false `ffmpeg`, and by hand the real one with m4a, flac and a WAV file with 44.1 kHz |
+| Calendar | `calendar.rs` | 6,000 cases equal to `calendar.ts` |
+| API for Swift | `openstyle-core/src/meetings.rs` | `tests/fake-providers/tests/meetings.rs` |
+
+**One capture helper (decided 2026-12-31 by the orchestrator).** Only `macos-meeting-capture` records. The Electron app also has a second way: a hidden browser window for the microphone, and `macos-system-audio`. A native app has no such window, both helpers use the same interface of macOS and the same permission, and two programs would bring two clocks again. So when the helper fails in a meeting, it starts again, and silence fills the gap in both tracks. After three failures in a row the recording ends as failed, and its sound stays. The price: on a Mac where this helper does not work, a recording does not start, and the person sees why.
+
+**The sound of the person is safe:**
+
+- The two channels are never mixed. Both files are on the disk every five seconds.
+- A stop or a pause also takes the sound that is still on its way.
+- The end of the app saves the recording. After a crash, the next start repairs the files and marks the meeting as interrupted.
+- A recording locks its file. A second copy of the app does not touch a meeting that still runs.
+- The app changes and deletes sound only in its own folder `<data>/meetings`. A copied database can name folders of another app, and these stay as they are.
+- An import copies. The file of the person stays, and a cancel leaves nothing.
+
+**Different from the Electron app, on purpose:**
+
+- `sync.json` calls a new start of the helper `fallback`, as the Electron app calls its second way, so both apps read it.
+- The calendar is asked only for the time around now, and not for the whole day. The result is the same event.
+- At a start, spaces around a typed title go away, as they do in an import.
+- An import gives no text of `ffmpeg` to a log, because it can hold the name of the file.
+- When the row of a new meeting cannot be written, its new folder goes away.
+
+**Not there yet:** "Record when it starts", the deletion of a meeting, the live transcript, folders and tags. The helpers and `ffmpeg` are not in the app bundle, and the app has no text for the questions of macOS about the sound of the Mac and the calendar. All that comes with 2B.
+
+**Not proven yet:** a real recording with the real helper and its permission, a real calendar, and a Bluetooth headset. The list of devices of the real helper was read by hand. It opens no device.

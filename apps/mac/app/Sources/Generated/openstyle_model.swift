@@ -519,6 +519,22 @@ fileprivate struct FfiConverterInt64: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterDouble: FfiConverterPrimitive {
+    typealias FfiType = Double
+    typealias SwiftType = Double
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Double {
+        return try lift(readDouble(&buf))
+    }
+
+    public static func write(_ value: Double, into buf: inout [UInt8]) {
+        writeDouble(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterBool : FfiConverter {
     typealias FfiType = Int8
     typealias SwiftType = Bool
@@ -1250,21 +1266,43 @@ public func FfiConverterTypeHistoryPage_lift(_ buf: RustBuffer) throws -> Histor
 }
 
 
-public struct Language: Equatable, Hashable {
+public struct Meeting: Equatable, Hashable {
+    public var id: String
+    public var title: String?
+    public var startedAt: Int64?
+    public var endedAt: Int64?
     /**
-     * ISO 639-1, for example `pt`.
+     * Without the pauses.
      */
-    public var code: String
-    public var name: String
+    public var durationMs: Int64?
+    public var state: MeetingState
+    /**
+     * False after the time that the person chose for the sound.
+     */
+    public var hasAudio: Bool
+    public var error: String?
+    public var folder: String?
+    public var event: MeetingEvent?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(
+    public init(id: String, title: String?, startedAt: Int64?, endedAt: Int64?, 
         /**
-         * ISO 639-1, for example `pt`.
-         */code: String, name: String) {
-        self.code = code
-        self.name = name
+         * Without the pauses.
+         */durationMs: Int64?, state: MeetingState, 
+        /**
+         * False after the time that the person chose for the sound.
+         */hasAudio: Bool, error: String?, folder: String?, event: MeetingEvent?) {
+        self.id = id
+        self.title = title
+        self.startedAt = startedAt
+        self.endedAt = endedAt
+        self.durationMs = durationMs
+        self.state = state
+        self.hasAudio = hasAudio
+        self.error = error
+        self.folder = folder
+        self.event = event
     }
 
     
@@ -1273,24 +1311,40 @@ public struct Language: Equatable, Hashable {
 }
 
 #if compiler(>=6)
-extension Language: Sendable {}
+extension Meeting: Sendable {}
 #endif
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public struct FfiConverterTypeLanguage: FfiConverterRustBuffer {
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Language {
+public struct FfiConverterTypeMeeting: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Meeting {
         return
-            try Language(
-                code: FfiConverterString.read(from: &buf), 
-                name: FfiConverterString.read(from: &buf)
+            try Meeting(
+                id: FfiConverterString.read(from: &buf), 
+                title: FfiConverterOptionString.read(from: &buf), 
+                startedAt: FfiConverterOptionInt64.read(from: &buf), 
+                endedAt: FfiConverterOptionInt64.read(from: &buf), 
+                durationMs: FfiConverterOptionInt64.read(from: &buf), 
+                state: FfiConverterTypeMeetingState.read(from: &buf), 
+                hasAudio: FfiConverterBool.read(from: &buf), 
+                error: FfiConverterOptionString.read(from: &buf), 
+                folder: FfiConverterOptionString.read(from: &buf), 
+                event: FfiConverterOptionTypeMeetingEvent.read(from: &buf)
         )
     }
 
-    public static func write(_ value: Language, into buf: inout [UInt8]) {
-        FfiConverterString.write(value.code, into: &buf)
-        FfiConverterString.write(value.name, into: &buf)
+    public static func write(_ value: Meeting, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterOptionString.write(value.title, into: &buf)
+        FfiConverterOptionInt64.write(value.startedAt, into: &buf)
+        FfiConverterOptionInt64.write(value.endedAt, into: &buf)
+        FfiConverterOptionInt64.write(value.durationMs, into: &buf)
+        FfiConverterTypeMeetingState.write(value.state, into: &buf)
+        FfiConverterBool.write(value.hasAudio, into: &buf)
+        FfiConverterOptionString.write(value.error, into: &buf)
+        FfiConverterOptionString.write(value.folder, into: &buf)
+        FfiConverterOptionTypeMeetingEvent.write(value.event, into: &buf)
     }
 }
 
@@ -1298,15 +1352,398 @@ public struct FfiConverterTypeLanguage: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-public func FfiConverterTypeLanguage_lift(_ buf: RustBuffer) throws -> Language {
-    return try FfiConverterTypeLanguage.lift(buf)
+public func FfiConverterTypeMeeting_lift(_ buf: RustBuffer) throws -> Meeting {
+    return try FfiConverterTypeMeeting.lift(buf)
 }
 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-@Sendable public func FfiConverterTypeLanguage_lower(_ value: Language) -> RustBuffer {
-    return FfiConverterTypeLanguage.lower(value)
+@Sendable public func FfiConverterTypeMeeting_lower(_ value: Meeting) -> RustBuffer {
+    return FfiConverterTypeMeeting.lower(value)
+}
+
+
+/**
+ * The devices of the next recording.
+ */
+public struct MeetingDevices: Equatable, Hashable {
+    public var microphone: String?
+    public var speaker: String?
+    /**
+     * The microphone of the Bluetooth headset, which macOS chose by itself. It is not used.
+     */
+    public var skipped: String?
+    /**
+     * Not the devices of the last meeting: the person must confirm them.
+     */
+    public var changed: Bool
+    public var lastMicrophone: String?
+    public var lastSpeaker: String?
+    /**
+     * For `MeetingOptions.confirmed`.
+     */
+    public var key: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(microphone: String?, speaker: String?, 
+        /**
+         * The microphone of the Bluetooth headset, which macOS chose by itself. It is not used.
+         */skipped: String?, 
+        /**
+         * Not the devices of the last meeting: the person must confirm them.
+         */changed: Bool, lastMicrophone: String?, lastSpeaker: String?, 
+        /**
+         * For `MeetingOptions.confirmed`.
+         */key: String) {
+        self.microphone = microphone
+        self.speaker = speaker
+        self.skipped = skipped
+        self.changed = changed
+        self.lastMicrophone = lastMicrophone
+        self.lastSpeaker = lastSpeaker
+        self.key = key
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MeetingDevices: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMeetingDevices: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MeetingDevices {
+        return
+            try MeetingDevices(
+                microphone: FfiConverterOptionString.read(from: &buf), 
+                speaker: FfiConverterOptionString.read(from: &buf), 
+                skipped: FfiConverterOptionString.read(from: &buf), 
+                changed: FfiConverterBool.read(from: &buf), 
+                lastMicrophone: FfiConverterOptionString.read(from: &buf), 
+                lastSpeaker: FfiConverterOptionString.read(from: &buf), 
+                key: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MeetingDevices, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.microphone, into: &buf)
+        FfiConverterOptionString.write(value.speaker, into: &buf)
+        FfiConverterOptionString.write(value.skipped, into: &buf)
+        FfiConverterBool.write(value.changed, into: &buf)
+        FfiConverterOptionString.write(value.lastMicrophone, into: &buf)
+        FfiConverterOptionString.write(value.lastSpeaker, into: &buf)
+        FfiConverterString.write(value.key, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMeetingDevices_lift(_ buf: RustBuffer) throws -> MeetingDevices {
+    return try FfiConverterTypeMeetingDevices.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMeetingDevices_lower(_ value: MeetingDevices) -> RustBuffer {
+    return FfiConverterTypeMeetingDevices.lower(value)
+}
+
+
+/**
+ * An event of the calendar. All times here are milliseconds since 1970.
+ */
+public struct MeetingEvent: Equatable, Hashable {
+    public var id: String
+    public var title: String
+    public var start: Int64
+    public var end: Int64
+    /**
+     * Of the video call.
+     */
+    public var url: String?
+    public var guests: [MeetingGuest]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, title: String, start: Int64, end: Int64, 
+        /**
+         * Of the video call.
+         */url: String?, guests: [MeetingGuest]) {
+        self.id = id
+        self.title = title
+        self.start = start
+        self.end = end
+        self.url = url
+        self.guests = guests
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MeetingEvent: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMeetingEvent: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MeetingEvent {
+        return
+            try MeetingEvent(
+                id: FfiConverterString.read(from: &buf), 
+                title: FfiConverterString.read(from: &buf), 
+                start: FfiConverterInt64.read(from: &buf), 
+                end: FfiConverterInt64.read(from: &buf), 
+                url: FfiConverterOptionString.read(from: &buf), 
+                guests: FfiConverterSequenceTypeMeetingGuest.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MeetingEvent, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.title, into: &buf)
+        FfiConverterInt64.write(value.start, into: &buf)
+        FfiConverterInt64.write(value.end, into: &buf)
+        FfiConverterOptionString.write(value.url, into: &buf)
+        FfiConverterSequenceTypeMeetingGuest.write(value.guests, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMeetingEvent_lift(_ buf: RustBuffer) throws -> MeetingEvent {
+    return try FfiConverterTypeMeetingEvent.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMeetingEvent_lower(_ value: MeetingEvent) -> RustBuffer {
+    return FfiConverterTypeMeetingEvent.lower(value)
+}
+
+
+public struct MeetingGuest: Equatable, Hashable {
+    public var name: String
+    public var email: String
+    public var isOrganizer: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, email: String, isOrganizer: Bool) {
+        self.name = name
+        self.email = email
+        self.isOrganizer = isOrganizer
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MeetingGuest: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMeetingGuest: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MeetingGuest {
+        return
+            try MeetingGuest(
+                name: FfiConverterString.read(from: &buf), 
+                email: FfiConverterString.read(from: &buf), 
+                isOrganizer: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MeetingGuest, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.email, into: &buf)
+        FfiConverterBool.write(value.isOrganizer, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMeetingGuest_lift(_ buf: RustBuffer) throws -> MeetingGuest {
+    return try FfiConverterTypeMeetingGuest.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMeetingGuest_lower(_ value: MeetingGuest) -> RustBuffer {
+    return FfiConverterTypeMeetingGuest.lower(value)
+}
+
+
+/**
+ * What a recording or an import knows at its start.
+ */
+public struct MeetingOptions: Equatable, Hashable {
+    public var title: String?
+    public var folder: String?
+    /**
+     * `None`: a recording takes the event that runs now, when the person turned the calendar on.
+     */
+    public var event: MeetingEvent?
+    /**
+     * Only for an import: when the meeting was. `None`: the start of the event, or now.
+     */
+    public var startedAt: Int64?
+    /**
+     * Only for a recording: the name of the microphone. `None`: that of macOS.
+     */
+    public var microphone: String?
+    /**
+     * Only for a recording: `key` of the devices that the person confirmed.
+     */
+    public var confirmed: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(title: String? = nil, folder: String? = nil, 
+        /**
+         * `None`: a recording takes the event that runs now, when the person turned the calendar on.
+         */event: MeetingEvent? = nil, 
+        /**
+         * Only for an import: when the meeting was. `None`: the start of the event, or now.
+         */startedAt: Int64? = nil, 
+        /**
+         * Only for a recording: the name of the microphone. `None`: that of macOS.
+         */microphone: String? = nil, 
+        /**
+         * Only for a recording: `key` of the devices that the person confirmed.
+         */confirmed: String? = nil) {
+        self.title = title
+        self.folder = folder
+        self.event = event
+        self.startedAt = startedAt
+        self.microphone = microphone
+        self.confirmed = confirmed
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MeetingOptions: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMeetingOptions: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MeetingOptions {
+        return
+            try MeetingOptions(
+                title: FfiConverterOptionString.read(from: &buf), 
+                folder: FfiConverterOptionString.read(from: &buf), 
+                event: FfiConverterOptionTypeMeetingEvent.read(from: &buf), 
+                startedAt: FfiConverterOptionInt64.read(from: &buf), 
+                microphone: FfiConverterOptionString.read(from: &buf), 
+                confirmed: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MeetingOptions, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.title, into: &buf)
+        FfiConverterOptionString.write(value.folder, into: &buf)
+        FfiConverterOptionTypeMeetingEvent.write(value.event, into: &buf)
+        FfiConverterOptionInt64.write(value.startedAt, into: &buf)
+        FfiConverterOptionString.write(value.microphone, into: &buf)
+        FfiConverterOptionString.write(value.confirmed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMeetingOptions_lift(_ buf: RustBuffer) throws -> MeetingOptions {
+    return try FfiConverterTypeMeetingOptions.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMeetingOptions_lower(_ value: MeetingOptions) -> RustBuffer {
+    return FfiConverterTypeMeetingOptions.lower(value)
+}
+
+
+public struct MeetingPage: Equatable, Hashable {
+    public var items: [Meeting]
+    public var total: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(items: [Meeting], total: Int64) {
+        self.items = items
+        self.total = total
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MeetingPage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMeetingPage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MeetingPage {
+        return
+            try MeetingPage(
+                items: FfiConverterSequenceTypeMeeting.read(from: &buf), 
+                total: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MeetingPage, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeMeeting.write(value.items, into: &buf)
+        FfiConverterInt64.write(value.total, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMeetingPage_lift(_ buf: RustBuffer) throws -> MeetingPage {
+    return try FfiConverterTypeMeetingPage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMeetingPage_lower(_ value: MeetingPage) -> RustBuffer {
+    return FfiConverterTypeMeetingPage.lower(value)
 }
 
 
@@ -1502,21 +1939,13 @@ public struct OwnServer: Equatable, Hashable {
     public var id: String
     public var address: String
     public var hasKey: Bool
-    /**
-     * Its key cannot be read, so nobody knows whether it has one.
-     */
-    public var keyFault: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, address: String, hasKey: Bool, 
-        /**
-         * Its key cannot be read, so nobody knows whether it has one.
-         */keyFault: String?) {
+    public init(id: String, address: String, hasKey: Bool) {
         self.id = id
         self.address = address
         self.hasKey = hasKey
-        self.keyFault = keyFault
     }
 
     
@@ -1537,8 +1966,7 @@ public struct FfiConverterTypeOwnServer: FfiConverterRustBuffer {
             try OwnServer(
                 id: FfiConverterString.read(from: &buf), 
                 address: FfiConverterString.read(from: &buf), 
-                hasKey: FfiConverterBool.read(from: &buf), 
-                keyFault: FfiConverterOptionString.read(from: &buf)
+                hasKey: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -1546,7 +1974,6 @@ public struct FfiConverterTypeOwnServer: FfiConverterRustBuffer {
         FfiConverterString.write(value.id, into: &buf)
         FfiConverterString.write(value.address, into: &buf)
         FfiConverterBool.write(value.hasKey, into: &buf)
-        FfiConverterOptionString.write(value.keyFault, into: &buf)
     }
 }
 
@@ -1589,6 +2016,11 @@ public struct Programs: Equatable, Hashable {
      * The Hugging Face folder. A development build gives its own one here.
      */
     public var hfHome: String?
+    /**
+     * The folder with `macos-meeting-capture` and `macos-calendar`.
+     */
+    public var helpers: String?
+    public var ffmpeg: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -1604,7 +2036,10 @@ public struct Programs: Equatable, Hashable {
          */falseCloud: String? = nil, 
         /**
          * The Hugging Face folder. A development build gives its own one here.
-         */hfHome: String? = nil) {
+         */hfHome: String? = nil, 
+        /**
+         * The folder with `macos-meeting-capture` and `macos-calendar`.
+         */helpers: String? = nil, ffmpeg: String? = nil) {
         self.mlxWorker = mlxWorker
         self.whisperServer = whisperServer
         self.whisperModels = whisperModels
@@ -1612,6 +2047,8 @@ public struct Programs: Equatable, Hashable {
         self.coremlModels = coremlModels
         self.falseCloud = falseCloud
         self.hfHome = hfHome
+        self.helpers = helpers
+        self.ffmpeg = ffmpeg
     }
 
     
@@ -1636,7 +2073,9 @@ public struct FfiConverterTypePrograms: FfiConverterRustBuffer {
                 coremlWorker: FfiConverterOptionString.read(from: &buf), 
                 coremlModels: FfiConverterOptionString.read(from: &buf), 
                 falseCloud: FfiConverterOptionString.read(from: &buf), 
-                hfHome: FfiConverterOptionString.read(from: &buf)
+                hfHome: FfiConverterOptionString.read(from: &buf), 
+                helpers: FfiConverterOptionString.read(from: &buf), 
+                ffmpeg: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -1648,6 +2087,8 @@ public struct FfiConverterTypePrograms: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.coremlModels, into: &buf)
         FfiConverterOptionString.write(value.falseCloud, into: &buf)
         FfiConverterOptionString.write(value.hfHome, into: &buf)
+        FfiConverterOptionString.write(value.helpers, into: &buf)
+        FfiConverterOptionString.write(value.ffmpeg, into: &buf)
     }
 }
 
@@ -1664,6 +2105,99 @@ public func FfiConverterTypePrograms_lift(_ buf: RustBuffer) throws -> Programs 
 #endif
 @Sendable public func FfiConverterTypePrograms_lower(_ value: Programs) -> RustBuffer {
     return FfiConverterTypePrograms.lower(value)
+}
+
+
+/**
+ * A recording that runs.
+ */
+public struct RecordingState: Equatable, Hashable {
+    /**
+     * `now - started_at` is the recorded time, also after a pause.
+     */
+    public var startedAt: Int64
+    /**
+     * The clock stands still since then.
+     */
+    public var pausedAt: Int64?
+    /**
+     * How loud the channels are, from 0 to 1.
+     */
+    public var microphone: Double
+    public var speaker: Double
+    /**
+     * The microphone is gone, and the sound of the Mac goes on.
+     */
+    public var microphoneLost: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * `now - started_at` is the recorded time, also after a pause.
+         */startedAt: Int64, 
+        /**
+         * The clock stands still since then.
+         */pausedAt: Int64?, 
+        /**
+         * How loud the channels are, from 0 to 1.
+         */microphone: Double, speaker: Double, 
+        /**
+         * The microphone is gone, and the sound of the Mac goes on.
+         */microphoneLost: Bool) {
+        self.startedAt = startedAt
+        self.pausedAt = pausedAt
+        self.microphone = microphone
+        self.speaker = speaker
+        self.microphoneLost = microphoneLost
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension RecordingState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeRecordingState: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> RecordingState {
+        return
+            try RecordingState(
+                startedAt: FfiConverterInt64.read(from: &buf), 
+                pausedAt: FfiConverterOptionInt64.read(from: &buf), 
+                microphone: FfiConverterDouble.read(from: &buf), 
+                speaker: FfiConverterDouble.read(from: &buf), 
+                microphoneLost: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: RecordingState, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.startedAt, into: &buf)
+        FfiConverterOptionInt64.write(value.pausedAt, into: &buf)
+        FfiConverterDouble.write(value.microphone, into: &buf)
+        FfiConverterDouble.write(value.speaker, into: &buf)
+        FfiConverterBool.write(value.microphoneLost, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeRecordingState_lift(_ buf: RustBuffer) throws -> RecordingState {
+    return try FfiConverterTypeRecordingState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeRecordingState_lower(_ value: RecordingState) -> RustBuffer {
+    return FfiConverterTypeRecordingState.lower(value)
 }
 
 
@@ -1972,6 +2506,85 @@ public func FfiConverterTypeVocabularyPage_lift(_ buf: RustBuffer) throws -> Voc
 }
 
 
+/**
+ * What macOS allows for the calendar.
+ */
+
+public enum CalendarAccess: Equatable, Hashable {
+    
+    case notAsked
+    /**
+     * The person or the administrator refused, or macOS lets the app only write.
+     */
+    case refused
+    case allowed
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension CalendarAccess: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeCalendarAccess: FfiConverterRustBuffer {
+    typealias SwiftType = CalendarAccess
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> CalendarAccess {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .notAsked
+        
+        case 2: return .refused
+        
+        case 3: return .allowed
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: CalendarAccess, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .notAsked:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .refused:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .allowed:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeCalendarAccess_lift(_ buf: RustBuffer) throws -> CalendarAccess {
+    return try FfiConverterTypeCalendarAccess.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeCalendarAccess_lower(_ value: CalendarAccess) -> RustBuffer {
+    return FfiConverterTypeCalendarAccess.lower(value)
+}
+
+
+
 public 
 enum CoreError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
 
@@ -2264,6 +2877,110 @@ public func FfiConverterTypeHeldSound_lift(_ buf: RustBuffer) throws -> HeldSoun
 #endif
 @Sendable public func FfiConverterTypeHeldSound_lower(_ value: HeldSound) -> RustBuffer {
     return FfiConverterTypeHeldSound.lower(value)
+}
+
+
+
+
+public enum MeetingState: Equatable, Hashable {
+    
+    case recording
+    /**
+     * The app went away in the middle of the recording. Its sound is saved.
+     */
+    case interrupted
+    case recorded
+    case transcribing
+    case transcribed
+    case summarized
+    case failed
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension MeetingState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMeetingState: FfiConverterRustBuffer {
+    typealias SwiftType = MeetingState
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MeetingState {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .recording
+        
+        case 2: return .interrupted
+        
+        case 3: return .recorded
+        
+        case 4: return .transcribing
+        
+        case 5: return .transcribed
+        
+        case 6: return .summarized
+        
+        case 7: return .failed
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MeetingState, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .recording:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .interrupted:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .recorded:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .transcribing:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .transcribed:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .summarized:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .failed:
+            writeInt(&buf, Int32(7))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMeetingState_lift(_ buf: RustBuffer) throws -> MeetingState {
+    return try FfiConverterTypeMeetingState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMeetingState_lower(_ value: MeetingState) -> RustBuffer {
+    return FfiConverterTypeMeetingState.lower(value)
 }
 
 
@@ -2798,6 +3515,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeMeetingEvent: FfiConverterRustBuffer {
+    typealias SwiftType = MeetingEvent?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMeetingEvent.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMeetingEvent.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeHistoryEntry: FfiConverterRustBuffer {
     typealias SwiftType = [HistoryEntry]
 
@@ -2815,6 +3556,56 @@ fileprivate struct FfiConverterSequenceTypeHistoryEntry: FfiConverterRustBuffer 
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeHistoryEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMeeting: FfiConverterRustBuffer {
+    typealias SwiftType = [Meeting]
+
+    public static func write(_ value: [Meeting], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMeeting.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Meeting] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Meeting]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMeeting.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMeetingGuest: FfiConverterRustBuffer {
+    typealias SwiftType = [MeetingGuest]
+
+    public static func write(_ value: [MeetingGuest], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMeetingGuest.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MeetingGuest] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MeetingGuest]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMeetingGuest.read(from: &buf))
         }
         return seq
     }

@@ -278,6 +278,20 @@ typedef void (*UniffiCallbackInterfaceHotkeyListenerMethod2)(uint64_t, RustBuffe
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_MEETING_LISTENER_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_MEETING_LISTENER_METHOD0
+typedef void (*UniffiCallbackInterfaceMeetingListenerMethod0)(uint64_t, RustBuffer, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_MEETING_LISTENER_METHOD1
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_MEETING_LISTENER_METHOD1
+typedef void (*UniffiCallbackInterfaceMeetingListenerMethod1)(uint64_t, RustBuffer, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_SECRET_STORE
 #define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_SECRET_STORE
 typedef struct UniffiVTableCallbackInterfaceSecretStore {
@@ -297,6 +311,16 @@ typedef struct UniffiVTableCallbackInterfaceHotkeyListener {
     UniffiCallbackInterfaceHotkeyListenerMethod1 _Nonnull up;
     UniffiCallbackInterfaceHotkeyListenerMethod2 _Nonnull fault;
 } UniffiVTableCallbackInterfaceHotkeyListener;
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_MEETING_LISTENER
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_MEETING_LISTENER
+typedef struct UniffiVTableCallbackInterfaceMeetingListener {
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+    UniffiCallbackInterfaceClone _Nonnull uniffiClone;
+    UniffiCallbackInterfaceMeetingListenerMethod0 _Nonnull changed;
+    UniffiCallbackInterfaceMeetingListenerMethod1 _Nonnull ended;
+} UniffiVTableCallbackInterfaceMeetingListener;
 
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_CANCEL
@@ -418,6 +442,41 @@ void uniffi_openstyle_core_fn_method_openstylecore_stop(uint64_t ptr, RustCallSt
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_VOCABULARY
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_VOCABULARY
 RustBuffer uniffi_openstyle_core_fn_method_openstylecore_vocabulary(uint64_t ptr, RustBuffer search, uint32_t limit, uint32_t offset, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_CALENDAR_ACCESS
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_CALENDAR_ACCESS
+uint64_t uniffi_openstyle_core_fn_method_openstylecore_calendar_access(uint64_t ptr, int8_t question
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_CALENDAR_EVENTS
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_CALENDAR_EVENTS
+uint64_t uniffi_openstyle_core_fn_method_openstylecore_calendar_events(uint64_t ptr, int64_t from, int64_t to
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_IMPORT_MEETING
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_IMPORT_MEETING
+uint64_t uniffi_openstyle_core_fn_method_openstylecore_import_meeting(uint64_t ptr, RustBuffer file, RustBuffer options
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_MEETING
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_MEETING
+RustBuffer uniffi_openstyle_core_fn_method_openstylecore_meeting(uint64_t ptr, RustBuffer id, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_MEETING_DEVICES
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_MEETING_DEVICES
+uint64_t uniffi_openstyle_core_fn_method_openstylecore_meeting_devices(uint64_t ptr, RustBuffer microphone
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_MEETINGS
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_MEETINGS
+RustBuffer uniffi_openstyle_core_fn_method_openstylecore_meetings(uint64_t ptr, uint32_t limit, uint32_t offset, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_START_MEETING
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_START_MEETING
+uint64_t uniffi_openstyle_core_fn_method_openstylecore_start_meeting(uint64_t ptr, RustBuffer options, uint64_t listener
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_ADD_SERVER
@@ -648,6 +707,66 @@ void uniffi_openstyle_core_fn_method_hotkeylistener_up(uint64_t ptr, RustCallSta
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HOTKEYLISTENER_FAULT
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HOTKEYLISTENER_FAULT
 void uniffi_openstyle_core_fn_method_hotkeylistener_fault(uint64_t ptr, RustBuffer text, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_MEETINGLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_MEETINGLISTENER
+uint64_t uniffi_openstyle_core_fn_clone_meetinglistener(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_FREE_MEETINGLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_FREE_MEETINGLISTENER
+void uniffi_openstyle_core_fn_free_meetinglistener(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_INIT_CALLBACK_VTABLE_MEETINGLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_INIT_CALLBACK_VTABLE_MEETINGLISTENER
+void uniffi_openstyle_core_fn_init_callback_vtable_meetinglistener(const UniffiVTableCallbackInterfaceMeetingListener* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_MEETINGLISTENER_CHANGED
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_MEETINGLISTENER_CHANGED
+void uniffi_openstyle_core_fn_method_meetinglistener_changed(uint64_t ptr, RustBuffer state, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_MEETINGLISTENER_ENDED
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_MEETINGLISTENER_ENDED
+void uniffi_openstyle_core_fn_method_meetinglistener_ended(uint64_t ptr, RustBuffer meeting, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_MEETINGRECORDING
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_MEETINGRECORDING
+uint64_t uniffi_openstyle_core_fn_clone_meetingrecording(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_FREE_MEETINGRECORDING
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_FREE_MEETINGRECORDING
+void uniffi_openstyle_core_fn_free_meetingrecording(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_MEETINGRECORDING_ID
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_MEETINGRECORDING_ID
+RustBuffer uniffi_openstyle_core_fn_method_meetingrecording_id(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_MEETINGRECORDING_PAUSE
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_MEETINGRECORDING_PAUSE
+uint64_t uniffi_openstyle_core_fn_method_meetingrecording_pause(uint64_t ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_MEETINGRECORDING_RESUME
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_MEETINGRECORDING_RESUME
+uint64_t uniffi_openstyle_core_fn_method_meetingrecording_resume(uint64_t ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_MEETINGRECORDING_STOP
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_MEETINGRECORDING_STOP
+uint64_t uniffi_openstyle_core_fn_method_meetingrecording_stop(uint64_t ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_MEETINGRECORDING_WOKE
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_MEETINGRECORDING_WOKE
+void uniffi_openstyle_core_fn_method_meetingrecording_woke(uint64_t ptr, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_OPENSTYLE_CORE_RUSTBUFFER_ALLOC
@@ -1018,6 +1137,48 @@ uint16_t uniffi_openstyle_core_checksum_method_openstylecore_vocabulary(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_CALENDAR_ACCESS
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_CALENDAR_ACCESS
+uint16_t uniffi_openstyle_core_checksum_method_openstylecore_calendar_access(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_CALENDAR_EVENTS
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_CALENDAR_EVENTS
+uint16_t uniffi_openstyle_core_checksum_method_openstylecore_calendar_events(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_IMPORT_MEETING
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_IMPORT_MEETING
+uint16_t uniffi_openstyle_core_checksum_method_openstylecore_import_meeting(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_MEETING
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_MEETING
+uint16_t uniffi_openstyle_core_checksum_method_openstylecore_meeting(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_MEETING_DEVICES
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_MEETING_DEVICES
+uint16_t uniffi_openstyle_core_checksum_method_openstylecore_meeting_devices(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_MEETINGS
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_MEETINGS
+uint16_t uniffi_openstyle_core_checksum_method_openstylecore_meetings(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_START_MEETING
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_START_MEETING
+uint16_t uniffi_openstyle_core_checksum_method_openstylecore_start_meeting(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_ADD_SERVER
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_ADD_SERVER
 uint16_t uniffi_openstyle_core_checksum_method_openstylecore_add_server(void
@@ -1213,6 +1374,48 @@ uint16_t uniffi_openstyle_core_checksum_method_hotkeylistener_up(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HOTKEYLISTENER_FAULT
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HOTKEYLISTENER_FAULT
 uint16_t uniffi_openstyle_core_checksum_method_hotkeylistener_fault(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_MEETINGLISTENER_CHANGED
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_MEETINGLISTENER_CHANGED
+uint16_t uniffi_openstyle_core_checksum_method_meetinglistener_changed(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_MEETINGLISTENER_ENDED
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_MEETINGLISTENER_ENDED
+uint16_t uniffi_openstyle_core_checksum_method_meetinglistener_ended(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_MEETINGRECORDING_ID
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_MEETINGRECORDING_ID
+uint16_t uniffi_openstyle_core_checksum_method_meetingrecording_id(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_MEETINGRECORDING_PAUSE
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_MEETINGRECORDING_PAUSE
+uint16_t uniffi_openstyle_core_checksum_method_meetingrecording_pause(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_MEETINGRECORDING_RESUME
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_MEETINGRECORDING_RESUME
+uint16_t uniffi_openstyle_core_checksum_method_meetingrecording_resume(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_MEETINGRECORDING_STOP
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_MEETINGRECORDING_STOP
+uint16_t uniffi_openstyle_core_checksum_method_meetingrecording_stop(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_MEETINGRECORDING_WOKE
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_MEETINGRECORDING_WOKE
+uint16_t uniffi_openstyle_core_checksum_method_meetingrecording_woke(void
     
 );
 #endif

@@ -1505,6 +1505,472 @@ public func FfiConverterTypeLiveSound_lift(_ handle: UInt64) throws -> LiveSound
 
 
 
+/**
+ * Swift gets the recording here. The calls come from a thread of Rust, in their order.
+ */
+public protocol MeetingListener: AnyObject, Sendable {
+    
+    /**
+     * A pause can return a moment before this call.
+     */
+    func changed(state: RecordingState) 
+    
+    /**
+     * It is saved: after a stop, after the longest time, or after a fault.
+     */
+    func ended(meeting: Meeting) 
+    
+}
+/**
+ * Swift gets the recording here. The calls come from a thread of Rust, in their order.
+ */
+open class MeetingListenerImpl: MeetingListener, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_openstyle_core_fn_clone_meetinglistener(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_openstyle_core_fn_free_meetinglistener(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * A pause can return a moment before this call.
+     */
+open func changed(state: RecordingState)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_meetinglistener_changed(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeRecordingState_lower(state),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * It is saved: after a stop, after the longest time, or after a fault.
+     */
+open func ended(meeting: Meeting)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_meetinglistener_ended(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMeeting_lower(meeting),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceMeetingListener {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceMeetingListener = UniffiVTableCallbackInterfaceMeetingListener(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterTypeMeetingListener.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface MeetingListener: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterTypeMeetingListener.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface MeetingListener: handle missing in uniffiClone")
+            }
+        },
+        changed: { (
+            uniffiHandle: UInt64,
+            state: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            nonisolated(unsafe) let state = state
+
+            let makeCall: @Sendable () throws -> () = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeMeetingListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.changed(
+                     state: try FfiConverterTypeRecordingState_lift(state)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        ended: { (
+            uniffiHandle: UInt64,
+            meeting: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            nonisolated(unsafe) let meeting = meeting
+
+            let makeCall: @Sendable () throws -> () = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeMeetingListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.ended(
+                     meeting: try FfiConverterTypeMeeting_lift(meeting)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceMeetingListener> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceMeetingListener>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitMeetingListener() {
+    uniffi_openstyle_core_fn_init_callback_vtable_meetinglistener(UniffiCallbackInterfaceMeetingListener.vtablePtr)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMeetingListener: FfiConverter {
+    fileprivate static let handleMap = UniffiHandleMap<MeetingListener>()
+
+    typealias FfiType = UInt64
+    typealias SwiftType = MeetingListener
+
+    public static func lift(_ handle: UInt64) throws -> MeetingListener {
+        if ((handle & 1) == 0) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return MeetingListenerImpl(unsafeFromHandle: handle)
+        } else {
+            // Swift-generated handle, get the object from the handle map
+            return try handleMap.remove(handle: handle)
+        }
+    }
+
+    public static func lower(_ value: MeetingListener) -> UInt64 {
+         if let rustImpl = value as? MeetingListenerImpl {
+             // Rust-implemented object.  Clone the handle and return it
+            return rustImpl.uniffiCloneHandle()
+         } else {
+            // Swift object, generate a new vtable handle and return that.
+            return handleMap.insert(obj: value)
+         }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MeetingListener {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: MeetingListener, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMeetingListener_lift(_ handle: UInt64) throws -> MeetingListener {
+    return try FfiConverterTypeMeetingListener.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMeetingListener_lower(_ value: MeetingListener) -> UInt64 {
+    return FfiConverterTypeMeetingListener.lower(value)
+}
+
+
+
+
+
+
+/**
+ * The recording that runs now. It goes on when Swift lets this value go: only `stop` ends it.
+ */
+public protocol MeetingRecordingProtocol: AnyObject, Sendable {
+    
+    func id()  -> String
+    
+    /**
+     * Returns when the microphone is closed.
+     */
+    func pause() async throws 
+    
+    /**
+     * After an error the recording is still paused.
+     */
+    func resume() async throws 
+    
+    /**
+     * Returns when all is saved. After the end it gives the same meeting again.
+     */
+    func stop() async throws  -> Meeting
+    
+    /**
+     * The Mac slept.
+     */
+    func woke() 
+    
+}
+/**
+ * The recording that runs now. It goes on when Swift lets this value go: only `stop` ends it.
+ */
+open class MeetingRecording: MeetingRecordingProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_openstyle_core_fn_clone_meetingrecording(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_openstyle_core_fn_free_meetingrecording(handle, $0) }
+    }
+
+    
+
+    
+open func id() -> String  {
+    return try!  FfiConverterString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_meetingrecording_id(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Returns when the microphone is closed.
+     */
+open func pause()async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_meetingrecording_pause(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_void,
+            completeFunc: ffi_openstyle_core_rust_future_complete_void,
+            freeFunc: ffi_openstyle_core_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
+     * After an error the recording is still paused.
+     */
+open func resume()async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_meetingrecording_resume(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_void,
+            completeFunc: ffi_openstyle_core_rust_future_complete_void,
+            freeFunc: ffi_openstyle_core_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
+     * Returns when all is saved. After the end it gives the same meeting again.
+     */
+open func stop()async throws  -> Meeting  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_meetingrecording_stop(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeMeeting_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
+     * The Mac slept.
+     */
+open func woke()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_meetingrecording_woke(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMeetingRecording: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = MeetingRecording
+
+    public static func lift(_ handle: UInt64) throws -> MeetingRecording {
+        return MeetingRecording(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: MeetingRecording) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MeetingRecording {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: MeetingRecording, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMeetingRecording_lift(_ handle: UInt64) throws -> MeetingRecording {
+    return try FfiConverterTypeMeetingRecording.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMeetingRecording_lower(_ value: MeetingRecording) -> UInt64 {
+    return FfiConverterTypeMeetingRecording.lower(value)
+}
+
+
+
+
+
+
 public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     
     func addVocabulary(term: String, notes: String?) throws  -> Int64
@@ -1569,7 +2035,7 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func setting(key: String) throws  -> String?
     
     /**
-     * Cancels the dictations and downloads, starts no new dictation, and stops the local models. The app calls it
+     * Cancels the dictations and downloads, starts no new dictation, saves the recording, and stops the local models. The app calls it
      * before it ends.
      */
     func stop() 
@@ -1580,9 +2046,42 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func vocabulary(search: String, limit: UInt32, offset: UInt32) throws  -> VocabularyPage
     
     /**
+     * `question`: macOS asks the person, when it has not asked before. Call it so only when the person
+     * turns the calendar on. `None`: the helper does not work.
+     */
+    func calendarAccess(question: Bool) async  -> CalendarAccess?
+    
+    /**
+     * The events between two times, by their start, without those of a whole day. Empty when the
+     * calendar is off or macOS does not allow it.
+     */
+    func calendarEvents(from: Int64, to: Int64) async  -> [MeetingEvent]
+    
+    /**
+     * Makes a meeting of a sound or video file. The file stays as it is. A cancel leaves nothing.
+     */
+    func importMeeting(file: String, options: MeetingOptions) async throws  -> Meeting
+    
+    func meeting(id: String) throws  -> Meeting
+    
+    /**
+     * The devices that the next recording uses. It opens none of them. `None`: macOS gives no list.
+     */
+    func meetingDevices(microphone: String?) async throws  -> MeetingDevices?
+    
+    /**
+     * Newest first.
+     */
+    func meetings(limit: UInt32, offset: UInt32) throws  -> MeetingPage
+    
+    /**
+     * Records the microphone and the sound of the Mac. macOS can ask the person for both.
+     */
+    func startMeeting(options: MeetingOptions, listener: MeetingListener) async throws  -> MeetingStart
+    
+    /**
      * Adds a server of the person and gives its id. A model of it is `server/<id>/<model>`. An
-     * address that is already there keeps its id, and takes the new key when there is one. Without
-     * a key it keeps the state that it has: `set_server_key` removes a key.
+     * address that is already there keeps its id, and takes the new key when there is one.
      */
     func addServer(address: String, key: String?) throws  -> String
     
@@ -1606,25 +2105,10 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func checkServer(address: String, key: String?) async  -> ServerCheck
     
     /**
-     * Removes all dictations and gives their number. Nobody can get them back.
-     */
-    func clearHistory() throws  -> UInt32
-    
-    /**
-     * How many dictations go away now when the person chooses these days.
-     */
-    func dictationsOlderThan(days: UInt32) throws  -> UInt32
-    
-    /**
      * Starts the download of a local model, or does nothing when it is there or on its way. Ask
      * `models` for its progress and its error. `id`: as in `ModelChoice`.
      */
     func downloadModel(provider: String, id: String) throws 
-    
-    /**
-     * The languages that a person can choose, by their English names.
-     */
-    func languages()  -> [Language]
     
     /**
      * The models that the app knows: those of this Mac first, then the clouds. Those of a server
@@ -1633,19 +2117,7 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func models() throws  -> [ModelEntry]
     
     /**
-     * The languages of the settings, in their order. Empty: the model finds the language.
-     */
-    func ownLanguages() throws  -> [String]
-    
-    /**
-     * The prompt behind `low`, `medium` or `high`: a start for an own one.
-     */
-    func presetPrompt(intensity: String)  -> String?
-    
-    /**
-     * Also removes its models from the choices, and then its key. False when it was not there. In this
-     * order, a crash or an error in the middle leaves only a secret for an id that nothing has. The
-     * other order could leave the server without the secret that hides an old key.
+     * Also removes its key, and its models from the choices. False when it was not there.
      */
     func removeServer(id: String) throws  -> Bool
     
@@ -1669,12 +2141,6 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
      * The hotkey of one language, or `None` for no hotkey. A hotkey starts one thing only.
      */
     func setLanguageHotkey(language: String, accelerator: String?) throws 
-    
-    /**
-     * At most five. A translation needs exactly one, so it ends with another number. A language that
-     * goes away takes its hotkey with it.
-     */
-    func setOwnLanguages(codes: [String]) throws 
     
     /**
      * The key goes to the secret store of Swift. `None` leaves an empty secret: it hides a key that
@@ -1949,7 +2415,7 @@ open func setting(key: String)throws  -> String?  {
 }
     
     /**
-     * Cancels the dictations and downloads, starts no new dictation, and stops the local models. The app calls it
+     * Cancels the dictations and downloads, starts no new dictation, saves the recording, and stops the local models. The app calls it
      * before it ends.
      */
 open func stop()  {try! rustCall() {
@@ -1976,9 +2442,131 @@ open func vocabulary(search: String, limit: UInt32, offset: UInt32)throws  -> Vo
 }
     
     /**
+     * `question`: macOS asks the person, when it has not asked before. Call it so only when the person
+     * turns the calendar on. `None`: the helper does not work.
+     */
+open func calendarAccess(question: Bool)async  -> CalendarAccess?  {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_calendar_access(
+                        self.uniffiCloneHandle(),FfiConverterBool.lower(question)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionTypeCalendarAccess.lift,
+            errorHandler: nil
+            
+        )
+}
+    
+    /**
+     * The events between two times, by their start, without those of a whole day. Empty when the
+     * calendar is off or macOS does not allow it.
+     */
+open func calendarEvents(from: Int64, to: Int64)async  -> [MeetingEvent]  {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_calendar_events(
+                        self.uniffiCloneHandle(),FfiConverterInt64.lower(from),FfiConverterInt64.lower(to)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeMeetingEvent.lift,
+            errorHandler: nil
+            
+        )
+}
+    
+    /**
+     * Makes a meeting of a sound or video file. The file stays as it is. A cancel leaves nothing.
+     */
+open func importMeeting(file: String, options: MeetingOptions)async throws  -> Meeting  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_import_meeting(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(file),FfiConverterTypeMeetingOptions_lower(options)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeMeeting_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+open func meeting(id: String)throws  -> Meeting  {
+    return try  FfiConverterTypeMeeting_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_meeting(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The devices that the next recording uses. It opens none of them. `None`: macOS gives no list.
+     */
+open func meetingDevices(microphone: String?)async throws  -> MeetingDevices?  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_meeting_devices(
+                        self.uniffiCloneHandle(),FfiConverterOptionString.lower(microphone)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionTypeMeetingDevices.lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
+     * Newest first.
+     */
+open func meetings(limit: UInt32, offset: UInt32)throws  -> MeetingPage  {
+    return try  FfiConverterTypeMeetingPage_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_meetings(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(limit),
+        FfiConverterUInt32.lower(offset),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Records the microphone and the sound of the Mac. macOS can ask the person for both.
+     */
+open func startMeeting(options: MeetingOptions, listener: MeetingListener)async throws  -> MeetingStart  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_start_meeting(
+                        self.uniffiCloneHandle(),FfiConverterTypeMeetingOptions_lower(options),FfiConverterTypeMeetingListener_lower(listener)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeMeetingStart_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
      * Adds a server of the person and gives its id. A model of it is `server/<id>/<model>`. An
-     * address that is already there keeps its id, and takes the new key when there is one. Without
-     * a key it keeps the state that it has: `set_server_key` removes a key.
+     * address that is already there keeps its id, and takes the new key when there is one.
      */
 open func addServer(address: String, key: String?)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -2057,31 +2645,6 @@ open func checkServer(address: String, key: String?)async  -> ServerCheck  {
 }
     
     /**
-     * Removes all dictations and gives their number. Nobody can get them back.
-     */
-open func clearHistory()throws  -> UInt32  {
-    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
-        uniffiCallStatus in
-    uniffi_openstyle_core_fn_method_openstylecore_clear_history(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
-}
-    
-    /**
-     * How many dictations go away now when the person chooses these days.
-     */
-open func dictationsOlderThan(days: UInt32)throws  -> UInt32  {
-    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
-        uniffiCallStatus in
-    uniffi_openstyle_core_fn_method_openstylecore_dictations_older_than(
-            self.uniffiCloneHandle(),
-        FfiConverterUInt32.lower(days),uniffiCallStatus
-    )
-})
-}
-    
-    /**
      * Starts the download of a local model, or does nothing when it is there or on its way. Ask
      * `models` for its progress and its error. `id`: as in `ModelChoice`.
      */
@@ -2093,18 +2656,6 @@ open func downloadModel(provider: String, id: String)throws   {try rustCallWithE
         FfiConverterString.lower(id),uniffiCallStatus
     )
 }
-}
-    
-    /**
-     * The languages that a person can choose, by their English names.
-     */
-open func languages() -> [Language]  {
-    return try!  FfiConverterSequenceTypeLanguage.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_openstyle_core_fn_method_openstylecore_languages(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
 }
     
     /**
@@ -2121,34 +2672,7 @@ open func models()throws  -> [ModelEntry]  {
 }
     
     /**
-     * The languages of the settings, in their order. Empty: the model finds the language.
-     */
-open func ownLanguages()throws  -> [String]  {
-    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
-        uniffiCallStatus in
-    uniffi_openstyle_core_fn_method_openstylecore_own_languages(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
-}
-    
-    /**
-     * The prompt behind `low`, `medium` or `high`: a start for an own one.
-     */
-open func presetPrompt(intensity: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
-        uniffiCallStatus in
-    uniffi_openstyle_core_fn_method_openstylecore_preset_prompt(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(intensity),uniffiCallStatus
-    )
-})
-}
-    
-    /**
-     * Also removes its models from the choices, and then its key. False when it was not there. In this
-     * order, a crash or an error in the middle leaves only a secret for an id that nothing has. The
-     * other order could leave the server without the secret that hides an old key.
+     * Also removes its key, and its models from the choices. False when it was not there.
      */
 open func removeServer(id: String)throws  -> Bool  {
     return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -2214,19 +2738,6 @@ open func setLanguageHotkey(language: String, accelerator: String?)throws   {try
             self.uniffiCloneHandle(),
         FfiConverterString.lower(language),
         FfiConverterOptionString.lower(accelerator),uniffiCallStatus
-    )
-}
-}
-    
-    /**
-     * At most five. A translation needs exactly one, so it ends with another number. A language that
-     * goes away takes its hotkey with it.
-     */
-open func setOwnLanguages(codes: [String])throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
-        uniffiCallStatus in
-    uniffi_openstyle_core_fn_method_openstylecore_set_own_languages(
-            self.uniffiCloneHandle(),
-        FfiConverterSequenceString.lower(codes),uniffiCallStatus
     )
 }
 }
@@ -2321,15 +2832,12 @@ public func FfiConverterTypeOpenstyleCore_lift(_ handle: UInt64) throws -> Opens
  */
 public protocol SecretStore: AnyObject, Sendable {
     
-    /**
-     * `None`: there is no such secret. An error is something else: then nobody may take an older key.
-     */
-    func get(name: String) throws  -> String?
+    func get(name: String)  -> String?
     
     /**
-     * `None` removes the secret. An error means that it is not stored, so the person can read it.
+     * `None` removes the secret.
      */
-    func set(name: String, value: String?) throws 
+    func set(name: String, value: String?) 
     
 }
 /**
@@ -2388,11 +2896,8 @@ open class SecretStoreImpl: SecretStore, @unchecked Sendable {
     
 
     
-    /**
-     * `None`: there is no such secret. An error is something else: then nobody may take an older key.
-     */
-open func get(name: String)throws  -> String?  {
-    return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+open func get(name: String) -> String?  {
+    return try!  FfiConverterOptionString.lift(try! rustCall() {
         uniffiCallStatus in
     uniffi_openstyle_core_fn_method_secretstore_get(
             self.uniffiCloneHandle(),
@@ -2402,9 +2907,9 @@ open func get(name: String)throws  -> String?  {
 }
     
     /**
-     * `None` removes the secret. An error means that it is not stored, so the person can read it.
+     * `None` removes the secret.
      */
-open func set(name: String, value: String?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+open func set(name: String, value: String?)  {try! rustCall() {
         uniffiCallStatus in
     uniffi_openstyle_core_fn_method_secretstore_set(
             self.uniffiCloneHandle(),
@@ -2455,18 +2960,17 @@ fileprivate struct UniffiCallbackInterfaceSecretStore {
                 guard let uniffiObj = try? FfiConverterTypeSecretStore.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
                 }
-                return try uniffiObj.get(
+                return uniffiObj.get(
                      name: try FfiConverterString.lift(name)
                 )
             }
 
             
             let writeReturn = { uniffiOutReturn.pointee = FfiConverterOptionString.lower($0) }
-            uniffiTraitInterfaceCallWithError(
+            uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
                 makeCall: makeCall,
-                writeReturn: writeReturn,
-                lowerError: FfiConverterTypeCoreError_lower
+                writeReturn: writeReturn
             )
         },
         set: { (
@@ -2484,7 +2988,7 @@ fileprivate struct UniffiCallbackInterfaceSecretStore {
                 guard let uniffiObj = try? FfiConverterTypeSecretStore.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
                 }
-                return try uniffiObj.set(
+                return uniffiObj.set(
                      name: try FfiConverterString.lift(name),
                      value: try FfiConverterOptionString.lift(value)
                 )
@@ -2492,11 +2996,10 @@ fileprivate struct UniffiCallbackInterfaceSecretStore {
 
             
             let writeReturn = { () }
-            uniffiTraitInterfaceCallWithError(
+            uniffiTraitInterfaceCall(
                 callStatus: uniffiCallStatus,
                 makeCall: makeCall,
-                writeReturn: writeReturn,
-                lowerError: FfiConverterTypeCoreError_lower
+                writeReturn: writeReturn
             )
         }
     )
@@ -2575,6 +3078,84 @@ public func FfiConverterTypeSecretStore_lift(_ handle: UInt64) throws -> SecretS
 
 
 
+
+/**
+ * The answer to the wish to record.
+ */
+
+public enum MeetingStart {
+    
+    case started(recording: MeetingRecording
+    )
+    /**
+     * Nothing records. Ask the person, and start again with `confirmed`.
+     */
+    case devicesChanged(devices: MeetingDevices
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension MeetingStart: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMeetingStart: FfiConverterRustBuffer {
+    typealias SwiftType = MeetingStart
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MeetingStart {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .started(recording: try FfiConverterTypeMeetingRecording.read(from: &buf)
+        )
+        
+        case 2: return .devicesChanged(devices: try FfiConverterTypeMeetingDevices.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MeetingStart, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .started(recording):
+            writeInt(&buf, Int32(1))
+            FfiConverterTypeMeetingRecording.write(recording, into: &buf)
+            
+        
+        case let .devicesChanged(devices):
+            writeInt(&buf, Int32(2))
+            FfiConverterTypeMeetingDevices.write(devices, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMeetingStart_lift(_ buf: RustBuffer) throws -> MeetingStart {
+    return try FfiConverterTypeMeetingStart.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMeetingStart_lower(_ value: MeetingStart) -> RustBuffer {
+    return FfiConverterTypeMeetingStart.lower(value)
+}
+
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -2626,6 +3207,30 @@ fileprivate struct FfiConverterOptionTypeLiveSound: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeMeetingDevices: FfiConverterRustBuffer {
+    typealias SwiftType = MeetingDevices?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMeetingDevices.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMeetingDevices.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeModelChoice: FfiConverterRustBuffer {
     typealias SwiftType = ModelChoice?
 
@@ -2642,6 +3247,30 @@ fileprivate struct FfiConverterOptionTypeModelChoice: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeModelChoice.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeCalendarAccess: FfiConverterRustBuffer {
+    typealias SwiftType = CalendarAccess?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeCalendarAccess.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeCalendarAccess.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -2667,31 +3296,6 @@ fileprivate struct FfiConverterSequenceInt64: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterInt64.read(from: &buf))
-        }
-        return seq
-    }
-}
-
-#if swift(>=5.8)
-@_documentation(visibility: private)
-#endif
-fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
-    typealias SwiftType = [String]
-
-    public static func write(_ value: [String], into buf: inout [UInt8]) {
-        let len = Int32(value.count)
-        writeInt(&buf, len)
-        for item in value {
-            FfiConverterString.write(item, into: &buf)
-        }
-    }
-
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [String] {
-        let len: Int32 = try readInt(&buf)
-        var seq = [String]()
-        seq.reserveCapacity(Int(len))
-        for _ in 0 ..< len {
-            seq.append(try FfiConverterString.read(from: &buf))
         }
         return seq
     }
@@ -2750,23 +3354,23 @@ fileprivate struct FfiConverterSequenceTypeDictationHotkey: FfiConverterRustBuff
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
-fileprivate struct FfiConverterSequenceTypeLanguage: FfiConverterRustBuffer {
-    typealias SwiftType = [Language]
+fileprivate struct FfiConverterSequenceTypeMeetingEvent: FfiConverterRustBuffer {
+    typealias SwiftType = [MeetingEvent]
 
-    public static func write(_ value: [Language], into buf: inout [UInt8]) {
+    public static func write(_ value: [MeetingEvent], into buf: inout [UInt8]) {
         let len = Int32(value.count)
         writeInt(&buf, len)
         for item in value {
-            FfiConverterTypeLanguage.write(item, into: &buf)
+            FfiConverterTypeMeetingEvent.write(item, into: &buf)
         }
     }
 
-    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Language] {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MeetingEvent] {
         let len: Int32 = try readInt(&buf)
-        var seq = [Language]()
+        var seq = [MeetingEvent]()
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
-            seq.append(try FfiConverterTypeLanguage.read(from: &buf))
+            seq.append(try FfiConverterTypeMeetingEvent.read(from: &buf))
         }
         return seq
     }
@@ -2958,13 +3562,34 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_setting() != 65298) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_stop() != 53446) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_stop() != 32225) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_vocabulary() != 59968) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_add_server() != 39876) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_calendar_access() != 9287) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_calendar_events() != 49826) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_import_meeting() != 60686) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_meeting() != 14014) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_meeting_devices() != 42961) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_meetings() != 49415) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_start_meeting() != 21979) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_add_server() != 18599) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_api_keys() != 5106) {
@@ -2979,28 +3604,13 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_check_server() != 39282) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_clear_history() != 63893) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_dictations_older_than() != 8744) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_openstyle_core_checksum_method_openstylecore_download_model() != 41126) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_languages() != 44125) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_models() != 14217) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_own_languages() != 42876) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_preset_prompt() != 1590) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_remove_server() != 60099) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_remove_server() != 14358) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_server_models() != 2355) {
@@ -3015,9 +3625,6 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_set_language_hotkey() != 55353) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_set_own_languages() != 23289) {
-        return InitializationResult.apiChecksumMismatch
-    }
     if (uniffi_openstyle_core_checksum_method_openstylecore_set_server_key() != 31749) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3027,10 +3634,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_tone_rules() != 31169) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_secretstore_get() != 1890) {
+    if (uniffi_openstyle_core_checksum_method_secretstore_get() != 59086) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_secretstore_set() != 12323) {
+    if (uniffi_openstyle_core_checksum_method_secretstore_set() != 58279) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_livesound_send() != 42392) {
@@ -3063,6 +3670,27 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_hotkeylistener_fault() != 44737) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_openstyle_core_checksum_method_meetinglistener_changed() != 50946) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_meetinglistener_ended() != 62307) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_meetingrecording_id() != 16877) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_meetingrecording_pause() != 7122) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_meetingrecording_resume() != 47028) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_meetingrecording_stop() != 9741) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_meetingrecording_woke() != 42939) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_openstyle_core_checksum_constructor_cancel_new() != 8810) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -3074,6 +3702,7 @@ private let initializationResult: InitializationResult = {
     }
 
     uniffiCallbackInitHotkeyListener()
+    uniffiCallbackInitMeetingListener()
     uniffiCallbackInitSecretStore()
     uniffiEnsureOpenstyleModelInitialized()
     return InitializationResult.ok
