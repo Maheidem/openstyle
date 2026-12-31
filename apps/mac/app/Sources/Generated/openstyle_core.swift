@@ -1642,6 +1642,12 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
      */
     func setLanguageHotkey(language: String, accelerator: String?) throws 
     
+    /**
+     * The key goes to the secret store of Swift. `None` leaves an empty secret: it hides a key that
+     * the Electron app stored next to the server, and that is only read.
+     */
+    func setServerKey(id: String, key: String?) throws 
+    
     func setToneRules(rules: [ToneRule]) throws 
     
     /**
@@ -2109,6 +2115,20 @@ open func setLanguageHotkey(language: String, accelerator: String?)throws   {try
             self.uniffiCloneHandle(),
         FfiConverterString.lower(language),
         FfiConverterOptionString.lower(accelerator),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The key goes to the secret store of Swift. `None` leaves an empty secret: it hides a key that
+     * the Electron app stored next to the server, and that is only read.
+     */
+open func setServerKey(id: String, key: String?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_set_server_key(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterOptionString.lower(key),uniffiCallStatus
     )
 }
 }
@@ -2808,6 +2828,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_set_language_hotkey() != 55353) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_set_server_key() != 31749) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_set_tone_rules() != 49702) {

@@ -49,8 +49,9 @@ impl Core {
         }
     }
 
+    /// The same for a server of the person.
     pub fn server_key(&self, id: &str, stored: Option<String>) -> Option<String> {
-        self.secrets.get(format!("server_key.{id}")).or(stored)
+        some(self.secrets.get(format!("server_key.{id}")).or(stored))
     }
 
     async fn look(&self, address: &str, key: Option<&str>) -> ServerCheck {
@@ -242,9 +243,19 @@ impl OpenstyleCore {
         let base = base.strip_suffix("/v1").unwrap_or(&base);
         let id = self.0.db().add_server(base, &own).map_err(database)?;
         if let Some(key) = some(key) {
-            self.0.secrets.set(format!("server_key.{id}"), Some(key));
+            self.set_server_key(id.clone(), Some(key))?;
         }
         Ok(id)
+    }
+
+    /// The key goes to the secret store of Swift. `None` leaves an empty secret: it hides a key that
+    /// the Electron app stored next to the server, and that is only read.
+    pub fn set_server_key(&self, id: String, key: Option<String>) -> Result<(), CoreError> {
+        let server = self.0.db().server(&id).map_err(database)?;
+        server.ok_or_else(|| invalid("This server is not in the list any more."))?;
+        let key = some(key).unwrap_or_default();
+        self.0.secrets.set(format!("server_key.{id}"), Some(key));
+        Ok(())
     }
 
     /// Asks a server of the list for its models.

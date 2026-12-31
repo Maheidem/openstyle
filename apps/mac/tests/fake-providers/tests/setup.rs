@@ -394,8 +394,8 @@ async fn keys_of_the_clouds() {
 }
 
 /// A database of the Electron app brings its keys. Nothing copies them to another place.
-#[test]
-fn a_key_of_the_electron_app() {
+#[tokio::test]
+async fn a_key_of_the_electron_app() {
     let case = Case::new();
     let file = case.dir.path().join("data/openstyle-native.sqlite");
     let sql = "INSERT INTO api_keys (provider, key) VALUES ('soniox', 'stored-1234')";
@@ -430,10 +430,32 @@ fn a_key_of_the_electron_app() {
     assert!(case.core.servers().unwrap()[0].has_key);
     let again = case.core.add_server(url.clone(), Some("new".into()));
     assert_eq!(again.unwrap(), id);
-    assert_eq!(
-        run("SELECT api_key FROM own_servers").trim(),
-        "old-server-key"
-    );
+    let row = "SELECT id, base_url, api_key, flavor, server_key, created_at FROM own_servers";
+    let before = run(row);
+    assert!(before.contains("old-server-key"));
+    // No key any more: the stored one is hidden, for the list and for a request.
+    let secret = || case.secrets.get(format!("server_key.{id}"));
+    let sent = async || {
+        case.core.server_models(id.clone()).await.unwrap();
+        let mut seen = case.fake.seen().into_iter();
+        seen.rfind(|s| s["path"] == "/v1/models").unwrap()["key"].clone()
+    };
+    assert_eq!(sent().await, "Bearer new");
+    for empty in [None, Some(" ".to_owned())] {
+        case.core.set_server_key(id.clone(), empty).unwrap();
+        assert_eq!(secret().as_deref(), Some(""));
+        assert!(!case.core.servers().unwrap()[0].has_key);
+        assert!(sent().await.is_null());
+    }
+    // The same address again, without a key, does not bring it back.
+    case.core.add_server(url.clone(), None).unwrap();
+    assert!(!case.core.servers().unwrap()[0].has_key);
+    assert_eq!(run(row), before, "the row is as it was");
+    // Only the removal of the server removes the row and the secret.
+    assert!(case.core.remove_server(id.clone()).unwrap());
+    assert_eq!((run(row).as_str(), secret()), ("", None));
+    let gone = case.core.set_server_key(id.clone(), Some("k".into()));
+    assert!(gone.is_err());
 }
 
 #[test]
