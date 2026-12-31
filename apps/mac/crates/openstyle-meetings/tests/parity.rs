@@ -1,9 +1,11 @@
 //! The meeting rules against the TypeScript of the Electron app, on made texts. All are fictional.
 
 use openstyle_meetings::{
-    align, calendar,
+    align, calendar, carry,
     devices::{Confirmed, Memory, Snapshot, plan},
+    diarize,
     frames::{Frames, Line, line},
+    language,
     merge::{self, Merged, Segment, Sync},
     names, repair, repeats,
     segmenter::{self, Chunk, Span, Turn},
@@ -55,7 +57,8 @@ impl Random {
     }
 }
 
-fn compare(rule: &str, cases: Vec<(Vec<Value>, Value)>) {
+/// The answers of the TypeScript.
+fn ask(rule: &str, cases: &[(Vec<Value>, Value)]) -> Vec<Value> {
     let tool = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../tools/electron-db/meetings.mjs"
@@ -85,6 +88,26 @@ fn compare(rule: &str, cases: Vec<(Vec<Value>, Value)>) {
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     assert_eq!(theirs.len(), cases.len(), "{rule}");
+    theirs
+}
+
+/// JavaScript writes 10.0 as 10.
+fn whole(value: &mut Value) {
+    match value {
+        Value::Array(all) => all.iter_mut().for_each(whole),
+        Value::Object(all) => all.values_mut().for_each(whole),
+        Value::Number(n) => {
+            if let Some(f) = n.as_f64().filter(|f| n.is_f64() && f.fract() == 0.0) {
+                *value = json!(f as i64);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn compare(rule: &str, mut cases: Vec<(Vec<Value>, Value)>) {
+    let theirs = ask(rule, &cases);
+    cases.iter_mut().for_each(|(_, own)| whole(own));
     let differ = cases.iter().zip(&theirs).filter(|((_, own), e)| own != *e);
     let wrong: Vec<String> = differ
         .map(|((values, own), e)| format!("{}\n  server: {e}\n  rust:   {own}", json!(values)))
@@ -1236,4 +1259,228 @@ fn the_calendar() {
     }
     assert!(cases.iter().filter(|(_, c)| c[2].is_object()).count() > 900);
     compare("calendar", cases);
+}
+
+#[test]
+fn voices_of_the_texts() {
+    let mut random = Random(191);
+    let (mut outputs, mut winners) = (vec![], vec![]);
+    for i in 0..8_000 {
+        let voices = 1 + random.below(3);
+        let turn = |r: &mut Random| {
+            // Often at the same distance, so that the rules for equal turns count.
+            let fine = if i % 3 == 0 {
+                r.below(500) as f64 / 1000.0
+            } else {
+                0.0
+            };
+            let start = r.below(40) as f64 / 2.0 + fine;
+            let long = [0.4, 0.5, 0.999, 1.0, 1.5, 3.0, 8.0][r.below(7)];
+            let mut turn = json!({ "speakerId": format!("S{}", 1 + r.below(voices)), "startTimeSeconds": start, "endTimeSeconds": start + long });
+            match r.below(30) {
+                0 => turn["speakerId"] = json!(""),
+                1 => turn["endTimeSeconds"] = json!(start),
+                2 => turn["startTimeSeconds"] = json!("1"),
+                3..18 => turn["qualityScore"] = json!([0.0, 0.2, 0.9][r.below(3)]),
+                _ => {}
+            }
+            turn
+        };
+        let turns: Vec<Value> = (0..random.below(9)).map(|_| turn(&mut random)).collect();
+        let output = match i % 40 {
+            0 => "[".into(),
+            1 => json!({ "segments": 4 }).to_string(),
+            2..20 => json!(turns).to_string(),
+            _ => json!({ "segments": turns, "embeddings": { "S1": [0.5] } }).to_string(),
+        };
+        let turns = diarize::parse(&output);
+        outputs.push((vec![json!(output)], json!(turns)));
+        let turns = turns.unwrap_or_default();
+        let spans: Vec<Span> = (0..random.below(7))
+            .map(|_| {
+                let start_ms = random.below(50) as i64 * 500;
+                let end_ms = start_ms + [0, 500, 1_000, 2_500, 9_000][random.below(5)];
+                Span { start_ms, end_ms }
+            })
+            .collect();
+        let own: Vec<_> = spans.iter().map(|s| diarize::winner(*s, &turns)).collect();
+        let labels = diarize::labels(&own);
+        winners.push((vec![json!(spans), json!(turns)], json!([own, labels])));
+        if i % 4 == 0 {
+            compare_later(&mut outputs, &turns);
+        }
+    }
+    let short = winners
+        .iter()
+        .filter(|(_, w)| w.to_string().contains("\"fromShortTurn\":true"));
+    assert!(short.count() > 300);
+    let long: Vec<_> = outputs.extract_if(.., |(v, _)| v[0].is_array()).collect();
+    compare("diarizer", outputs);
+    compare("long", long);
+    compare("winners", winners);
+}
+
+/// A case for the rule of the long turns, in the same list: its input is an array and not a text.
+fn compare_later(cases: &mut Vec<(Vec<Value>, Value)>, turns: &[diarize::Heard]) {
+    let own: Vec<diarize::Heard> = turns
+        .iter()
+        .filter(|t| diarize::long(turns).contains(&t.turn))
+        .cloned()
+        .collect();
+    cases.push((vec![json!(turns)], json!(own)));
+}
+
+#[test]
+fn names_after_a_new_run() {
+    let mut random = Random(211);
+    let mut cases = vec![];
+    for _ in 0..6_000 {
+        let voices = 1 + random.below(4);
+        let mut at = 0;
+        let old: Vec<carry::Said> = (0..random.below(12))
+            .map(|_| {
+                at += random.below(4) as i64 * 250;
+                let start_ms = at;
+                at += 500 + random.below(6) as i64 * 500;
+                carry::Said {
+                    start_ms,
+                    end_ms: at,
+                    label: (1 + random.below(voices)).to_string(),
+                }
+            })
+            .collect();
+        // The new run finds nearly the same texts, with other numbers, and sometimes another voice.
+        let shift = random.below(voices);
+        let wrong = [0, 9, 3][random.below(3)];
+        let new: Vec<carry::Said> = old
+            .iter()
+            .map(|s| {
+                let mut n: usize = s.label.parse().unwrap();
+                if wrong > 0 && random.below(wrong) == 0 {
+                    n += 1;
+                }
+                let move_by = random.below(3) as i64 * 200 - 200;
+                carry::Said {
+                    start_ms: s.start_ms + move_by,
+                    end_ms: s.end_ms + move_by,
+                    label: ((n + shift) % 5 + 1).to_string(),
+                }
+            })
+            .collect();
+        let some = |r: &mut Random, list: &[&str]| {
+            let n = r.below(list.len() + 2);
+            list.get(n).map(|s| (*s).to_owned())
+        };
+        let rows: Vec<carry::Row> = (1..=random.below(5))
+            .map(|n| carry::Row {
+                speaker_label: n.to_string(),
+                display_name: some(&mut random, &["Ana", "Zoé", "Ana Lima", "Ângela", ""]),
+                suggested_name: some(&mut random, &["Tom"]),
+                suggested_evidence: None,
+                suggested_kind: some(&mut random, &["name", "role"]),
+                merged_into: some(&mut random, &["1", "2", "3"]),
+                confirmed_at: (random.below(2) == 0).then_some(5),
+                updated_at: 7,
+            })
+            .collect();
+        let same = carry::same(&old, &new);
+        let (kept, lost) = carry::carry(&rows, &same);
+        cases.push((
+            vec![json!(old), json!(new), json!(rows)],
+            json!([same, kept, lost]),
+        ));
+    }
+    compare("carry", cases);
+}
+
+#[test]
+fn echoes_of_the_text_before() {
+    use openstyle_providers::text::is_context_echo;
+    let mut random = Random(223);
+    let mut cases = vec![];
+    for i in 0..12_000 {
+        let context = random.text(14);
+        let words: Vec<&str> = context.split_whitespace().collect();
+        let from = random.below(words.len() + 1);
+        let to = from + random.below(words.len() - from + 1);
+        let text = match i % 4 {
+            0 => random.text(8),
+            1 => words[from..to].join(" "),
+            2 => format!("{} {}", words[from..].join(" "), random.text(4)),
+            _ => format!("{context} {}", random.text(2)),
+        };
+        let own = is_context_echo(&text, &context);
+        cases.push((vec![json!(text), json!(context)], json!(own)));
+    }
+    let echoes = cases.iter().filter(|(_, e)| *e == true).count();
+    assert!((3_000..10_000).contains(&echoes), "{echoes}");
+    compare("echo", cases);
+}
+
+/// `whatlang` against the library of the Electron app, on short texts of meetings. They need not agree.
+/// The new one must not be worse.
+#[test]
+fn the_language_of_a_short_text() {
+    let texts = [
+        (
+            "pt",
+            "bom dia pessoal, vamos começar a reunião|eu acho que a gente pode deixar isso pra semana que vem|você consegue compartilhar a tela, por favor|o cliente pediu mais dois dias pra responder|tá, então fica combinado assim|não sei se todo mundo recebeu o convite|a gente precisa fechar o orçamento até sexta|alguém tem alguma dúvida antes de seguir|esse ponto ficou pendente da última vez|obrigado, gente, até amanhã",
+        ),
+        (
+            "en",
+            "good morning everyone, let's get started|I think we can leave that for next week|can you share your screen, please|the client asked for two more days to answer|okay, so that's what we agreed on|I'm not sure everyone got the invite|we need to close the budget by Friday|does anyone have a question before we move on|this point was left open last time|thanks everyone, see you tomorrow",
+        ),
+        (
+            "es",
+            "buenos días a todos, vamos a empezar la reunión|creo que podemos dejar eso para la semana que viene|puedes compartir la pantalla, por favor|el cliente pidió dos días más para responder|vale, entonces quedamos así|no sé si todos recibieron la invitación|tenemos que cerrar el presupuesto antes del viernes|alguien tiene alguna duda antes de seguir|este punto quedó pendente la última vez|gracias a todos, hasta mañana",
+        ),
+        (
+            "fr",
+            "bonjour à tous, on va commencer la réunion|je pense qu'on peut laisser ça pour la semaine prochaine|tu peux partager ton écran, s'il te plaît|le client a demandé deux jours de plus pour répondre|d'accord, alors on fait comme ça|je ne sais pas si tout le monde a reçu l'invitation|il faut boucler le budget avant vendredi|quelqu'un a une question avant de continuer|ce point est resté ouvert la dernière fois|merci à tous, à demain",
+        ),
+        (
+            "de",
+            "guten Morgen zusammen, wir fangen jetzt an|ich glaube, das können wir auf nächste Woche verschieben|kannst du bitte deinen Bildschirm teilen|der Kunde hat noch zwei Tage mehr verlangt|gut, dann machen wir das so|ich weiß nicht, ob alle die Einladung bekommen haben|wir müssen das Budget bis Freitag abschließen|hat noch jemand eine Frage, bevor wir weitermachen|dieser Punkt ist beim letzten Mal offen geblieben|danke an alle, bis morgen",
+        ),
+    ];
+    let mut cases = vec![];
+    for (own, list) in &texts {
+        for text in list.split('|') {
+            for (other, _) in &texts {
+                if other != own {
+                    // The first language is the wrong one, so that no answer is a wrong answer.
+                    cases.push((vec![json!(text), json!([other, own])], json!(own)));
+                }
+            }
+            cases.push((
+                vec![json!(text), json!(["pt", "en", "es", "fr", "de"])],
+                json!(own),
+            ));
+        }
+    }
+    let theirs = ask("tinyld", &cases);
+    let good = theirs
+        .iter()
+        .zip(&cases)
+        .filter(|(t, (_, own))| *t == own)
+        .count();
+    let mut wrong = vec![];
+    for (values, own) in &cases {
+        let among: Vec<String> = serde_json::from_value(values[1].clone()).unwrap();
+        let found = language::detect(values[0].as_str().unwrap(), &among);
+        if json!(found) != *own {
+            wrong.push(format!("{} {} -> {found:?}", values[0], values[1]));
+        }
+    }
+    let ours = cases.len() - wrong.len();
+    println!(
+        "language: {} cases, tinyld {good}, whatlang {ours}\n{}",
+        cases.len(),
+        wrong.join("\n")
+    );
+    assert!(
+        ours >= good,
+        "whatlang {ours}, tinyld {good} of {}",
+        cases.len()
+    );
 }
