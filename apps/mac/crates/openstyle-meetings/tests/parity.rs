@@ -363,6 +363,23 @@ fn pieces_of_speech() {
         speech.push((vec![json!(chunks), json!(spans)], json!(own)));
         cases.push((vec![json!(file), json!(turns)], json!(chunks)));
     }
+    // A short quiet time, then more noise, then a bit more. The last step is speech only while the
+    // quiet time is still in the window of the noise floor, so one frame changes the answer.
+    let mut kinds = std::collections::HashSet::new();
+    for frame in 500..540 {
+        let level = |i: usize| match i / 320 {
+            0..20 => 100,
+            f if (frame..frame + 20).contains(&f) => 320,
+            _ => 230,
+        };
+        let pcm: Vec<i16> = (0..700 * 320).map(level).collect();
+        let file = folder.path().join(format!("window-{frame}.wav"));
+        std::fs::write(&file, wav(&pcm, 16_000)).unwrap();
+        let chunks = segmenter::segment(&pcm, 16_000, &[]);
+        kinds.insert(chunks.len());
+        cases.push((vec![json!(file), json!([])], json!(chunks)));
+    }
+    assert_eq!(kinds.len(), 2, "with and without speech");
     let all: Vec<&Value> = cases
         .iter()
         .flat_map(|(_, c)| c.as_array().unwrap())
@@ -376,8 +393,6 @@ fn pieces_of_speech() {
     compare("speech", speech);
 }
 
-// TODO before the PR: two planted errors are not found. A noise window of 499 frames, and
-// `join_interruptions` that does nothing. Both need made cases of their own.
 #[test]
 fn words_of_two_speakers() {
     let mut random = Random(71);

@@ -44,12 +44,6 @@ const TAGS: [&str; 9] = [
     "sabe", "tá", "ta", "né", "ne", "certo", "entendeu", "viu", "ok",
 ];
 
-fn ends_sentence(word: &str) -> bool {
-    js::trim(word)
-        .trim_end_matches(QUOTES)
-        .ends_with(['.', '?', '!'])
-}
-
 fn ends_turn(word: &str) -> bool {
     let word = js::trim(word).trim_end_matches(QUOTES);
     match word.strip_suffix('?') {
@@ -125,23 +119,6 @@ fn join_short(groups: &mut Vec<Group>) {
         let at = if after > before { i } else { i - 1 };
         join(groups, at, 2);
         i = 0;
-    }
-}
-
-/// A, B, A becomes A when B does not start after the end of a sentence.
-fn join_interruptions(groups: &mut Vec<Group>) {
-    let mut i = 1;
-    while i + 1 < groups.len() {
-        let [a, b, c] = &groups[i - 1..=i + 1] else {
-            unreachable!("three groups")
-        };
-        let reply = js::words(&a.text).last().is_some_and(|w| ends_sentence(w));
-        if a.speaker() == c.speaker() && a.speaker() != b.speaker() && !reply {
-            join(groups, i - 1, 3);
-            i = 1;
-        } else {
-            i += 1;
-        }
     }
 }
 
@@ -243,10 +220,11 @@ pub fn split(start_ms: i64, words: &[Word], turns: &[Turn], source: Option<&str>
         }
     }
     // A joined group can have another speaker, so all of it runs again until nothing changes.
+    // The TypeScript also joins A, B, A when the first A does not end a sentence. That cannot happen: a
+    // cut is always after the end of a turn.
     loop {
         let before = groups.len();
         join_short(&mut groups);
-        join_interruptions(&mut groups);
         out.same_speaker_merges += join_same(&mut groups);
         if groups.len() == before {
             break;
