@@ -48,14 +48,15 @@ import OpenstyleDesignSystem
 
     init(_ core: OpenstyleCore) { self.core = core; load() }
 
-    func load() {
+    /// True when it asks the servers, because a key can be read again.
+    @discardableResult func load() -> Bool {
         entries = (try? core.models()) ?? []
         chosen = [:]
         for kind in [ModelKind.voice, .llm] { chosen[kind] = (try? core.defaultModel(kind: kind)) ?? nil }
         let old = Dictionary(uniqueKeysWithValues: servers.map { ($0.id, $0) })
         servers = ((try? core.servers()) ?? []).map { Server(id: $0.id, address: $0.address, hasKey: $0.hasKey, check: $0.keyFault == nil ? old[$0.id]?.check : nil, fault: $0.keyFault) }
-        // The Keychain answers again.
-        if servers.contains(where: { $0.fault == nil && old[$0.id]?.fault != nil }) { Task { await askServers() } }
+        let answersAgain = servers.contains { $0.fault == nil && old[$0.id]?.fault != nil }
+        if answersAgain { Task { await askServers() } }
         var keys: [String: String] = [:]
         do {
             keys = Dictionary(uniqueKeysWithValues: try core.apiKeys().map { ($0.provider, $0.hint) })
@@ -71,6 +72,7 @@ import OpenstyleDesignSystem
         }
         lastTry = Date() // the dialog of macOS is closed now
         follow()
+        return answersAgain
     }
 
     /// Looks at the downloads as long as there is one.
@@ -84,17 +86,16 @@ import OpenstyleDesignSystem
         }
     }
 
-    /// Asks each server for its models. The page calls it when it opens.
     /// After an error of the Keychain only, and without a timer: each try can open the dialog of macOS. The end of that dialog also brings the app to the front, so a try directly after the last one does not count.
-    func askKeychainAgain() { if keyFault != nil, -lastTry.timeIntervalSinceNow >= rest { load() } }
+    /// True when it also asks the servers.
+    @discardableResult func askKeychainAgain() -> Bool { keyFault != nil && -lastTry.timeIntervalSinceNow >= rest && load() }
 
-    func open() async {
-        if keyFault != nil { load() }
-        await askServers()
-    }
+    /// The page is there.
+    func open() async { if !askKeychainAgain() { await askServers() } }
 
+    /// Asks each server for its models, but not one whose key cannot be read: `load` finds out when it can.
     func askServers() async {
-        for server in servers {
+        for server in servers where server.fault == nil {
             var answer: ServerCheck?, fault: String?
             do { answer = try await core.serverModels(id: server.id) } catch { fault = DictationFlow.words(error) }
             guard let i = servers.firstIndex(where: { $0.id == server.id }) else { continue }

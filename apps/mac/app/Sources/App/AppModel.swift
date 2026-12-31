@@ -69,6 +69,7 @@ enum Page: Int, CaseIterable {
         if recorders.isEmpty { rearm = Task { [weak self] in if !Task.isCancelled { self?.listen() } } } else { listen() }
     } }
     @ObservationIgnored private var rearm: Task<Void, Never>?
+    @ObservationIgnored private var stopped = false
 
     func records(_ on: Bool, for language: String?) {
         if on { recorders.insert(language) } else { recorders.remove(language) }
@@ -76,6 +77,7 @@ enum Page: Int, CaseIterable {
 
     /// Without the permission, the helper would start and hear nothing.
     private func listen() {
+        if stopped { return }
         let wanted = accessibilityAllowed && !recordsHotkey ? hotkeys : []
         guard wanted != listening else { return }
         stops.forEach { $0() }
@@ -112,6 +114,8 @@ enum Page: Int, CaseIterable {
 
     /// Before the app ends: what the person typed is saved, the other apps get their sound back, and no process stays.
     func stop() async {
+        stopped = true // nothing listens again while the rest ends
+        rearm?.cancel()
         vocabulary.saveDraft()
         tone.savePrompt()
         await flow.stop()

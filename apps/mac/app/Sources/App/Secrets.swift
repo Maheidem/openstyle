@@ -8,14 +8,17 @@ final class MemorySecrets: SecretStore, @unchecked Sendable {
     private var all: [String: String] = [:]
     /// The tests set it: the store refuses each change.
     var broken = false
+    /// Only the secrets whose name starts so.
+    var brokenFor: String?
 
     /// The names that the core asked for.
     var asked: [String] { lock.withLock { names } }
     private var names: [String] = []
 
     func get(name: String) throws -> String? {
-        if broken { throw CoreError.Setup(text: "The Keychain does not answer.") }
-        return lock.withLock { names.append(name); return all[name] }
+        lock.withLock { names.append(name) }
+        if broken || brokenFor.map(name.hasPrefix) == true { throw CoreError.Setup(text: "The Keychain does not answer.") }
+        return lock.withLock { all[name] }
     }
     func set(name: String, value: String?) throws {
         if broken { throw CoreError.Setup(text: "The Keychain did not save the key.") }

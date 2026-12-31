@@ -139,6 +139,19 @@ import XCTest
         XCTAssertEqual(screen.mac.listens, listens + count, "one time each")
     }
 
+    /// The app ends directly after a recording of keys: no helper starts again.
+    func testNothingListensAfterTheEnd() async {
+        let model = screen.model
+        model.records(true, for: nil)
+        model.records(false, for: nil)
+        let listens = screen.mac.listens
+        await model.stop()
+        model.refresh()
+        try? await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(screen.mac.listens, listens)
+        XCTAssertTrue(screen.mac.hotkeys.isEmpty)
+    }
+
     /// A shorter time deletes dictations at once, so it asks first.
     func testAShorterTimeAsksBeforeItDeletes() async throws {
         await screen.dictate()

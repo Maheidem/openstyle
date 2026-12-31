@@ -183,15 +183,45 @@ import XCTest
         let asked = screen.secrets.asked.count
         back()
         XCTAssertEqual(screen.secrets.asked.count, asked, "without an error it does not touch the Keychain")
-        // The person leaves the page and opens it again.
+        // The person leaves the page and opens it again: directly after a try it reads no key and asks no server.
+        func requests() async throws -> Int {
+            let (data, _) = try await URLSession.shared.data(from: screen.fake.url.appending(path: "seen"))
+            return try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [Any]).count
+        }
+        let start = try await requests()
+        await models.askServers()
+        let round = try await requests() - start
+        XCTAssertGreaterThan(round, 0)
         screen.secrets.broken = true
         models.load()
+        models.rest = 60
+        let (reads, before) = (screen.secrets.asked.count, try await requests())
+        for page in [Page.home, .models] { screen.model.page = page; view.settle() }
+        await models.open()
+        XCTAssertEqual(screen.secrets.asked.count, reads)
+        let after = try await requests()
+        XCTAssertEqual(after, before)
+        // Later it tries again, and asks one time.
+        models.rest = 0
         screen.model.page = .home
         view.settle()
         screen.secrets.broken = false
         screen.model.page = .models
         view.settle()
         await screen.until("opened again") { self.models.keyFault == nil && self.models.servers.first.flatMap { self.models.status($0)?.text } == good }
+        try? await Task.sleep(for: .milliseconds(300))
+        let end = try await requests()
+        XCTAssertEqual(end - after, round, "one round")
+    }
+
+    /// A cloud key cannot be read, and the server has no key: its row does not wait forever.
+    func testAServerWithoutAKeyWhileACloudKeyFails() async throws {
+        _ = try screen.app.core.addServer(address: screen.fake.url.absoluteString, key: nil)
+        screen.secrets.brokenFor = "api_key."
+        models.load()
+        XCTAssertNotNil(models.keyFault)
+        await models.open()
+        XCTAssertTrue(models.status(models.servers[0])?.text.contains("model") == true, "\(String(describing: models.status(models.servers[0])))")
     }
 
     /// The person closes the form while the provider still thinks.
