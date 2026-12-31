@@ -8,7 +8,7 @@ import AppKit
 
     static var testing: Bool { ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil }
 
-    static func value(_ key: String, in arguments: [String] = CommandLine.arguments) -> String? {
+    nonisolated static func value(_ key: String, in arguments: [String] = CommandLine.arguments) -> String? {
         guard let i = arguments.firstIndex(of: key), arguments.indices.contains(i + 1) else { return nil }
         return arguments[i + 1]
     }
@@ -23,8 +23,11 @@ import AppKit
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !Self.testing }
 
+    /// The signed copy of sqlite-vec in this app.
+    nonisolated static var vec0: String { Bundle.main.privateFrameworksURL!.appending(path: "vec0.dylib").path }
+
     func begin(_ dir: URL, _ secrets: SecretStore) throws {
-        core = try OpenstyleCore(dataDir: dir.path, secrets: secrets)
+        core = try OpenstyleCore(dataDir: dir.path, vec0: Self.vec0, secrets: secrets)
         let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 320), styleMask: [.titled, .closable], backing: .buffered, defer: false)
         w.title = "Openstyle Native Dev"
         w.isReleasedWhenClosed = false

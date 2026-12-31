@@ -279,7 +279,7 @@ void uniffi_openstyle_core_fn_free_openstylecore(uint64_t handle, RustCallStatus
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CONSTRUCTOR_OPENSTYLECORE_NEW
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CONSTRUCTOR_OPENSTYLECORE_NEW
-uint64_t uniffi_openstyle_core_fn_constructor_openstylecore_new(RustBuffer data_dir, uint64_t secrets, RustCallStatus *_Nonnull out_status
+uint64_t uniffi_openstyle_core_fn_constructor_openstylecore_new(RustBuffer data_dir, RustBuffer vec0, uint64_t secrets, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_FOUNDATION_STATUS

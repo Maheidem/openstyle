@@ -584,19 +584,27 @@ public struct FoundationStatus: Equatable, Hashable {
     public var journalMode: String
     public var fts5: Bool
     public var userVersion: Int64
+    /**
+     * The version of sqlite-vec that the database loaded.
+     */
+    public var vecVersion: String
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(coreVersion: String, dataDir: String, sqliteVersion: String, 
         /**
          * `wal` in a correct database.
-         */journalMode: String, fts5: Bool, userVersion: Int64) {
+         */journalMode: String, fts5: Bool, userVersion: Int64, 
+        /**
+         * The version of sqlite-vec that the database loaded.
+         */vecVersion: String) {
         self.coreVersion = coreVersion
         self.dataDir = dataDir
         self.sqliteVersion = sqliteVersion
         self.journalMode = journalMode
         self.fts5 = fts5
         self.userVersion = userVersion
+        self.vecVersion = vecVersion
     }
 
     
@@ -620,7 +628,8 @@ public struct FfiConverterTypeFoundationStatus: FfiConverterRustBuffer {
                 sqliteVersion: FfiConverterString.read(from: &buf), 
                 journalMode: FfiConverterString.read(from: &buf), 
                 fts5: FfiConverterBool.read(from: &buf), 
-                userVersion: FfiConverterInt64.read(from: &buf)
+                userVersion: FfiConverterInt64.read(from: &buf), 
+                vecVersion: FfiConverterString.read(from: &buf)
         )
     }
 
@@ -631,6 +640,7 @@ public struct FfiConverterTypeFoundationStatus: FfiConverterRustBuffer {
         FfiConverterString.write(value.journalMode, into: &buf)
         FfiConverterBool.write(value.fts5, into: &buf)
         FfiConverterInt64.write(value.userVersion, into: &buf)
+        FfiConverterString.write(value.vecVersion, into: &buf)
     }
 }
 

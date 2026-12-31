@@ -1,3 +1,4 @@
+import Security
 import XCTest
 @testable import Openstyle
 
@@ -19,6 +20,37 @@ import XCTest
         XCTAssertTrue(FileManager.default.fileExists(atPath: screen.dir.appending(path: "openstyle-native.sqlite").path))
     }
 
+    func testRustLoadsTheVectorLibraryOfTheApp() async throws {
+        XCTAssertTrue(AppDelegate.vec0.hasSuffix("/Openstyle.app/Contents/Frameworks/vec0.dylib"))
+        let s = try await screen.app.core.foundationStatus()
+        XCTAssertEqual(s.vecVersion, "v0.1.9")
+        XCTAssertEqual(try signature(AppDelegate.vec0).team, try signature(Bundle.main.bundlePath).team)
+    }
+
+    /// Without this, the test above could pass because nothing checks the signature.
+    func testMacOSRefusesAVectorLibraryWithAForeignSignature() async throws {
+        let hardened = try signature(Bundle.main.bundlePath).flags & 0x10000 != 0
+        try XCTSkipUnless(hardened, "An ad-hoc build has no Hardened Runtime.")
+        let foreign = try XCTUnwrap(Bundle(for: Self.self).path(forResource: "foreign-vec0", ofType: "dylib"))
+        let core = try OpenstyleCore(dataDir: screen.dir.path, vec0: foreign, secrets: MemorySecrets())
+        do {
+            _ = try await core.foundationStatus()
+            XCTFail("macOS loaded it")
+        } catch CoreError.Database {}
+        // SQLite cuts the text before the cause. The system gives all of it.
+        XCTAssertNil(dlopen(foreign, RTLD_NOW))
+        let cause = String(cString: dlerror())
+        XCTAssertTrue(cause.contains("code signature") && cause.contains("different Team IDs"), cause)
+    }
+
+    private func signature(_ path: String) throws -> (team: String?, flags: UInt32) {
+        var code: SecStaticCode?, info: CFDictionary?
+        XCTAssertEqual(SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code), errSecSuccess)
+        XCTAssertEqual(SecCodeCopySigningInformation(try XCTUnwrap(code), SecCSFlags(rawValue: kSecCSSigningInformation), &info), errSecSuccess)
+        let all = info as? [CFString: Any]
+        return (all?[kSecCodeInfoTeamIdentifier] as? String, (all?[kSecCodeInfoFlags] as? NSNumber)?.uint32Value ?? 0)
+    }
+
     func testRustAsksSwiftForSecrets() {
         XCTAssertFalse(screen.app.core.hasSecret(name: "groq"))
         screen.secrets.set(name: "groq", value: "test")
@@ -26,7 +58,7 @@ import XCTest
     }
 
     func testAnErrorOfRustArrivesInSwift() {
-        XCTAssertThrowsError(try OpenstyleCore(dataDir: "relative", secrets: MemorySecrets())) {
+        XCTAssertThrowsError(try OpenstyleCore(dataDir: "relative", vec0: AppDelegate.vec0, secrets: MemorySecrets())) {
             guard case CoreError.DataDir = $0 else { return XCTFail("\($0)") }
         }
     }

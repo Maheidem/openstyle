@@ -12,6 +12,8 @@ pub struct FoundationStatus {
     pub journal_mode: String,
     pub fts5: bool,
     pub user_version: i64,
+    /// The version of sqlite-vec that the database loaded.
+    pub vec_version: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, thiserror::Error, uniffi::Error)]

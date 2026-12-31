@@ -108,11 +108,13 @@ pub fn check(conn: &Connection) -> Result<(), Error> {
 }
 
 /// Loads `vec0.dylib`, then turns the loading of extensions off again.
-fn load_vec(conn: &Connection, vec0: &Path) -> Result<(), Error> {
+pub fn load_vec(conn: &Connection, vec0: &Path) -> Result<(), Error> {
     // SAFETY: this runs native code from the file. The caller gives the library of the app itself.
     unsafe {
         let _guard = rusqlite::LoadExtensionGuard::new(conn)?;
-        conn.load_extension(vec0, None::<&str>)?;
+        // SQLite adds ".dylib" itself, and its error tells only about the last name that it tried.
+        // With the full name, that is "vec0.dylib.dylib", and the real cause stays hidden.
+        conn.load_extension(vec0.with_extension(""), None::<&str>)?;
     }
     let version: String = conn.query_row("SELECT vec_version()", [], |r| r.get(0))?;
     if version != VEC_VERSION {

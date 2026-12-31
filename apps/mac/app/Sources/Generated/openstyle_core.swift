@@ -617,13 +617,15 @@ open class OpenstyleCore: OpenstyleCoreProtocol, @unchecked Sendable {
     /**
      * `data_dir` is an absolute path and has no default.
      * A folder with the database of the released app is refused.
+     * `vec0` is the sqlite-vec library in the app. macOS loads it only with the signature of the app.
      */
-public convenience init(dataDir: String, secrets: SecretStore)throws  {
+public convenience init(dataDir: String, vec0: String, secrets: SecretStore)throws  {
     let handle =
         try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
     uniffi_openstyle_core_fn_constructor_openstylecore_new(
         FfiConverterString.lower(dataDir),
+        FfiConverterString.lower(vec0),
         FfiConverterTypeSecretStore_lower(secrets),uniffiCallStatus
     )
 }
@@ -1083,7 +1085,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_secretstore_set() != 58279) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_constructor_openstylecore_new() != 27822) {
+    if (uniffi_openstyle_core_checksum_constructor_openstylecore_new() != 45005) {
         return InitializationResult.apiChecksumMismatch
     }
 

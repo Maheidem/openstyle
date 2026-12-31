@@ -95,6 +95,22 @@ pub enum StartError {
     Reported(String),
 }
 
+/// Runs a helper that answers and ends, for example `macos-output-volume get`. After `limit` it is killed.
+pub async fn run(
+    program: impl AsRef<std::ffi::OsStr>,
+    args: &[&str],
+    limit: Duration,
+) -> Result<std::process::Output, StartError> {
+    let output = Command::new(program)
+        .args(args)
+        .stdin(Stdio::null())
+        .kill_on_drop(true)
+        .output();
+    Ok(timeout(limit, output)
+        .await
+        .map_err(|_| StartError::Timeout(limit))??)
+}
+
 /// A running helper. When this value goes away, the helper stops.
 pub struct Worker {
     commands: mpsc::UnboundedSender<Request>,

@@ -222,7 +222,9 @@ Findings:
 
 - **The version is in the table `schema_version`, and `PRAGMA user_version` is 0.** A check of `user_version == 68` would refuse each real database.
 - `vec0` refuses an `UPDATE` of `folder_id` (a partition key). A move is a delete and an insert, as in the server.
-- `vec0.dylib` 0.1.9 has an ad-hoc signature. The Hardened Runtime loads only libraries of the same Team, so the app build must sign it with our certificate, as the Electron build does. **Not proven yet inside the signed native app.**
+- `vec0.dylib` 0.1.9 from npm has an ad-hoc signature, and the Hardened Runtime loads only libraries of the same Team. Xcode copies it to `Contents/Frameworks` and signs it with the identity of the app. Proven with our Team and the Hardened Runtime: the hosted Debug tests load it (`testRustLoadsTheVectorLibraryOfTheApp`) and macOS refuses the npm copy (`testMacOSRefusesAVectorLibraryWithAForeignSignature`); `scripts/build Release` verifies the signature and runs `Openstyle --check`, which loads it without a window.
+- An ad-hoc signature has no Team, so the Hardened Runtime also refuses `vec0.dylib` there. Ad-hoc builds (`ADHOC=1`, CI) run without the Hardened Runtime and skip the refusal test. Only a build with the certificate proves this point.
+- Xcode adds `get-task-allow` to a build outside an archive, and Apple does not notarize that. The Release configuration turns it off. Notarization itself is not tried yet.
 - Restore through the SQLite backup API and not through a file copy: an old `-wal` file beside a copied file can damage it.
 
 Versions: SQLite 3.55.0 (bundled in `rusqlite` 0.44), `vec0` v0.1.9, SQLite 3.54.1 in Node 26 on the test Mac. One run, 20,000 chunks of 768 dimensions, 20 MB, test build (`cargo nextest run -p openstyle-db --run-ignored only --no-capture times`):
@@ -237,9 +239,10 @@ Versions: SQLite 3.55.0 (bundled in `rusqlite` 0.44), `vec0` v0.1.9, SQLite 3.54
 | Migration and check | 19.2 ms |
 | Restore and check | 71.4 ms |
 
-### Spike 0.3 — Microphone and helpers (2026-12-31): proven with false devices and a false helper
+### Spike 0.3 — Microphone and helpers (2026-12-31): proven with false devices, a false helper and four real helpers
 
 - **Microphone** (`app/Sources/Audio/`, `app/Tests/RecorderTests.swift`): sources of 16, 24, 44.1 and 48 kHz, one or two channels, give 16 kHz mono PCM16 in chunks of 100 ms with the same length, tone and level. A change of rate during the recording keeps the time (issue #170). The WAV header is correct after each write.
 - **Helpers** (`crates/openstyle-workers`): the four ready signals of the current helpers (JSON line, `READY` on the output, `READY` on the error output with audio frames, open port), time limit, restart with a growing delay and a limit, and a stop that leaves no process and no zombie, also for the children of a helper.
-- **Not proven yet:** the class `Microphone` with a real device (it needs a macOS permission), and the real helpers `macos-key-listener`, `macos-fast-paste` and `macos-meeting-capture` under this supervisor.
+- **Real helpers** (`tests/helpers.rs`, compiled from `apps/electron/native`): `macos-click-watcher` starts, starts again after SIGKILL, and stops without a zombie. `macos-output-volume get`, `macos-media-control status` and `macos-meeting-capture --self-test` answer through `run`, for helpers that answer and end. On a Mac without a volume control or a media session, the test accepts the error text of the helper.
+- **Not proven yet, for Phase 1 with the owner present:** the class `Microphone` with a real device, and `macos-key-listener`, `macos-fast-paste` and the capture mode of `macos-meeting-capture`. They need a macOS permission, and the paste helper types into the front app.
 - `macos-key-listener` does not watch its input. If the app crashes, it stays alive. The MLX worker watches its input and stops.

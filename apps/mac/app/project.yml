@@ -19,6 +19,9 @@ targets:
     type: application
     platform: macOS
     sources: [{ path: Sources, excludes: ["Generated/ffi/**"] }]
+    dependencies:
+      # sqlite-vec. Rust loads it when it opens a database. Xcode signs the copy with the identity of the app: the Hardened Runtime refuses each other signature.
+      - { framework: ../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib, embed: true, link: false, codeSign: true }
     postBuildScripts:
       # The tests run in the Debug app. Without this, macOS brings it to the front when it starts. main.swift makes it a normal app again when it is not a test.
       # The input makes Xcode write Info.plist first. Without it, Xcode can write the file later and the change is lost.
@@ -43,6 +46,9 @@ targets:
         # Never com.openstyle.app here: that is the installed app and its macOS permissions.
         PRODUCT_BUNDLE_IDENTIFIER: com.openstyle.app.native-dev
         CODE_SIGN_ENTITLEMENTS: Entitlements/Openstyle.entitlements
+      configs:
+        # Without this, Xcode adds get-task-allow (a debugger can attach), and Apple does not notarize the app.
+        Release: { CODE_SIGN_INJECT_BASE_ENTITLEMENTS: NO }
   OpenstyleNativeTests:
     type: bundle.unit-test
     platform: macOS
@@ -53,6 +59,10 @@ targets:
       - name: False server
         basedOnDependencyAnalysis: false
         script: mkdir -p "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH" && cp "$SRCROOT/../target/debug/fake-providers" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
+      # The library as npm gives it, with a foreign signature: the test proves that macOS refuses it.
+      - name: Foreign library
+        basedOnDependencyAnalysis: false
+        script: cp "$SRCROOT/../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/foreign-vec0.dylib"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.openstyle.app.native-dev.tests
