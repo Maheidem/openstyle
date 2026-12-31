@@ -55,7 +55,11 @@ fn vocabulary_rows() {
     );
     assert_eq!(db.vocabulary("", (1, 1)).unwrap().items[0].id, id);
     assert_eq!(
-        db.vocabulary_terms().unwrap(),
+        db.vocabulary_terms()
+            .unwrap()
+            .iter()
+            .map(|(term, _)| term.as_str())
+            .collect::<Vec<_>>(),
         ["Openstyle", "Ana"],
         "the longest first"
     );

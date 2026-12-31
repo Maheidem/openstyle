@@ -2,8 +2,9 @@
 //! (tools/electron-db/wire.mjs catches them before they leave its process).
 
 use openstyle_providers::{
-    http::{self, chat_body, cloud, server_base, speech_fields, wire_model},
+    http::{self, chat_body, chat_path, cloud, server_base, speech_fields, wire_model},
     prompts::Prompt,
+    sampling::Stored,
 };
 use serde_json::{Value, json};
 use std::process::Command;
@@ -38,7 +39,7 @@ fn requests_are_those_of_the_electron_app() {
             speech.as_array().unwrap().len(),
             cleanup.as_array().unwrap().len()
         ),
-        (28, 14)
+        (28, 101)
     );
     for call in speech.as_array().unwrap() {
         let text = |name: &str| call[name].as_str();
@@ -76,14 +77,19 @@ fn requests_are_those_of_the_electron_app() {
             assert_eq!(expected["reasoning_effort"], "none");
             expected["reasoning_effort"] = json!("low");
         }
-        let short = id.strip_prefix(&format!("{provider}/")).unwrap_or(id);
-        let own = chat_body(provider, short, &wire_model(provider, id), &prompt, 512);
+        let stored = Stored {
+            legacy: call["sampling"].as_str().map(Into::into),
+            ..Stored::default()
+        };
+        let sampling = stored.sampling(provider, id);
+        let model = wire_model(provider, id);
+        let own = chat_body(provider, &model, &prompt, 512, &sampling);
         assert_eq!(own, expected, "{id}");
         // The Electron app writes "//v1" for an address that ends with "/". This app does not.
         let url = call["url"].as_str().unwrap().replace("9//v1", "9/v1");
         assert_eq!(
             url,
-            format!("{}/chat/completions", base(provider, id)),
+            format!("{}{}", base(provider, id), chat_path(provider, &model)),
             "{id}"
         );
     }

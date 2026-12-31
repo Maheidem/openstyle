@@ -643,3 +643,116 @@ fn generated_files_are_current() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+#[test]
+fn hints_of_each_engine() {
+    use bias::Hint;
+    let mut random = Random(77);
+    let words: Vec<&str> = [EN, ES, PT].iter().flat_map(|w| w.split(' ')).collect();
+    let models = [
+        ("deepgram", "deepgram/nova-3"),
+        ("deepgram", "nova-2-general"),
+        ("deepgram", "base"),
+        ("elevenlabs", "elevenlabs/scribe_v2"),
+        ("elevenlabs", "scribe_v1"),
+        ("soniox", "soniox/stt-rt-v5"),
+        ("local-coreml", "local-coreml/parakeet-tdt-0.6b-v3-coreml"),
+        ("local-coreml", "cohere-2-nano-coreml"),
+        ("local-coreml", "unknown"),
+        ("openai", "openai/gpt-transcribe"),
+        ("server", "server/s/m"),
+    ];
+    let mut cases = vec![];
+    for i in 0..1100 {
+        let (provider, model) = models[i % models.len()];
+        let count = [0, 3, 30, 130, 700][random.below(5)];
+        let mut term = || -> String {
+            let n = random.below(9) + 1;
+            (0..n)
+                .map(|_| *random.pick(&words))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let terms: Vec<String> = (0..count).map(|_| term()).collect();
+        let (live, notes) = (i % 2 == 0, (i % 3 == 0).then_some("Ana: a person"));
+        let own = match bias::hint(provider, model, &terms, live, notes) {
+            None => Value::Null,
+            Some(Hint::Prompt(text)) => json!({ "kind": "prompt", "text": text }),
+            Some(Hint::Keyterms(t)) => json!({ "kind": "deepgram-keyterms", "terms": t }),
+            Some(Hint::Keywords(t)) => json!({ "kind": "deepgram-keywords", "terms": t }),
+            Some(Hint::Scribe(t)) => json!({ "kind": "elevenlabs-keyterms", "terms": t }),
+            Some(Hint::CoreMl(t)) => json!({ "kind": "coreml-vocab", "terms": t }),
+            Some(Hint::Soniox { terms, notes: None }) => {
+                json!({ "kind": "soniox-context", "terms": terms })
+            }
+            Some(Hint::Soniox { terms, notes }) => {
+                json!({ "kind": "soniox-context", "terms": terms, "text": notes })
+            }
+        };
+        let input = vec![
+            json!(provider),
+            json!(model),
+            json!(terms),
+            json!(live),
+            json!(notes),
+        ];
+        cases.push((input, own));
+    }
+    compare("hint", cases);
+}
+
+#[test]
+fn server_models_and_settings() {
+    use openstyle_providers::servers::{self, Kind};
+    let names = "Qwen3-ASR-1.7B whisper-large-v3 nomic-embed-text bge-m3 gte_small e5 jina-reranker-v2 kokoro-82m my-text-to-speech bark markitdown llama-4 gpt-4o-transcribe voxtral-mini embark asrx org/parakeet.tdt wav2vec2-base speech-to-text MiniLM-L6 tts-1 bge-reranker-v2 orpheus/whisper";
+    let names: Vec<String> = names.split(' ').map(Into::into).collect();
+    plain("kind", &names, |id| {
+        json!(match servers::kind_of_name(id) {
+            Kind::Speech => "speech",
+            Kind::Llm => "llm",
+            Kind::Embedding => "embedding",
+            Kind::Rerank => "rerank",
+            Kind::Tts => "tts",
+            Kind::Other => "other",
+            Kind::Unknown => "unknown",
+        })
+    });
+
+    let rule = |m: &str, label: &str, kind: &str, to: &str| json!({ "match": m, "label": label, "kind": kind, "destination": to, "more": 1 });
+    let long = "x".repeat(121);
+    let rules = [
+        json!([]),
+        json!({}),
+        json!([rule(" Slack ", " Slack ", "app", "work")]),
+        json!([
+            rule("a", "A", "app", "work"),
+            rule("mail.x", "M", "site", "email")
+        ]),
+        json!([rule("", "A", "app", "work")]),
+        json!([rule("a", " ", "app", "work")]),
+        json!([rule("a", "A", "tab", "work")]),
+        json!([rule("a", "A", "app", "home")]),
+        json!([rule(&long, "A", "app", "work")]),
+        json!([rule(&long[1..], "A", "app", "work")]),
+        json!([{ "match": "a", "label": "A", "kind": "app" }]),
+        json!(vec![rule("a", "A", "app", "overall"); 200]),
+        json!(vec![rule("a", "A", "app", "overall"); 201]),
+    ];
+    let mut values: Vec<String> = rules.iter().map(Value::to_string).collect();
+    values.push("no json".into());
+    let list = |t: &str| json!(prompts::rules(t).unwrap_or_default());
+    plain("app_rules", &values, list);
+    let words = "clean verbatim low medium high custom polished casual very_casual off direct friendly formal warm neutral professional 0 1 3650 3651 007 -1 1.5 99999999999 Low";
+    values.extend(words.split(' ').map(Into::into));
+    values.extend(["", " ", " 30 ", "3 0"].map(Into::into));
+    values.extend([20_000, 20_001].map(|n| "é".repeat(n)));
+    let keys = "asr_transcript_mode cleanup_intensity cleanup_custom_prompt cleanup_personal_tone cleanup_work_tone cleanup_email_tone cleanup_overall_tone cleanup_app_assignments history_retention_days languages constructor";
+    let mut cases = vec![];
+    for key in keys.split(' ') {
+        for value in &values {
+            let own = json!(servers::setting_fault(key, value));
+            cases.push((vec![json!(key), json!(value)], own));
+        }
+    }
+    compare("setting", cases);
+}

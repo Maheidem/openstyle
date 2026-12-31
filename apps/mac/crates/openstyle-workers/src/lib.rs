@@ -21,6 +21,8 @@ pub enum Ready {
     /// A line of JSON on the standard output: `{"type":"ready",…}`. The MLX worker.
     /// `{"type":"error","error":"…"}` is a failed start.
     Json,
+    /// `{"type":"started"}` on the standard output. The Core ML worker.
+    Started,
     /// The line `READY` on the standard output. The key listener.
     Output,
     /// The line `READY` on the standard error. The meeting capture: its output is audio frames.
@@ -413,6 +415,10 @@ async fn read_lines(
             continue;
         }
         let sign = match (&ready, output) {
+            (Ready::Started, true) => serde_json::from_str::<serde_json::Value>(&line)
+                .ok()
+                .filter(|value| value["type"] == "started")
+                .map(|value| Sign::Ready(Some(value))),
             (Ready::Json, true) => serde_json::from_str::<serde_json::Value>(&line)
                 .ok()
                 .and_then(|value| match value["type"].as_str() {

@@ -291,14 +291,11 @@ Planted errors in the Rust rules make the comparison fail, so it is not blind. T
 - A dictation can be cancelled at each moment, also before Rust starts it (`Cancel`). After the cancel returns, no row comes. The bridge does not pass the cancel of a Swift task on, so `DictationSession` does it.
 - No request follows a redirect, so a key stays with its server. The text of a refusal is one line of at most 300 characters without words that look like a key.
 
-**The same as in the Electron app, on purpose:** Low intensity needs no model for its work, but without a configured language model the text stays raw (`post-process.ts:503`; a test runs that function). A dictation with `gpt-live-transcribe` uses `gpt-transcribe`, because the first one has no file API; streaming comes in 1C.
+**The same as in the Electron app, on purpose:** Low intensity needs no model for its work, but without a configured language model the text stays raw (`post-process.ts:503`; a test runs that function). A file for `gpt-live-transcribe` goes to `gpt-transcribe`, because the first one has no file API.
 
-**Not there yet:**
+**Not there yet (section 11 brings the other providers, streaming, presets and new keys):**
 
-- Speech: `local-coreml`, `deepgram`, `elevenlabs`, `soniox`, and streaming. Cleanup: `anthropic`, `google` and `mistral`. The person gets the raw text and a clear reason.
-- Sampling presets of the person (`llm_profile_links`, `cleanup_sampling`, `llm_task_assignments`). The built-in values count. This belongs to Models in 1C.
 - Cost, the ledger of model calls, and the later language check of a dictation without a language.
-- API keys are read from `api_keys` or asked from Swift, and never written.
 
 **Real local models (2026-12-31, by hand, `tests/fake-providers/tests/real.rs`).** The worker that ships with 3.3.0, offline, with synthetic speech and a temporary data folder. macOS blocked each write to the model caches and all network use of the worker, and the caches were the same before and after.
 
@@ -333,3 +330,43 @@ The path from the hotkey to the text in the other app: `macos-key-listener` → 
 **Different from the Electron app, for now:** two dictations that overlap are cleaned and pasted one after the other, and not joined. Only the name of the app in front chooses the tone, not its window title or address. The pill is always at the lower edge of the screen with the pointer. Only English. No statistics, import, export or selection of several rows. No fallback hotkey when the helper does not start: it tries again each 60 seconds, and Home says it. If the app crashes while the volume is low, it stays low.
 
 **Not proven yet, because a person must be there:** the real microphone, the real hotkey, a real paste, the pause of real media, the tones, the icon in the real menu bar, a click on the pill while another app is in front, the keyboard focus of the term form with VoiceOver on (in that mode, SwiftUI did not move it in a test), and Tab to the hidden actions of a row (a hidden test window never moves the focus to a button).
+
+## 11. Phase 1C-core Evidence (2026-12-31)
+
+All providers of dictation, live connections, and the contracts for the screens of 1C. No new screen.
+
+| Part | Where (`crates/`) | Proof |
+|---|---|---|
+| Cleanup with `anthropic`, `google`, `mistral` | `openstyle-providers/src/http.rs` | 101 requests equal to those of the Electron app: address, key header, all fields, the rules of each model |
+| Presets of the person | `sampling.rs` | 20,000 random settings, 0 different |
+| Files to `deepgram`, `elevenlabs` | `speech.rs` | 20 requests equal |
+| Files to `soniox`; `local-coreml` | `speech.rs`, `live.rs` | False provider and false worker only |
+| Vocabulary hints of each engine | `bias.rs` | 1,100 cases, 0 different |
+| Live `deepgram`, `elevenlabs`, `soniox`, `openai` | `stream.rs` | 4,000 random sessions give the same messages as the classes of the Electron app |
+| Real socket, also through the recorder | `live.rs`, `openstyle-core/src/dictation.rs` | A false WebSocket provider gets all the sound; a cancel closes the connection |
+| Model list and downloads | `models.rs` | A false Hugging Face: good, lost, wrong, changed, cancelled |
+| Servers, keys, settings, tone rules, language hotkeys | `servers.rs`, `openstyle-core/src/setup.rs` | Rules compared with the server code, and `tests/fake-providers/tests/setup.rs` |
+
+**A live connection never risks the recording.** The sound goes to the provider and into the file. The whole file goes out when the connection fails, when the provider does not take sound 10 seconds after the start, when 500 chunks (50 seconds, 1.6 MB) wait, when no text comes in 8 or 12 seconds after the end, and when the text is empty.
+
+**API keys.** A new key goes to the secret store of Swift and never into the database. A key in `api_keys` or `own_servers` still works and is not copied. The app never changes these keys: a new one in the secret store comes first, and an empty one there hides the stored one. So a removed key stays readable in the database file. Error texts hide each `token=`, `key=` and the like.
+
+**Downloads.** A cancel comes before the last step of a file or after it, never in the middle. A folder that is already there keeps all its files: only missing ones come in, and another version of a file stops the download. Names with `?`, `#`, `\`, control characters or `..` are refused. At most five redirects, only with TLS, and never to an address of this Mac or of a private network. A public name that leads to a private address is not found out. Until 1C-screens, the secret store of the app is in memory only.
+
+**Different from the Electron app, on purpose:**
+
+- No reconnect in the middle of a recording. The file has all the words; a new connection does not have the first ones.
+- A part of the text at the end of the wait does not count. The file goes out.
+- No connection stays open between two recordings.
+- An empty last answer of Deepgram ends the wait at once.
+- A cancelled download removes only its own unfinished file. The Electron app removes the whole model folder in the shared Hugging Face cache.
+- The key for Google is in a header, also in the key check, and not in the address.
+- The app in front goes to Soniox only when a tone needs it.
+- A server address that is already in the list keeps its id and takes the new key.
+- Two language hotkeys with the same keys in another order are the same hotkey.
+
+**Not there yet:** deletion of a model, models that the person adds by name, the long cloud list of models.dev, a change of presets, proxy and own certificate, download of the MLX worker, and `coreml-asr` in the app bundle.
+
+**Real servers (2026-12-31, by hand, `--run-ignored only` in `tests/live.rs` and `tests/setup.rs`).** With keys that do not exist and without sound: the live connections of the four providers and the key checks of eight clouds end in the refusal of the provider. This found one error that no false server showed: ElevenLabs refuses a token request without a length. The false server is now as strict. One public Whisper file (31 MB) came from Hugging Face into a temporary folder, with its hash checked.
+
+**Not proven yet:** an accepted key, a real answer of a cloud, a real download of an MLX or Core ML model, the real `coreml-asr`, and the archive of Cohere Transcribe 2 Nano: its content has a fixed hash, so a false one is refused before the last steps.

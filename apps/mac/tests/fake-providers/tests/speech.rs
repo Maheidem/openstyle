@@ -4,6 +4,7 @@ mod common;
 
 use common::{Fake, PROGRAM};
 use openstyle_providers::{
+    bias::Hint,
     http::{Endpoint, Error, Http, server_base},
     local::Programs,
     speech::{Request, Speech, Transcript},
@@ -20,6 +21,7 @@ fn speech(folder: Option<&std::path::Path>) -> Speech {
         whisper: Some(PROGRAM.into()),
         whisper_models: folder.map(Into::into),
         models: Some(home),
+        ..Programs::default()
     };
     Speech::new(Http::new(Duration::from_millis(10)), programs)
 }
@@ -34,10 +36,17 @@ fn request<'a>(provider: &'a str, model: &'a str, fake: Option<&Fake>) -> Reques
         }),
         audio: b"RIFF....WAVE",
         language: None,
-        prompt: None,
+        primary: None,
+        hint: None,
+        context: None,
         mode: "clean",
         keep: Some(Duration::from_secs(60)),
     }
+}
+
+/// A free text as the hint. It stays as long as the test runs.
+fn say(text: &str) -> Option<&'static Hint> {
+    Some(Box::leak(Box::new(Hint::Prompt(text.into()))))
 }
 
 #[tokio::test]
@@ -61,7 +70,7 @@ async fn clouds_and_own_servers() {
         ("server", "server/srv_1/org/model", None, TEXT),
     ] {
         let mut r = request(provider, model, Some(&fake));
-        r.prompt = Some("Terms: Ana.");
+        r.hint = say("Terms: Ana.");
         let found = speech.transcribe(&r).await.unwrap();
         let expected = Transcript {
             text: text.into(),
@@ -160,10 +169,10 @@ async fn the_next_dictation_does_not_wait_for_a_cancelled_one() {
     let speech = speech(None);
     let mut r = request("local-mlx", "sensevoice-small", None);
     speech.transcribe(&r).await.unwrap();
-    r.prompt = Some("wait");
+    r.hint = say("wait");
     let work = tokio::time::timeout(Duration::from_millis(100), speech.transcribe(&r));
     assert!(work.await.is_err());
-    r.prompt = None;
+    r.hint = None;
     let start = Instant::now();
     assert_eq!(speech.transcribe(&r).await.unwrap().text, TEXT);
     assert!(
@@ -188,7 +197,7 @@ async fn the_mlx_worker_stays_for_the_next_dictation() {
         }
     );
     // The worker tells what it got: the bytes of the file and the request.
-    (r.language, r.prompt) = (Some("pt"), Some("tell"));
+    (r.language, r.hint) = (Some("pt"), say("tell"));
     let told = speech.transcribe(&r).await.unwrap().text;
     for part in [
         "12 {",
@@ -210,11 +219,11 @@ async fn the_mlx_worker_stays_for_the_next_dictation() {
         "the recording is gone"
     );
 
-    r.prompt = Some("refuse");
+    r.hint = say("refuse");
     assert!(matches!(speech.transcribe(&r).await, Err(Error::Answer(e)) if e == "no sound"));
-    r.prompt = Some("crash");
+    r.hint = say("crash");
     assert!(matches!(speech.transcribe(&r).await, Err(Error::Worker(_))));
-    r.prompt = None;
+    r.hint = None;
     assert_eq!(
         speech.transcribe(&r).await.unwrap().text,
         TEXT,
@@ -277,7 +286,7 @@ async fn an_idle_model_stops_also_after_a_cancel() {
     let speech = speech(None);
     let mut r = request("local-mlx", "sensevoice-small", None);
     r.keep = Some(Duration::from_millis(100));
-    r.prompt = Some("wait");
+    r.hint = say("wait");
     let work = tokio::time::timeout(Duration::from_millis(400), speech.transcribe(&r));
     assert!(work.await.is_err(), "cancelled during the work");
     assert_eq!(common::models(), 1);
@@ -294,7 +303,7 @@ async fn an_idle_model_stops_also_after_a_cancel() {
 async fn an_idle_model_stops() {
     let speech = speech(None);
     let mut r = request("local-mlx", "sensevoice-small", None);
-    r.prompt = Some("tell");
+    r.hint = say("tell");
     let first = async |r: &Request<'_>| {
         speech
             .transcribe(r)
@@ -313,5 +322,67 @@ async fn an_idle_model_stops() {
     assert!(!first(&r).await);
     assert!(first(&r).await, "stopped at once");
     assert!(start.elapsed() < Duration::from_secs(5));
+    speech.stop().await;
+}
+
+#[tokio::test]
+async fn the_core_ml_worker() {
+    let folder = tempfile::tempdir().unwrap();
+    let at = |name: &str| folder.path().join(name);
+    std::os::unix::fs::symlink(PROGRAM, at("coreml-asr")).unwrap();
+    let speech = Speech::new(
+        Http::new(Duration::ZERO),
+        Programs {
+            coreml: Some(at("coreml-asr")),
+            coreml_models: Some(at("models")),
+            ..Programs::default()
+        },
+    );
+    let mut r = request("local-coreml", "local-coreml/cohere-2-nano-coreml", None);
+    assert!(matches!(
+        speech.transcribe(&r).await,
+        Err(Error::Missing(_))
+    ));
+    for file in [
+        "cohere-2-nano-coreml/profile.txt",
+        "cohere-2-nano-coreml/data/model/CohereEncoder.mlmodelc",
+        "cohere-2-nano-coreml/compare/twin/search/inputs/Frontier.mlmodelc",
+        "parakeet-tdt-0.6b-v3-coreml/Encoder.mlmodelc",
+        "parakeet-tdt-0.6b-v3-coreml/.ready.json",
+    ] {
+        let file = at("models").join(file);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(file, "{}").unwrap();
+    }
+    // Half a download does not count.
+    assert!(matches!(
+        speech.transcribe(&r).await,
+        Err(Error::Missing(_))
+    ));
+    std::fs::write(at("models/cohere-2-nano-coreml/.ready.json"), "{}").unwrap();
+    r.primary = Some("pt");
+    let heard = speech.transcribe(&r).await.unwrap().text;
+    // This model cannot find the language, so it gets the first one of the person.
+    for part in [
+        r#""mode":"single""#,
+        r#""language":"pt""#,
+        r#""backend":"whispernotes""#,
+        "| true",
+    ] {
+        assert!(heard.contains(part), "{part} in {heard}");
+    }
+    let terms = Hint::CoreMl(vec!["Nguyen".into()]);
+    let mut other = request(
+        "local-coreml",
+        "local-coreml/parakeet-tdt-0.6b-v3-coreml",
+        None,
+    );
+    other.hint = Some(&terms);
+    let heard = speech.transcribe(&other).await.unwrap().text;
+    assert!(
+        heard.contains(r#""vocab":["Nguyen"]"#) && !heard.contains("\"language\""),
+        "{heard}"
+    );
+    assert!(!heard.contains("\"mode\""), "{heard}");
     speech.stop().await;
 }

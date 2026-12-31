@@ -18,8 +18,10 @@ on:
   push:
     branches:
       - "release/**"
+  # A draft PR runs no job (see "changes"). ready_for_review starts the full run.
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, ready_for_review]
   # A full run on any branch, for example the pre-release check of the
   # release skill. package=false skips the signed build.
   workflow_dispatch:
@@ -57,8 +59,14 @@ jobs:
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
           DISPATCH_PACKAGE: ${{ inputs.package }}
+          DRAFT: ${{ github.event.pull_request.draft }}
         run: |
           set -euo pipefail
+          if [ "$DRAFT" = true ]; then
+            for area in code app worker package ui native; do echo "$area=false"; done >> "$GITHUB_OUTPUT"
+            echo "A draft: nothing runs until it is ready for review."
+            exit 0
+          fi
           # $1 = worker and package. code and app are always on.
           full() {
             {
@@ -116,7 +124,7 @@ jobs:
             esac
 
             case "$file" in
-              apps/mac/*|.github/workflows/build.yml|apps/server/src/lib/schema.ts|apps/server/src/lib/db.ts|apps/server/src/lib/search/*|apps/server/src/lib/dictation/*|apps/server/src/lib/editor/*|apps/server/src/lib/streaming/*|apps/server/src/lib/language.ts|apps/server/src/lib/vocabulary*.ts|apps/server/src/lib/post-process.ts|apps/server/src/lib/fixes.ts|apps/server/src/lib/cloud-models.ts|apps/server/src/lib/llm/registry.ts|apps/server/src/lib/llm/task-profiles.ts|apps/server/src/lib/llm/token-budget.ts|apps/server/src/lib/*/constants.ts|packages/stt/*|packages/validations/src/*|apps/electron/native/macos-*.swift|apps/electron/src/main/key-listener.ts|apps/electron/src/main/hotkey-utils.ts)
+              apps/mac/*|.github/workflows/build.yml|apps/server/src/lib/schema.ts|apps/server/src/lib/db.ts|apps/server/src/lib/search/*|apps/server/src/lib/dictation/*|apps/server/src/lib/editor/*|apps/server/src/lib/streaming/*|apps/server/src/lib/language.ts|apps/server/src/lib/vocabulary*.ts|apps/server/src/lib/post-process.ts|apps/server/src/lib/fixes.ts|apps/server/src/lib/cloud-models.ts|apps/server/src/lib/llm/registry.ts|apps/server/src/lib/llm/task-profiles.ts|apps/server/src/lib/llm/profile-links.ts|apps/server/src/lib/server-models.ts|apps/server/src/lib/setting-validators.ts|apps/server/src/lib/llm/token-budget.ts|apps/server/src/lib/*/constants.ts|packages/stt/*|packages/validations/src/*|apps/electron/native/macos-*.swift|apps/electron/src/main/key-listener.ts|apps/electron/src/main/hotkey-utils.ts)
                 native=true ;;
             esac
 
@@ -741,7 +749,14 @@ jobs:
       - name: Check CI result
         env:
           NEEDS: ${{ toJSON(needs) }}
+          DRAFT: ${{ github.event.pull_request.draft }}
         run: |
+          # Red on purpose. The rule of main needs this check. A green or skipped one from the draft
+          # would let auto-merge take the same commit before the full run has started.
+          if [ "$DRAFT" = true ]; then
+            echo "::error::Draft: not validated. Mark the PR ready for review to start the full run."
+            exit 1
+          fi
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
           bad="$(echo "$NEEDS" | jq -r '[to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key] | join(" ")')"
           if [ -n "$bad" ]; then

@@ -1,17 +1,28 @@
 //! One dictation, as `transcription-pipeline.ts` does it: speech, the echo of the vocabulary, the
 //! cleanup, the history. No row is written when the speech engine fails.
 
-use crate::{Cancel, Core, database};
+use crate::{Cancel, Core, RT, database};
 use openstyle_db::{Error as DbError, NewHistory};
 use openstyle_model::{CoreError, Dictation, DictationOptions, DictationPhase, DictationStatus};
 use openstyle_providers::{
     bias, cleanup,
     http::{self, Endpoint, Error},
-    language, local,
+    language,
+    live::{self, Live, Sound},
+    local,
     prompts::Tones,
-    speech, text,
+    sampling::Stored,
+    speech, stream, text,
 };
-use std::{collections::HashMap, sync::MutexGuard, time::Instant};
+use std::{
+    collections::HashMap,
+    sync::{Arc, Mutex, MutexGuard},
+    time::Instant,
+};
+use tokio::{
+    sync::mpsc::{Sender, channel, error::TrySendError},
+    task::JoinHandle,
+};
 
 /// The running dictations, the newest last: its number, its phase, and the start of the phase.
 #[derive(Default)]
@@ -57,7 +68,7 @@ impl Drop for Active<'_> {
 /// All that a dictation reads from the database, so that a change during it has no effect.
 struct Plan {
     settings: HashMap<String, String>,
-    terms: Vec<String>,
+    vocabulary: Vec<(String, Option<String>)>,
     voice: openstyle_db::Model,
     voice_endpoint: Option<Endpoint>,
     llm: Option<cleanup::Model>,
@@ -66,6 +77,118 @@ struct Plan {
 impl Plan {
     fn setting(&self, key: &str) -> Option<&str> {
         self.settings.get(key).map(String::as_str)
+    }
+
+    fn ask(&self, options: &DictationOptions, live: bool) -> Ask {
+        let stored =
+            language::stored_languages(self.setting("languages"), self.setting("language"));
+        let own = options.language.as_deref();
+        let terms = self.vocabulary.iter().map(|(term, _)| term.clone());
+        let terms: Vec<_> = terms.collect();
+        let notes = bias::notes(&self.vocabulary);
+        let Self { voice, .. } = self;
+        Ask {
+            pin: language::pinned(own, &stored),
+            languages: language::effective(own, &stored),
+            // Into one language only.
+            translate: stored.len() == 1 && self.setting("translate_mode") == Some("true"),
+            primary: stored.first().cloned(),
+            hint: bias::hint(&voice.provider, &voice.id, &terms, live, notes.as_deref()),
+        }
+    }
+
+    fn tones(&self) -> Tones {
+        let tone = |key: &str| self.setting(key).unwrap_or("off").to_owned();
+        Tones {
+            personal: tone("cleanup_personal_tone"),
+            work: tone("cleanup_work_tone"),
+            email: tone("cleanup_email_tone"),
+            overall: tone("cleanup_overall_tone"),
+        }
+    }
+
+    /// Nobody gets the app in front when no tone needs it.
+    fn context<'a>(&self, options: &'a DictationOptions) -> Option<&'a str> {
+        let needed = self.llm.is_some() && !self.tones().all_off();
+        options.app_context.as_deref().filter(|_| needed)
+    }
+}
+
+/// What the speech engine needs to know.
+struct Ask {
+    /// The language of a language hotkey.
+    pin: Option<String>,
+    languages: Vec<String>,
+    translate: bool,
+    primary: Option<String>,
+    hint: Option<bias::Hint>,
+}
+
+/// The sound of one recording on its way to a provider while the person speaks. When this value
+/// goes away before the end, the connection closes.
+#[derive(uniffi::Object)]
+pub struct LiveSound {
+    sound: Sender<Sound>,
+    work: Mutex<Option<JoinHandle<Result<String, Error>>>>,
+    /// The model can be another one at the end of the recording.
+    voice: (String, String),
+}
+
+#[uniffi::export]
+impl LiveSound {
+    /// PCM16, 16 kHz mono, in the chunks of the recorder: 100 ms.
+    pub fn send(&self, chunk: Vec<u8>) {
+        self.give(Sound::Chunk(chunk));
+    }
+}
+
+impl LiveSound {
+    fn work(&self) -> MutexGuard<'_, Option<JoinHandle<Result<String, Error>>>> {
+        self.work.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Never waits: the recorder calls it. When the provider is too slow, the connection ends, and
+    /// with it the sound that waits. The recording has all of it.
+    fn give(&self, sound: Sound) {
+        if let Err(TrySendError::Full(_)) = self.sound.try_send(sound)
+            && let Some(work) = self.work().take()
+        {
+            work.abort();
+        }
+    }
+
+    /// The text. `None`: take the file.
+    async fn end(&self) -> Option<String> {
+        self.give(Sound::End);
+        let work = self.work().take()?;
+        // A cancel of the dictation drops this future, and then the connection must also end.
+        let _end = Ends(work.abort_handle());
+        match work.await {
+            // Nothing can be silence, or a provider that lost the sound.
+            Ok(Ok(text)) => Some(text).filter(|t| !text::sanitize_transcript(t).is_empty()),
+            Ok(Err(e)) => {
+                eprintln!("The live connection gave no text, so the file goes out: {e}");
+                None
+            }
+            Err(_) => None,
+        }
+    }
+}
+
+impl Drop for LiveSound {
+    fn drop(&mut self) {
+        let work = self.work.get_mut().unwrap_or_else(|e| e.into_inner());
+        if let Some(work) = work.take() {
+            work.abort();
+        }
+    }
+}
+
+struct Ends(tokio::task::AbortHandle);
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        self.0.abort();
     }
 }
 
@@ -104,23 +227,40 @@ impl Core {
     /// `None` for a local program, and for a cloud without a key.
     fn endpoint(&self, model: &openstyle_db::Model) -> Result<Option<Endpoint>, DbError> {
         if model.provider == "server" {
-            let Some((server, _)) = http::server_model(&model.id) else {
+            let Some((id, _)) = http::server_model(&model.id) else {
                 return Ok(None);
             };
-            return Ok(self.db().server(server)?.map(|s| Endpoint {
+            let server = self.db().server(id)?;
+            return Ok(server.map(|s| Endpoint {
                 base: http::server_base(&s.base_url),
-                key: s.key,
+                key: self.server_key(id, s.key),
             }));
         }
-        let Some(base) = http::cloud(&model.provider) else {
+        let Some(base) = self.cloud(&model.provider) else {
             return Ok(None);
         };
-        let stored = self.db().api_key(&model.provider)?;
-        let own = || self.secrets.get(format!("api_key.{}", model.provider));
-        Ok(stored.or_else(own).map(|key| Endpoint {
-            base: base.into(),
+        let key = self.api_key(&model.provider)?;
+        Ok(key.map(|key| Endpoint {
+            base,
             key: Some(key),
         }))
+    }
+
+    /// The model that the person chose for the cleanup alone, when it can still answer.
+    fn cleanup_model(&self, stored: &Stored) -> Result<Option<openstyle_db::Model>, DbError> {
+        let Some((provider, id)) = stored.cleanup_model() else {
+            return Ok(None);
+        };
+        let model = openstyle_db::Model {
+            name: id.clone(),
+            provider,
+            id,
+        };
+        let known = match model.provider.as_str() {
+            "local-mlx-llm" => cleanup::knows(&model.id),
+            _ => self.endpoint(&model)?.is_some(),
+        };
+        Ok(known.then_some(model))
     }
 
     fn plan(&self) -> Result<Plan, CoreError> {
@@ -134,7 +274,7 @@ impl Core {
                 db.default_model("llm")?,
             ))
         };
-        let (settings, terms, voice, llm) = read().map_err(database)?;
+        let (settings, vocabulary, voice, llm) = read().map_err(database)?;
         let voice = voice.ok_or_else(|| setup("No voice model is set up yet."))?;
         let voice_endpoint = self.endpoint(&voice).map_err(database)?;
         if voice_endpoint.is_none() {
@@ -147,9 +287,27 @@ impl Core {
             }
         }
         let on = settings.get("llm_cleanup").is_some_and(|v| v == "true");
+        let own = |key: &str| settings.get(key).cloned();
+        let stored = Stored {
+            presets: own("llm_parameter_presets"),
+            links: own("llm_profile_links"),
+            migrated: own("llm_profile_links_migrated").as_deref() == Some("1"),
+            assignments: own("llm_task_assignments"),
+            legacy: own("cleanup_sampling"),
+        };
+        // Without a default model there is no cleanup. A model for the cleanup alone replaces it.
         let llm = match llm.filter(|_| on) {
+            Some(default) => Some(
+                self.cleanup_model(&stored)
+                    .map_err(database)?
+                    .unwrap_or(default),
+            ),
+            None => None,
+        };
+        let llm = match llm {
             Some(m) => Some(cleanup::Model {
                 endpoint: self.endpoint(&m).map_err(database)?,
+                sampling: stored.sampling(&m.provider, &m.id),
                 provider: m.provider,
                 id: m.id,
                 keep: local::keep(
@@ -163,10 +321,46 @@ impl Core {
         };
         Ok(Plan {
             settings,
-            terms,
+            vocabulary,
             voice,
             voice_endpoint,
             llm,
+        })
+    }
+
+    /// `None` when the speech model takes only files.
+    pub fn live(&self, options: &DictationOptions) -> Option<LiveSound> {
+        let plan = self.plan().ok()?;
+        let Plan { voice, .. } = &plan;
+        let model = voice
+            .id
+            .split_once('/')
+            .map_or(&*voice.id, |(_, m)| m)
+            .to_owned();
+        let endpoint = plan.voice_endpoint.clone()?;
+        if !stream::supports(&voice.provider, &model) {
+            return None;
+        }
+        let ask = plan.ask(options, true);
+        let context = plan.context(options).map(str::to_owned);
+        let (provider, http) = (voice.provider.clone(), self.http.clone());
+        let (sound, wait) = channel(live::WAITING);
+        let work = RT.spawn(async move {
+            let live = Live {
+                provider: &provider,
+                model: &model,
+                endpoint: Some(&endpoint),
+                languages: &ask.languages,
+                translate: ask.translate,
+                hint: ask.hint.as_ref(),
+                context: context.as_deref(),
+            };
+            live.run(&http, wait).await
+        });
+        Some(LiveSound {
+            sound,
+            work: Mutex::new(Some(work)),
+            voice: (voice.provider.clone(), voice.id.clone()),
         })
     }
 
@@ -175,6 +369,7 @@ impl Core {
         wav: Vec<u8>,
         options: DictationOptions,
         cancel: &Cancel,
+        live: Option<Arc<LiveSound>>,
     ) -> Result<Dictation, CoreError> {
         let start = Instant::now();
         let header = wav.len() > 44 && wav.starts_with(b"RIFF") && &wav[8..12] == b"WAVE";
@@ -185,11 +380,8 @@ impl Core {
         }
         let audio_ms = (wav.len() as i64 - 44) / 32;
         let plan = self.plan()?;
-        let languages =
-            language::stored_languages(plan.setting("languages"), plan.setting("language"));
-        let pin = language::pinned(options.language.as_deref(), &languages);
-        let languages = language::effective(options.language.as_deref(), &languages);
-        let hint = bias::prompt(&plan.voice.provider, &plan.terms);
+        let live = live.filter(|l| l.voice == (plan.voice.provider.clone(), plan.voice.id.clone()));
+        let mut ask = plan.ask(&options, live.is_some());
         let keep = match plan.voice.provider.as_str() {
             // Whisper has no "always".
             "local-whisper" => local::keep(plan.setting("whisper_keep_alive_minutes"), 10)
@@ -198,25 +390,47 @@ impl Core {
         };
 
         let active = Active::new(self, DictationPhase::Transcribing);
-        let heard = self
-            .speech
-            .transcribe(&speech::Request {
-                provider: &plan.voice.provider,
-                model: &plan.voice.id,
-                endpoint: plan.voice_endpoint.clone(),
-                audio: &wav,
-                language: languages.first().map(String::as_str),
-                prompt: hint.as_deref(),
-                mode: match plan.setting("asr_transcript_mode") {
-                    Some("verbatim") => "verbatim",
-                    _ => "clean",
-                },
-                keep,
-            })
-            .await
-            .map_err(fault)?;
+        let heard = match live {
+            Some(live) => live.end().await,
+            None => None,
+        };
+        let heard = match heard {
+            Some(text) => speech::Transcript {
+                text,
+                language: None,
+            },
+            None => {
+                // The whole recording as a file. Also when the live connection did not work.
+                ask = plan.ask(&options, false);
+                let request = speech::Request {
+                    provider: &plan.voice.provider,
+                    model: &plan.voice.id,
+                    endpoint: plan.voice_endpoint.clone(),
+                    audio: &wav,
+                    language: ask.languages.first().map(String::as_str),
+                    primary: ask.primary.as_deref(),
+                    hint: ask.hint.as_ref(),
+                    context: plan.context(&options),
+                    mode: match plan.setting("asr_transcript_mode") {
+                        Some("verbatim") => "verbatim",
+                        _ => "clean",
+                    },
+                    keep,
+                };
+                self.speech.transcribe(&request).await.map_err(fault)?
+            }
+        };
+        let Ask {
+            pin,
+            languages,
+            hint,
+            ..
+        } = ask;
         let raw = text::sanitize_transcript(&heard.text);
-        let raw = text::strip_vocab_leak(&raw, &bias::sent_terms(hint.as_deref()));
+        let raw = text::strip_vocab_leak(
+            &raw,
+            &hint.as_ref().map(bias::Hint::sent).unwrap_or_default(),
+        );
         let mut result = Dictation {
             raw: String::new(),
             text: String::new(),
@@ -240,16 +454,10 @@ impl Core {
         } else {
             active.set(DictationPhase::Cleaning);
             let own = |key: &str| plan.setting(key).map(Into::into);
-            let tone = |key: &str| plan.setting(key).unwrap_or("off").to_owned();
             let settings = cleanup::Settings {
                 intensity: own("cleanup_intensity"),
                 custom_prompt: own("cleanup_custom_prompt"),
-                tones: Tones {
-                    personal: tone("cleanup_personal_tone"),
-                    work: tone("cleanup_work_tone"),
-                    email: tone("cleanup_email_tone"),
-                    overall: tone("cleanup_overall_tone"),
-                },
+                tones: plan.tones(),
                 assignments: own("cleanup_app_assignments"),
             };
             let context = options.app_context.as_deref();

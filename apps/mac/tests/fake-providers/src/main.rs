@@ -9,6 +9,8 @@
 //! It stops when its standard input closes, so it never outlives the test that started it.
 //! The name of the model says what goes wrong: see `fault`.
 
+mod hub;
+
 use axum::{
     Json, Router,
     extract::{Multipart, State},
@@ -70,8 +72,10 @@ async fn fault(model: &str, seen: &Seen) -> Option<Response> {
 
 fn see(seen: &Seen, path: &str, headers: &HeaderMap, body: &Value) {
     let header = |name: &str| headers.get(name).and_then(|v| v.to_str().ok());
+    let key = ["authorization", "x-api-key", "x-goog-api-key", "xi-api-key"];
+    let key = key.iter().find_map(|name| header(name));
     seen.lock().unwrap().push(json!({
-        "path": path, "key": header("authorization"),
+        "path": path, "key": key, "version": header("anthropic-version"),
         "prefix_cache": header("x-openstyle-prefix-cache"), "body": body,
     }));
 }
@@ -80,16 +84,26 @@ async fn speech(State(seen): State<Seen>, headers: HeaderMap, mut form: Multipar
     let mut body = json!({});
     while let Some(field) = form.next_field().await.unwrap() {
         let name = field.name().unwrap().to_owned();
-        body[name] = match field.file_name().map(str::to_owned) {
+        let value = match field.file_name().map(str::to_owned) {
             Some(file) => {
                 let kind = field.content_type().unwrap_or_default().to_owned();
                 json!({ "file": file, "type": kind, "bytes": field.bytes().await.unwrap().len() })
             }
             None => json!(field.text().await.unwrap()),
         };
+        // A name that comes again makes a list.
+        body[&name] = match body[&name].take() {
+            Value::Null => value,
+            Value::Array(mut all) => {
+                all.push(value);
+                all.into()
+            }
+            one => json!([one, value]),
+        };
     }
     see(&seen, "speech", &headers, &body);
-    let model = body["model"].as_str().unwrap_or_default().to_owned();
+    let model = body["model"].as_str().or(body["model_id"].as_str());
+    let model = model.unwrap_or_default().to_owned();
     if let Some(answer) = fault(&model, &seen).await {
         return answer;
     }
@@ -134,7 +148,12 @@ async fn chat(State(seen): State<Seen>, headers: HeaderMap, Json(body): Json<Val
     if let Some(answer) = fault(&model, &seen).await {
         return answer;
     }
-    let user = body["messages"][1]["content"].as_str().unwrap_or_default();
+    // Mistral takes a list of parts.
+    let user = &body["messages"][1]["content"];
+    let user = user
+        .as_str()
+        .or(user[0]["text"].as_str())
+        .unwrap_or_default();
     let words = user.split_whitespace().count();
     let (text, finish) = match model.as_str() {
         "cut" => ("Half of".into(), "length"),
@@ -151,6 +170,200 @@ async fn chat(State(seen): State<Seen>, headers: HeaderMap, Json(body): Json<Val
         "usage": { "prompt_tokens": 10, "completion_tokens": 3 },
     }))
     .into_response()
+}
+
+/// Deepgram takes the file as it is.
+async fn listen(
+    State(seen): State<Seen>,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    body: axum::body::Bytes,
+) -> Response {
+    let kind = headers.get("content-type").and_then(|v| v.to_str().ok());
+    see(
+        &seen,
+        &uri.to_string(),
+        &headers,
+        &json!({ "type": kind, "bytes": body.len() }),
+    );
+    if let Some(answer) = fault(query(&uri, "model").as_deref().unwrap_or_default(), &seen).await {
+        return answer;
+    }
+    Json(json!({ "results": { "channels": [{ "alternatives": [{ "transcript": SPEECH }] }] } }))
+        .into_response()
+}
+
+fn query(uri: &axum::http::Uri, name: &str) -> Option<String> {
+    let mut all = uri.query()?.split('&').filter_map(|p| p.split_once('='));
+    all.find(|(key, _)| *key == name)
+        .map(|(_, value)| value.replace('+', " "))
+}
+
+async fn token(State(seen): State<Seen>, headers: HeaderMap) -> Response {
+    see(&seen, "token", &headers, &Value::Null);
+    if headers.get("content-length").is_none() {
+        return StatusCode::LENGTH_REQUIRED.into_response(); // as the real one
+    }
+    Json(json!({ "token": "one-time" })).into_response()
+}
+
+/// The live connections of the four providers. It counts the sound and says the text at the end.
+/// The name of the model says what goes wrong.
+async fn live(
+    State(seen): State<Seen>,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    upgrade: axum::extract::WebSocketUpgrade,
+) -> Response {
+    if query(&uri, "model").as_deref() == Some("nova-3-refused") {
+        return (StatusCode::UNAUTHORIZED, "bad key sk-abcdefgh").into_response();
+    }
+    if uri.query().is_some_and(|q| q.contains("leaks")) {
+        let text =
+            format!("no way to {uri}&access_token=secret_123&api_key=secret_123&key=secret_123");
+        return (StatusCode::FORBIDDEN, text).into_response();
+    }
+    see(&seen, &uri.to_string(), &headers, &Value::Null);
+    upgrade
+        .on_upgrade(move |socket| talk(socket, seen, uri))
+        .into_response()
+}
+
+async fn talk(mut socket: axum::extract::ws::WebSocket, seen: Seen, uri: axum::http::Uri) {
+    use axum::extract::ws::Message;
+    let path = uri.path().to_owned();
+    let mut model = query(&uri, "model")
+        .or(query(&uri, "model_id"))
+        .unwrap_or_default();
+    let (mut bytes, mut messages) = (0, vec![]);
+    while let Some(Ok(message)) = socket.recv().await {
+        let message = match message {
+            Message::Binary(sound) => {
+                bytes += sound.len();
+                continue;
+            }
+            Message::Text(text) => text.to_string(),
+            _ => break,
+        };
+        let value: Value = serde_json::from_str(&message).unwrap_or(json!(message));
+        if let Some(name) = value["model"].as_str().or(value
+            .pointer("/session/audio/input/transcription/model")
+            .and_then(Value::as_str))
+        {
+            model = name.to_owned();
+        }
+        let sound = value["audio"]
+            .as_str()
+            .or(value["audio_base_64"].as_str())
+            .unwrap_or_default();
+        bytes += sound.trim_end_matches('=').len() * 3 / 4;
+        if sound.is_empty() {
+            messages.push(value.clone());
+        }
+        let text = match model.contains("empty") {
+            true => "  ".into(),
+            false => SPEECH.replace('\n', " "),
+        };
+        let answer = match model.as_str() {
+            m if m.contains("never") => None,
+            _ if value["type"] == "session.update" => Some(json!({ "type": "session.created" })),
+            m if m.contains("drops") && bytes > 6_000 => break,
+            m if m.contains("fails") && bytes > 6_000 => Some(match path.as_str() {
+                "/v1/transcribe-websocket" => {
+                    json!({ "error_code": 401, "error_message": "bad key sk-abcdefgh" })
+                }
+                _ => {
+                    json!({ "type": "error", "message_type": "auth_error", "error": "bad key sk-abcdefgh" })
+                }
+            }),
+            m if m.contains("mute") => None,
+            m if m.contains("half") => (value["type"] == "finalize")
+                .then(|| json!({ "tokens": [{ "text": "um send", "is_final": true }, { "text": " the", "is_final": false }] })),
+            _ if value["type"] == "Finalize" => Some(
+                json!({ "type": "Results", "is_final": true, "from_finalize": true, "channel": { "alternatives": [{ "transcript": text }] } }),
+            ),
+            _ if value["commit"] == true => {
+                Some(json!({ "message_type": "committed_transcript", "text": text }))
+            }
+            _ if value["type"] == "finalize" => {
+                Some(json!({ "tokens": [{ "text": text, "is_final": true }], "finished": true }))
+            }
+            _ if value["type"] == "input_audio_buffer.commit" => Some(
+                json!({ "type": "conversation.item.input_audio_transcription.completed", "transcript": text }),
+            ),
+            _ => None,
+        };
+        if let Some(answer) = answer
+            && socket
+                .send(Message::text(answer.to_string()))
+                .await
+                .is_err()
+        {
+            break;
+        }
+    }
+    seen.lock()
+        .unwrap()
+        .push(json!({ "path": "live", "model": model, "bytes": bytes, "messages": messages }));
+}
+
+/// The lists that cost nothing. `bad` is a key that no provider takes. A server under `/omlx` also
+/// tells the kind of each model, and one under `/web` is something else.
+async fn catalog(State(seen): State<Seen>, uri: axum::http::Uri, headers: HeaderMap) -> Response {
+    see(&seen, uri.path(), &headers, &Value::Null);
+    let key = seen.lock().unwrap().last().unwrap()["key"].clone();
+    if key.as_str().is_some_and(|k| k.ends_with("bad")) {
+        return (StatusCode::UNAUTHORIZED, "no").into_response();
+    }
+    let models = ["qwen3-asr", "team/chat", "bge-m3"];
+    match uri.path() {
+        "/web/v1/models" => "<html>".into_response(),
+        "/omlx/v1/models/status" => Json(json!({ "models": [
+            { "id": "folder", "model_alias": "team/chat", "model_type": "vlm" },
+            { "id": "bge-m3", "model_type": "new-type" },
+        ] }))
+        .into_response(),
+        _ => Json(json!({ "data": models.map(|id| json!({ "id": id })) })).into_response(),
+    }
+}
+
+/// Anthropic and Google: their own form of a request, and an answer that also has thoughts.
+async fn own_form(
+    State(seen): State<Seen>,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    let google = uri.path().split("/models/").nth(1);
+    let model = google.map(|m| m.trim_end_matches(":generateContent"));
+    let model = model
+        .or(body["model"].as_str())
+        .unwrap_or_default()
+        .to_owned();
+    see(&seen, uri.path(), &headers, &body);
+    if let Some(answer) = fault(&model, &seen).await {
+        return answer;
+    }
+    let cut = model == "cut";
+    let answer = if google.is_some() {
+        let parts = body["contents"][0]["parts"].as_array().unwrap();
+        let text = clean(parts.last().unwrap()["text"].as_str().unwrap());
+        json!({
+            "candidates": [{
+                "content": { "parts": [{ "text": "hm", "thought": true }, { "text": text }] },
+                "finishReason": if cut { "MAX_TOKENS" } else { "STOP" },
+            }],
+            "usageMetadata": { "promptTokenCount": 10, "candidatesTokenCount": 3, "thoughtsTokenCount": 2 },
+        })
+    } else {
+        let text = clean(body["messages"][0]["content"][0]["text"].as_str().unwrap());
+        json!({
+            "content": [{ "type": "thinking", "thinking": "hm" }, { "type": "text", "text": text }],
+            "stop_reason": if cut { "max_tokens" } else { "end_turn" },
+            "usage": { "input_tokens": 6, "cache_read_input_tokens": 4, "output_tokens": 5 },
+        })
+    };
+    Json(answer).into_response()
 }
 
 fn argument(name: &str) -> Option<String> {
@@ -252,11 +465,38 @@ fn helper(name: &str, folder: &Path) {
     std::process::exit(0);
 }
 
+/// The Core ML worker. It loads a model after its start, and says what it got.
+fn coreml() -> ! {
+    println!("{}", json!({ "type": "started" }));
+    let mut loaded = Value::Null;
+    for line in std::io::stdin().lock().lines().map_while(Result::ok) {
+        let request: Value = serde_json::from_str(&line).unwrap();
+        let id = &request["id"];
+        let answer = match request["type"].as_str().unwrap() {
+            "load" => {
+                loaded = request.clone();
+                json!({ "id": id, "type": "ready" })
+            }
+            _ if loaded.is_null() => json!({ "id": id, "type": "error", "error": "no model" }),
+            _ => {
+                let there = Path::new(request["audioPath"].as_str().unwrap()).exists();
+                let text = format!("{loaded} | {request} | {there}");
+                json!({ "id": id, "type": "result", "text": text })
+            }
+        };
+        println!("{answer}");
+    }
+    std::process::exit(0);
+}
+
 #[tokio::main]
 async fn main() {
     let program = std::env::args().next().unwrap_or_default();
     let program = Path::new(&program);
     let name = program.file_name().and_then(|n| n.to_str());
+    if name == Some("coreml-asr") {
+        coreml();
+    }
     if let Some(name) = name.filter(|n| n.starts_with("macos-")) {
         helper(name, program.parent().expect("a folder"));
     }
@@ -281,8 +521,23 @@ async fn main() {
         )
         .route("/v1/audio/transcriptions", post(speech))
         .route("/v1/elsewhere", post(elsewhere))
+        .route("/v1/listen", post(listen).get(live))
+        .route("/v1/speech-to-text", post(speech))
+        .route("/v1/speech-to-text/realtime", get(live))
+        .route("/v1/single-use-token/realtime_scribe", post(token))
+        .route("/v1/transcribe-websocket", get(live))
+        .route("/v1/realtime", get(live))
         .route("/inference", post(speech))
         .route("/v1/chat/completions", post(chat))
+        .route("/v1/messages", post(own_form))
+        .route("/v1/models/{call}", post(own_form))
+        .route("/v1/models", get(catalog))
+        .route("/v1/projects", get(catalog))
+        .route("/v1/key", get(catalog))
+        .route("/web/v1/models", get(catalog))
+        .route("/omlx/v1/models", get(catalog))
+        .route("/omlx/v1/models/status", get(catalog))
+        .merge(hub::routes())
         .with_state(seen);
     let parent_gone = async {
         let mut rest = Vec::new();

@@ -123,14 +123,17 @@ fn settings_vocabulary_and_models() {
     assert_eq!(core.default_model(ModelKind::Voice).unwrap(), Some(model));
     assert_eq!(core.default_model(ModelKind::Llm).unwrap(), None);
 
-    let id = core.add_server("http://localhost:8123/v1".into()).unwrap();
+    let id = core
+        .add_server("http://localhost:8123/v1".into(), None)
+        .unwrap();
     assert_eq!(
-        core.add_server("http://127.0.0.1:8123".into()).unwrap(),
+        core.add_server("http://127.0.0.1:8123".into(), None)
+            .unwrap(),
         id,
         "one server"
     );
     assert!(matches!(
-        core.add_server("ftp://x".into()),
+        core.add_server("ftp://x".into(), None),
         Err(CoreError::Invalid { .. })
     ));
 }
@@ -141,7 +144,7 @@ async fn a_dictation_without_a_model_a_key_or_a_sound_says_what_is_missing() {
     let core = core(&tmp);
     let wav = || [b"RIFF....WAVE".as_slice(), &[0; 100]].concat();
     let run = async |wav| {
-        core.dictate(wav, DictationOptions::default(), Cancel::new())
+        core.dictate(wav, DictationOptions::default(), Cancel::new(), None)
             .await
             .unwrap_err()
     };

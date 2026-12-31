@@ -98,7 +98,7 @@ import os
         Task {
             let opened = await Task.detached {
                 Result {
-                    let session = try DictationSession(core, from: source) { chunk in DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.heard(chunk, take) } } }
+                    let session = try DictationSession(core, from: source, take.options) { chunk in DispatchQueue.main.async { MainActor.assumeIsolated { [weak self] in self?.heard(chunk, take) } } }
                     try session.start()
                     return session
                 }

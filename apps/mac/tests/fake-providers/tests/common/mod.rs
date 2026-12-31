@@ -31,6 +31,15 @@ impl Fake {
         }
     }
 
+    /// What goes wrong in the false Hugging Face from now on.
+    pub fn hub(&self, mode: &str) {
+        let url = format!("{}/hub/{mode}", self.url);
+        let done = Command::new("/usr/bin/curl")
+            .args(["-sf", "-X", "POST", &url])
+            .status();
+        assert!(done.unwrap().success());
+    }
+
     /// The requests so far.
     pub fn seen(&self) -> Vec<Value> {
         let out = Command::new("/usr/bin/curl")
@@ -65,7 +74,7 @@ pub fn hf_home(models: &[&str]) -> tempfile::TempDir {
         let name = format!("hub/models--{}/snapshots/1", model.replace('/', "--"));
         let folder = home.path().join(name);
         std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("config.json"), "{}").unwrap();
+        std::fs::write(folder.join("model.safetensors"), "{}").unwrap();
     }
     home
 }

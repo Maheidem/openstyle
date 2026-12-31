@@ -22,24 +22,39 @@ pub struct Programs {
     pub mlx: Option<PathBuf>,
     pub whisper: Option<PathBuf>,
     pub whisper_models: Option<PathBuf>,
+    /// `coreml-asr`, and the folder with one folder for each of its models.
+    pub coreml: Option<PathBuf>,
+    pub coreml_models: Option<PathBuf>,
     /// The Hugging Face folder with the models. `None`: the one of the environment.
     pub models: Option<PathBuf>,
+    /// Only for tests: an address in the place of Hugging Face.
+    pub hub: Option<String>,
 }
 
 impl Programs {
-    /// True when the model is in the Hugging Face folder.
-    pub fn has_model(&self, hf_id: &str) -> bool {
+    pub fn hub_folder(&self) -> Option<PathBuf> {
         let var = |name| std::env::var_os(name).map(PathBuf::from);
-        let hub = match &self.models {
+        match &self.models {
             Some(home) => Some(home.join("hub")),
             None => var("HUGGINGFACE_HUB_CACHE")
                 .or_else(|| var("HF_HOME").map(|h| h.join("hub")))
                 .or_else(|| var("HOME").map(|h| h.join(".cache/huggingface/hub"))),
-        };
-        let folder = hub.map(|h| h.join(format!("models--{}", hf_id.replace('/', "--"))));
-        let versions = folder.and_then(|f| std::fs::read_dir(f.join("snapshots")).ok());
-        let mut versions = versions.into_iter().flatten().flatten();
-        versions.any(|v| v.path().join("config.json").exists())
+        }
+    }
+
+    /// True when all files of the model are in the Hugging Face folder.
+    pub fn has_model(&self, hf_id: &str) -> bool {
+        let name = format!("models--{}", hf_id.replace('/', "--"));
+        self.hub_folder()
+            .is_some_and(|h| crate::models::complete(&h.join(name)))
+    }
+
+    /// No test waits for a real pause.
+    pub(crate) fn wait(&self, wait: Duration) -> Duration {
+        match self.hub {
+            Some(_) => wait / 100,
+            None => wait,
+        }
     }
 
     /// The MLX worker never downloads by itself: a missing model is an error, and not some
@@ -66,6 +81,8 @@ pub struct Running {
     worker: Worker,
     events: UnboundedReceiver<Event>,
     pub port: u16,
+    /// For a worker that loads its model after the start.
+    pub loaded: bool,
     next: u64,
     /// A request whose caller went away before the answer.
     open: Option<u64>,
@@ -93,6 +110,7 @@ impl Running {
             worker,
             events,
             port,
+            loaded: false,
             next: 1,
             open: None,
         })
@@ -219,7 +237,7 @@ pub struct Local {
 }
 
 /// True until it goes away, also when the caller cancels the start.
-struct Starts<'a>(&'a AtomicBool);
+pub struct Starts<'a>(&'a AtomicBool);
 
 impl<'a> Starts<'a> {
     fn new(flag: &'a AtomicBool) -> Self {
@@ -276,6 +294,11 @@ impl Local {
             old.worker.stop().await;
         }
         result
+    }
+
+    /// For a worker that loads its model after its start.
+    pub fn starting(&self) -> Starts<'_> {
+        Starts::new(&self.starts)
     }
 
     /// A model starts now.

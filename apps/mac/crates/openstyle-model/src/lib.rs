@@ -25,6 +25,14 @@ pub struct Programs {
     /// The folder with the `ggml-….bin` files.
     #[uniffi(default)]
     pub whisper_models: Option<String>,
+    #[uniffi(default)]
+    pub coreml_worker: Option<String>,
+    /// The folder with one folder for each Core ML model.
+    #[uniffi(default)]
+    pub coreml_models: Option<String>,
+    /// Only for tests: this address, up to `/v1`, in the place of each cloud.
+    #[uniffi(default)]
+    pub false_cloud: Option<String>,
     /// The Hugging Face folder. A development build gives its own one here.
     #[uniffi(default)]
     pub hf_home: Option<String>,
@@ -110,6 +118,116 @@ pub struct ModelChoice {
     pub provider: String,
     pub id: String,
     pub name: String,
+}
+
+/// Where a model is.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ModelState {
+    /// It can answer.
+    Ready,
+    /// A local model that is not on this Mac.
+    NotDownloaded,
+    Downloading {
+        done: u64,
+        /// 0 until the size is known.
+        total: u64,
+        bytes_per_second: u64,
+    },
+    /// The download did not work. The text is for the person.
+    Failed { text: String },
+    /// A cloud without an API key.
+    NeedsKey,
+}
+
+/// One line of the model list.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ModelEntry {
+    pub kind: ModelKind,
+    /// For `set_default_model`.
+    pub choice: ModelChoice,
+    pub provider_name: String,
+    /// It runs on this Mac.
+    pub local: bool,
+    pub size_bytes: Option<u64>,
+    /// For example `~2 GB`.
+    pub ram: Option<String>,
+    pub speed: Option<String>,
+    pub quality: Option<String>,
+    pub recommended: bool,
+    /// A note about a model that its provider removes soon.
+    pub notice: Option<String>,
+    /// This build has the program that runs it.
+    pub runs_here: bool,
+    pub state: ModelState,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ServerModelKind {
+    Speech,
+    Llm,
+    Embedding,
+    Rerank,
+    Tts,
+    Other,
+    /// The name does not tell it.
+    Unknown,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ServerModel {
+    pub id: String,
+    pub kind: ServerModelKind,
+}
+
+/// A server of the person, as it is stored.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct OwnServer {
+    pub id: String,
+    pub address: String,
+    pub has_key: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ServerAnswer {
+    Omlx,
+    OpenAiCompatible,
+    Unreachable,
+    /// It wants a key, or another one.
+    Unauthorized,
+    /// Something is there, but it has no model list.
+    NotAServer,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ServerCheck {
+    pub answer: ServerAnswer,
+    pub models: Vec<ServerModel>,
+}
+
+/// A cloud with a key. The key itself never comes back.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ApiKey {
+    pub provider: String,
+    /// The end of the key, for example `…a1b2`.
+    pub hint: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ToneTarget {
+    Overall,
+    Personal,
+    Work,
+    Email,
+}
+
+/// An app or a site that the person gave a tone.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ToneRule {
+    /// The name of the app, or a part of the address.
+    pub pattern: String,
+    pub label: String,
+    pub is_site: bool,
+    pub target: ToneTarget,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]

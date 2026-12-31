@@ -8,6 +8,7 @@ use crate::{
     local::{Keep, Local, Programs},
     pipeline::{self, Build, Input, Intensity, Llm, Stage},
     prompts::{self, Prompt, Tones},
+    sampling::Sampling,
     text,
 };
 use std::{sync::Mutex, time::Duration};
@@ -35,6 +36,7 @@ pub struct Model {
     /// `None` for `local-mlx-llm`.
     pub endpoint: Option<Endpoint>,
     pub keep: Keep,
+    pub sampling: Sampling,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -168,7 +170,8 @@ impl Cleanup {
     async fn ready(&self, model: &Model) -> Result<(), Error> {
         match (model.provider.as_str(), &model.endpoint) {
             ("local-mlx-llm", _) => self.with_local(model, async |_| Ok(())).await,
-            ("openai" | "groq" | "openrouter" | "vercel" | "server", Some(_)) => Ok(()),
+            ("server", Some(_)) => Ok(()),
+            (provider, Some(_)) if http::cloud(provider).is_some() => Ok(()),
             (other, _) => Err(Error::Setup(format!(
                 "The native app has no language model provider \"{other}\" yet, or it has no key."
             ))),
@@ -207,6 +210,12 @@ impl Cleanup {
     }
 }
 
+/// A local model of the catalog, with or without its provider in front.
+pub fn knows(id: &str) -> bool {
+    let short = id.strip_prefix("local-mlx-llm/").unwrap_or(id);
+    DATA.llm_models.iter().any(|m| m.id == short)
+}
+
 fn short(model: &Model) -> &str {
     let id = model.id.strip_prefix(&model.provider);
     id.and_then(|id| id.strip_prefix('/')).unwrap_or(&model.id)
@@ -215,15 +224,18 @@ fn short(model: &Model) -> &str {
 impl Session<'_> {
     /// One request. The answer is clean text, or the reason why there is none.
     async fn ask(&self, stage: Stage, prompt: &Prompt, answer: u32) -> Result<String, Error> {
-        let Model { provider, .. } = self.model;
+        let Model {
+            provider, sampling, ..
+        } = self.model;
         let http = &self.owner.http;
         let id = short(self.model);
         let send = async |base: String, name: &str, key: Option<&str>| {
-            let body = http::chat_body(provider, id, name, prompt, answer);
-            let url = format!("{base}/chat/completions");
+            let body = http::chat_body(provider, name, prompt, answer, sampling);
+            let url = format!("{base}{}", http::chat_path(provider, name));
             http.retry(provider, LIMIT, || {
                 http.once(provider, LIMIT, |client| {
-                    let mut request = http::with_key(client.post(&url), key).json(&body);
+                    let mut request =
+                        http::with_chat_key(provider, client.post(&url), key).json(&body);
                     // The worker keeps the long cleanup prompt, and only that one.
                     if provider == "local-mlx-llm" && stage == Stage::Cleanup {
                         request = request.header("X-Openstyle-Prefix-Cache", "on");
@@ -249,16 +261,15 @@ impl Session<'_> {
                 self.owner.with_local(self.model, work).await?
             }
         };
+        let reply = http::reply(provider, &answer);
         {
             let mut result = self.result.lock().expect("no panic");
-            let tokens = |name: &str| answer["usage"][name].as_i64().unwrap_or(0);
-            result.input_tokens += tokens("prompt_tokens");
-            result.output_tokens += tokens("completion_tokens");
+            result.input_tokens += reply.input_tokens;
+            result.output_tokens += reply.output_tokens;
         }
-        let choice = &answer["choices"][0];
-        let text = text::sanitize_transcript(choice["message"]["content"].as_str().unwrap_or(""));
+        let text = text::sanitize_transcript(&reply.text);
         // A cut answer is half a sentence, or the thoughts of the model.
-        if choice["finish_reason"] == "length" || text.is_empty() {
+        if reply.cut || text.is_empty() {
             return Err(Error::Answer("the model gave no complete answer".into()));
         }
         self.result.lock().expect("no panic").used_model = true;
@@ -288,7 +299,10 @@ impl Session<'_> {
 
 impl Llm for Session<'_> {
     async fn call(&self, stage: Stage, text: &str, build: Build<'_>) -> Option<String> {
-        let fits = |t: &str, answer| budget::fits(&build(t), answer, self.window);
+        let fits = |t: &str, answer| {
+            let answer = self.model.sampling.tokens(answer);
+            budget::fits(&build(t), answer, self.window)
+        };
         if fits(text, budget::answer(text)) {
             return match self.one(stage, text, build).await {
                 Err(e) if stage == Stage::Cleanup && e.overflow() => {

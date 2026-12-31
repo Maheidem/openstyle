@@ -100,6 +100,11 @@ pub fn is_space(c: char) -> bool {
     c == '\u{feff}' || (c.is_whitespace() && c != '\u{85}')
 }
 
+/// The words between any white space.
+pub fn words(text: &str) -> Vec<&str> {
+    text.split(is_space).filter(|w| !w.is_empty()).collect()
+}
+
 pub fn trim(text: &str) -> &str {
     text.trim_matches(is_space)
 }

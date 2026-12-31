@@ -588,6 +588,69 @@ fileprivate struct FfiConverterString: FfiConverter {
 
 
 /**
+ * A cloud with a key. The key itself never comes back.
+ */
+public struct ApiKey: Equatable, Hashable {
+    public var provider: String
+    /**
+     * The end of the key, for example `…a1b2`.
+     */
+    public var hint: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(provider: String, 
+        /**
+         * The end of the key, for example `…a1b2`.
+         */hint: String) {
+        self.provider = provider
+        self.hint = hint
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ApiKey: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeApiKey: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ApiKey {
+        return
+            try ApiKey(
+                provider: FfiConverterString.read(from: &buf), 
+                hint: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ApiKey, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.provider, into: &buf)
+        FfiConverterString.write(value.hint, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeApiKey_lift(_ buf: RustBuffer) throws -> ApiKey {
+    return try FfiConverterTypeApiKey.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeApiKey_lower(_ value: ApiKey) -> RustBuffer {
+    return FfiConverterTypeApiKey.lower(value)
+}
+
+
+/**
  * One finished dictation.
  */
 public struct Dictation: Equatable, Hashable {
@@ -1246,6 +1309,194 @@ public func FfiConverterTypeModelChoice_lift(_ buf: RustBuffer) throws -> ModelC
 
 
 /**
+ * One line of the model list.
+ */
+public struct ModelEntry: Equatable, Hashable {
+    public var kind: ModelKind
+    /**
+     * For `set_default_model`.
+     */
+    public var choice: ModelChoice
+    public var providerName: String
+    /**
+     * It runs on this Mac.
+     */
+    public var local: Bool
+    public var sizeBytes: UInt64?
+    /**
+     * For example `~2 GB`.
+     */
+    public var ram: String?
+    public var speed: String?
+    public var quality: String?
+    public var recommended: Bool
+    /**
+     * A note about a model that its provider removes soon.
+     */
+    public var notice: String?
+    /**
+     * This build has the program that runs it.
+     */
+    public var runsHere: Bool
+    public var state: ModelState
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(kind: ModelKind, 
+        /**
+         * For `set_default_model`.
+         */choice: ModelChoice, providerName: String, 
+        /**
+         * It runs on this Mac.
+         */local: Bool, sizeBytes: UInt64?, 
+        /**
+         * For example `~2 GB`.
+         */ram: String?, speed: String?, quality: String?, recommended: Bool, 
+        /**
+         * A note about a model that its provider removes soon.
+         */notice: String?, 
+        /**
+         * This build has the program that runs it.
+         */runsHere: Bool, state: ModelState) {
+        self.kind = kind
+        self.choice = choice
+        self.providerName = providerName
+        self.local = local
+        self.sizeBytes = sizeBytes
+        self.ram = ram
+        self.speed = speed
+        self.quality = quality
+        self.recommended = recommended
+        self.notice = notice
+        self.runsHere = runsHere
+        self.state = state
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ModelEntry: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeModelEntry: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ModelEntry {
+        return
+            try ModelEntry(
+                kind: FfiConverterTypeModelKind.read(from: &buf), 
+                choice: FfiConverterTypeModelChoice.read(from: &buf), 
+                providerName: FfiConverterString.read(from: &buf), 
+                local: FfiConverterBool.read(from: &buf), 
+                sizeBytes: FfiConverterOptionUInt64.read(from: &buf), 
+                ram: FfiConverterOptionString.read(from: &buf), 
+                speed: FfiConverterOptionString.read(from: &buf), 
+                quality: FfiConverterOptionString.read(from: &buf), 
+                recommended: FfiConverterBool.read(from: &buf), 
+                notice: FfiConverterOptionString.read(from: &buf), 
+                runsHere: FfiConverterBool.read(from: &buf), 
+                state: FfiConverterTypeModelState.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ModelEntry, into buf: inout [UInt8]) {
+        FfiConverterTypeModelKind.write(value.kind, into: &buf)
+        FfiConverterTypeModelChoice.write(value.choice, into: &buf)
+        FfiConverterString.write(value.providerName, into: &buf)
+        FfiConverterBool.write(value.local, into: &buf)
+        FfiConverterOptionUInt64.write(value.sizeBytes, into: &buf)
+        FfiConverterOptionString.write(value.ram, into: &buf)
+        FfiConverterOptionString.write(value.speed, into: &buf)
+        FfiConverterOptionString.write(value.quality, into: &buf)
+        FfiConverterBool.write(value.recommended, into: &buf)
+        FfiConverterOptionString.write(value.notice, into: &buf)
+        FfiConverterBool.write(value.runsHere, into: &buf)
+        FfiConverterTypeModelState.write(value.state, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeModelEntry_lift(_ buf: RustBuffer) throws -> ModelEntry {
+    return try FfiConverterTypeModelEntry.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeModelEntry_lower(_ value: ModelEntry) -> RustBuffer {
+    return FfiConverterTypeModelEntry.lower(value)
+}
+
+
+/**
+ * A server of the person, as it is stored.
+ */
+public struct OwnServer: Equatable, Hashable {
+    public var id: String
+    public var address: String
+    public var hasKey: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, address: String, hasKey: Bool) {
+        self.id = id
+        self.address = address
+        self.hasKey = hasKey
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension OwnServer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeOwnServer: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> OwnServer {
+        return
+            try OwnServer(
+                id: FfiConverterString.read(from: &buf), 
+                address: FfiConverterString.read(from: &buf), 
+                hasKey: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: OwnServer, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.address, into: &buf)
+        FfiConverterBool.write(value.hasKey, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeOwnServer_lift(_ buf: RustBuffer) throws -> OwnServer {
+    return try FfiConverterTypeOwnServer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeOwnServer_lower(_ value: OwnServer) -> RustBuffer {
+    return FfiConverterTypeOwnServer.lower(value)
+}
+
+
+/**
  * The programs and folders of the app that the core uses. `None`: this build does not have it.
  */
 public struct Programs: Equatable, Hashable {
@@ -1255,6 +1506,15 @@ public struct Programs: Equatable, Hashable {
      * The folder with the `ggml-….bin` files.
      */
     public var whisperModels: String?
+    public var coremlWorker: String?
+    /**
+     * The folder with one folder for each Core ML model.
+     */
+    public var coremlModels: String?
+    /**
+     * Only for tests: this address, up to `/v1`, in the place of each cloud.
+     */
+    public var falseCloud: String?
     /**
      * The Hugging Face folder. A development build gives its own one here.
      */
@@ -1265,13 +1525,22 @@ public struct Programs: Equatable, Hashable {
     public init(mlxWorker: String? = nil, whisperServer: String? = nil, 
         /**
          * The folder with the `ggml-….bin` files.
-         */whisperModels: String? = nil, 
+         */whisperModels: String? = nil, coremlWorker: String? = nil, 
+        /**
+         * The folder with one folder for each Core ML model.
+         */coremlModels: String? = nil, 
+        /**
+         * Only for tests: this address, up to `/v1`, in the place of each cloud.
+         */falseCloud: String? = nil, 
         /**
          * The Hugging Face folder. A development build gives its own one here.
          */hfHome: String? = nil) {
         self.mlxWorker = mlxWorker
         self.whisperServer = whisperServer
         self.whisperModels = whisperModels
+        self.coremlWorker = coremlWorker
+        self.coremlModels = coremlModels
+        self.falseCloud = falseCloud
         self.hfHome = hfHome
     }
 
@@ -1294,6 +1563,9 @@ public struct FfiConverterTypePrograms: FfiConverterRustBuffer {
                 mlxWorker: FfiConverterOptionString.read(from: &buf), 
                 whisperServer: FfiConverterOptionString.read(from: &buf), 
                 whisperModels: FfiConverterOptionString.read(from: &buf), 
+                coremlWorker: FfiConverterOptionString.read(from: &buf), 
+                coremlModels: FfiConverterOptionString.read(from: &buf), 
+                falseCloud: FfiConverterOptionString.read(from: &buf), 
                 hfHome: FfiConverterOptionString.read(from: &buf)
         )
     }
@@ -1302,6 +1574,9 @@ public struct FfiConverterTypePrograms: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.mlxWorker, into: &buf)
         FfiConverterOptionString.write(value.whisperServer, into: &buf)
         FfiConverterOptionString.write(value.whisperModels, into: &buf)
+        FfiConverterOptionString.write(value.coremlWorker, into: &buf)
+        FfiConverterOptionString.write(value.coremlModels, into: &buf)
+        FfiConverterOptionString.write(value.falseCloud, into: &buf)
         FfiConverterOptionString.write(value.hfHome, into: &buf)
     }
 }
@@ -1319,6 +1594,185 @@ public func FfiConverterTypePrograms_lift(_ buf: RustBuffer) throws -> Programs 
 #endif
 @Sendable public func FfiConverterTypePrograms_lower(_ value: Programs) -> RustBuffer {
     return FfiConverterTypePrograms.lower(value)
+}
+
+
+public struct ServerCheck: Equatable, Hashable {
+    public var answer: ServerAnswer
+    public var models: [ServerModel]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(answer: ServerAnswer, models: [ServerModel]) {
+        self.answer = answer
+        self.models = models
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ServerCheck: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeServerCheck: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ServerCheck {
+        return
+            try ServerCheck(
+                answer: FfiConverterTypeServerAnswer.read(from: &buf), 
+                models: FfiConverterSequenceTypeServerModel.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ServerCheck, into buf: inout [UInt8]) {
+        FfiConverterTypeServerAnswer.write(value.answer, into: &buf)
+        FfiConverterSequenceTypeServerModel.write(value.models, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeServerCheck_lift(_ buf: RustBuffer) throws -> ServerCheck {
+    return try FfiConverterTypeServerCheck.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeServerCheck_lower(_ value: ServerCheck) -> RustBuffer {
+    return FfiConverterTypeServerCheck.lower(value)
+}
+
+
+public struct ServerModel: Equatable, Hashable {
+    public var id: String
+    public var kind: ServerModelKind
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, kind: ServerModelKind) {
+        self.id = id
+        self.kind = kind
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ServerModel: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeServerModel: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ServerModel {
+        return
+            try ServerModel(
+                id: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterTypeServerModelKind.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ServerModel, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterTypeServerModelKind.write(value.kind, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeServerModel_lift(_ buf: RustBuffer) throws -> ServerModel {
+    return try FfiConverterTypeServerModel.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeServerModel_lower(_ value: ServerModel) -> RustBuffer {
+    return FfiConverterTypeServerModel.lower(value)
+}
+
+
+/**
+ * An app or a site that the person gave a tone.
+ */
+public struct ToneRule: Equatable, Hashable {
+    /**
+     * The name of the app, or a part of the address.
+     */
+    public var pattern: String
+    public var label: String
+    public var isSite: Bool
+    public var target: ToneTarget
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The name of the app, or a part of the address.
+         */pattern: String, label: String, isSite: Bool, target: ToneTarget) {
+        self.pattern = pattern
+        self.label = label
+        self.isSite = isSite
+        self.target = target
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ToneRule: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeToneRule: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ToneRule {
+        return
+            try ToneRule(
+                pattern: FfiConverterString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                isSite: FfiConverterBool.read(from: &buf), 
+                target: FfiConverterTypeToneTarget.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ToneRule, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.pattern, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterBool.write(value.isSite, into: &buf)
+        FfiConverterTypeToneTarget.write(value.target, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeToneRule_lift(_ buf: RustBuffer) throws -> ToneRule {
+    return try FfiConverterTypeToneRule.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeToneRule_lower(_ value: ToneRule) -> RustBuffer {
+    return FfiConverterTypeToneRule.lower(value)
 }
 
 
@@ -1809,6 +2263,420 @@ public func FfiConverterTypeModelKind_lift(_ buf: RustBuffer) throws -> ModelKin
 }
 
 
+
+/**
+ * Where a model is.
+ */
+
+public enum ModelState: Equatable, Hashable {
+    
+    /**
+     * It can answer.
+     */
+    case ready
+    /**
+     * A local model that is not on this Mac.
+     */
+    case notDownloaded
+    case downloading(done: UInt64, 
+        /**
+         * 0 until the size is known.
+         */total: UInt64, bytesPerSecond: UInt64
+    )
+    /**
+     * The download did not work. The text is for the person.
+     */
+    case failed(text: String
+    )
+    /**
+     * A cloud without an API key.
+     */
+    case needsKey
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ModelState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeModelState: FfiConverterRustBuffer {
+    typealias SwiftType = ModelState
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ModelState {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .ready
+        
+        case 2: return .notDownloaded
+        
+        case 3: return .downloading(done: try FfiConverterUInt64.read(from: &buf), total: try FfiConverterUInt64.read(from: &buf), bytesPerSecond: try FfiConverterUInt64.read(from: &buf)
+        )
+        
+        case 4: return .failed(text: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .needsKey
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ModelState, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .ready:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .notDownloaded:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .downloading(done,total,bytesPerSecond):
+            writeInt(&buf, Int32(3))
+            FfiConverterUInt64.write(done, into: &buf)
+            FfiConverterUInt64.write(total, into: &buf)
+            FfiConverterUInt64.write(bytesPerSecond, into: &buf)
+            
+        
+        case let .failed(text):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(text, into: &buf)
+            
+        
+        case .needsKey:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeModelState_lift(_ buf: RustBuffer) throws -> ModelState {
+    return try FfiConverterTypeModelState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeModelState_lower(_ value: ModelState) -> RustBuffer {
+    return FfiConverterTypeModelState.lower(value)
+}
+
+
+
+
+public enum ServerAnswer: Equatable, Hashable {
+    
+    case omlx
+    case openAiCompatible
+    case unreachable
+    /**
+     * It wants a key, or another one.
+     */
+    case unauthorized
+    /**
+     * Something is there, but it has no model list.
+     */
+    case notAServer
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ServerAnswer: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeServerAnswer: FfiConverterRustBuffer {
+    typealias SwiftType = ServerAnswer
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ServerAnswer {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .omlx
+        
+        case 2: return .openAiCompatible
+        
+        case 3: return .unreachable
+        
+        case 4: return .unauthorized
+        
+        case 5: return .notAServer
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ServerAnswer, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .omlx:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .openAiCompatible:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .unreachable:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .unauthorized:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .notAServer:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeServerAnswer_lift(_ buf: RustBuffer) throws -> ServerAnswer {
+    return try FfiConverterTypeServerAnswer.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeServerAnswer_lower(_ value: ServerAnswer) -> RustBuffer {
+    return FfiConverterTypeServerAnswer.lower(value)
+}
+
+
+
+
+public enum ServerModelKind: Equatable, Hashable {
+    
+    case speech
+    case llm
+    case embedding
+    case rerank
+    case tts
+    case other
+    /**
+     * The name does not tell it.
+     */
+    case unknown
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ServerModelKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeServerModelKind: FfiConverterRustBuffer {
+    typealias SwiftType = ServerModelKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ServerModelKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .speech
+        
+        case 2: return .llm
+        
+        case 3: return .embedding
+        
+        case 4: return .rerank
+        
+        case 5: return .tts
+        
+        case 6: return .other
+        
+        case 7: return .unknown
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ServerModelKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .speech:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .llm:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .embedding:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .rerank:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .tts:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .other:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .unknown:
+            writeInt(&buf, Int32(7))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeServerModelKind_lift(_ buf: RustBuffer) throws -> ServerModelKind {
+    return try FfiConverterTypeServerModelKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeServerModelKind_lower(_ value: ServerModelKind) -> RustBuffer {
+    return FfiConverterTypeServerModelKind.lower(value)
+}
+
+
+
+
+public enum ToneTarget: Equatable, Hashable {
+    
+    case overall
+    case personal
+    case work
+    case email
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ToneTarget: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeToneTarget: FfiConverterRustBuffer {
+    typealias SwiftType = ToneTarget
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ToneTarget {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .overall
+        
+        case 2: return .personal
+        
+        case 3: return .work
+        
+        case 4: return .email
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ToneTarget, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .overall:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .personal:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .work:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .email:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeToneTarget_lift(_ buf: RustBuffer) throws -> ToneTarget {
+    return try FfiConverterTypeToneTarget.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeToneTarget_lower(_ value: ToneTarget) -> RustBuffer {
+    return FfiConverterTypeToneTarget.lower(value)
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionUInt64: FfiConverterRustBuffer {
+    typealias SwiftType = UInt64?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt64.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt64.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -1877,6 +2745,31 @@ fileprivate struct FfiConverterSequenceTypeHistoryEntry: FfiConverterRustBuffer 
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeHistoryEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeServerModel: FfiConverterRustBuffer {
+    typealias SwiftType = [ServerModel]
+
+    public static func write(_ value: [ServerModel], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeServerModel.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ServerModel] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ServerModel]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeServerModel.read(from: &buf))
         }
         return seq
     }

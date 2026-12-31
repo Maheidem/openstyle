@@ -76,7 +76,12 @@ async fn real_worker_and_models() {
     let run = async |name: &str| {
         let start = Instant::now();
         let done = core
-            .dictate(wav.clone(), DictationOptions::default(), Cancel::new())
+            .dictate(
+                wav.clone(),
+                DictationOptions::default(),
+                Cancel::new(),
+                None,
+            )
             .await
             .unwrap();
         println!(

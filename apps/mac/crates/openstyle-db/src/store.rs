@@ -174,10 +174,11 @@ impl Db {
     }
 
     /// For the speech engine: the longest term first, because an engine takes only a part.
-    pub fn vocabulary_terms(&self) -> Result<Vec<String>, Error> {
-        let sql = "SELECT term FROM vocabulary ORDER BY length(term) DESC, created_at DESC";
+    /// With their notes, the longest first.
+    pub fn vocabulary_terms(&self) -> Result<Vec<(String, Option<String>)>, Error> {
+        let sql = "SELECT term, notes FROM vocabulary ORDER BY length(term) DESC, created_at DESC";
         let mut query = self.conn.prepare_cached(sql)?;
-        let terms = query.query_map([], |r| r.get::<_, String>(0))?;
+        let terms = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         Ok(terms.collect::<Result<_, _>>()?)
     }
 
@@ -356,6 +357,29 @@ impl Db {
         Ok(server.optional()?)
     }
 
+    /// The oldest first.
+    pub fn servers(&self) -> Result<Vec<(String, Server)>, Error> {
+        let sql = "SELECT id, base_url, api_key FROM own_servers ORDER BY created_at, rowid";
+        let mut query = self.conn.prepare_cached(sql)?;
+        let rows = query.query_map([], |r| {
+            let (base_url, key) = (r.get(1)?, r.get(2)?);
+            Ok((r.get(0)?, Server { base_url, key }))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Also takes its models out of the choices. The id has a `_`, so LIKE does not fit here.
+    pub fn remove_server(&mut self, id: &str) -> Result<bool, Error> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "DELETE FROM model_configs WHERE substr(model_id, 1, length(?1)) = ?1",
+            [format!("server/{id}/")],
+        )?;
+        let gone = tx.execute("DELETE FROM own_servers WHERE id = ?1", [id])? == 1;
+        tx.commit()?;
+        Ok(gone)
+    }
+
     /// Adds a server without a key, or gives the id of the one with the same `key`: the address in
     /// one form, so that `localhost` and `127.0.0.1` are one server.
     pub fn add_server(&self, base_url: &str, key: &str) -> Result<String, Error> {
@@ -369,8 +393,7 @@ impl Db {
         Ok(self.conn.query_row(sql, [key], |r| r.get(0))?)
     }
 
-    /// The keys that the Electron app stored. This app only reads them: where new keys go is a
-    /// decision of the owner.
+    /// The key that the Electron app stored. This app only reads this table.
     pub fn api_key(&self, provider: &str) -> Result<Option<String>, Error> {
         let sql = "SELECT key FROM api_keys WHERE provider = ?1";
         let mut query = self.conn.prepare_cached(sql)?;

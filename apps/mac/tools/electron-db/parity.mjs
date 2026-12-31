@@ -35,6 +35,8 @@ const fixes = await server("fixes.ts");
 const language = await server("language.ts");
 const mlx = await server("mlx-asr/language.ts");
 const bias = await server("vocabulary-bias.ts");
+const serverModels = await server("server-models.ts");
+const validators = await server("setting-validators.ts");
 const budget = await server("llm/token-budget.ts");
 const { joinCleanedPieces } = await server("post-process.ts");
 const editor = await server("editor/prompts.ts");
@@ -84,6 +86,11 @@ const rules = {
     bias.vocabularyBiasTerms(t === null ? null : { kind: "prompt", text: t }),
   server_base: (a) => `${shared.normalizeOmlxRoot(a)}/v1`,
   server_key: shared.serverKey,
+  kind: serverModels.kindFromName,
+  setting: validators.validateSetting,
+  app_rules: shared.parseCleanupAppAssignments,
+  hint: (provider, model, terms, live, notes) =>
+    bias.buildAsrVocabularyBias(provider, model, terms, live, notes),
   estimate: budget.estimatePromptTokens,
   answer: text.maxOutputTokensForCleanup,
   split: (t, max) =>

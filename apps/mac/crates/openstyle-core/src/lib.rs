@@ -3,12 +3,14 @@
 mod dictation;
 mod helpers;
 mod keys;
+mod setup;
 
+pub use dictation::LiveSound;
 pub use helpers::{Helpers, Hotkey, HotkeyListener};
 
 use openstyle_db::{Db, Error, Model};
 pub use openstyle_model::*;
-use openstyle_providers::{cleanup::Cleanup, http, local, speech::Speech};
+use openstyle_providers::{cleanup::Cleanup, http, local, models::Models, servers, speech::Speech};
 use std::{
     path::PathBuf,
     sync::{Arc, LazyLock, Mutex, MutexGuard, Weak},
@@ -48,6 +50,10 @@ struct Core {
     secrets: Arc<dyn SecretStore>,
     speech: Speech,
     cleanup: Cleanup,
+    http: http::Http,
+    models: Arc<Models>,
+    /// Only in tests: the address of each cloud.
+    cloud: Option<String>,
     phases: Mutex<dictation::Phases>,
     /// `None` after the stop: no dictation starts any more.
     running: Mutex<Option<Vec<Weak<Cancel>>>>,
@@ -157,18 +163,25 @@ impl OpenstyleCore {
         let db = Db::open_or_create(&dir, vec0.as_ref()).map_err(database)?;
         db.purge_history().map_err(database)?;
         let http = http::Http::new(Duration::from_secs(2));
+        let cloud = programs.false_cloud.clone();
         let programs = local::Programs {
             mlx: programs.mlx_worker.map(Into::into),
             whisper: programs.whisper_server.map(Into::into),
             whisper_models: programs.whisper_models.map(Into::into),
+            coreml: programs.coreml_worker.map(Into::into),
+            coreml_models: programs.coreml_models.map(Into::into),
             models: programs.hf_home.map(Into::into),
+            hub: cloud.as_ref().map(|c| c.trim_end_matches("/v1").into()),
         };
         Ok(Arc::new(Self(Arc::new(Core {
             dir,
             db: Mutex::new(db),
             secrets,
             speech: Speech::new(http.clone(), programs.clone()),
-            cleanup: Cleanup::new(http, programs),
+            models: Arc::new(Models::new(programs.clone())),
+            cleanup: Cleanup::new(http.clone(), programs),
+            http,
+            cloud,
             phases: Mutex::default(),
             running: Mutex::new(Some(vec![])),
         }))))
@@ -193,6 +206,7 @@ impl OpenstyleCore {
         wav: Vec<u8>,
         options: DictationOptions,
         cancel: Arc<Cancel>,
+        live: Option<Arc<LiveSound>>,
     ) -> Result<Dictation, CoreError> {
         let core = self.0.clone();
         let work = {
@@ -204,7 +218,7 @@ impl OpenstyleCore {
                 return Err(CoreError::Cancelled);
             }
             let token = cancel.clone();
-            let work = RT.spawn(async move { core.dictate(wav, options, &token).await });
+            let work = RT.spawn(async move { core.dictate(wav, options, &token, live).await });
             state.work = Some(work.abort_handle());
             running.retain(|r| r.strong_count() > 0);
             running.push(Arc::downgrade(&cancel));
@@ -216,6 +230,12 @@ impl OpenstyleCore {
             Err(e) if e.is_panic() => std::panic::resume_unwind(e.into_panic()),
             Err(_) => Err(CoreError::Cancelled),
         }
+    }
+
+    /// Call it at the start of a recording, give it the sound, and then give it to `dictate` with the
+    /// file. `None` when the speech model takes only files. It returns at once.
+    pub fn listen_live(&self, options: DictationOptions) -> Option<Arc<LiveSound>> {
+        self.0.live(&options).map(Arc::new)
     }
 
     /// Cancels each running dictation.
@@ -231,7 +251,7 @@ impl OpenstyleCore {
         self.0.status()
     }
 
-    /// Cancels the dictations, starts no new one, and stops the local models. The app calls it
+    /// Cancels the dictations and downloads, starts no new dictation, and stops the local models. The app calls it
     /// before it ends.
     pub fn stop(&self) {
         let running = self.0.running().take().unwrap_or_default();
@@ -239,6 +259,7 @@ impl OpenstyleCore {
             .iter()
             .filter_map(Weak::upgrade)
             .for_each(|c| c.cancel());
+        self.0.models.stop();
         RT.block_on(async {
             tokio::join!(self.0.speech.stop(), self.0.cleanup.stop());
         });
@@ -277,6 +298,12 @@ impl OpenstyleCore {
 
     /// The keys and values are those of the Electron app. `None` gives the default back.
     pub fn set_setting(&self, key: String, value: Option<String>) -> Result<(), CoreError> {
+        let fault = value
+            .as_deref()
+            .and_then(|v| servers::setting_fault(&key, v));
+        if let Some(text) = fault {
+            return Err(CoreError::Invalid { text: text.into() });
+        }
         let db = self.0.db();
         db.set_setting(&key, value.as_deref()).map_err(database)?;
         if key == "history_retention_days" {
@@ -303,16 +330,6 @@ impl OpenstyleCore {
         let mut db = self.0.db();
         db.set_default_model(self::kind(kind), &model)
             .map_err(database)
-    }
-
-    /// Adds a server of the person and gives its id. A model of it is `server/<id>/<model>`.
-    pub fn add_server(&self, address: String) -> Result<String, CoreError> {
-        let key = http::server_key(&address).ok_or_else(|| CoreError::Invalid {
-            text: "Write an address that starts with http:// or https://.".into(),
-        })?;
-        let base = http::server_base(&address);
-        let base = base.strip_suffix("/v1").unwrap_or(&base);
-        self.0.db().add_server(base, &key).map_err(database)
     }
 
     /// False when the entry does not exist any more.

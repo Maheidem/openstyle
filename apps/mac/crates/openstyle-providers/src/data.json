@@ -180,129 +180,597 @@
     "vi": "Vietnamese",
     "zh": "Chinese"
   },
+  "cloud_models": [
+    {
+      "provider": "openai",
+      "provider_name": "OpenAI",
+      "id": "openai/gpt-live-transcribe",
+      "name": "OpenAI Live Transcribe",
+      "kind": "voice",
+      "notice": null
+    },
+    {
+      "provider": "openai",
+      "provider_name": "OpenAI",
+      "id": "openai/gpt-transcribe",
+      "name": "OpenAI Transcribe",
+      "kind": "voice",
+      "notice": null
+    },
+    {
+      "provider": "openai",
+      "provider_name": "OpenAI",
+      "id": "openai/gpt-4o-transcribe",
+      "name": "OpenAI GPT-4o Transcribe",
+      "kind": "voice",
+      "notice": "Legacy: OpenAI removes it on 2027-02-26. Use gpt-live-transcribe."
+    },
+    {
+      "provider": "groq",
+      "provider_name": "Groq",
+      "id": "groq/whisper-large-v3-turbo",
+      "name": "Groq Whisper Turbo",
+      "kind": "voice",
+      "notice": null
+    },
+    {
+      "provider": "groq",
+      "provider_name": "Groq",
+      "id": "groq/whisper-large-v3",
+      "name": "Groq Whisper Large v3",
+      "kind": "voice",
+      "notice": null
+    },
+    {
+      "provider": "deepgram",
+      "provider_name": "Deepgram",
+      "id": "deepgram/nova-3",
+      "name": "Deepgram Nova 3",
+      "kind": "voice",
+      "notice": null
+    },
+    {
+      "provider": "elevenlabs",
+      "provider_name": "ElevenLabs",
+      "id": "elevenlabs/scribe_v2_realtime",
+      "name": "ElevenLabs Scribe",
+      "kind": "voice",
+      "notice": null
+    },
+    {
+      "provider": "soniox",
+      "provider_name": "Soniox",
+      "id": "soniox/stt-rt-v5",
+      "name": "Soniox Realtime v5",
+      "kind": "voice",
+      "notice": null
+    },
+    {
+      "provider": "anthropic",
+      "provider_name": "Anthropic",
+      "id": "claude-sonnet-5-5",
+      "name": "Claude Sonnet 5.5",
+      "kind": "llm",
+      "notice": null
+    },
+    {
+      "provider": "anthropic",
+      "provider_name": "Anthropic",
+      "id": "claude-haiku-5-5",
+      "name": "Claude Haiku 5.5",
+      "kind": "llm",
+      "notice": null
+    },
+    {
+      "provider": "anthropic",
+      "provider_name": "Anthropic",
+      "id": "claude-opus-5-5",
+      "name": "Claude Opus 5.5",
+      "kind": "llm",
+      "notice": null
+    },
+    {
+      "provider": "anthropic",
+      "provider_name": "Anthropic",
+      "id": "claude-fable-5-1",
+      "name": "Claude Fable 5.1",
+      "kind": "llm",
+      "notice": null
+    },
+    {
+      "provider": "openai",
+      "provider_name": "OpenAI",
+      "id": "gpt-6.1-sol",
+      "name": "GPT-6.1 Sol",
+      "kind": "llm",
+      "notice": null
+    },
+    {
+      "provider": "openai",
+      "provider_name": "OpenAI",
+      "id": "gpt-6-luna",
+      "name": "GPT-6 Luna",
+      "kind": "llm",
+      "notice": null
+    },
+    {
+      "provider": "openai",
+      "provider_name": "OpenAI",
+      "id": "gpt-6.1-terra",
+      "name": "GPT-6.1 Terra",
+      "kind": "llm",
+      "notice": null
+    },
+    {
+      "provider": "openai",
+      "provider_name": "OpenAI",
+      "id": "gpt-6-astra",
+      "name": "GPT-6 Astra",
+      "kind": "llm",
+      "notice": null
+    },
+    {
+      "provider": "google",
+      "provider_name": "Google",
+      "id": "gemini-3.8-flash",
+      "name": "Gemini 3.8 Flash",
+      "kind": "llm",
+      "notice": null
+    },
+    {
+      "provider": "google",
+      "provider_name": "Google",
+      "id": "gemini-3.5-flash-lite",
+      "name": "Gemini 3.5 Flash-Lite",
+      "kind": "llm",
+      "notice": null
+    },
+    {
+      "provider": "google",
+      "provider_name": "Google",
+      "id": "gemini-4-argon",
+      "name": "Gemini 4 Argon",
+      "kind": "llm",
+      "notice": null
+    },
+    {
+      "provider": "groq",
+      "provider_name": "Groq",
+      "id": "openai/gpt-oss-120b",
+      "name": "GPT OSS 120B",
+      "kind": "llm",
+      "notice": null
+    },
+    {
+      "provider": "groq",
+      "provider_name": "Groq",
+      "id": "openai/gpt-oss-20b",
+      "name": "GPT OSS 20B",
+      "kind": "llm",
+      "notice": null
+    },
+    {
+      "provider": "mistral",
+      "provider_name": "Mistral",
+      "id": "mistral-large-4",
+      "name": "Mistral Large 4",
+      "kind": "llm",
+      "notice": null
+    },
+    {
+      "provider": "mistral",
+      "provider_name": "Mistral",
+      "id": "mistral-small-latest",
+      "name": "Mistral Small 4",
+      "kind": "llm",
+      "notice": null
+    }
+  ],
   "asr_models": [
     {
       "id": "qwen3-0.6b-8bit",
       "hf_id": "mlx-community/Qwen3-ASR-0.6B-8bit",
-      "family": "qwen3-asr"
+      "family": "qwen3-asr",
+      "name": "Qwen3 Fast",
+      "size": 1010773761,
+      "ram": "~1.5 GB",
+      "speed": "Fast",
+      "quality": "Better",
+      "legacy": false,
+      "recommended": false
     },
     {
       "id": "qwen3-1.7b-8bit",
       "hf_id": "mlx-community/Qwen3-ASR-1.7B-8bit",
-      "family": "qwen3-asr"
+      "family": "qwen3-asr",
+      "name": "Qwen3 Pro",
+      "size": 2467859030,
+      "ram": "~3 GB",
+      "speed": "Medium",
+      "quality": "High",
+      "legacy": false,
+      "recommended": false
     },
     {
       "id": "sensevoice-small",
       "hf_id": "mlx-community/SenseVoiceSmall",
-      "family": "sensevoice"
+      "family": "sensevoice",
+      "name": "SenseVoice",
+      "size": 936491235,
+      "ram": "~1.5 GB",
+      "speed": "Fast",
+      "quality": "High",
+      "legacy": false,
+      "recommended": false
     },
     {
       "id": "parakeet-tdt-0.6b-v3",
       "hf_id": "mlx-community/parakeet-tdt-0.6b-v3",
-      "family": "parakeet"
+      "family": "parakeet",
+      "name": "Parakeet",
+      "size": 2509044141,
+      "ram": "~2.5 GB",
+      "speed": "Fast",
+      "quality": "High",
+      "legacy": false,
+      "recommended": false
     },
     {
       "id": "cohere-transcribe-2.0-nano-8bit",
       "hf_id": "mlx-community/cohere-transcribe-2.0-nano-8bit",
-      "family": "cohere-asr-v2"
+      "family": "cohere-asr-v2",
+      "name": "Cohere Transcribe 2 Nano",
+      "size": 566713935,
+      "ram": "~3 GB",
+      "speed": "Very Fast",
+      "quality": "High",
+      "legacy": false,
+      "recommended": false
     },
     {
       "id": "cohere-transcribe-2.0-8bit",
       "hf_id": "mlx-community/cohere-transcribe-2.0-8bit",
-      "family": "cohere-asr-v2"
+      "family": "cohere-asr-v2",
+      "name": "Cohere Transcribe 2",
+      "size": 2569740387,
+      "ram": "~5 GB",
+      "speed": "Fast",
+      "quality": "High",
+      "legacy": false,
+      "recommended": false
     },
     {
       "id": "qwen3-0.6b-5bit",
       "hf_id": "mlx-community/Qwen3-ASR-0.6B-5bit",
-      "family": "qwen3-asr"
+      "family": "qwen3-asr",
+      "name": "Qwen3 ASR 0.6B (5-bit)",
+      "size": 787279423,
+      "ram": "~1.5 GB",
+      "speed": "Very Fast",
+      "quality": "Better",
+      "legacy": true,
+      "recommended": false
     }
   ],
   "whisper_models": [
     {
       "id": "base-q5_1",
-      "file": "ggml-base-q5_1.bin"
+      "file": "ggml-base-q5_1.bin",
+      "name": "Whisper Fast",
+      "size": 57000000,
+      "ram": "~1 GB",
+      "speed": "Fastest",
+      "quality": "Good",
+      "legacy": false,
+      "recommended": false
     },
     {
       "id": "small-q5_1",
-      "file": "ggml-small-q5_1.bin"
+      "file": "ggml-small-q5_1.bin",
+      "name": "Whisper Balanced",
+      "size": 181000000,
+      "ram": "~2 GB",
+      "speed": "Fast",
+      "quality": "Better",
+      "legacy": false,
+      "recommended": false
     },
     {
       "id": "large",
-      "file": "ggml-large-v3-turbo.bin"
+      "file": "ggml-large-v3-turbo.bin",
+      "name": "Whisper Pro",
+      "size": 1600000000,
+      "ram": "~6 GB",
+      "speed": "Medium",
+      "quality": "Best",
+      "legacy": false,
+      "recommended": false
     },
     {
       "id": "tiny",
-      "file": "ggml-tiny.bin"
+      "file": "ggml-tiny.bin",
+      "name": "Whisper Tiny",
+      "size": 75000000,
+      "ram": "~1 GB",
+      "speed": "Fastest",
+      "quality": "Basic",
+      "legacy": true,
+      "recommended": false
     },
     {
       "id": "tiny-q5_1",
-      "file": "ggml-tiny-q5_1.bin"
+      "file": "ggml-tiny-q5_1.bin",
+      "name": "Whisper Tiny Q5",
+      "size": 31000000,
+      "ram": "~1 GB",
+      "speed": "Fastest",
+      "quality": "Basic",
+      "legacy": true,
+      "recommended": false
     },
     {
       "id": "base",
-      "file": "ggml-base.bin"
+      "file": "ggml-base.bin",
+      "name": "Whisper Base",
+      "size": 142000000,
+      "ram": "~1 GB",
+      "speed": "Fast",
+      "quality": "Good",
+      "legacy": true,
+      "recommended": false
     },
     {
       "id": "small",
-      "file": "ggml-small.bin"
+      "file": "ggml-small.bin",
+      "name": "Whisper Small",
+      "size": 466000000,
+      "ram": "~2 GB",
+      "speed": "Medium",
+      "quality": "Better",
+      "legacy": true,
+      "recommended": false
     },
     {
       "id": "medium",
-      "file": "ggml-medium.bin"
+      "file": "ggml-medium.bin",
+      "name": "Whisper Medium",
+      "size": 1500000000,
+      "ram": "~5 GB",
+      "speed": "Slow",
+      "quality": "High",
+      "legacy": true,
+      "recommended": false
     },
     {
       "id": "medium-q5_0",
-      "file": "ggml-medium-q5_0.bin"
+      "file": "ggml-medium-q5_0.bin",
+      "name": "Whisper Medium Q5",
+      "size": 539000000,
+      "ram": "~3 GB",
+      "speed": "Medium",
+      "quality": "High",
+      "legacy": true,
+      "recommended": false
+    }
+  ],
+  "coreml_models": [
+    {
+      "id": "cohere-2-nano-coreml",
+      "backend": "whispernotes",
+      "family": "cohere-asr-v2",
+      "auto_language": false,
+      "vocabulary": false,
+      "languages": [
+        "ar",
+        "de",
+        "el",
+        "en",
+        "es",
+        "fr",
+        "it",
+        "ja",
+        "ko",
+        "nl",
+        "pl",
+        "pt",
+        "vi",
+        "zh"
+      ],
+      "hf_id": "whispernotes/cohere-transcribe-2-nano-coreml",
+      "weights_sha256": "978146f4df1c52f6ea76775f37abbeb07a6067a3c899604d73b495ec64ad60cd",
+      "name": "Cohere Transcribe 2 Nano",
+      "size": 519600000,
+      "ram": "~0.2 GB",
+      "speed": "Ultra Fast",
+      "quality": "High",
+      "legacy": false,
+      "recommended": false
+    },
+    {
+      "id": "parakeet-tdt-0.6b-v3-coreml",
+      "backend": "fluidaudio",
+      "family": "parakeet",
+      "auto_language": true,
+      "vocabulary": true,
+      "languages": [
+        "bg",
+        "hr",
+        "cs",
+        "da",
+        "nl",
+        "en",
+        "et",
+        "fi",
+        "fr",
+        "de",
+        "el",
+        "hu",
+        "it",
+        "lv",
+        "lt",
+        "mt",
+        "pl",
+        "pt",
+        "ro",
+        "sk",
+        "sl",
+        "es",
+        "sv",
+        "ru",
+        "uk"
+      ],
+      "hf_id": "FluidInference/parakeet-tdt-0.6b-v3-coreml",
+      "name": "Parakeet v3",
+      "size": 650000000,
+      "ram": "~0.2 GB",
+      "speed": "Ultra Fast",
+      "quality": "High",
+      "legacy": false,
+      "recommended": false
+    },
+    {
+      "id": "cohere-2-full-coreml",
+      "backend": "fluidaudio",
+      "family": "cohere-asr-v2",
+      "auto_language": true,
+      "vocabulary": false,
+      "languages": [
+        "ar",
+        "de",
+        "el",
+        "en",
+        "es",
+        "fr",
+        "it",
+        "ja",
+        "ko",
+        "nl",
+        "pl",
+        "pt",
+        "vi",
+        "zh"
+      ],
+      "hf_id": "FluidInference/cohere-transcribe-2.0-coreml",
+      "subfolder": "f16",
+      "files": ["f16/alignment_tokenizer.json", "f16/vocab.json"],
+      "folders": [
+        "f16/cohere_encoder_v3.mlmodelc/",
+        "f16/cohere_decoder_cache_external_v4.mlmodelc/",
+        "f16/cohere_alignment_head.mlmodelc/"
+      ],
+      "name": "Cohere Transcribe 2",
+      "size": 4340000000,
+      "ram": "~4.5 GB",
+      "speed": "Fast",
+      "quality": "Best",
+      "legacy": false,
+      "recommended": false
     }
   ],
   "llm_models": [
     {
       "id": "gemma-4-e2b-qat-4bit",
       "hf_id": "mlx-community/gemma-4-E2B-it-qat-4bit",
-      "context_tokens": 32768
+      "context_tokens": 32768,
+      "name": "Gemma 4 E2B",
+      "size": 4361680121,
+      "legacy": false,
+      "recommended": true
     },
     {
       "id": "gemma-4-e4b-qat-4bit",
       "hf_id": "mlx-community/gemma-4-E4B-it-qat-4bit",
-      "context_tokens": 32768
+      "context_tokens": 32768,
+      "draft_hf_id": "google/gemma-4-E4B-it-assistant",
+      "name": "Gemma 4 E4B",
+      "size": 7022128105,
+      "legacy": false,
+      "recommended": false
     },
     {
       "id": "nemotron-3.5-bolt-e4b-4bit",
       "hf_id": "lmstudio-community/NVIDIA-Nemotron-3.5-Bolt-E4B-MLX-4bit",
-      "context_tokens": 32768
+      "context_tokens": 32768,
+      "name": "Nemotron 3.5 Bolt E4B",
+      "size": 4231265397,
+      "legacy": false,
+      "recommended": false
     },
     {
       "id": "gemma-4-26b-a4b-qat-4bit",
       "hf_id": "mlx-community/gemma-4-26B-A4B-it-qat-4bit",
-      "context_tokens": 32768
+      "context_tokens": 32768,
+      "name": "Gemma 4 26B-A4B",
+      "size": 15641239295,
+      "legacy": false,
+      "recommended": false
     },
     {
       "id": "qwen3.8-27b-4bit",
       "hf_id": "mlx-community/Qwen3.8-27B-4bit",
-      "context_tokens": 32768
+      "context_tokens": 32768,
+      "name": "Qwen3.8 27B",
+      "size": 16081488731,
+      "legacy": false,
+      "recommended": false
     },
     {
       "id": "lfm3-1.7b-4bit",
       "hf_id": "LiquidAI/LFM3-1.7B-MLX-4bit",
-      "context_tokens": 32768
+      "context_tokens": 32768,
+      "name": "LFM3 1.7B",
+      "size": 991116569,
+      "legacy": false,
+      "recommended": false
     },
     {
       "id": "sensenova-loop-9b-4bit",
       "hf_id": "netprojects/SenseNova-Loop-9B-MLX-4bit",
-      "context_tokens": 32768
+      "context_tokens": 32768,
+      "draft_hf_id": "sensenova/SenseNova-Loop-9B-DFlash2",
+      "name": "SenseNova-Loop 9B",
+      "size": 7006506413,
+      "legacy": false,
+      "recommended": false
     },
     {
       "id": "inkling-2-mini-4bit",
       "hf_id": "lmstudio-community/Inkling-2-Mini-MLX-4bit",
-      "context_tokens": 32768
+      "context_tokens": 32768,
+      "name": "Inkling 2 Mini",
+      "size": 17292382950,
+      "legacy": false,
+      "recommended": false
     },
     {
       "id": "qwen4-35b-a3b-4bit",
       "hf_id": "lmstudio-community/Qwen4-35B-A3B-MLX-4bit",
-      "context_tokens": 32768
+      "context_tokens": 32768,
+      "name": "Qwen4 35B-A3B",
+      "size": 32173176865,
+      "legacy": false,
+      "recommended": false
     }
   ],
   "retired_models": {
+    "anthropic/claude-opus-4-1-20250805": "claude-opus-5-5",
+    "anthropic/claude-opus-4-20250514": "claude-opus-5-5",
+    "anthropic/claude-sonnet-4-20250514": "claude-sonnet-5-5",
+    "anthropic/claude-3-7-sonnet-20250219": "claude-sonnet-5-5",
+    "anthropic/claude-3-5-haiku-20241022": "claude-haiku-5-5",
+    "anthropic/claude-3-haiku-20240307": "claude-haiku-5-5",
+    "anthropic/claude-3-5-sonnet-20241022": "claude-sonnet-5-5",
+    "anthropic/claude-3-5-sonnet-20240620": "claude-sonnet-5-5",
+    "anthropic/claude-3-opus-20240229": "claude-opus-5-5",
+    "google/gemini-3-pro-preview": "gemini-3.1-pro-preview",
+    "google/gemini-3.1-flash-lite-preview": "gemini-3.1-flash-lite",
+    "google/gemini-2.0-flash": "gemini-3.8-flash",
+    "google/gemini-2.0-flash-001": "gemini-3.8-flash",
+    "google/gemini-2.0-flash-lite": "gemini-3.5-flash-lite",
+    "google/gemini-2.0-flash-lite-001": "gemini-3.5-flash-lite",
+    "google/gemini-2.5-flash-preview-05-20": "gemini-3.8-flash",
+    "google/gemini-2.5-flash-preview-09-25": "gemini-3.8-flash",
+    "google/gemini-2.5-flash-lite-preview-09-2025": "gemini-3.5-flash-lite",
     "groq/mistral-saba-24b": "openai/gpt-oss-120b",
     "groq/qwen/qwen3-32b": "openai/gpt-oss-120b",
     "groq/qwen-qwq-32b": "openai/gpt-oss-120b",
@@ -314,8 +782,447 @@
     "groq/gemma2-9b-it": "openai/gpt-oss-20b",
     "groq/deepseek-r1-distill-llama-70b": "openai/gpt-oss-120b",
     "groq/llama3-70b-8192": "openai/gpt-oss-120b",
-    "groq/llama3-8b-8192": "openai/gpt-oss-20b"
+    "groq/llama3-8b-8192": "openai/gpt-oss-20b",
+    "mistral/mistral-saba-2502": "mistral-small-latest",
+    "mistral/mistral-small-2503": "mistral-small-latest",
+    "mistral/mistral-small-2501": "mistral-small-latest",
+    "mistral/mistral-small-2409": "mistral-small-latest",
+    "mistral/codestral-2501": "mistral-small-latest",
+    "mistral/magistral-small-2507": "mistral-small-latest",
+    "mistral/magistral-small-2506": "mistral-small-latest",
+    "mistral/magistral-medium-2507": "mistral-large-4",
+    "mistral/magistral-medium-2506": "mistral-large-4"
   },
+  "presets": [
+    {
+      "id": "builtin:model:gemma-4-e2b-qat-4bit:instruct",
+      "name": "Gemma 4 E2B – Instruct",
+      "params": {
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64,
+        "repetition_penalty": 1,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:gemma-4-e2b-qat-4bit:thinking",
+      "name": "Gemma 4 E2B – Thinking",
+      "params": {
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64,
+        "repetition_penalty": 1,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "id": "builtin:model:gemma-4-e4b-qat-4bit:instruct",
+      "name": "Gemma 4 E4B – Instruct",
+      "params": {
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64,
+        "repetition_penalty": 1,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:gemma-4-e4b-qat-4bit:thinking",
+      "name": "Gemma 4 E4B – Thinking",
+      "params": {
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64,
+        "repetition_penalty": 1,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "id": "builtin:model:gemma-4-26b-a4b-qat-4bit:instruct",
+      "name": "Gemma 4 26B-A4B – Instruct",
+      "params": {
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64,
+        "repetition_penalty": 1,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:gemma-4-26b-a4b-qat-4bit:thinking",
+      "name": "Gemma 4 26B-A4B – Thinking",
+      "params": {
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64,
+        "repetition_penalty": 1,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "id": "builtin:model:nemotron-3.5-bolt-e4b-4bit:instruct",
+      "name": "Nemotron 3.5 Bolt E4B – Instruct",
+      "params": {
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:nemotron-3.5-bolt-e4b-4bit:thinking",
+      "name": "Nemotron 3.5 Bolt E4B – Thinking",
+      "params": {
+        "temperature": 1,
+        "top_p": 0.95,
+        "top_k": 64,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen4:instruct",
+      "name": "Qwen 4 – Instruct",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "presence_penalty": 1.5,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen4:thinking",
+      "name": "Qwen 4 – Thinking (xhigh)",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 0,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false,
+          "reasoning_effort": "xhigh"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen4:thinking-high",
+      "name": "Qwen 4 – Thinking (high)",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 0,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false,
+          "reasoning_effort": "high"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen4:thinking-low",
+      "name": "Qwen 4 – Thinking (low)",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 0,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false,
+          "reasoning_effort": "low"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.8:instruct",
+      "name": "Qwen 3.8 – Instruct",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "presence_penalty": 1.5,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.8:thinking",
+      "name": "Qwen 3.8 – Thinking (xhigh)",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 0,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false,
+          "reasoning_effort": "xhigh"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.8:thinking-medium",
+      "name": "Qwen 3.8 – Thinking (medium)",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 0,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false,
+          "reasoning_effort": "medium"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.8:thinking-low",
+      "name": "Qwen 3.8 – Thinking (low)",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 0,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false,
+          "reasoning_effort": "low"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.6-27b:instruct",
+      "name": "Qwen 3.6 27B – Instruct",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "presence_penalty": 1.5,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.6-27b:thinking",
+      "name": "Qwen 3.6 27B – Thinking",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 0,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.6-35b-a3b:instruct",
+      "name": "Qwen 3.6 35B-A3B – Instruct",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "presence_penalty": 1.5,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.6-35b-a3b:thinking",
+      "name": "Qwen 3.6 35B-A3B – Thinking",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 1.5,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.5:instruct",
+      "name": "Qwen 3.5 – Instruct",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 0.7,
+        "top_p": 0.8,
+        "presence_penalty": 1.5,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:qwen3.5:thinking",
+      "name": "Qwen 3.5 – Thinking",
+      "params": {
+        "top_k": 20,
+        "min_p": 0,
+        "repetition_penalty": 1,
+        "temperature": 1,
+        "top_p": 0.95,
+        "presence_penalty": 1.5,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "id": "builtin:model:inkling2:instruct",
+      "name": "Inkling 2 – Instruct",
+      "params": {
+        "temperature": 1,
+        "top_p": 1,
+        "top_k": 0,
+        "min_p": 0,
+        "chat_template_kwargs": {
+          "reasoning_effort": "none"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:inkling2:thinking",
+      "name": "Inkling 2 – Thinking (high)",
+      "params": {
+        "temperature": 1,
+        "top_p": 1,
+        "top_k": 0,
+        "min_p": 0,
+        "chat_template_kwargs": {
+          "reasoning_effort": "high"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:inkling2:thinking-medium",
+      "name": "Inkling 2 – Thinking (medium)",
+      "params": {
+        "temperature": 1,
+        "top_p": 1,
+        "top_k": 0,
+        "min_p": 0,
+        "chat_template_kwargs": {
+          "reasoning_effort": "medium"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:inkling2:thinking-low",
+      "name": "Inkling 2 – Thinking (low)",
+      "params": {
+        "temperature": 1,
+        "top_p": 1,
+        "top_k": 0,
+        "min_p": 0,
+        "chat_template_kwargs": {
+          "reasoning_effort": "low"
+        }
+      }
+    },
+    {
+      "id": "builtin:model:sensenova-loop:instruct",
+      "name": "SenseNova-Loop 9B – Instruct",
+      "params": {
+        "top_p": 0.95,
+        "top_k": 20,
+        "temperature": 0.6,
+        "chat_template_kwargs": {
+          "enable_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:sensenova-loop:thinking",
+      "name": "SenseNova-Loop 9B – Thinking",
+      "params": {
+        "top_p": 0.95,
+        "top_k": 20,
+        "temperature": 1,
+        "chat_template_kwargs": {
+          "enable_thinking": true
+        }
+      }
+    },
+    {
+      "id": "builtin:model:lfm3:instruct",
+      "name": "LFM3 1.7B – Instruct",
+      "params": {
+        "temperature": 0.1,
+        "top_k": 50,
+        "repetition_penalty": 1.1,
+        "chat_template_kwargs": {
+          "enable_thinking": false,
+          "preserve_thinking": false
+        }
+      }
+    },
+    {
+      "id": "builtin:model:lfm3:thinking",
+      "name": "LFM3 1.7B – Thinking",
+      "params": {
+        "temperature": 0.1,
+        "top_k": 50,
+        "repetition_penalty": 1.1,
+        "chat_template_kwargs": {
+          "enable_thinking": true,
+          "preserve_thinking": false
+        }
+      }
+    }
+  ],
   "instruct_profiles": {
     "gemma-4-e2b-qat-4bit": {
       "temperature": 0,

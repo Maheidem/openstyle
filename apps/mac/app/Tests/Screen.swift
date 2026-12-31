@@ -85,7 +85,7 @@ extension Screen {
     var flow: DictationFlow { app.model.flow }
 
     func use(_ kind: ModelKind, _ name: String) throws {
-        let server = try app.core.addServer(address: fake.url.absoluteString)
+        let server = try app.core.addServer(address: fake.url.absoluteString, key: nil)
         try app.core.setDefaultModel(kind: kind, model: ModelChoice(provider: "server", id: "server/\(server)/\(name)", name: name))
         model.refresh()
     }

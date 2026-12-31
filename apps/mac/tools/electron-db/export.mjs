@@ -52,7 +52,21 @@ async function data() {
   const llm = await server("mlx-llm/constants.ts");
   const whisper = await server("whisper/constants.ts");
   const cloud = await server("cloud-models.ts");
+  const coreml = await server("coreml-asr/constants.ts");
   const shared = await import(`${repo}/packages/validations/src/index.ts`);
+  const card = (m, legacy = false) => ({
+    name: m.displayName,
+    size: m.sizeBytes,
+    ram: m.ramRequired,
+    speed: m.speed,
+    quality: m.quality,
+    legacy,
+    recommended: m.recommended === true,
+  });
+  const both = (now, old) => [
+    ...now.map((m) => [m, card(m)]),
+    ...old.map((m) => [m, card(m, true)]),
+  ];
   return {
     generated: "tools/electron-db/export.mjs",
     prompts: {
@@ -69,17 +83,47 @@ async function data() {
     routing: config.CLEANUP_ROUTING,
     language_labels: config.LANGUAGE_LABELS,
     language_names: language.ISO_LANGUAGE_NAMES,
-    asr_models: [...asr.MLX_ASR_MODELS, ...asr.LEGACY_MLX_ASR_MODELS].map(
-      ({ id, hfId, family }) => ({ id, hf_id: hfId, family }),
+    cloud_models: [
+      ...cloud.CLOUD_VOICE_LINEUP.map((m) => ["voice", m.modelId, m]),
+      ...cloud.CLOUD_LLM_LINEUP.map((m) => ["llm", m.id, m]),
+    ].map(([kind, id, m]) => ({
+      provider: m.providerId,
+      provider_name: m.providerName,
+      id,
+      name: m.name,
+      kind,
+      notice: cloud.legacyNotice(m.providerId, id),
+    })),
+    asr_models: both(asr.MLX_ASR_MODELS, asr.LEGACY_MLX_ASR_MODELS).map(
+      ([m, own]) => ({ id: m.id, hf_id: m.hfId, family: m.family, ...own }),
     ),
-    whisper_models: [
-      ...whisper.WHISPER_MODELS,
-      ...whisper.LEGACY_WHISPER_MODELS,
-    ].map((m) => ({ id: m.id, file: m.fileName })),
+    whisper_models: both(
+      whisper.WHISPER_MODELS,
+      whisper.LEGACY_WHISPER_MODELS,
+    ).map(([m, own]) => ({ id: m.id, file: m.fileName, ...own })),
+    coreml_models: coreml.COREML_ASR_MODELS.map((m) => ({
+      id: m.id,
+      backend: m.backend,
+      family: m.family,
+      auto_language: m.supportsAutoLanguage,
+      vocabulary: m.supportsCustomVocab,
+      languages: m.languages,
+      hf_id: m.hfId,
+      subfolder: m.hfSubfolder,
+      files: m.hfIncludeFiles,
+      folders: m.hfIncludePrefixes,
+      weights_sha256:
+        m.backend === "whispernotes"
+          ? coreml.WHISPERNOTES_NANO_WEIGHTS_SHA256
+          : undefined,
+      ...card(m),
+    })),
     llm_models: llm.MLX_LLM_MODELS.map((m) => ({
       id: m.id,
       hf_id: m.hfId,
       context_tokens: m.contextTokens,
+      draft_hf_id: m.draftHfId,
+      ...card(m),
     })),
     // The list itself is private, so its keys come from the source text.
     retired_models: Object.fromEntries(
@@ -87,12 +131,19 @@ async function data() {
         ...readFileSync(
           `${repo}/apps/server/src/lib/cloud-models.ts`,
           "utf8",
-        ).matchAll(/^ {2}"((?:openai|groq)\/[^"]+)": retired\(/gm),
+        ).matchAll(
+          /^ {2}"((?:openai|groq|anthropic|google|mistral)\/[^"]+)": retired\(/gm,
+        ),
       ].map(([, id]) => [
         id,
         cloud.retiredReplacement(id.split("/")[0], id).modelId,
       ]),
     ),
+    presets: shared.BUILTIN_LLM_PRESETS.map(({ id, name, params }) => ({
+      id,
+      name,
+      params,
+    })),
     // The Auto path of the cleanup: the Instruct values of the model with temperature 0.
     instruct_profiles: Object.fromEntries(
       shared.BUILTIN_LLM_PRESETS.filter((p) => p.mode === "instruct").map(
