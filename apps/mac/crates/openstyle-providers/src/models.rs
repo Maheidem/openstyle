@@ -209,7 +209,8 @@ impl Models {
                 Ok(Job::Whisper(file, folder(&self.programs.whisper_models)?))
             }
             "local-mlx" => {
-                let model = DATA.asr_models.iter().find(|m| m.id == id);
+                let all = DATA.asr_models.iter().chain([&DATA.aligner]);
+                let model = all.into_iter().find(|m| m.id == id);
                 Ok(Job::Hub(
                     vec![model.ok_or_else(unknown)?.hf_id.clone()],
                     false,

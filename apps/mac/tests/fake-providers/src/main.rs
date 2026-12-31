@@ -129,13 +129,60 @@ async fn sizes(bytes: u64, wait: &str) -> Response {
     if let Some(ms) = wait.strip_prefix('-').and_then(|w| w.parse().ok()) {
         tokio::time::sleep(Duration::from_millis(ms)).await;
     }
-    let text = match bytes / 2 {
-        n if n % 7 == 0 => return (StatusCode::BAD_GATEWAY, "no").into_response(),
+    match text_of(bytes / 2) {
+        Some(text) => Json(json!({ "text": text })).into_response(),
+        None => (StatusCode::BAD_GATEWAY, "no").into_response(),
+    }
+}
+
+/// The text of a sound with `n` samples. `None`: it fails.
+fn text_of(n: u64) -> Option<String> {
+    const SENTENCES: [&str; 5] = [
+        "Yes.",
+        "We look at the garden.",
+        "The trees can wait.",
+        "Tom brings the new plan for the next week.",
+        "I agree with the second part.",
+    ];
+    Some(match n {
+        n if n % 7 == 0 => return None,
         n if n % 5 == 0 => String::new(),
         n if n % 11 == 0 => "Openstyle Friday".into(),
-        n => format!("Part {n} of the talk about the garden."),
+        n => {
+            let more = (0..n / 32_000).map(|i| SENTENCES[((n + i) % 5) as usize]);
+            let first = format!("Part {n} of the talk about the garden.");
+            std::iter::once(&*first)
+                .chain(more)
+                .collect::<Vec<_>>()
+                .join(" ")
+        }
+    })
+}
+
+/// The words of a text at equal distances in its sound, without the points, as the aligner gives them.
+fn words_of(text: &str, n: u64) -> Value {
+    let words: Vec<_> = text.split(' ').collect();
+    let (ms, count) = (n / 16, words.len() as u64);
+    let at = |i: u64| (i * ms / count) as f64 / 1000.0;
+    let word = |(i, w): (usize, &&str)| {
+        let i = i as u64;
+        json!({ "text": w.trim_end_matches('.'), "start": at(i), "end": at(i + 1) })
     };
-    Json(json!({ "text": text })).into_response()
+    words.iter().enumerate().map(word).collect()
+}
+
+/// The aligner knows the names of languages and not their codes. For some lengths it fails or finds
+/// nothing.
+fn align(request: &Value, n: u64) -> Value {
+    let id = &request["id"];
+    match n {
+        _ if request["language"] != "Portuguese" => json!({ "id": id, "error": "language" }),
+        n if n % 3 == 0 => json!({ "id": id, "error": "no" }),
+        n if n % 13 == 0 => json!({ "id": id, "type": "aligned", "words": [] }),
+        n => {
+            json!({ "id": id, "type": "aligned", "words": words_of(request["text"].as_str().unwrap(), n) })
+        }
+    }
 }
 
 /// The target of the redirect. Nobody may come here with a key.
@@ -414,6 +461,21 @@ fn worker(model: &str) -> ! {
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         let request: Value = serde_json::from_str(&line).unwrap();
         let bytes = std::fs::read(request["audio_path"].as_str().unwrap()).unwrap();
+        let samples = bytes.len() as u64 / 2;
+        if request["type"] == "align" {
+            say(align(&request, samples));
+            continue;
+        }
+        if request["word_timestamps"] == true {
+            say(match text_of(samples) {
+                None => json!({ "id": request["id"], "error": "no" }),
+                Some(text) => json!({
+                    "id": request["id"], "type": "final", "text": text,
+                    "words": if samples.is_multiple_of(3) { Value::Null } else { words_of(&text, samples) },
+                }),
+            });
+            continue;
+        }
         if request["context"] == "crash" {
             std::process::exit(9);
         }

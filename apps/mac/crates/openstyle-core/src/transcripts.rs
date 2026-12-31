@@ -1,21 +1,23 @@
 //! From the sound of a meeting to its transcript, and the names of the voices.
 
 use crate::{Core, OpenstyleCore, RT, database, dictation::keep, meetings::run};
-use openstyle_db::{Label, Model, Segment, SpeakerRow};
+use openstyle_db::{Label, Model, Part, Segment, SpeakerRow, Split};
 use openstyle_meetings::{
+    align,
     carry::{self, Said},
-    diarize::{self, Heard},
+    diarize::{self, Heard, Winner},
     language,
     merge::{self, Channel, Merged, Speaker},
     names::{self, Known},
     segmenter::{self, Chunk, Span, Turn},
     terms, tracks,
-    transcribe::{Done, Ear, Fault, Lane, State, Work},
+    transcribe::{self, Done, Ear, Fault, Lane, State, Work},
     works::Hold,
 };
 use openstyle_model::*;
 use openstyle_providers::{
     bias::{self, Hint},
+    data::DATA,
     http::{Endpoint, Error},
     js,
     language::stored_languages,
@@ -148,7 +150,12 @@ struct Voice {
 }
 
 impl Ear for Voice {
-    async fn hear(&self, sound: Vec<u8>, hint: bool) -> Result<String, Fault> {
+    async fn hear(
+        &self,
+        sound: Vec<u8>,
+        hint: bool,
+        words: bool,
+    ) -> Result<transcribe::Heard, Fault> {
         let request = speech::Request {
             provider: &self.model.provider,
             model: &self.model.id,
@@ -160,15 +167,21 @@ impl Ear for Voice {
             context: None,
             mode: &self.mode,
             keep: self.keep,
+            words,
         };
         let heard = self.core.speech.transcribe(&request).await;
-        heard.map(|h| h.text).map_err(|e| match e {
-            // The same answer for each piece.
-            Error::Setup(_) | Error::Missing(_) | Error::Refused(_, 401 | 403 | 404, _) => {
-                Fault::Stop(e.words())
-            }
-            _ => Fault::Again,
-        })
+        heard
+            .map(|h| transcribe::Heard {
+                text: h.text,
+                words: h.words,
+            })
+            .map_err(|e| match e {
+                // The same answer for each piece.
+                Error::Setup(_) | Error::Missing(_) | Error::Refused(_, 401 | 403 | 404, _) => {
+                    Fault::Stop(e.words())
+                }
+                _ => Fault::Again,
+            })
     }
 
     async fn turn(&self) {
@@ -177,6 +190,19 @@ impl Ear for Voice {
         }
     }
 }
+
+/// How a piece with several voices gets a text for each.
+enum Voices {
+    /// The sound is cut where the voice changes, before the model hears it.
+    Cut,
+    /// The model tells the time of each word.
+    Words,
+    /// The aligner finds the time of each word. It needs the name of the language.
+    Aligner(&'static str),
+}
+
+/// The parts of the texts with several voices, by the position of the piece.
+type Parts = HashMap<usize, Vec<align::Part>>;
 
 fn channel(source: &str) -> Channel {
     match source {
@@ -438,8 +464,8 @@ impl Core {
             if voice.job.cancelled() {
                 return Ok(found);
             }
-            match probe.hear(sound.map_err(failed)?, false).await {
-                Ok(text) => found = language::detect(&text, &declared).or(found),
+            match probe.hear(sound.map_err(failed)?, false, false).await {
+                Ok(heard) => found = language::detect(&heard.text, &declared).or(found),
                 Err(Fault::Stop(text)) => return Err(CoreError::Setup { text }),
                 // The provider did not answer: this run takes the first one, and the next one asks again.
                 Err(Fault::Again) => return Ok(found),
@@ -451,21 +477,53 @@ impl Core {
         Ok(found)
     }
 
-    /// Gives the texts of the Mac their voices.
-    fn label(&self, id: &str, voices: &[Heard], forget: bool) -> Result<(), CoreError> {
+    /// Gives the texts of the Mac their voices. `parts`: the texts that have several.
+    fn label(&self, id: &str, voices: &[Heard], mut parts: Parts, forget: bool) -> Result<(), CoreError> {
         let mut db = self.db();
         let mut texts = db.segments(id).map_err(database)?;
         texts.retain(|s| s.source == "system");
-        let winner = |s: &Segment| {
-            let span = Span {
-                start_ms: s.start_ms,
-                end_ms: s.end_ms,
+        // One numbering for all: "2" is the same person in a whole text and in a part.
+        let mut rows = vec![];
+        let mut winners: Vec<Option<Winner>> = vec![];
+        for s in texts {
+            let index = s.id.rsplit(':').next().and_then(|n| n.parse().ok());
+            let parts = index
+                .and_then(|n: usize| parts.remove(&n))
+                .unwrap_or_default();
+            if parts.is_empty() {
+                let span = Span {
+                    start_ms: s.start_ms,
+                    end_ms: s.end_ms,
+                };
+                winners.push(diarize::winner(span, voices));
+            }
+            winners.extend(parts.iter().map(|p| {
+                Some(Winner {
+                    speaker_id: p.speaker_id.clone(),
+                    from_short_turn: false,
+                })
+            }));
+            rows.push((s.id, parts));
+        }
+        let mut all = diarize::labels(&winners).into_iter();
+        let (mut labels, mut splits) = (vec![], vec![]);
+        for (id, parts) in rows {
+            let mut label = || all.next().expect("one for each");
+            if parts.is_empty() {
+                labels.push(Label { id, label: label() });
+                continue;
+            }
+            let part = |p: align::Part| Part {
+                start_ms: p.start_ms,
+                end_ms: p.end_ms,
+                text: p.text,
+                label: label(),
             };
-            diarize::winner(span, voices)
-        };
-        let winners: Vec<_> = texts.iter().map(winner).collect();
-        let labels = texts.into_iter().zip(diarize::labels(&winners));
-        let labels: Vec<_> = labels.map(|(s, label)| Label { id: s.id, label }).collect();
+            splits.push(Split {
+                id,
+                parts: parts.into_iter().map(part).collect(),
+            });
+        }
         let ms = |seconds: f64| js::round(seconds * 1000.0) as i64;
         let turns = diarize::long(voices).into_iter();
         let turns = turns.map(|t| {
@@ -475,8 +533,77 @@ impl Core {
                 ms(t.end_time_seconds),
             )
         });
-        db.label_segments(id, &labels, &turns.collect::<Vec<_>>(), forget)
+        let turns: Vec<_> = turns.collect();
+        db.label_segments(id, &labels, &splits, &turns, forget)
             .map_err(database)
+    }
+
+    /// How the voices of this meeting are told apart. The aligner also needs a known language.
+    fn ways(&self, voice: &Voice) -> Voices {
+        let language = voice.language.as_deref().and_then(speech::aligner_language);
+        match language {
+            _ if speech::has_word_times(&voice.model.provider, &voice.model.id) => Voices::Words,
+            Some(name) if self.speech.can_align() => Voices::Aligner(name),
+            _ => Voices::Cut,
+        }
+    }
+
+    /// Splits each text that several voices said. When something fails, the text stays whole.
+    async fn split(
+        &self,
+        voice: &Voice,
+        track: &Path,
+        texts: Vec<Done>,
+        turns: &[Turn],
+        ways: &Voices,
+    ) -> Parts {
+        let mut parts = Parts::new();
+        for mut done in texts {
+            let Some(text) = done
+                .text
+                .filter(|_| align::is_mixed(done.start_ms, done.end_ms, turns))
+            else {
+                continue;
+            };
+            if let Voices::Aligner(language) = ways {
+                // It takes the place of the speech model of a dictation, so it always waits for one.
+                self.wait_for_dictation(&voice.job).await;
+                if voice.job.cancelled() {
+                    break;
+                }
+                let sound = tracks::open(track).and_then(|mut t| t.cut(done.start_ms, done.end_ms));
+                let Ok(sound) = sound else { continue };
+                let words = self
+                    .speech
+                    .align(&sound, &text, language, self.aligner_keep())
+                    .await;
+                done.words = words.unwrap_or_default();
+            }
+            let words = done.words.into_iter().map(|w| align::Word {
+                text: w.text,
+                start_ms: w.start * 1000.0,
+                end_ms: w.end * 1000.0,
+            });
+            let split = align::split(
+                done.start_ms,
+                &words.collect::<Vec<_>>(),
+                turns,
+                Some(&text),
+            );
+            if split.parts.len() > 1 {
+                parts.insert(done.index, split.parts);
+            }
+        }
+        parts
+    }
+
+    fn aligner_keep(&self) -> Keep {
+        let setting = self
+            .db()
+            .setting("mlx_asr_keep_alive_minutes")
+            .ok()
+            .flatten();
+        keep("local-mlx", |_| setting.as_deref())
     }
 
     fn merged(&self, id: &str, folder: Option<&Path>) -> Result<Vec<Merged>, CoreError> {
@@ -576,6 +703,12 @@ impl Core {
         if job.cancelled() {
             return Ok(Some(CANCELLED.into()));
         }
+        // The person is not asked: the first meeting gets the aligner in the background, for the next ones.
+        let programs = self.models.programs();
+        let native = speech::has_word_times(&voice.model.provider, &voice.model.id);
+        if voices.is_some() && !native && programs.mlx.is_some() && !self.speech.can_align() {
+            let _ = self.models.download("local-mlx", &DATA.aligner.id);
+        }
         let turns = voices.as_deref().map(diarize::long).unwrap_or_default();
         let mic = pieces(mic_file.clone(), vec![]).await?;
         let system = pieces(system_file.clone(), vec![]).await?;
@@ -584,8 +717,9 @@ impl Core {
         }
         let (mut mic, mut system) = (mic.unwrap_or_default(), system.unwrap_or_default());
         voice.language = self.language(id, folder, &voice, &mic, &system).await?;
-        if !turns.is_empty() {
-            system = pieces(system_file.clone(), turns)
+        let ways = self.ways(&voice);
+        if !turns.is_empty() && matches!(ways, Voices::Cut) {
+            system = pieces(system_file.clone(), turns.clone())
                 .await?
                 .unwrap_or_default();
         }
@@ -600,9 +734,18 @@ impl Core {
         }
         let total = mic.len() + system.len();
         job.now().total = total as u32;
-        self.hear(&voice, folder, mic, system, |done| {
+        // The texts that can have several voices.
+        let texts: Mutex<Vec<Done>> = Mutex::default();
+        let words = !turns.is_empty() && matches!(ways, Voices::Words);
+        self.hear(&voice, folder, (mic, system), words, |done| {
             self.progress(job, &done);
             let index = done.index;
+            if done.channel == Channel::System && done.state == State::Ok {
+                texts
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .push(done.clone());
+            }
             // A row that cannot be written is a piece that is not there: the error comes at the end.
             let _ = self.db().add_segment(id, index, &segment(id, done));
         })
@@ -613,10 +756,18 @@ impl Core {
         if self.db().segments(id).map_err(database)?.len() != total {
             return Err(failed("some rows are not written"));
         }
+        // A cancel in this time ends the split, and the transcript is complete.
+        let parts = match &voices {
+            Some(_) if !matches!(ways, Voices::Cut) => {
+                let texts = texts.into_inner().unwrap_or_else(|e| e.into_inner());
+                self.split(&voice, &system_file, texts, &turns, &ways).await
+            }
+            _ => Parts::new(),
+        };
         // The texts count more than who says them. Without the names, the page shows which ones are lost.
         let who = || -> Result<(), CoreError> {
             if let Some(voices) = &voices {
-                self.label(id, voices, false)?;
+                self.label(id, voices, parts, false)?;
             }
             if old.1.is_empty() {
                 return Ok(());
@@ -642,8 +793,8 @@ impl Core {
         &self,
         voice: &Voice,
         folder: &Path,
-        mic: Vec<Chunk>,
-        system: Vec<Chunk>,
+        (mic, system): (Vec<Chunk>, Vec<Chunk>),
+        words: bool,
         done: impl Fn(Done) + Sync,
     ) -> Result<(), CoreError> {
         let mut lanes = vec![];
@@ -656,6 +807,7 @@ impl Core {
                 lanes.push(Lane {
                     channel,
                     track,
+                    words: words && channel == Channel::System,
                     chunks,
                 });
             }
@@ -731,8 +883,8 @@ impl Core {
             let end = core.hear(
                 &voice,
                 &folder,
-                of(Channel::Mic),
-                of(Channel::System),
+                (of(Channel::Mic), of(Channel::System)),
+                false,
                 |done| {
                     core.progress(&slot.job, &done);
                     let _ = core.db().retry_segment(id, &segment(id, done));
@@ -784,7 +936,7 @@ impl Core {
         };
         let voices = slot.job.unless_cancelled(find).await;
         let voices = voices.ok_or(CoreError::Cancelled)??;
-        if let Err(e) = self.label(&id, &voices, true) {
+        if let Err(e) = self.label(&id, &voices, Parts::new(), true) {
             eprintln!("The speakers of a meeting were not saved: {e}");
             return Ok(false);
         }

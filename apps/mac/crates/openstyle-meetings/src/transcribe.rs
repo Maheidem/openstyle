@@ -5,7 +5,7 @@ use crate::{
     segmenter::{Chunk, LEAST_VOICED_MS},
     tracks::Open,
 };
-use openstyle_providers::text::is_vocab_leak;
+use openstyle_providers::{speech::Word, text::is_vocab_leak};
 use std::time::Duration;
 
 /// For a shorter piece, the model writes the vocabulary back and not the few words.
@@ -23,7 +23,13 @@ pub enum State {
     Filtered,
 }
 
-/// The text of one piece.
+/// What the model heard.
+#[derive(Clone, Debug, Default)]
+pub struct Heard {
+    pub text: String,
+    pub words: Vec<Word>,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Done {
     pub channel: Channel,
@@ -33,11 +39,13 @@ pub struct Done {
     pub end_ms: i64,
     pub text: Option<String>,
     pub state: State,
+    /// The time of each word, when the lane asked for it.
+    pub words: Vec<Word>,
 }
 
 /// How one piece ends.
 enum End {
-    Text(String),
+    Heard(Heard),
     /// It failed too often.
     Failed,
     /// The model did not get it.
@@ -53,12 +61,13 @@ pub enum Fault {
 
 /// The speech model of this meeting.
 pub trait Ear: Sync {
-    /// `hint`: with the vocabulary.
+    /// `hint`: with the vocabulary. `words`: also the time of each word.
     fn hear(
         &self,
         sound: Vec<u8>,
         hint: bool,
-    ) -> impl Future<Output = Result<String, Fault>> + Send;
+        words: bool,
+    ) -> impl Future<Output = Result<Heard, Fault>> + Send;
     /// Waits while a dictation needs the same model.
     fn turn(&self) -> impl Future<Output = ()> + Send;
 }
@@ -67,6 +76,8 @@ pub trait Ear: Sync {
 pub struct Lane {
     pub channel: Channel,
     pub track: Open,
+    /// Ask for the time of each word.
+    pub words: bool,
     pub chunks: Vec<Chunk>,
 }
 
@@ -91,6 +102,7 @@ impl Lane {
                 end_ms: chunk.end_ms,
                 text,
                 state,
+                words: vec![],
             };
             if self.is_silent(&chunk) {
                 (work.done)(done(Some(String::new()), State::Empty));
@@ -104,15 +116,26 @@ impl Lane {
                 Some(spans) => spans.iter().map(|s| s.end_ms - s.start_ms).sum(),
                 None => (chunk.end_ms - chunk.start_ms) as f64,
             };
-            match work.hear(sound, spoken >= SHORTEST_WITH_HINT).await? {
-                End::Text(text) if text.is_empty() => (work.done)(done(Some(text), State::Empty)),
-                End::Text(text) if is_vocab_leak(&text, work.vocabulary) => {
-                    (work.done)(done(None, State::Filtered));
+            let hint = spoken >= SHORTEST_WITH_HINT;
+            let heard = match work.hear(sound, hint, self.words).await? {
+                End::Heard(heard) => heard,
+                End::Failed => {
+                    (work.done)(done(Some(String::new()), State::Failed));
+                    continue;
                 }
-                End::Text(text) => (work.done)(done(Some(text), State::Ok)),
-                End::Failed => (work.done)(done(Some(String::new()), State::Failed)),
                 End::Cancelled => break,
-            }
+            };
+            let text = heard.text.trim();
+            (work.done)(if text.is_empty() {
+                done(Some(String::new()), State::Empty)
+            } else if is_vocab_leak(text, work.vocabulary) {
+                done(None, State::Filtered)
+            } else {
+                Done {
+                    words: heard.words,
+                    ..done(Some(text.into()), State::Ok)
+                }
+            });
         }
         Ok(())
     }
@@ -130,7 +153,7 @@ pub struct Work<'w, E> {
 }
 
 impl<E: Ear> Work<'_, E> {
-    async fn hear(&self, sound: Vec<u8>, hint: bool) -> Result<End, String> {
+    async fn hear(&self, sound: Vec<u8>, hint: bool, words: bool) -> Result<End, String> {
         for n in 0..TRIES {
             if n > 0 {
                 if (self.cancelled)() {
@@ -143,8 +166,8 @@ impl<E: Ear> Work<'_, E> {
             if (self.cancelled)() {
                 return Ok(End::Cancelled);
             }
-            match self.ear.hear(sound.clone(), hint).await {
-                Ok(text) => return Ok(End::Text(text.trim().into())),
+            match self.ear.hear(sound.clone(), hint, words).await {
+                Ok(heard) => return Ok(End::Heard(heard)),
                 Err(Fault::Again) => {}
                 Err(Fault::Stop(text)) => return Err(text),
             }
@@ -186,6 +209,7 @@ mod tests {
             let lane = Lane {
                 channel,
                 track,
+                words: false,
                 chunks: vec![],
             };
             lane.is_silent(&Chunk {
@@ -221,7 +245,7 @@ mod tests {
     }
 
     impl Ear for Waits<'_> {
-        async fn hear(&self, _: Vec<u8>, _: bool) -> Result<String, Fault> {
+        async fn hear(&self, _: Vec<u8>, _: bool, _: bool) -> Result<Heard, Fault> {
             self.calls.fetch_add(1, Relaxed);
             self.cancel.store(!self.in_turn, Relaxed);
             Err(Fault::Again)
@@ -256,6 +280,7 @@ mod tests {
             let mut lanes = [Lane {
                 channel: Channel::System,
                 track: tracks::open(&file).unwrap(),
+                words: false,
                 chunks: vec![chunk(0), chunk(2_000)],
             }];
             let work = Work {

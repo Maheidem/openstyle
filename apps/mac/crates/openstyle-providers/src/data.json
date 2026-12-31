@@ -457,6 +457,18 @@
       "recommended": false
     }
   ],
+  "aligner": {
+    "id": "qwen3-forced-aligner-0.6b-8bit",
+    "hf_id": "mlx-community/Qwen3-ForcedAligner-0.6B-8bit",
+    "family": "qwen3-asr",
+    "name": "Qwen3 Forced Aligner (helper)",
+    "size": 1200000000,
+    "ram": "~2 GB",
+    "speed": "Fast",
+    "quality": "Helper",
+    "legacy": false,
+    "recommended": false
+  },
   "whisper_models": [
     {
       "id": "base-q5_1",
@@ -565,6 +577,7 @@
       "family": "cohere-asr-v2",
       "auto_language": false,
       "vocabulary": false,
+      "word_times": true,
       "languages": [
         "ar",
         "de",
@@ -597,6 +610,7 @@
       "family": "parakeet",
       "auto_language": true,
       "vocabulary": true,
+      "word_times": true,
       "languages": [
         "bg",
         "hr",
@@ -639,6 +653,7 @@
       "family": "cohere-asr-v2",
       "auto_language": true,
       "vocabulary": false,
+      "word_times": true,
       "languages": [
         "ar",
         "de",

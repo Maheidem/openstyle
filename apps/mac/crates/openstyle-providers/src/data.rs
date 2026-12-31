@@ -11,6 +11,8 @@ pub struct Data {
     pub language_labels: HashMap<String, String>,
     pub language_names: HashMap<String, String>,
     pub asr_models: Vec<AsrModel>,
+    /// Gives the time of each word of a text. Nobody chooses it, and it writes no text.
+    pub aligner: AsrModel,
     pub cloud_models: Vec<CloudModel>,
     pub whisper_models: Vec<WhisperModel>,
     pub coreml_models: Vec<CoreMlModel>,
@@ -117,6 +119,8 @@ pub struct CoreMlModel {
     pub auto_language: bool,
     /// It takes the terms of the person.
     pub vocabulary: bool,
+    /// It tells the time of each word.
+    pub word_times: bool,
     pub languages: Vec<String>,
     pub hf_id: String,
     /// The folder of the model in its repository.

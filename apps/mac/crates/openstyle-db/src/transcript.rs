@@ -25,6 +25,20 @@ pub struct Label {
     pub label: Option<String>,
 }
 
+/// A text that several voices said, with a part for each.
+pub struct Split {
+    /// The row that the parts replace.
+    pub id: String,
+    pub parts: Vec<Part>,
+}
+
+pub struct Part {
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub text: String,
+    pub label: Option<String>,
+}
+
 /// One row of `meeting_speakers`, as a new run keeps it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SpeakerRow {
@@ -213,12 +227,14 @@ impl Db {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// The voices of all texts of the Mac, and the turns that they come from: who, start and end.
+    /// The voices of all texts of the Mac, the texts that have several, and the turns that they come from:
+    /// who, start and end.
     /// `forget`: the old names go away in the same step, because they belong to the old numbers.
     pub fn label_segments(
         &mut self,
         meeting: &str,
         labels: &[Label],
+        splits: &[Split],
         turns: &[(String, i64, i64)],
         forget: bool,
     ) -> Result<(), Error> {
@@ -230,6 +246,19 @@ impl Db {
         for l in labels {
             let sql = "UPDATE meeting_segments SET speaker_label = ?2 WHERE id = ?1";
             tx.prepare_cached(sql)?.execute(params![l.id, l.label])?;
+        }
+        for split in splits {
+            let sql = "SELECT idx FROM meeting_segments WHERE id = ?1";
+            let index: i64 = tx.query_row(sql, [&split.id], |r| r.get(0))?;
+            tx.execute("DELETE FROM meeting_segments WHERE id = ?1", [&split.id])?;
+            for (n, part) in split.parts.iter().enumerate() {
+                tx.execute(
+                    "INSERT OR REPLACE INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text,
+                       status, speaker_label)
+                     VALUES (?1, ?2, 'system', ?3, ?4, ?5, ?6, 'ok', ?7)",
+                    params![format!("{}:{n}", split.id), meeting, index, part.start_ms, part.end_ms, part.text, part.label],
+                )?;
+            }
         }
         tx.execute(
             "DELETE FROM meeting_diarizer_turns WHERE meeting_id = ?1",

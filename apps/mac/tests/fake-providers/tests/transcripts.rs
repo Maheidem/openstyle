@@ -37,6 +37,10 @@ struct Case {
 
 impl Case {
     fn new() -> Self {
+        Self::with(false)
+    }
+    /// `mlx`: this build can run the local models, so also the aligner.
+    fn with(mlx: bool) -> Self {
         let (dir, fake) = (tempfile::tempdir().unwrap(), Fake::start());
         for name in ["fluidaudio-diarize", "macos-meeting-capture", "coreml-asr"] {
             std::os::unix::fs::symlink(common::PROGRAM, dir.path().join(name)).unwrap();
@@ -46,6 +50,7 @@ impl Case {
         let programs = Programs {
             helpers: Some(text(dir.path().into())),
             voice_models: Some(text(dir.path().join("models"))),
+            mlx_worker: mlx.then(|| common::PROGRAM.into()),
             whisper_server: Some(common::PROGRAM.into()),
             whisper_models: Some(text(dir.path().join("whisper"))),
             hf_home: Some(text(dir.path().join("hf"))),
@@ -84,6 +89,16 @@ impl Case {
     }
     fn model_id(&self, name: &str) -> String {
         format!("server/{}/{name}", self.server)
+    }
+    /// The place of a model from Hugging Face.
+    fn hub(&self, repo: &str) -> PathBuf {
+        let name = format!("hf/hub/models--{}", repo.replace('/', "--"));
+        self.dir.path().join(name)
+    }
+    fn install(&self, repo: &str) {
+        let version = self.hub(repo).join("snapshots/a");
+        fs::create_dir_all(&version).unwrap();
+        fs::write(version.join("model.safetensors"), "x").unwrap();
     }
     fn data(&self) -> PathBuf {
         self.dir.path().join("data")
@@ -142,6 +157,20 @@ impl Case {
                 folder.display()
             ),
         );
+    }
+    /// The Electron app gets a copy of all, with its own paths.
+    fn theirs(&self) -> PathBuf {
+        let theirs = self.dir.path().join("theirs");
+        copy(&self.data(), &theirs);
+        sql(
+            &theirs,
+            &format!(
+                "UPDATE meetings SET audio_dir = replace(audio_dir, '{}', '{}')",
+                self.data().display(),
+                theirs.display()
+            ),
+        );
+        theirs
     }
     async fn wait(&self, id: &str) -> Vec<MeetingJob> {
         let (began, mut seen) = (Instant::now(), vec![]);
@@ -298,6 +327,19 @@ fn copy(from: &Path, to: &Path) {
     }
 }
 
+/// The rows of both apps after the same work.
+fn same(own: &HashMap<String, Value>, theirs: &HashMap<String, Value>) {
+    for name in own.keys() {
+        let (a, b) = (&own[name], &theirs[name]);
+        if let (Some(a), Some(b)) = (a.as_array(), b.as_array()) {
+            for (a, b) in a.iter().zip(b) {
+                assert_eq!(a, b, "{name}");
+            }
+        }
+        assert_eq!(a, b, "{name}");
+    }
+}
+
 fn turns(all: &[(&str, f64, f64)]) -> String {
     let turn = |(who, start, end): &(&str, f64, f64)| json!({ "speakerId": who, "startTimeSeconds": start, "endTimeSeconds": end, "qualityScore": 0.8 });
     json!({ "segments": all.iter().map(turn).collect::<Vec<_>>(), "embeddings": {} }).to_string()
@@ -361,16 +403,7 @@ async fn the_same_rows_as_the_electron_app() {
     .to_string();
 
     // The Electron app gets a copy of all, with its own paths.
-    let theirs = case.dir.path().join("theirs");
-    copy(&case.data(), &theirs);
-    sql(
-        &theirs,
-        &format!(
-            "UPDATE meetings SET audio_dir = replace(audio_dir, '{}', '{}')",
-            case.data().display(),
-            theirs.display()
-        ),
-    );
+    let theirs = case.theirs();
     let fakes = |voices: Option<&str>, vad: Option<&str>| json!(["", "fakes", { "voices": voices, "vad": vad, "model": case.model_id("sizes"), "language": "pt" }]);
     let mut requests = vec![];
     let job = |requests: &mut Vec<Value>, id: &str| {
@@ -443,17 +476,10 @@ async fn the_same_rows_as_the_electron_app() {
         }
     }
     assert_eq!(asks_again, 1);
-    for name in own.keys() {
-        let (a, b) = (&own[name], &theirs[name]);
-        if let (Some(a), Some(b)) = (a.as_array(), b.as_array()) {
-            assert!(!a.is_empty(), "{name}");
-            for (a, b) in a.iter().zip(b) {
-                assert_eq!(a, b, "{name}");
-            }
-            assert_eq!(a.len(), b.len(), "{name}");
-        }
-        assert_eq!(a, b, "{name}");
+    for name in ["segments", "turns", "speakers", "meetings"] {
+        assert!(!own[name].as_array().unwrap().is_empty(), "{name}");
     }
+    same(&own, &theirs);
     // The meetings must show each kind of row, or this test proves less than it says.
     let rows = own["segments"].as_array().unwrap();
     let count = |key: &str, value: &str| rows.iter().filter(|r| r[key] == value).count();
@@ -1237,5 +1263,218 @@ async fn starts_at_the_end() {
                 "{count} started"
             );
         }
+
+const ALIGNER: &str = "mlx-community/Qwen3-ForcedAligner-0.6B-8bit";
+const COHERE: &str = "cohere-transcribe-2.0-8bit";
+
+/// Many changes of the voice, also in the middle of a piece.
+fn many_turns(seed: u32) -> String {
+    let mut at = 0.0;
+    let all: Vec<_> = (0..24u32)
+        .map(|n| {
+            let start = at;
+            at += 2.0 + f64::from((n * 37 + seed * 53) % 60) / 10.0;
+            (
+                ["S1", "S2", "S3"][((n * n + seed) % 3) as usize],
+                start,
+                at - 0.1,
+            )
+        })
+        .collect();
+    turns(&all)
+}
+
+/// A text with several voices becomes a text for each, with the time of its words.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_parts_as_the_electron_app() {
+    let case = Case::with(true);
+    case.install(ALIGNER);
+    case.install("mlx-community/cohere-transcribe-2.0-8bit");
+    case.core
+        .set_setting("languages".into(), Some("[\"pt\"]".into()))
+        .unwrap();
+    let ids: Vec<String> = (0..24).map(|n| format!("m{n}")).collect();
+    for (n, id) in ids.iter().enumerate() {
+        let n = n as u32;
+        let parts: Vec<_> = (0..12)
+            .map(|i| {
+                (
+                    4_000 + (i * 1_733 + n * 577) % 9_000,
+                    100 + (i * 211 + n * 91) % 900,
+                )
+            })
+            .collect();
+        let parts = if n < 10 {
+            parts
+        } else {
+            vec![(9_000 + n * 41, 0)]
+        };
+        case.meeting(id, &[], &talk(&parts, 11 + u64::from(n)));
+    }
+    let theirs = case.theirs();
+    let mut requests = vec![];
+    for (n, id) in ids.iter().enumerate() {
+        // By turns: the aligner, and the words of the model itself.
+        let (provider, model) = match n % 2 {
+            0 => ("server", case.model_id("sizes")),
+            _ => ("local-mlx", format!("local-mlx/{COHERE}")),
+        };
+        let own = json!({ "provider": provider, "model_id": model });
+        case.core
+            .set_setting("meeting_stt_model".into(), Some(own.to_string()))
+            .unwrap();
+        let voices = match n {
+            // The second voice starts 100 ms before the end of the piece. Its first words are near to it, but
+            // the piece still has one voice.
+            10.. => turns(&[
+                ("S1", 0.0, n as f64 / 4.0),
+                ("S2", 8.9 + n as f64 * 0.041, 60.0),
+            ]),
+            _ => many_turns(n as u32),
+        };
+        case.put("voices", Some(&voices));
+        requests.push(json!(["", "fakes", { "voices": voices, "vad": null, "provider": provider, "model": model, "language": "pt", "aligner": true }]));
+        requests.push(json!(["POST", format!("/{id}/transcribe"), null]));
+        requests.push(json!(["GET", format!("wait/{id}"), null]));
+        case.run(id).await;
+    }
+    routes(&theirs, &requests);
+    let own = state(&case.data());
+    same(&own, &state(&theirs));
+    let rows = own["segments"].as_array().unwrap();
+    let split = |odd: usize| {
+        let of = rows.iter().filter(|r| {
+            let id = r["id"].as_str().unwrap();
+            let n: usize = r["meeting_id"].as_str().unwrap()[1..].parse().unwrap();
+            n % 2 == odd && id.matches(':').count() == 3
+        });
+        of.count()
+    };
+    println!(
+        "{} rows, {} parts of the aligner, {} of the model",
+        rows.len(),
+        split(0),
+        split(1)
+    );
+    assert!(split(0) > 5 && split(1) > 5);
+}
+
+/// The first meeting with voices gets the aligner in the background, and the next one uses it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_aligner_comes_by_itself() {
+    let case = Case::with(true);
+    case.core
+        .set_setting("languages".into(), Some("[\"pt\"]".into()))
+        .unwrap();
+    for id in ["none", "a", "b", "c"] {
+        case.meeting(id, &[], &talk(&[(9_000, 300); 5], 5));
+    }
+    let there = || case.hub(ALIGNER).exists();
+    // Without voices nobody needs it.
+    case.run("none").await;
+    assert!(!there());
+    case.put("voices", Some(&many_turns(1)));
+    case.fake.hub("gone");
+    case.run("a").await;
+    let parts = |id: &str| {
+        case.transcript(id)
+            .lines
+            .iter()
+            .filter(|l| l.id.matches(':').count() == 3)
+            .count()
+    };
+    assert_eq!(parts("a"), 0, "this one is cut");
+    // That download failed. The next meeting tries it again.
+    case.fake.hub("normal");
+    let began = Instant::now();
+    case.run("b").await;
+    while parts("b") == 0 {
+        assert!(began.elapsed() < Duration::from_secs(20));
+        case.run("b").await;
+    }
+    assert!(parts("b") > 1, "{:?}", case.transcript("b").lines);
+    // It is no speech model, so the person never sees it.
+    let all = case.core.models().unwrap();
+    assert!(all.iter().all(|m| !m.choice.id.contains("aligner")));
+    // It does not know this language.
+    case.core
+        .set_meeting_language("c".into(), Some("pl".into()))
+        .unwrap();
+    case.run("c").await;
+    assert_eq!(parts("c"), 0);
+}
+
+/// The aligner takes the place of the speech model of a dictation, so it waits. A cancel in this time
+/// keeps the transcript, with one voice for each text.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_dictation_comes_before_the_aligner() {
+    let case = Case::with(true);
+    case.install(ALIGNER);
+    case.core
+        .set_setting("languages".into(), Some("[\"pt\"]".into()))
+        .unwrap();
+    case.put("voices", Some(&many_turns(1)));
+    case.meeting("a", &[], &talk(&[(9_000, 300); 3], 5));
+    let parts = || {
+        case.transcript("a")
+            .lines
+            .iter()
+            .filter(|l| l.id.matches(':').count() == 3)
+            .count()
+    };
+    case.run("a").await;
+    assert!(parts() > 1);
+    let model = case.model_id("sizes-1500");
+    let voice = ModelChoice {
+        provider: "server".into(),
+        id: model,
+        name: "slow".into(),
+    };
+    let meeting = json!({ "provider": "server", "model_id": case.model_id("sizes") });
+    case.core
+        .set_setting("meeting_stt_model".into(), Some(meeting.to_string()))
+        .unwrap();
+    case.core
+        .set_default_model(ModelKind::Voice, voice)
+        .unwrap();
+    for cancel in [false, true] {
+        let core = case.core.clone();
+        let dictation = tokio::spawn(async move {
+            let options = DictationOptions {
+                skip_cleanup: true,
+                ..DictationOptions::default()
+            };
+            core.dictate(wav(&[900; 16_003]), options, Cancel::new(), None)
+                .await
+                .unwrap()
+        });
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        case.core.transcribe_meeting("a".into()).unwrap();
+        // All pieces are heard, because the server is not on this Mac. Only the aligner waits.
+        while case
+            .core
+            .meeting_job("a".into())
+            .is_some_and(|j| j.total == 0 || j.done < j.total)
+        {
+            tokio::time::sleep(Duration::from_millis(3)).await;
+        }
+        assert!(!dictation.is_finished());
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(case.core.meeting_job("a".into()).is_some() && parts() == 0);
+        if cancel {
+            assert!(case.core.cancel_meeting_job("a".into()));
+            case.wait("a").await;
+            assert!(!dictation.is_finished());
+        }
+        dictation.await.unwrap();
+        case.wait("a").await;
+        assert_eq!(case.state("a").0, MeetingState::Transcribed);
+        assert_eq!(parts() == 0, cancel);
+        assert!(
+            case.transcript("a")
+                .lines
+                .iter()
+                .all(|l| l.speaker.is_some())
+        );
     }
 }

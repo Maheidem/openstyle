@@ -401,6 +401,7 @@ impl Core {
         let heard = match heard {
             Some(text) => speech::Transcript {
                 text,
+                words: vec![],
                 language: None,
             },
             None => {
@@ -420,6 +421,7 @@ impl Core {
                         _ => "clean",
                     },
                     keep,
+                    words: false,
                 };
                 self.speech.transcribe(&request).await.map_err(fault)?
             }

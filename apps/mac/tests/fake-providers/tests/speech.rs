@@ -45,6 +45,7 @@ fn request<'a>(provider: &'a str, model: &'a str, fake: Option<&Fake>) -> Reques
         context: None,
         mode: "clean",
         keep: Some(Duration::from_secs(60)),
+        words: false,
     }
 }
 
@@ -78,6 +79,7 @@ async fn clouds_and_own_servers() {
         let found = speech.transcribe(&r).await.unwrap();
         let expected = Transcript {
             text: text.into(),
+            words: vec![],
             language: language.map(Into::into),
         };
         assert_eq!(found, expected, "{provider}");
@@ -198,6 +200,7 @@ async fn the_mlx_worker_stays_for_the_next_dictation() {
         found,
         Transcript {
             text: TEXT.into(),
+            words: vec![],
             language: Some("en".into())
         }
     );
@@ -279,6 +282,7 @@ async fn the_whisper_server_and_its_model_file() {
         found,
         Transcript {
             text: TEXT.into(),
+            words: vec![],
             language: None
         }
     );

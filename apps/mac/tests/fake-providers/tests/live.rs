@@ -181,6 +181,7 @@ async fn soniox_takes_a_whole_file() {
         context: None,
         mode: "clean",
         keep: None,
+        words: false,
     };
     let speech = Speech::new(Http::new(Duration::ZERO), Programs::default());
     assert_eq!(speech.transcribe(&request).await.unwrap().text, TEXT);

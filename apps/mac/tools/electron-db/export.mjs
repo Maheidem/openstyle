@@ -98,6 +98,13 @@ async function data() {
     asr_models: both(asr.MLX_ASR_MODELS, asr.LEGACY_MLX_ASR_MODELS).map(
       ([m, own]) => ({ id: m.id, hf_id: m.hfId, family: m.family, ...own }),
     ),
+    // Not for the person: it finds the time of each word of a meeting.
+    aligner: {
+      id: asr.MLX_ALIGNER_MODEL.id,
+      hf_id: asr.MLX_ALIGNER_MODEL.hfId,
+      family: asr.MLX_ALIGNER_MODEL.family,
+      ...card(asr.MLX_ALIGNER_MODEL),
+    },
     whisper_models: both(
       whisper.WHISPER_MODELS,
       whisper.LEGACY_WHISPER_MODELS,
@@ -108,6 +115,7 @@ async function data() {
       family: m.family,
       auto_language: m.supportsAutoLanguage,
       vocabulary: m.supportsCustomVocab,
+      word_times: m.nativeWordTimestamps,
       languages: m.languages,
       hf_id: m.hfId,
       subfolder: m.hfSubfolder,
