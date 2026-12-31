@@ -7,8 +7,11 @@ publish.workspace = true
 
 [dependencies]
 openstyle-providers.workspace = true
+rustix.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
 unicode-normalization.workspace = true
 
 [dev-dependencies]

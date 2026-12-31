@@ -499,6 +499,7 @@ dependencies = [
  "futures-util",
  "openstyle-core",
  "openstyle-db",
+ "openstyle-meetings",
  "openstyle-providers",
  "serde_json",
  "sha2",
@@ -1172,9 +1173,12 @@ name = "openstyle-meetings"
 version = "0.1.0"
 dependencies = [
  "openstyle-providers",
+ "rustix",
  "serde",
  "serde_json",
  "tempfile",
+ "thiserror",
+ "tokio",
  "unicode-normalization",
 ]
 

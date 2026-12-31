@@ -1086,6 +1086,13 @@ fn a_repair_on_the_disk() {
     assert!(tracks::repair_system(&bad).is_err());
     assert_eq!(sound(&bad, "system.wav"), pcm);
     assert!(state(&bad)["repairError"]["message"].is_string());
+
+    // The last step fails: the old sound is back in its place.
+    let last = make("last");
+    std::fs::create_dir(last.join("sync.json.new")).unwrap();
+    assert!(tracks::repair_system(&last).is_err());
+    assert_eq!(sound(&last, "system.wav"), pcm);
+    assert!(!last.join(tracks::ORIGINAL).exists());
 }
 
 #[test]

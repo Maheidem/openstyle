@@ -10,10 +10,11 @@ axum = { version = "0.8", features = ["multipart", "ws"] }
 futures-util.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
-tokio.workspace = true
+tokio = { workspace = true, features = ["signal"] }
 
 [dev-dependencies]
 openstyle-db.workspace = true
 openstyle-core.workspace = true
+openstyle-meetings = { path = "../../crates/openstyle-meetings" }
 openstyle-providers.workspace = true
 tempfile.workspace = true
