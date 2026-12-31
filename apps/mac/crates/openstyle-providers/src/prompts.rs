@@ -1,7 +1,7 @@
 //! The prompts of the cleanup and the tone of the target app (`editor/`, `dictation/prompts.ts`).
 
 use crate::{data::DATA, js::trim};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Prompt {
@@ -69,7 +69,7 @@ pub struct Tone {
     pub tail: String,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Target {
     Overall,
@@ -88,31 +88,36 @@ struct AppContext {
     window_title: Option<String>,
 }
 
-#[derive(Deserialize)]
-struct Assignment {
-    r#match: String,
-    label: String,
-    kind: Kind,
-    destination: Target,
+/// An app or a site and the tone that it gets.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Assignment {
+    pub r#match: String,
+    pub label: String,
+    pub kind: Kind,
+    pub destination: Target,
 }
 
-#[derive(Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
-enum Kind {
+pub enum Kind {
     App,
     Site,
 }
 
-/// The stored list of the person, or nothing when one entry is not valid.
-fn assignments(setting: Option<&str>) -> Vec<Assignment> {
-    let list: Vec<Assignment> = setting
-        .and_then(|s| serde_json::from_str(s).ok())
-        .unwrap_or_default();
-    let fits = |t: &str| (1..=120).contains(&crate::js::len(trim(t)));
-    if list.len() > 200 || !list.iter().all(|a| fits(&a.r#match) && fits(&a.label)) {
-        return vec![];
+/// The rules of the person, or `None` when one of them is not valid.
+pub fn rules(setting: &str) -> Option<Vec<Assignment>> {
+    let mut list: Vec<Assignment> = serde_json::from_str(setting).ok()?;
+    for rule in &mut list {
+        rule.r#match = trim(&rule.r#match).to_lowercase();
+        rule.label = trim(&rule.label).into();
     }
-    list
+    let fits = |t: &str| (1..=120).contains(&crate::js::len(t));
+    let good = list.len() <= 200 && list.iter().all(|a| fits(&a.r#match) && fits(&a.label));
+    good.then_some(list)
+}
+
+fn assignments(setting: Option<&str>) -> Vec<Assignment> {
+    setting.and_then(rules).unwrap_or_default()
 }
 
 /// The app in front: a name, or JSON with more.

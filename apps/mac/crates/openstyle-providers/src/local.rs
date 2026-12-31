@@ -27,22 +27,34 @@ pub struct Programs {
     pub coreml_models: Option<PathBuf>,
     /// The Hugging Face folder with the models. `None`: the one of the environment.
     pub models: Option<PathBuf>,
+    /// Only for tests: an address in the place of Hugging Face.
+    pub hub: Option<String>,
 }
 
 impl Programs {
-    /// True when the model is in the Hugging Face folder.
-    pub fn has_model(&self, hf_id: &str) -> bool {
+    pub fn hub_folder(&self) -> Option<PathBuf> {
         let var = |name| std::env::var_os(name).map(PathBuf::from);
-        let hub = match &self.models {
+        match &self.models {
             Some(home) => Some(home.join("hub")),
             None => var("HUGGINGFACE_HUB_CACHE")
                 .or_else(|| var("HF_HOME").map(|h| h.join("hub")))
                 .or_else(|| var("HOME").map(|h| h.join(".cache/huggingface/hub"))),
-        };
-        let folder = hub.map(|h| h.join(format!("models--{}", hf_id.replace('/', "--"))));
-        let versions = folder.and_then(|f| std::fs::read_dir(f.join("snapshots")).ok());
-        let mut versions = versions.into_iter().flatten().flatten();
-        versions.any(|v| v.path().join("config.json").exists())
+        }
+    }
+
+    /// True when all files of the model are in the Hugging Face folder.
+    pub fn has_model(&self, hf_id: &str) -> bool {
+        let name = format!("models--{}", hf_id.replace('/', "--"));
+        self.hub_folder()
+            .is_some_and(|h| crate::models::complete(&h.join(name)))
+    }
+
+    /// No test waits for a real pause.
+    pub(crate) fn wait(&self, wait: Duration) -> Duration {
+        match self.hub {
+            Some(_) => wait / 100,
+            None => wait,
+        }
     }
 
     /// The MLX worker never downloads by itself: a missing model is an error, and not some

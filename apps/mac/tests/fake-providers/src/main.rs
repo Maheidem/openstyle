@@ -9,6 +9,8 @@
 //! It stops when its standard input closes, so it never outlives the test that started it.
 //! The name of the model says what goes wrong: see `fault`.
 
+mod hub;
+
 use axum::{
     Json, Router,
     extract::{Multipart, State},
@@ -294,6 +296,26 @@ async fn talk(mut socket: axum::extract::ws::WebSocket, seen: Seen, uri: axum::h
         .push(json!({ "path": "live", "model": model, "bytes": bytes, "messages": messages }));
 }
 
+/// The lists that cost nothing. `bad` is a key that no provider takes. A server under `/omlx` also
+/// tells the kind of each model, and one under `/web` is something else.
+async fn catalog(State(seen): State<Seen>, uri: axum::http::Uri, headers: HeaderMap) -> Response {
+    see(&seen, uri.path(), &headers, &Value::Null);
+    let key = seen.lock().unwrap().last().unwrap()["key"].clone();
+    if key.as_str().is_some_and(|k| k.ends_with("bad")) {
+        return (StatusCode::UNAUTHORIZED, "no").into_response();
+    }
+    let models = ["qwen3-asr", "team/chat", "bge-m3"];
+    match uri.path() {
+        "/web/v1/models" => "<html>".into_response(),
+        "/omlx/v1/models/status" => Json(json!({ "models": [
+            { "id": "folder", "model_alias": "team/chat", "model_type": "vlm" },
+            { "id": "bge-m3", "model_type": "new-type" },
+        ] }))
+        .into_response(),
+        _ => Json(json!({ "data": models.map(|id| json!({ "id": id })) })).into_response(),
+    }
+}
+
 /// Anthropic and Google: their own form of a request, and an answer that also has thoughts.
 async fn own_form(
     State(seen): State<Seen>,
@@ -498,6 +520,13 @@ async fn main() {
         .route("/v1/chat/completions", post(chat))
         .route("/v1/messages", post(own_form))
         .route("/v1/models/{call}", post(own_form))
+        .route("/v1/models", get(catalog))
+        .route("/v1/projects", get(catalog))
+        .route("/v1/key", get(catalog))
+        .route("/web/v1/models", get(catalog))
+        .route("/omlx/v1/models", get(catalog))
+        .route("/omlx/v1/models/status", get(catalog))
+        .merge(hub::routes())
         .with_state(seen);
     let parent_gone = async {
         let mut rest = Vec::new();

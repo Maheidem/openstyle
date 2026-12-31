@@ -16,7 +16,7 @@ import XCTest
     override func tearDown() async throws { screen.close() }
 
     private func use(_ kind: ModelKind, _ model: String) throws {
-        let server = try core.addServer(address: screen.fake.url.absoluteString)
+        let server = try core.addServer(address: screen.fake.url.absoluteString, key: nil)
         try core.setDefaultModel(kind: kind, model: ModelChoice(provider: "server", id: "server/\(server)/\(model)", name: model))
     }
 

@@ -357,6 +357,29 @@ impl Db {
         Ok(server.optional()?)
     }
 
+    /// The oldest first.
+    pub fn servers(&self) -> Result<Vec<(String, Server)>, Error> {
+        let sql = "SELECT id, base_url, api_key FROM own_servers ORDER BY created_at, rowid";
+        let mut query = self.conn.prepare_cached(sql)?;
+        let rows = query.query_map([], |r| {
+            let (base_url, key) = (r.get(1)?, r.get(2)?);
+            Ok((r.get(0)?, Server { base_url, key }))
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Also takes its models out of the choices. The id has a `_`, so LIKE does not fit here.
+    pub fn remove_server(&mut self, id: &str) -> Result<bool, Error> {
+        let tx = self.conn.transaction()?;
+        tx.execute(
+            "DELETE FROM model_configs WHERE substr(model_id, 1, length(?1)) = ?1",
+            [format!("server/{id}/")],
+        )?;
+        let gone = tx.execute("DELETE FROM own_servers WHERE id = ?1", [id])? == 1;
+        tx.commit()?;
+        Ok(gone)
+    }
+
     /// Adds a server without a key, or gives the id of the one with the same `key`: the address in
     /// one form, so that `localhost` and `127.0.0.1` are one server.
     pub fn add_server(&self, base_url: &str, key: &str) -> Result<String, Error> {
@@ -370,11 +393,24 @@ impl Db {
         Ok(self.conn.query_row(sql, [key], |r| r.get(0))?)
     }
 
-    /// The keys that the Electron app stored. This app only reads them: where new keys go is a
-    /// decision of the owner.
+    /// The key that the Electron app stored. This app writes none here: a new one goes to the secret
+    /// store.
     pub fn api_key(&self, provider: &str) -> Result<Option<String>, Error> {
         let sql = "SELECT key FROM api_keys WHERE provider = ?1";
         let mut query = self.conn.prepare_cached(sql)?;
         Ok(query.query_row([provider], |r| r.get(0)).optional()?)
+    }
+
+    /// When the person removes a key or gives a new one.
+    pub fn forget_api_key(&self, provider: &str) -> Result<(), Error> {
+        let sql = "DELETE FROM api_keys WHERE provider = ?1";
+        self.conn.execute(sql, [provider])?;
+        Ok(())
+    }
+
+    pub fn forget_server_key(&self, id: &str) -> Result<(), Error> {
+        let sql = "UPDATE own_servers SET api_key = NULL WHERE id = ?1";
+        self.conn.execute(sql, [id])?;
+        Ok(())
     }
 }

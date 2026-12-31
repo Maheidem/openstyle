@@ -20,9 +20,10 @@ futures-util = { version = "0.3", default-features = false, features = ["sink"] 
 regress = "0.11"
 reqwest = { version = "0.13", default-features = false, features = ["rustls", "json", "multipart"] }
 rusqlite = { version = "0.44", features = ["bundled", "backup", "load_extension"] }
-rustix = { version = "1", features = ["process"] }
+rustix = { version = "1", features = ["process", "fs"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
+sha2 = "0.10"
 tempfile = "3"
 thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "io-std", "process", "sync", "time"] }

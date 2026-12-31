@@ -1,0 +1,365 @@
+//! What the Models, Tone and Settings screens read and change.
+
+use crate::{Core, CoreError, OpenstyleCore, RT, database, keys};
+use openstyle_db::Error as DbError;
+use openstyle_model::*;
+use openstyle_providers::{
+    data::{Card, DATA},
+    http, js,
+    models::State,
+    prompts::{self, Assignment, Kind, Target},
+    servers::{self, Fault, json_map},
+};
+
+/// The clouds that a key can be for.
+const CLOUDS: [&str; 10] = [
+    "openai",
+    "anthropic",
+    "google",
+    "groq",
+    "mistral",
+    "deepgram",
+    "elevenlabs",
+    "soniox",
+    "openrouter",
+    "vercel",
+];
+
+fn invalid(text: &str) -> CoreError {
+    CoreError::Invalid { text: text.into() }
+}
+
+fn some(key: Option<String>) -> Option<String> {
+    let key = key.map(|k| js::trim(&k).to_owned());
+    key.filter(|k| !k.is_empty())
+}
+
+impl Core {
+    /// The address of a cloud, up to its version.
+    pub fn cloud(&self, provider: &str) -> Option<String> {
+        let base = http::cloud(provider)?;
+        Some(self.cloud.clone().unwrap_or_else(|| base.into()))
+    }
+
+    /// A key that the person gave to this app comes before one that the Electron app stored.
+    pub fn api_key(&self, provider: &str) -> Result<Option<String>, DbError> {
+        match self.secrets.get(format!("api_key.{provider}")) {
+            Some(key) => Ok(Some(key)),
+            None => self.db().api_key(provider),
+        }
+    }
+
+    pub fn server_key(&self, id: &str, stored: Option<String>) -> Option<String> {
+        self.secrets.get(format!("server_key.{id}")).or(stored)
+    }
+
+    async fn look(&self, address: &str, key: Option<&str>) -> ServerCheck {
+        match servers::look(&self.http, address, key).await {
+            Ok(found) => ServerCheck {
+                answer: match found.omlx {
+                    true => ServerAnswer::Omlx,
+                    false => ServerAnswer::OpenAiCompatible,
+                },
+                models: found.models.into_iter().map(server_model).collect(),
+            },
+            Err(fault) => ServerCheck {
+                answer: match fault {
+                    Fault::Unreachable => ServerAnswer::Unreachable,
+                    Fault::Unauthorized => ServerAnswer::Unauthorized,
+                    Fault::NotOpenAi => ServerAnswer::NotAServer,
+                },
+                models: vec![],
+            },
+        }
+    }
+}
+
+fn server_model((id, kind): (String, servers::Kind)) -> ServerModel {
+    use servers::Kind;
+    let kind = match kind {
+        Kind::Speech => ServerModelKind::Speech,
+        Kind::Llm => ServerModelKind::Llm,
+        Kind::Embedding => ServerModelKind::Embedding,
+        Kind::Rerank => ServerModelKind::Rerank,
+        Kind::Tts => ServerModelKind::Tts,
+        Kind::Other => ServerModelKind::Other,
+        Kind::Unknown => ServerModelKind::Unknown,
+    };
+    ServerModel { id, kind }
+}
+
+/// Runs on the runtime of the core, whatever thread Swift waits on. The work ends with the wait.
+async fn run<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) -> T {
+    struct Ends(tokio::task::AbortHandle);
+    impl Drop for Ends {
+        fn drop(&mut self) {
+            self.0.abort();
+        }
+    }
+    let work = RT.spawn(work);
+    let _ends = Ends(work.abort_handle());
+    match work.await {
+        Ok(value) => value,
+        Err(e) => std::panic::resume_unwind(e.into_panic()),
+    }
+}
+
+#[uniffi::export]
+impl OpenstyleCore {
+    /// The models that the app knows: those of this Mac first, then the clouds. Those of a server
+    /// come from `server_models`.
+    pub fn models(&self) -> Result<Vec<ModelEntry>, CoreError> {
+        let core = &self.0;
+        let mut all = vec![];
+        let programs = core.models.programs();
+        let mut local = |kind, provider: &str, name: &str, id: &str, card: &Card, runs_here| {
+            let state = core.models.state(provider, id);
+            let state = match state.unwrap_or(State::Missing) {
+                State::Ready => ModelState::Ready,
+                State::Missing => ModelState::NotDownloaded,
+                State::Failed(text) => ModelState::Failed { text },
+                State::Downloading { done, total, speed } => ModelState::Downloading {
+                    done,
+                    total,
+                    bytes_per_second: speed,
+                },
+            };
+            // An old model is only for those who have it.
+            if card.legacy && state != ModelState::Ready {
+                return;
+            }
+            all.push(ModelEntry {
+                kind,
+                choice: ModelChoice {
+                    provider: provider.into(),
+                    id: format!("{provider}/{id}"),
+                    name: card.name.clone(),
+                },
+                provider_name: name.into(),
+                local: true,
+                size_bytes: Some(card.size),
+                ram: card.ram.clone(),
+                speed: card.speed.clone(),
+                quality: card.quality.clone(),
+                recommended: card.recommended,
+                notice: None,
+                runs_here,
+                state,
+            });
+        };
+        let (voice, llm) = (ModelKind::Voice, ModelKind::Llm);
+        let mlx = programs.mlx.is_some();
+        for m in &DATA.asr_models {
+            local(voice, "local-mlx", "Local MLX", &m.id, &m.card, mlx);
+        }
+        for m in &DATA.coreml_models {
+            let runs = programs.coreml.is_some();
+            local(voice, "local-coreml", "Local Core ML", &m.id, &m.card, runs);
+        }
+        for m in &DATA.whisper_models {
+            let runs = programs.whisper.is_some();
+            local(
+                voice,
+                "local-whisper",
+                "Local Whisper",
+                &m.id,
+                &m.card,
+                runs,
+            );
+        }
+        for m in &DATA.llm_models {
+            local(llm, "local-mlx-llm", "Local MLX", &m.id, &m.card, mlx);
+        }
+        let keys = self.api_keys()?;
+        for m in &DATA.cloud_models {
+            let has_key = keys.iter().any(|k| k.provider == m.provider);
+            all.push(ModelEntry {
+                kind: if m.kind == "voice" { voice } else { llm },
+                choice: ModelChoice {
+                    provider: m.provider.clone(),
+                    id: m.id.clone(),
+                    name: m.name.clone(),
+                },
+                provider_name: m.provider_name.clone(),
+                local: false,
+                size_bytes: None,
+                ram: None,
+                speed: None,
+                quality: None,
+                recommended: false,
+                notice: m.notice.clone(),
+                runs_here: true,
+                state: if has_key {
+                    ModelState::Ready
+                } else {
+                    ModelState::NeedsKey
+                },
+            });
+        }
+        Ok(all)
+    }
+
+    /// Starts the download of a local model, or does nothing when it is there or on its way. Ask
+    /// `models` for its progress and its error. `id`: as in `ModelChoice`.
+    pub fn download_model(&self, provider: String, id: String) -> Result<(), CoreError> {
+        let _runtime = RT.enter();
+        let short = id.strip_prefix(&format!("{provider}/")).unwrap_or(&id);
+        let started = self.0.models.download(&provider, short);
+        started.map_err(|e| invalid(&e.words()))
+    }
+
+    /// Ends a download, or forgets its error. It removes only the unfinished file of this app. False
+    /// when there was none.
+    pub fn cancel_download(&self, provider: String, id: String) -> bool {
+        let short = id.strip_prefix(&format!("{provider}/")).unwrap_or(&id);
+        self.0.models.cancel(&provider, short)
+    }
+
+    /// The servers of the person, the oldest first. It asks no server.
+    pub fn servers(&self) -> Result<Vec<OwnServer>, CoreError> {
+        let all = self.0.db().servers().map_err(database)?;
+        let own = all.into_iter().map(|(id, server)| OwnServer {
+            address: server.base_url,
+            has_key: self.0.server_key(&id, server.key).is_some(),
+            id,
+        });
+        Ok(own.collect())
+    }
+
+    /// Asks an address for its models before the person adds it.
+    pub async fn check_server(&self, address: String, key: Option<String>) -> ServerCheck {
+        let core = self.0.clone();
+        run(async move { core.look(&address, some(key).as_deref()).await }).await
+    }
+
+    /// Adds a server of the person and gives its id. A model of it is `server/<id>/<model>`. An
+    /// address that is already there keeps its id, and takes the new key when there is one.
+    pub fn add_server(&self, address: String, key: Option<String>) -> Result<String, CoreError> {
+        let own = http::server_key(&address);
+        let own =
+            own.ok_or_else(|| invalid("Write an address that starts with http:// or https://."))?;
+        let base = http::server_base(&address);
+        let base = base.strip_suffix("/v1").unwrap_or(&base);
+        let id = self.0.db().add_server(base, &own).map_err(database)?;
+        if let Some(key) = some(key) {
+            self.0.secrets.set(format!("server_key.{id}"), Some(key));
+            self.0.db().forget_server_key(&id).map_err(database)?;
+        }
+        Ok(id)
+    }
+
+    /// Asks a server of the list for its models.
+    pub async fn server_models(&self, id: String) -> Result<ServerCheck, CoreError> {
+        let server = self.0.db().server(&id).map_err(database)?;
+        let server = server.ok_or_else(|| invalid("This server is not in the list any more."))?;
+        let core = self.0.clone();
+        let key = self.0.server_key(&id, server.key);
+        Ok(run(async move { core.look(&server.base_url, key.as_deref()).await }).await)
+    }
+
+    /// Also removes its key, and its models from the choices. False when it was not there.
+    pub fn remove_server(&self, id: String) -> Result<bool, CoreError> {
+        let gone = self.0.db().remove_server(&id).map_err(database)?;
+        self.0.secrets.set(format!("server_key.{id}"), None);
+        Ok(gone)
+    }
+
+    pub fn api_keys(&self) -> Result<Vec<ApiKey>, CoreError> {
+        let mut all = vec![];
+        for provider in CLOUDS {
+            if let Some(key) = self.0.api_key(provider).map_err(database)? {
+                all.push(ApiKey {
+                    provider: provider.into(),
+                    hint: servers::key_hint(&key),
+                });
+            }
+        }
+        Ok(all)
+    }
+
+    /// Asks the provider whether it takes the key, with a request that costs nothing. `None`: it
+    /// does. Else the text for the person.
+    pub async fn check_api_key(&self, provider: String, key: String) -> Option<String> {
+        let (core, base) = (self.0.clone(), self.0.cloud(&provider)?);
+        let key = js::trim(&key).to_owned();
+        let work = async move { servers::check_key(&core.http, &provider, &base, &key).await };
+        run(work).await.err()
+    }
+
+    /// The key goes to the secret store of Swift and never to the database. `None` removes it, also
+    /// the one that the Electron app stored in this database.
+    pub fn set_api_key(&self, provider: String, key: Option<String>) -> Result<(), CoreError> {
+        if !CLOUDS.contains(&&*provider) {
+            return Err(invalid("This provider takes no API key."));
+        }
+        let key = some(key);
+        self.0.secrets.set(format!("api_key.{provider}"), key);
+        self.0.db().forget_api_key(&provider).map_err(database)
+    }
+
+    /// The apps and sites with their own tone. The last rule that fits counts.
+    pub fn tone_rules(&self) -> Result<Vec<ToneRule>, CoreError> {
+        let setting = self.setting("cleanup_app_assignments".into())?;
+        let rules = setting.as_deref().and_then(prompts::rules);
+        let rules = rules.unwrap_or_default().into_iter().map(|r| ToneRule {
+            pattern: r.r#match,
+            label: r.label,
+            is_site: r.kind == Kind::Site,
+            target: match r.destination {
+                Target::Overall => ToneTarget::Overall,
+                Target::Personal => ToneTarget::Personal,
+                Target::Work => ToneTarget::Work,
+                Target::Email => ToneTarget::Email,
+            },
+        });
+        Ok(rules.collect())
+    }
+
+    pub fn set_tone_rules(&self, rules: Vec<ToneRule>) -> Result<(), CoreError> {
+        let rules = rules.into_iter().map(|r| Assignment {
+            r#match: js::trim(&r.pattern).to_lowercase(),
+            label: js::trim(&r.label).into(),
+            kind: if r.is_site { Kind::Site } else { Kind::App },
+            destination: match r.target {
+                ToneTarget::Overall => Target::Overall,
+                ToneTarget::Personal => Target::Personal,
+                ToneTarget::Work => Target::Work,
+                ToneTarget::Email => Target::Email,
+            },
+        });
+        let rules: Vec<_> = rules.collect();
+        let text = serde_json::to_string(&rules).expect("plain values");
+        self.set_setting("cleanup_app_assignments".into(), Some(text))
+    }
+
+    /// The hotkey of one language, or `None` for no hotkey. A hotkey starts one thing only.
+    pub fn set_language_hotkey(
+        &self,
+        language: String,
+        accelerator: Option<String>,
+    ) -> Result<(), CoreError> {
+        let own = self.setting("language_hotkeys".into())?;
+        let mut all = json_map(own.as_deref());
+        all.shift_remove(&language);
+        if let Some(accelerator) = accelerator {
+            if !keys::valid(&accelerator) {
+                return Err(invalid("This is not a hotkey."));
+            }
+            let accelerator = keys::normalize(&accelerator);
+            let used = self.dictation_hotkeys()?.into_iter();
+            let mut used = used.filter(|h| h.language.as_ref() != Some(&language));
+            // The order of the keys does not matter to a hand.
+            let sorted = |hotkey: &str| {
+                let mut parts: Vec<_> = hotkey.split('+').map(str::to_owned).collect();
+                parts.sort();
+                parts
+            };
+            if used.any(|h| sorted(&h.accelerator) == sorted(&accelerator)) {
+                return Err(invalid("Another dictation hotkey uses these keys."));
+            }
+            all.insert(language, accelerator.into());
+        }
+        let text = serde_json::Value::Object(all).to_string();
+        self.set_setting("language_hotkeys".into(), Some(text))
+    }
+}

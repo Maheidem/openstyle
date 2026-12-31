@@ -212,21 +212,21 @@ impl Core {
     /// `None` for a local program, and for a cloud without a key.
     fn endpoint(&self, model: &openstyle_db::Model) -> Result<Option<Endpoint>, DbError> {
         if model.provider == "server" {
-            let Some((server, _)) = http::server_model(&model.id) else {
+            let Some((id, _)) = http::server_model(&model.id) else {
                 return Ok(None);
             };
-            return Ok(self.db().server(server)?.map(|s| Endpoint {
+            let server = self.db().server(id)?;
+            return Ok(server.map(|s| Endpoint {
                 base: http::server_base(&s.base_url),
-                key: s.key,
+                key: self.server_key(id, s.key),
             }));
         }
-        let Some(base) = http::cloud(&model.provider) else {
+        let Some(base) = self.cloud(&model.provider) else {
             return Ok(None);
         };
-        let stored = self.db().api_key(&model.provider)?;
-        let own = || self.secrets.get(format!("api_key.{}", model.provider));
-        Ok(stored.or_else(own).map(|key| Endpoint {
-            base: self.cloud.clone().unwrap_or_else(|| base.into()),
+        let key = self.api_key(&model.provider)?;
+        Ok(key.map(|key| Endpoint {
+            base,
             key: Some(key),
         }))
     }

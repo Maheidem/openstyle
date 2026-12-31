@@ -53,7 +53,7 @@ impl Case {
         };
         let folder = dir.path().to_string_lossy().into_owned();
         let core = OpenstyleCore::new(folder, vec0.into(), programs, Arc::new(NoSecrets)).unwrap();
-        let server = core.add_server(fake.url.clone()).unwrap();
+        let server = core.add_server(fake.url.clone(), None).unwrap();
         let case = Self {
             _dir: dir,
             fake,

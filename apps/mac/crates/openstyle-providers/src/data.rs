@@ -11,6 +11,7 @@ pub struct Data {
     pub language_labels: HashMap<String, String>,
     pub language_names: HashMap<String, String>,
     pub asr_models: Vec<AsrModel>,
+    pub cloud_models: Vec<CloudModel>,
     pub whisper_models: Vec<WhisperModel>,
     pub coreml_models: Vec<CoreMlModel>,
     pub llm_models: Vec<LlmModel>,
@@ -69,12 +70,40 @@ pub struct AsrModel {
     pub id: String,
     pub hf_id: String,
     pub family: String,
+    #[serde(flatten)]
+    pub card: Card,
+}
+
+/// What a person reads about a local model.
+#[derive(Clone, Deserialize)]
+pub struct Card {
+    pub name: String,
+    pub size: u64,
+    pub ram: Option<String>,
+    pub speed: Option<String>,
+    pub quality: Option<String>,
+    /// Not in the list any more, but it can still be on the disk.
+    pub legacy: bool,
+    pub recommended: bool,
+}
+
+#[derive(Deserialize)]
+pub struct CloudModel {
+    pub provider: String,
+    pub provider_name: String,
+    pub id: String,
+    pub name: String,
+    /// `voice` or `llm`.
+    pub kind: String,
+    pub notice: Option<String>,
 }
 
 #[derive(Deserialize)]
 pub struct WhisperModel {
     pub id: String,
     pub file: String,
+    #[serde(flatten)]
+    pub card: Card,
 }
 
 #[derive(Deserialize)]
@@ -87,6 +116,26 @@ pub struct CoreMlModel {
     /// It takes the terms of the person.
     pub vocabulary: bool,
     pub languages: Vec<String>,
+    pub hf_id: String,
+    /// The folder of the model in its repository.
+    pub subfolder: Option<String>,
+    pub files: Option<Vec<String>>,
+    pub folders: Option<Vec<String>>,
+    pub weights_sha256: Option<String>,
+    #[serde(flatten)]
+    pub card: Card,
+}
+
+impl CoreMlModel {
+    /// The app needs this file of the repository.
+    pub fn wants(&self, path: &str) -> bool {
+        if self.files.is_some() || self.folders.is_some() {
+            let files = self.files.iter().flatten().any(|f| f == path);
+            return files || self.folders.iter().flatten().any(|f| path.starts_with(f));
+        }
+        let text = path.ends_with(".json") || path.ends_with(".txt");
+        path.contains(".mlmodelc/") || (text && !path.contains('/'))
+    }
 }
 
 #[derive(Deserialize)]
@@ -94,6 +143,10 @@ pub struct LlmModel {
     pub id: String,
     pub hf_id: String,
     pub context_tokens: u32,
+    /// It makes the model faster. The download takes both.
+    pub draft_hf_id: Option<String>,
+    #[serde(flatten)]
+    pub card: Card,
 }
 
 /// Built-in values that a person can link to a model.

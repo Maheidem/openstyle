@@ -1,0 +1,668 @@
+//! The models on this Mac: which ones are there, and their downloads. A download only adds files.
+//! It goes into the folders that the Electron app and the Hugging Face tools share, so a cancel
+//! removes its own unfinished file and nothing else.
+
+use crate::{
+    data::{CoreMlModel, DATA},
+    http::Error,
+    js,
+    local::Programs,
+    speech,
+};
+use reqwest::{Client, Response, header::CONTENT_TYPE};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::HashMap,
+    io::Write,
+    path::{Component, Path, PathBuf},
+    sync::{
+        Arc, Mutex, MutexGuard,
+        atomic::{AtomicU64, Ordering::Relaxed},
+    },
+    time::{Duration, Instant, SystemTime},
+};
+use tempfile::NamedTempFile;
+
+/// Room that stays free on the disk.
+const SPARE: u64 = 256 << 20;
+/// The Electron app reads and writes this file too.
+const MANIFEST: &str = "openstyle-expected-files.json";
+const PART: &str = ".openstyle-part-";
+/// The files that mlx-lm loads.
+const LLM_FILES: [&str; 9] = [
+    "*.json",
+    "model*.safetensors",
+    "*.py",
+    "tokenizer.model",
+    "*.tiktoken",
+    "tiktoken.model",
+    "*.txt",
+    "*.jsonl",
+    "*.jinja",
+];
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum State {
+    Missing,
+    Ready,
+    Downloading { done: u64, total: u64, speed: u64 },
+    Failed(String),
+}
+
+struct Progress {
+    done: AtomicU64,
+    total: AtomicU64,
+    since: Instant,
+}
+
+enum Entry {
+    Runs(Arc<Progress>, tokio::task::AbortHandle),
+    Failed(String),
+}
+
+pub struct Models {
+    programs: Programs,
+    client: Client,
+    entries: Mutex<HashMap<(String, String), Entry>>,
+}
+
+/// One file of a repository.
+struct File {
+    path: String,
+    size: u64,
+    /// The name of its content in the cache: the SHA-256 of a large file, or the git hash.
+    blob: String,
+    sha256: Option<String>,
+}
+
+enum Job {
+    /// One file, with its name in the repository.
+    Whisper(String, PathBuf),
+    /// Repositories, and whether only the files of mlx-lm count.
+    Hub(Vec<String>, bool),
+    CoreMl(&'static CoreMlModel, PathBuf),
+}
+
+impl Models {
+    pub fn new(programs: Programs) -> Self {
+        // This client never has a key, so it can follow the way to the file server.
+        let client = Client::builder()
+            .connect_timeout(Duration::from_secs(15))
+            .read_timeout(Duration::from_secs(60))
+            .build();
+        Self {
+            programs,
+            client: client.expect("a client without files"),
+            entries: Mutex::default(),
+        }
+    }
+
+    pub fn programs(&self) -> &Programs {
+        &self.programs
+    }
+
+    fn entries(&self) -> MutexGuard<'_, HashMap<(String, String), Entry>> {
+        self.entries.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// `id`: without its provider. `None`: this app does not have the model.
+    pub fn state(&self, provider: &str, id: &str) -> Option<State> {
+        let job = self.job(provider, id).ok()?;
+        match self.entries().get(&(provider.into(), id.into())) {
+            Some(Entry::Failed(text)) => return Some(State::Failed(text.clone())),
+            Some(Entry::Runs(p, _)) => {
+                let (done, total) = (p.done.load(Relaxed), p.total.load(Relaxed));
+                let speed = done as f64 / p.since.elapsed().as_secs_f64().max(0.5);
+                return Some(State::Downloading {
+                    done: done.min(total),
+                    total,
+                    speed: speed as u64,
+                });
+            }
+            None => {}
+        }
+        Some(if self.there(&job) {
+            State::Ready
+        } else {
+            State::Missing
+        })
+    }
+
+    fn there(&self, job: &Job) -> bool {
+        match job {
+            Job::Whisper(file, folder) => {
+                let size = std::fs::metadata(folder.join(file)).map(|m| m.len());
+                let known = DATA.whisper_models.iter().find(|m| m.file == *file);
+                known.is_some_and(|m| size.is_ok_and(|s| s as f64 >= m.card.size as f64 * 0.95))
+            }
+            Job::Hub(repos, _) => repos.iter().all(|r| self.programs.has_model(r)),
+            Job::CoreMl(model, folder) => speech::coreml_there(model, folder),
+        }
+    }
+
+    fn job(&self, provider: &str, id: &str) -> Result<Job, Error> {
+        let unknown = || Error::Setup(format!("Unknown model {id}."));
+        let folder = |folder: &Option<PathBuf>| {
+            let none = || Error::Setup("This build has no folder for these models.".into());
+            folder.clone().ok_or_else(none)
+        };
+        match provider {
+            "local-whisper" => {
+                let model = DATA.whisper_models.iter().find(|m| m.id == id);
+                let file = model.ok_or_else(unknown)?.file.clone();
+                Ok(Job::Whisper(file, folder(&self.programs.whisper_models)?))
+            }
+            "local-mlx" => {
+                let model = DATA.asr_models.iter().find(|m| m.id == id);
+                Ok(Job::Hub(
+                    vec![model.ok_or_else(unknown)?.hf_id.clone()],
+                    false,
+                ))
+            }
+            "local-mlx-llm" => {
+                let model = DATA.llm_models.iter().find(|m| m.id == id);
+                let model = model.ok_or_else(unknown)?;
+                let repos = [Some(&model.hf_id), model.draft_hf_id.as_ref()];
+                Ok(Job::Hub(
+                    repos.into_iter().flatten().cloned().collect(),
+                    true,
+                ))
+            }
+            "local-coreml" => {
+                let model = DATA.coreml_models.iter().find(|m| m.id == id);
+                let to = folder(&self.programs.coreml_models)?.join(id);
+                Ok(Job::CoreMl(model.ok_or_else(unknown)?, to))
+            }
+            _ => Err(unknown()),
+        }
+    }
+
+    /// Starts a download, or does nothing when it runs or when the model is there. Call it inside a
+    /// Tokio runtime.
+    pub fn download(self: &Arc<Self>, provider: &str, id: &str) -> Result<(), Error> {
+        let job = self.job(provider, id)?;
+        let key = (provider.to_owned(), id.to_owned());
+        let mut entries = self.entries();
+        if matches!(entries.get(&key), Some(Entry::Runs(..))) {
+            return Ok(());
+        }
+        entries.remove(&key);
+        if self.there(&job) {
+            return Ok(());
+        }
+        let progress = Arc::new(Progress {
+            done: AtomicU64::new(0),
+            total: AtomicU64::new(0),
+            since: Instant::now(),
+        });
+        let (me, own, name) = (self.clone(), progress.clone(), key.clone());
+        // The lock is held until the entry is there, so a fast end finds its entry.
+        let work = tokio::spawn(async move {
+            let result = me.run(&job, &own).await;
+            let mut entries = me.entries();
+            match entries.get(&name) {
+                // A new download of the same model has another progress.
+                Some(Entry::Runs(p, _)) if Arc::ptr_eq(p, &own) => {}
+                _ => return,
+            }
+            match result {
+                Ok(()) => entries.remove(&name),
+                Err(e) => {
+                    entries.insert(name, Entry::Failed(js::first(&e.to_string(), 300).into()))
+                }
+            };
+        });
+        entries.insert(key, Entry::Runs(progress, work.abort_handle()));
+        Ok(())
+    }
+
+    /// Ends a download, or forgets its error. False when there was none.
+    pub fn cancel(&self, provider: &str, id: &str) -> bool {
+        match self.entries().remove(&(provider.into(), id.into())) {
+            Some(Entry::Runs(_, work)) => {
+                work.abort();
+                true
+            }
+            other => other.is_some(),
+        }
+    }
+
+    pub fn stop(&self) {
+        for (_, entry) in self.entries().drain() {
+            if let Entry::Runs(_, work) = entry {
+                work.abort();
+            }
+        }
+    }
+
+    async fn run(&self, job: &Job, progress: &Progress) -> Result<(), Error> {
+        match job {
+            Job::Whisper(file, folder) => {
+                let (sha, files) = self.list("ggerganov/whisper.cpp", |p| p == file).await?;
+                let known = files.first();
+                let known = known.ok_or_else(|| Error::Answer(format!("{file} is not there")))?;
+                self.room(folder, known.size, progress)?;
+                let repo = "ggerganov/whisper.cpp";
+                self.fetch(repo, &sha, known, folder, &folder.join(file), progress)
+                    .await
+            }
+            Job::Hub(repos, llm) => {
+                let mut all = vec![];
+                for repo in repos.iter().filter(|r| !self.programs.has_model(r)) {
+                    let wanted = |p: &str| !llm || LLM_FILES.iter().any(|glob| fits(glob, p));
+                    all.push((repo, self.list(repo, wanted).await?));
+                }
+                let hub = self.programs.hub_folder();
+                let hub = hub.ok_or_else(|| Error::Setup("There is no model folder.".into()))?;
+                let files = all.iter().flat_map(|(_, (_, files))| files);
+                self.room(&hub, files.map(|f| f.size).sum(), progress)?;
+                for (repo, (sha, files)) in &all {
+                    self.snapshot(&hub, repo, sha, files, progress).await?;
+                }
+                Ok(())
+            }
+            Job::CoreMl(model, folder) if model.backend == "whispernotes" => {
+                self.whispernotes(model, folder, progress).await
+            }
+            Job::CoreMl(model, folder) => {
+                let (sha, files) = self.list(&model.hf_id, |p| model.wants(p)).await?;
+                let parent = folder.parent().expect("a folder in a folder");
+                self.room(parent, files.iter().map(|f| f.size).sum(), progress)?;
+                let part = part_folder(parent)?;
+                for file in &files {
+                    let start = model.subfolder.as_ref().map(|s| format!("{s}/"));
+                    let name = start.and_then(|s| file.path.strip_prefix(&s));
+                    let to = part.path().join(name.unwrap_or(&file.path));
+                    self.fetch(&model.hf_id, &sha, file, part.path(), &to, progress)
+                        .await?;
+                }
+                finish(model, part, folder)
+            }
+        }
+    }
+
+    fn hub(&self) -> &str {
+        let own = self.programs.hub.as_deref();
+        own.unwrap_or("https://huggingface.co")
+    }
+
+    /// The commit of `main` and its files.
+    async fn list(
+        &self,
+        repo: &str,
+        wanted: impl Fn(&str) -> bool,
+    ) -> Result<(String, Vec<File>), Error> {
+        let url = format!("{}/api/models/{repo}?blobs=true", self.hub());
+        let response = self.client.get(url).timeout(Duration::from_secs(30)).send();
+        let response = good(response.await.map_err(lost)?)?;
+        let list: Value = response.json().await.map_err(lost)?;
+        let strange = || Error::Answer(format!("The file list of {repo} is not valid."));
+        let hex = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_hexdigit());
+        let sha = list["sha"]
+            .as_str()
+            .filter(|s| hex(s))
+            .ok_or_else(strange)?;
+        let mut files = vec![];
+        for file in list["siblings"].as_array().ok_or_else(strange)? {
+            let path = file["rfilename"].as_str().ok_or_else(strange)?;
+            if !wanted(path) {
+                continue;
+            }
+            let sha256 = file["lfs"]["sha256"].as_str().map(str::to_owned);
+            let blob = sha256.as_deref().or(file["blobId"].as_str());
+            let blob = blob.filter(|b| hex(b)).ok_or_else(strange)?.to_owned();
+            // A name from the network never leaves its folder.
+            let inside = Path::new(path)
+                .components()
+                .all(|c| matches!(c, Component::Normal(_)));
+            files.push(File {
+                path: inside.then_some(path).ok_or_else(strange)?.into(),
+                size: file["size"].as_u64().ok_or_else(strange)?,
+                blob,
+                sha256,
+            });
+        }
+        match files.is_empty() {
+            true => Err(strange()),
+            false => Ok((sha.into(), files)),
+        }
+    }
+
+    fn room(&self, folder: &Path, size: u64, progress: &Progress) -> Result<(), Error> {
+        std::fs::create_dir_all(folder).map_err(disk)?;
+        progress.total.store(size, Relaxed);
+        let free = rustix::fs::statvfs(folder).map(|s| s.f_bavail * s.f_frsize);
+        match free {
+            Ok(free) if free < size + SPARE => Err(Error::Setup(format!(
+                "There is not enough room on the disk. Free about {:.1} GB and try again.",
+                (size + SPARE) as f64 / 1e9
+            ))),
+            _ => Ok(()),
+        }
+    }
+
+    /// The layout of the Hugging Face cache, as its own tools write it.
+    async fn snapshot(
+        &self,
+        hub: &Path,
+        repo: &str,
+        sha: &str,
+        files: &[File],
+        progress: &Progress,
+    ) -> Result<(), Error> {
+        let root = hub.join(format!("models--{}", repo.replace('/', "--")));
+        let (blobs, version) = (root.join("blobs"), root.join("snapshots").join(sha));
+        for folder in [&blobs, &version, &root.join("refs")] {
+            std::fs::create_dir_all(folder).map_err(disk)?;
+        }
+        // First the list: until all files are there, nobody takes the model as complete.
+        let list = files
+            .iter()
+            .map(|f| json!({ "path": f.path, "size": f.size }));
+        let list = json!({ "files": list.collect::<Vec<_>>() }).to_string();
+        std::fs::write(root.join(MANIFEST), list).map_err(disk)?;
+        std::fs::write(root.join("refs/main"), sha).map_err(disk)?;
+        for file in files {
+            let blob = blobs.join(&file.blob);
+            let size = std::fs::metadata(&blob).map(|m| m.len());
+            if size.is_ok_and(|s| s == file.size) {
+                progress.done.fetch_add(file.size, Relaxed);
+            } else {
+                self.fetch(repo, sha, file, &blobs, &blob, progress).await?;
+            }
+            let link = version.join(&file.path);
+            std::fs::create_dir_all(link.parent().expect("in a folder")).map_err(disk)?;
+            if std::fs::metadata(&link).is_ok_and(|m| m.len() == file.size) {
+                continue;
+            }
+            let up = "../".repeat(Path::new(&file.path).components().count() + 1);
+            // Only a link that leads to nothing, or to an old size.
+            if link.is_symlink() {
+                std::fs::remove_file(&link).map_err(disk)?;
+            }
+            std::os::unix::fs::symlink(format!("{up}blobs/{}", file.blob), &link).map_err(disk)?;
+        }
+        Ok(())
+    }
+
+    /// Writes next to the place and moves the file there at the end. A lost connection gets three
+    /// more tries.
+    async fn fetch(
+        &self,
+        repo: &str,
+        sha: &str,
+        file: &File,
+        parts: &Path,
+        to: &Path,
+        progress: &Progress,
+    ) -> Result<(), Error> {
+        old_parts(parts);
+        let url = format!("{}/{repo}/resolve/{sha}/{}", self.hub(), file.path);
+        let before = progress.done.load(Relaxed);
+        for wait in [2, 5, 10, 0] {
+            match self.stream(&url, file, parts, progress).await {
+                Ok(part) => {
+                    std::fs::create_dir_all(to.parent().expect("in a folder")).map_err(disk)?;
+                    return part.persist(to).map(|_| ()).map_err(|e| disk(e.error));
+                }
+                Err(e) if wait == 0 || !matches!(e, Error::Unreachable(..)) => return Err(e),
+                Err(_) => {}
+            }
+            progress.done.store(before, Relaxed);
+            tokio::time::sleep(self.programs.wait(Duration::from_secs(wait))).await;
+        }
+        unreachable!("the last try returns")
+    }
+
+    async fn stream(
+        &self,
+        url: &str,
+        file: &File,
+        parts: &Path,
+        progress: &Progress,
+    ) -> Result<NamedTempFile, Error> {
+        let mut response = good(self.client.get(url).send().await.map_err(lost)?)?;
+        let part = tempfile::Builder::new().prefix(PART).tempfile_in(parts);
+        let mut part = part.map_err(disk)?;
+        let (mut hash, mut size) = (Sha256::new(), 0);
+        while let Some(bytes) = response.chunk().await.map_err(lost)? {
+            hash.update(&bytes);
+            part.write_all(&bytes).map_err(disk)?;
+            size += bytes.len() as u64;
+            progress.done.fetch_add(bytes.len() as u64, Relaxed);
+        }
+        let hash: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+        if size != file.size || file.sha256.as_ref().is_some_and(|s| *s != hash) {
+            let text = format!("{} arrived with an error. Try again.", file.path);
+            return Err(Error::Answer(text));
+        }
+        // A temporary file is only for its owner. The other tools read these files too.
+        let mode = std::os::unix::fs::PermissionsExt::from_mode(0o644);
+        part.as_file().set_permissions(mode).map_err(disk)?;
+        Ok(part)
+    }
+
+    /// Two archives. The worker compiles the model for this Mac.
+    async fn whispernotes(
+        &self,
+        model: &CoreMlModel,
+        folder: &Path,
+        progress: &Progress,
+    ) -> Result<(), Error> {
+        let program = self.programs.coreml.as_ref();
+        let program =
+            program.ok_or_else(|| Error::Setup("This build has no Core ML worker.".into()))?;
+        let weights = "cohere-transcribe-2-nano-coreml.zip";
+        let runtime = "nano-runtime.zip";
+        let wanted = |p: &str| p == weights || p == runtime;
+        let (sha, files) = self.list(&model.hf_id, wanted).await?;
+        let parent = folder.parent().expect("a folder in a folder");
+        let size: u64 = files.iter().map(|f| f.size).sum();
+        self.room(parent, size * 3, progress)?;
+        progress.total.store(size, Relaxed);
+        let part = part_folder(parent)?;
+        let at = |name: &str| part.path().join(name);
+        for file in &files {
+            // This list and this app must want the same content.
+            let pinned = file.path != weights || file.sha256 == model.weights_sha256;
+            if !pinned {
+                return Err(Error::Answer(
+                    "The model has changed. Update Openstyle.".into(),
+                ));
+            }
+            self.fetch(
+                &model.hf_id,
+                &sha,
+                file,
+                part.path(),
+                &at(&file.path),
+                progress,
+            )
+            .await?;
+            let into = at("in");
+            command(
+                "/usr/bin/unzip",
+                [
+                    "-q".as_ref(),
+                    at(&file.path).as_os_str(),
+                    "-d".as_ref(),
+                    into.as_os_str(),
+                ],
+            )
+            .await?;
+        }
+        let source = at("in/cohere-transcribe-2-nano-coreml/model");
+        let graph = at("in/nano-runtime/graphs/M5");
+        let data = source.join("Frontier.mlpackage/Data/com.apple.CoreML");
+        std::fs::create_dir_all(data.join("weights")).map_err(disk)?;
+        let step = "NanoDecoderStep.mlpackage/Data/com.apple.CoreML/weights/weight.bin";
+        for (from, to) in [
+            (
+                graph.join("Manifest.json"),
+                source.join("Frontier.mlpackage/Manifest.json"),
+            ),
+            (graph.join("model.mlmodel"), data.join("model.mlmodel")),
+            (source.join(step), data.join("weights/weight.bin")),
+            (graph.join("design.json"), source.join("design.json")),
+        ] {
+            std::fs::copy(from, to).map_err(disk)?;
+        }
+        std::fs::write(source.join("profile.txt"), "M5\n").map_err(disk)?;
+        let done = part_folder(parent)?;
+        command(
+            program,
+            [
+                "--compile-whispernotes".as_ref(),
+                source.as_os_str(),
+                done.path().as_os_str(),
+            ],
+        )
+        .await?;
+        finish(model, done, folder)
+    }
+}
+
+/// The last step: the folder gets its mark and its name.
+fn finish(model: &CoreMlModel, part: tempfile::TempDir, to: &Path) -> Result<(), Error> {
+    let mark = json!({ "id": model.id, "backend": model.backend }).to_string();
+    std::fs::write(part.path().join(".ready.json"), mark).map_err(disk)?;
+    if !speech::coreml_there(model, part.path()) {
+        return Err(Error::Answer("The model has not all its files.".into()));
+    }
+    if to.exists() {
+        // An unfinished one of before: `there` said that it is not complete.
+        std::fs::remove_dir_all(to).map_err(disk)?;
+    }
+    std::fs::rename(part.keep(), to).map_err(disk)
+}
+
+fn part_folder(parent: &Path) -> Result<tempfile::TempDir, Error> {
+    old_parts(parent);
+    let part = tempfile::Builder::new().prefix(PART).tempdir_in(parent);
+    part.map_err(disk)
+}
+
+/// What a crash of this app left there. Only names of this app, and only old ones: another copy of
+/// the app can write now.
+fn old_parts(folder: &Path) {
+    let day = Duration::from_secs(24 * 3600);
+    for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+        let own = entry.file_name().to_string_lossy().starts_with(PART);
+        let changed = entry.metadata().and_then(|m| m.modified());
+        let old = changed.is_ok_and(|t| SystemTime::now().duration_since(t).is_ok_and(|a| a > day));
+        if own && old {
+            let path = entry.path();
+            let _ = match path.is_dir() {
+                true => std::fs::remove_dir_all(path),
+                false => std::fs::remove_file(path),
+            };
+        }
+    }
+}
+
+async fn command<const N: usize>(
+    program: impl AsRef<std::ffi::OsStr>,
+    args: [&std::ffi::OsStr; N],
+) -> Result<(), Error> {
+    let mut command = tokio::process::Command::new(program);
+    command.args(args).stdin(std::process::Stdio::null());
+    let out = command.kill_on_drop(true).output();
+    let out = tokio::time::timeout(Duration::from_secs(300), out).await;
+    let out = out.map_err(|_| Error::Worker("it takes too long".into()))?;
+    let out = out.map_err(|e| Error::Worker(e.to_string()))?;
+    match out.status.success() {
+        true => Ok(()),
+        false => {
+            let text = String::from_utf8_lossy(&out.stderr);
+            Err(Error::Worker(js::first(js::trim(&text), 300).into()))
+        }
+    }
+}
+
+fn good(response: Response) -> Result<Response, Error> {
+    let status = response.status();
+    if !status.is_success() {
+        let text = match status.as_u16() {
+            404 => "It is not there any more. Update Openstyle.",
+            _ => "Try again in a few minutes.",
+        };
+        return Err(Error::Refused(
+            "Hugging Face".into(),
+            status.as_u16(),
+            text.into(),
+        ));
+    }
+    // A company network can answer with its own page.
+    let kind = response.headers().get(CONTENT_TYPE);
+    if kind.is_some_and(|k| k.as_bytes().starts_with(b"text/html")) {
+        let text = "Your network sent a web page and not the model. Open huggingface.co in your browser, accept the notice, and try again.";
+        return Err(Error::Answer(text.into()));
+    }
+    Ok(response)
+}
+
+fn lost(error: reqwest::Error) -> Error {
+    Error::Unreachable("Hugging Face".into(), error.without_url().to_string())
+}
+
+fn disk(error: std::io::Error) -> Error {
+    match error.kind() {
+        std::io::ErrorKind::StorageFull => {
+            Error::Setup("There is no more room on the disk.".into())
+        }
+        _ => Error::Setup(format!("The model folder cannot be written: {error}")),
+    }
+}
+
+/// `*` is any text, as in the Hugging Face tools.
+fn fits(glob: &str, path: &str) -> bool {
+    match glob.split_once('*') {
+        None => glob == path,
+        Some((start, end)) => {
+            path.len() >= start.len() + end.len() && path.starts_with(start) && path.ends_with(end)
+        }
+    }
+}
+
+/// The repository is in the cache with all its files. Without the list of a download, each link must
+/// lead to a file and one must hold weights.
+pub fn complete(repo: &Path) -> bool {
+    let list = std::fs::read(repo.join(MANIFEST)).ok();
+    let list = list.and_then(|l| serde_json::from_slice::<Value>(&l).ok());
+    let list = list.as_ref().and_then(|l| l["files"].as_array());
+    let partial = std::fs::read_dir(repo.join("blobs")).into_iter().flatten();
+    let partial = partial
+        .flatten()
+        .any(|b| b.file_name().to_string_lossy().ends_with(".incomplete"));
+    let versions = std::fs::read_dir(repo.join("snapshots"))
+        .into_iter()
+        .flatten();
+    let mut versions = versions.flatten().map(|v| v.path()).filter(|v| v.is_dir());
+    !partial
+        && versions.any(|version| match list {
+            Some(list) => list.iter().all(|f| {
+                let path = version.join(f["path"].as_str().unwrap_or_default());
+                std::fs::metadata(path).is_ok_and(|m| Some(m.len()) == f["size"].as_u64())
+            }),
+            None => {
+                let mut weights = false;
+                all_there(&version, &mut weights) && weights
+            }
+        })
+}
+
+fn all_there(folder: &Path, weights: &mut bool) -> bool {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return false;
+    };
+    entries.flatten().all(|entry| {
+        let path = entry.path();
+        let end = path.extension().and_then(|e| e.to_str());
+        *weights |= matches!(end, Some("safetensors" | "npz"));
+        match std::fs::metadata(&path) {
+            Ok(m) if m.is_dir() => all_there(&path, weights),
+            found => found.is_ok(),
+        }
+    })
+}

@@ -1,0 +1,446 @@
+//! Models, servers, keys and tones through the API that Swift uses, with a false Hugging Face.
+
+mod common;
+
+use common::{Fake, PROGRAM};
+use openstyle_core::*;
+use std::{
+    collections::HashMap,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex},
+    time::Duration,
+};
+
+#[derive(Default)]
+struct Secrets(Mutex<HashMap<String, String>>);
+impl SecretStore for Secrets {
+    fn get(&self, name: String) -> Option<String> {
+        self.0.lock().unwrap().get(&name).cloned()
+    }
+    fn set(&self, name: String, value: Option<String>) {
+        let mut all = self.0.lock().unwrap();
+        match value {
+            Some(value) => all.insert(name, value),
+            None => all.remove(&name),
+        };
+    }
+}
+
+struct Case {
+    dir: tempfile::TempDir,
+    fake: Fake,
+    core: Arc<OpenstyleCore>,
+    secrets: Arc<Secrets>,
+}
+
+impl Case {
+    fn new() -> Self {
+        let (dir, fake) = (tempfile::tempdir().unwrap(), Fake::start());
+        let vec0 = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
+        );
+        let at = |name: &str| Some(dir.path().join(name).to_string_lossy().into_owned());
+        let programs = Programs {
+            false_cloud: Some(format!("{}/v1", fake.url)),
+            mlx_worker: Some(PROGRAM.into()),
+            coreml_worker: Some(PROGRAM.into()),
+            whisper_models: at("whisper"),
+            coreml_models: at("coreml"),
+            hf_home: at("hf"),
+            ..Programs::default()
+        };
+        let secrets = Arc::new(Secrets::default());
+        let data = at("data").unwrap();
+        let core = OpenstyleCore::new(data, vec0.into(), programs, secrets.clone()).unwrap();
+        Self {
+            dir,
+            fake,
+            core,
+            secrets,
+        }
+    }
+
+    fn entry(&self, id: &str) -> Option<ModelEntry> {
+        let all = self.core.models().unwrap();
+        all.into_iter().find(|m| m.choice.id == id)
+    }
+    fn state(&self, id: &str) -> ModelState {
+        self.entry(id).unwrap().state
+    }
+    fn start(&self, id: &str) {
+        let provider = id.split_once('/').unwrap().0;
+        self.core
+            .download_model(provider.into(), id.into())
+            .unwrap();
+    }
+    fn cancel(&self, id: &str) -> bool {
+        let provider = id.split_once('/').unwrap().0;
+        self.core.cancel_download(provider.into(), id.into())
+    }
+    /// The state after the download.
+    async fn end(&self, id: &str) -> ModelState {
+        for _ in 0..4_000 {
+            let state = self.state(id);
+            if !matches!(state, ModelState::Downloading { .. }) {
+                return state;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("{id} does not end")
+    }
+    async fn half(&self, id: &str) {
+        for _ in 0..1_000 {
+            if matches!(self.state(id), ModelState::Downloading { done, .. } if done > 100_000) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("{id} does not start")
+    }
+    fn files(&self) -> Vec<String> {
+        fn walk(folder: &Path, out: &mut Vec<PathBuf>) {
+            for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+                match entry.file_type().unwrap().is_dir() {
+                    true => walk(&entry.path(), out),
+                    false => out.push(entry.path()),
+                }
+            }
+        }
+        let mut out = vec![];
+        for part in ["hf", "whisper", "coreml"] {
+            walk(&self.dir.path().join(part), &mut out);
+        }
+        let name = |p: PathBuf| {
+            p.strip_prefix(self.dir.path())
+                .unwrap()
+                .display()
+                .to_string()
+        };
+        let mut out: Vec<_> = out.into_iter().map(name).collect();
+        out.sort();
+        out
+    }
+}
+
+const VOICE: &str = "local-mlx/qwen3-0.6b-8bit";
+const LLM: &str = "local-mlx-llm/gemma-4-e4b-qat-4bit";
+const WHISPER: &str = "local-whisper/tiny-q5_1";
+const PARAKEET: &str = "local-coreml/parakeet-tdt-0.6b-v3-coreml";
+
+#[tokio::test]
+async fn a_model_of_hugging_face() {
+    let case = Case::new();
+    assert_eq!(case.state(VOICE), ModelState::NotDownloaded);
+    case.start(VOICE);
+    case.start(VOICE); // a second click
+    assert_eq!(case.end(VOICE).await, ModelState::Ready);
+    let version = "hf/hub/models--mlx-community--Qwen3-ASR-0.6B-8bit/snapshots/0123456789abcdef0123456789abcdef01234567";
+    let version = case.dir.path().join(version);
+    // The layout of the Hugging Face tools: links to the content, also from a folder in it.
+    for (file, size) in [
+        ("model.safetensors", 300_000),
+        ("optiq/mtp.safetensors", 5_000),
+    ] {
+        let file = version.join(file);
+        assert!(file.is_symlink());
+        assert_eq!(std::fs::read(file).unwrap().len(), size);
+    }
+    assert!(!case.files().iter().any(|f| f.contains("openstyle-part")));
+
+    // The other folder of a language model, and only the files that mlx-lm loads.
+    case.start(LLM);
+    assert_eq!(case.end(LLM).await, ModelState::Ready);
+    let files = case.files();
+    let of = |name: &str| {
+        files
+            .iter()
+            .filter(|f| f.contains(name))
+            .collect::<Vec<_>>()
+    };
+    assert!(!of("gemma-4-E4B-it-assistant").is_empty(), "{files:?}");
+    let own = of("gemma-4-E4B-it-qat");
+    assert!(
+        own.iter().any(|f| f.ends_with("/model.safetensors")),
+        "{own:?}"
+    );
+    assert!(
+        !own.iter()
+            .any(|f| f.ends_with(".md") || f.contains("optiq")),
+        "{own:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_whisper_file_and_a_core_ml_folder() {
+    let case = Case::new();
+    // An old model is only in the list of those who have it.
+    assert_eq!(case.entry(WHISPER), None);
+    case.start(WHISPER);
+    for _ in 0..4_000 {
+        if case.entry(WHISPER).is_some() {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert_eq!(case.state(WHISPER), ModelState::Ready);
+    assert!(
+        !case.entry(WHISPER).unwrap().runs_here,
+        "no Whisper program"
+    );
+    case.start(PARAKEET);
+    assert_eq!(case.end(PARAKEET).await, ModelState::Ready);
+    let folder = "coreml/parakeet-tdt-0.6b-v3-coreml";
+    let expected = [
+        format!("{folder}/.ready.json"),
+        format!("{folder}/Encoder.mlmodelc/weights/weight.bin"),
+        format!("{folder}/config.json"),
+        "whisper/ggml-tiny-q5_1.bin".into(),
+    ];
+    assert_eq!(case.files(), expected);
+    // Its archive is not the one that this app knows.
+    let nano = "local-coreml/cohere-2-nano-coreml";
+    case.start(nano);
+    let ModelState::Failed { text } = case.end(nano).await else {
+        panic!("not refused")
+    };
+    assert!(text.contains("Update Openstyle"), "{text}");
+}
+
+/// The folder belongs to more programs than this one: nothing that was there goes away.
+#[tokio::test]
+async fn a_cancel_removes_only_its_own_file() {
+    let case = Case::new();
+    let repo = "hf/hub/models--mlx-community--Qwen3-ASR-0.6B-8bit";
+    let other = case.dir.path().join(repo).join("blobs/of-another-program");
+    std::fs::create_dir_all(other.parent().unwrap()).unwrap();
+    std::fs::write(&other, "x").unwrap();
+    case.fake.hub("slow");
+    case.start(VOICE);
+    case.half(VOICE).await;
+    let ModelState::Downloading { total, .. } = case.state(VOICE) else {
+        panic!("not on its way")
+    };
+    assert_eq!(total, 305_030);
+    assert!(case.cancel(VOICE));
+    assert!(!case.cancel(VOICE), "there is none any more");
+    assert_eq!(case.state(VOICE), ModelState::NotDownloaded);
+    for _ in 0..400 {
+        if !case.files().iter().any(|f| f.contains("openstyle-part")) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(!case.files().iter().any(|f| f.contains("openstyle-part")));
+    assert!(other.exists());
+    case.fake.hub("ok");
+    case.start(VOICE);
+    assert_eq!(case.end(VOICE).await, ModelState::Ready);
+    assert!(other.exists());
+}
+
+#[tokio::test]
+async fn downloads_that_go_wrong() {
+    let case = Case::new();
+    for (mode, reason) in [
+        ("html", "web page"),
+        ("gone", "404"),
+        ("wrong", "arrived with an error"),
+        ("evil", "not valid"),
+    ] {
+        case.fake.hub(mode);
+        case.start(VOICE);
+        let state = case.end(VOICE).await;
+        let ModelState::Failed { text } = &state else {
+            panic!("{mode}: {state:?}")
+        };
+        assert!(text.contains(reason), "{mode}: {text}");
+    }
+    assert!(!case.dir.path().join("evil").exists());
+    // The person closes the message.
+    assert!(case.cancel(VOICE));
+    assert_eq!(case.state(VOICE), ModelState::NotDownloaded);
+    // A lost connection is tried again without a word.
+    case.fake.hub("drops");
+    case.start(VOICE);
+    assert_eq!(case.end(VOICE).await, ModelState::Ready);
+    let unknown = case
+        .core
+        .download_model("local-mlx".into(), "local-mlx/x".into());
+    assert!(matches!(unknown, Err(CoreError::Invalid { .. })));
+}
+
+#[tokio::test]
+async fn servers_and_their_keys() {
+    let case = Case::new();
+    let url = &case.fake.url;
+    let ask = async |address: String, key: Option<&str>| {
+        case.core.check_server(address, key.map(Into::into)).await
+    };
+    let plain = ask(url.clone(), None).await;
+    assert_eq!(plain.answer, ServerAnswer::OpenAiCompatible);
+    let kinds = |c: &ServerCheck| c.models.iter().map(|m| m.kind).collect::<Vec<_>>();
+    use ServerModelKind::{Embedding, Llm, Speech, Unknown};
+    assert_eq!(kinds(&plain), [Speech, Unknown, Embedding]);
+    let omlx = ask(format!("{url}/omlx/v1/"), Some(" ")).await;
+    assert_eq!(omlx.answer, ServerAnswer::Omlx);
+    assert_eq!(kinds(&omlx), [Speech, Llm, Embedding]);
+    for (address, key, answer) in [
+        (url.clone(), Some("bad"), ServerAnswer::Unauthorized),
+        (format!("{url}/web"), None, ServerAnswer::NotAServer),
+        (format!("{url}/nothing"), None, ServerAnswer::NotAServer),
+        ("http://127.0.0.1:9".into(), None, ServerAnswer::Unreachable),
+        ("no address".into(), None, ServerAnswer::Unreachable),
+    ] {
+        assert_eq!(ask(address.clone(), key).await.answer, answer, "{address}");
+    }
+
+    let id = case
+        .core
+        .add_server(url.clone(), Some(" k1 ".into()))
+        .unwrap();
+    let again = case.core.add_server(format!("{url}/v1"), Some("k2".into()));
+    assert_eq!(again.unwrap(), id);
+    let own = case.core.servers().unwrap();
+    assert_eq!((own.len(), own[0].has_key), (1, true));
+    let models = case.core.server_models(id.clone()).await.unwrap();
+    assert_eq!(models.models.len(), 3);
+    let last = case
+        .fake
+        .seen()
+        .into_iter()
+        .rfind(|s| s["path"] == "/v1/models");
+    assert_eq!(last.unwrap()["key"], "Bearer k2", "the new key");
+    // The key is not in the database.
+    let data =
+        std::fs::read(case.dir.path().join("data/openstyle-native.sqlite")).unwrap_or_default();
+    let wal =
+        std::fs::read(case.dir.path().join("data/openstyle-native.sqlite-wal")).unwrap_or_default();
+    assert!(!data.is_empty(), "the name of the file");
+    assert!(![data, wal].concat().windows(2).any(|w| w == b"k2"));
+
+    let model = ModelChoice {
+        provider: "server".into(),
+        id: format!("server/{id}/chat"),
+        name: "chat".into(),
+    };
+    case.core.set_default_model(ModelKind::Llm, model).unwrap();
+    assert!(case.core.remove_server(id.clone()).unwrap());
+    assert!(!case.core.remove_server(id.clone()).unwrap());
+    assert_eq!(case.core.default_model(ModelKind::Llm).unwrap(), None);
+    assert!(case.secrets.0.lock().unwrap().is_empty());
+    assert!(case.core.server_models(id).await.is_err());
+}
+
+#[tokio::test]
+async fn keys_of_the_clouds() {
+    let case = Case::new();
+    let nova = "deepgram/nova-3";
+    assert_eq!(case.state(nova), ModelState::NeedsKey);
+    let check = async |provider: &str, key: &str| {
+        case.core.check_api_key(provider.into(), key.into()).await
+    };
+    assert!(
+        check("openai", "abc").await.unwrap().contains("sk-"),
+        "asks nobody"
+    );
+    assert!(case.fake.seen().is_empty());
+    for (provider, key, sent, path) in [
+        ("openai", "sk-1", "Bearer sk-1", "/v1/models"),
+        ("deepgram", "k", "Token k", "/v1/projects"),
+        ("elevenlabs", "k", "k", "/v1/models"),
+        ("anthropic", "k", "k", "/v1/models"),
+        ("google", "k", "k", "/v1/models"),
+        ("openrouter", "sk-or-1", "Bearer sk-or-1", "/v1/key"),
+    ] {
+        assert_eq!(check(provider, key).await, None, "{provider}");
+        let seen = case.fake.seen().pop().unwrap();
+        assert_eq!((&seen["key"], &seen["path"]), (&sent.into(), &path.into()));
+    }
+    assert!(
+        check("deepgram", "bad")
+            .await
+            .unwrap()
+            .contains("Invalid API key")
+    );
+
+    let set = |key: Option<&str>| {
+        case.core
+            .set_api_key("deepgram".into(), key.map(Into::into))
+    };
+    set(Some(" secret-a1b2 \n")).unwrap();
+    assert_eq!(case.state(nova), ModelState::Ready);
+    let keys = case.core.api_keys().unwrap();
+    assert_eq!((keys.len(), keys[0].hint.as_str()), (1, "…a1b2"));
+    assert_eq!(
+        case.secrets.get("api_key.deepgram".into()).unwrap(),
+        "secret-a1b2"
+    );
+    set(None).unwrap();
+    assert_eq!(case.state(nova), ModelState::NeedsKey);
+    assert!(case.core.set_api_key("nobody".into(), None).is_err());
+}
+
+/// A database of the Electron app brings its keys. Nothing copies them to another place.
+#[test]
+fn a_key_of_the_electron_app() {
+    let case = Case::new();
+    let file = case.dir.path().join("data/openstyle-native.sqlite");
+    let sql = "INSERT INTO api_keys (provider, key) VALUES ('soniox', 'stored-1234')";
+    let run = |sql: &str| {
+        let out = std::process::Command::new("/usr/bin/sqlite3")
+            .arg(&file)
+            .arg(sql)
+            .output();
+        String::from_utf8(out.unwrap().stdout).unwrap()
+    };
+    run(sql);
+    let keys = || case.core.api_keys().unwrap();
+    assert_eq!(keys()[0].hint, "…1234");
+    assert!(case.secrets.0.lock().unwrap().is_empty(), "it only reads");
+    assert_eq!(run("SELECT count(*) FROM api_keys").trim(), "1");
+    // The person gives a new one: the old one may not come back later.
+    case.core
+        .set_api_key("soniox".into(), Some("new-key-5678".into()))
+        .unwrap();
+    assert_eq!(keys()[0].hint, "…5678");
+    case.core.set_api_key("soniox".into(), None).unwrap();
+    assert!(keys().is_empty());
+}
+
+#[test]
+fn tones_and_hotkeys() {
+    let case = Case::new();
+    let rule = |pattern: &str| ToneRule {
+        pattern: pattern.into(),
+        label: "Slack".into(),
+        is_site: false,
+        target: ToneTarget::Work,
+    };
+    case.core.set_tone_rules(vec![rule(" Slack ")]).unwrap();
+    assert_eq!(case.core.tone_rules().unwrap(), [rule("slack")]);
+    assert!(case.core.set_tone_rules(vec![rule(" ")]).is_err());
+    assert_eq!(
+        case.core.tone_rules().unwrap().len(),
+        1,
+        "the old list stays"
+    );
+    let tone = case
+        .core
+        .set_setting("cleanup_work_tone".into(), Some("loud".into()));
+    assert!(matches!(tone, Err(CoreError::Invalid { .. })));
+
+    let set = |l: &str, k: Option<&str>| case.core.set_language_hotkey(l.into(), k.map(Into::into));
+    set("pt", Some("ctrl+option+P")).unwrap();
+    set("es", Some("Control+Alt+S")).unwrap();
+    assert!(
+        set("en", Some("Alt+Control+P")).is_err(),
+        "Portuguese has it"
+    );
+    assert!(set("en", Some("P")).is_err(), "it would block typing");
+    set("pt", Some("Control+Alt+P")).unwrap();
+    set("es", None).unwrap();
+    let all = case.core.dictation_hotkeys().unwrap();
+    let pins: Vec<_> = all.iter().filter_map(|h| h.language.as_deref()).collect();
+    assert_eq!(pins, ["pt"]);
+}
