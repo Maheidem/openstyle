@@ -50,11 +50,7 @@ import {
   rememberMeetingsSelection,
   validateSelection,
 } from "./selection-memory";
-import {
-  AsrContextSettingsPopover,
-  DiarizationSettingsPopover,
-  EnhanceSettingsPopover,
-} from "./settings-popovers";
+import { MeetingOptionsPopover } from "./settings-popovers";
 import type { SearchFocus } from "./types";
 
 /** The recordings that already opened their live view. It outlives the page,
@@ -422,232 +418,242 @@ export default function MeetingsPage(): React.JSX.Element {
         className="responsive-page-scroll flex min-h-0 flex-1 flex-col overflow-auto pt-5 min-[900px]:overflow-hidden min-[900px]:pb-0"
         style={{ scrollbarWidth: "none" }}
       >
-        <MeetingSearchBar
-          status={searchStatus.data}
-          scopeName={activeFolder?.name ?? null}
-          onSearch={setSearchQuery}
-        />
-        {showAudioHint && <SystemAudioHint />}
-        {actionError && (
-          <p className="text-destructive mb-3 text-xs" role="alert">
-            {actionError}
-          </p>
-        )}
-        <div className="grid flex-1 grid-cols-1 gap-6 min-[900px]:min-h-0 min-[900px]:grid-cols-[262px_minmax(0,1fr)] min-[900px]:grid-rows-[minmax(0,1fr)]">
-          <aside
-            ref={listColumn}
-            aria-label={t("meetings.folders.railLabel")}
-            data-testid="meetings-list-column"
-            style={{ scrollbarWidth: "none" }}
-            className={cn(
-              "min-w-0 min-[900px]:border-border min-[900px]:min-h-0 min-[900px]:overflow-y-auto min-[900px]:border-r min-[900px]:pr-6 min-[900px]:pb-8",
-              explicitSelection && "max-[899px]:hidden",
-            )}
-          >
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <span className="eyebrow">{t("meetings.titleAccent")}</span>
-              <div className="flex gap-1.5">
-                <DiarizationSettingsPopover />
-                <EnhanceSettingsPopover />
-                <AsrContextSettingsPopover />
+        {/* Unified editorial column grid (max 1280px): search bar spans the full
+            grid width above the 280px rail + aligned detail column so nothing
+            stretches into an ultrawide void. */}
+        <div className="mx-auto flex min-h-0 w-full max-w-[1280px] flex-1 flex-col">
+          <MeetingSearchBar
+            status={searchStatus.data}
+            scopeName={activeFolder?.name ?? null}
+            onSearch={setSearchQuery}
+          />
+          {showAudioHint && <SystemAudioHint />}
+          {actionError && (
+            <p className="text-destructive mb-3 text-xs" role="alert">
+              {actionError}
+            </p>
+          )}
+          <div className="grid flex-1 grid-cols-1 gap-8 min-[900px]:min-h-0 min-[900px]:grid-cols-[280px_minmax(0,1fr)] min-[900px]:grid-rows-[minmax(0,1fr)]">
+            <aside
+              ref={listColumn}
+              aria-label={t("meetings.folders.railLabel")}
+              data-testid="meetings-list-column"
+              style={{ scrollbarWidth: "none" }}
+              className={cn(
+                "min-w-0 min-[900px]:border-border min-[900px]:min-h-0 min-[900px]:overflow-y-auto min-[900px]:border-r min-[900px]:pr-6 min-[900px]:pb-8",
+                explicitSelection && "max-[899px]:hidden",
+              )}
+            >
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <span className="eyebrow">{t("meetings.titleAccent")}</span>
+                <MeetingOptionsPopover />
               </div>
-            </div>
-            {showEmptyState ? (
-              recordingCard
-            ) : (
-              <MeetingImportRail
-                onFile={meetingImport.handleFile}
-                onPick={() => void meetingImport.handlePick()}
-                importing={meetingImport.importing}
-                error={importError}
-              >
-                {recordingCard}
-              </MeetingImportRail>
-            )}
-            {showBatch && batch.state && (
-              <BatchProgressCard
-                state={batch.state}
-                onCancel={() => void batch.cancel()}
-                onClose={() => batch.state && setClosedBatch(batch.state.id)}
-              />
-            )}
-            {(folderData.isError || listFailed) && (
-              <p className="text-destructive mb-3 text-xs" role="alert">
-                {t("meetings.folders.loadFailed")}
-              </p>
-            )}
-            {folderData.isPending ? (
-              <p className="text-muted-foreground text-xs">
-                {t("meetings.folders.loading")}
-              </p>
-            ) : (
-              <FolderTree
-                folders={folders}
-                groups={groups}
-                expanded={expanded}
-                selectedFolderId={selectedFolderId}
-                activeId={activeId}
-                creating={creating}
-                renamingId={renamingId}
-                onExpanded={(id) =>
-                  setExpanded((old) => ({ ...old, [id]: !old[id] }))
-                }
-                onFolder={selectFolder}
-                onOpen={open}
-                onNew={() => {
-                  setCreating({ parentId: null });
-                  setRenamingId(null);
-                }}
-                onNewChild={(parentId) => {
-                  setCreating({ parentId });
-                  setRenamingId(null);
-                  setExpanded((old) => ({ ...old, [parentId]: true }));
-                }}
-                onCancelCreate={() => setCreating(null)}
-                onCreate={async (name) => {
-                  const parentId = creating?.parentId ?? null;
-                  if (parentId) {
-                    // A new child folder shows under its parent. The
-                    // selection stays.
-                    await folderData.create(name, parentId);
-                    setCreating(null);
-                    return;
+              {showEmptyState ? (
+                recordingCard
+              ) : (
+                <MeetingImportRail
+                  onFile={meetingImport.handleFile}
+                  onPick={() => void meetingImport.handlePick()}
+                  importing={meetingImport.importing}
+                  error={importError}
+                >
+                  {recordingCard}
+                </MeetingImportRail>
+              )}
+              {showBatch && batch.state && (
+                <BatchProgressCard
+                  state={batch.state}
+                  onCancel={() => void batch.cancel()}
+                  onClose={() => batch.state && setClosedBatch(batch.state.id)}
+                />
+              )}
+              {(folderData.isError || listFailed) && (
+                <p className="text-destructive mb-3 text-xs" role="alert">
+                  {t("meetings.folders.loadFailed")}
+                </p>
+              )}
+              {folderData.isPending ? (
+                <p className="text-muted-foreground text-xs">
+                  {t("meetings.folders.loading")}
+                </p>
+              ) : (
+                <FolderTree
+                  folders={folders}
+                  groups={groups}
+                  expanded={expanded}
+                  selectedFolderId={selectedFolderId}
+                  activeId={activeId}
+                  creating={creating}
+                  renamingId={renamingId}
+                  onExpanded={(id) =>
+                    setExpanded((old) => ({ ...old, [id]: !old[id] }))
                   }
-                  const folder = await folderData.create(name);
-                  setCreating(null);
-                  selectFolder(folder.id);
-                }}
-                onRename={(id) => {
-                  setCreating(null);
-                  setRenamingId(id);
-                }}
-                onCancelName={() => setRenamingId(null)}
-                onSaveName={async (id, name) => {
-                  await folderData.update(id, { name });
-                  setRenamingId(null);
-                }}
-                onAction={(id, kind) => {
-                  selectFolder(id);
-                  setPanelAction({ kind, seq: ++actionSequence.current });
-                }}
-                onMoveFolder={(id, parentId) => void moveFolder(id, parentId)}
-                onMove={(meeting, id) => void move(meeting, id)}
-                onDrop={drop}
-              />
-            )}
-          </aside>
-          <div
-            ref={detailColumn}
-            data-testid="meetings-detail-column"
-            style={{ scrollbarWidth: "none" }}
-            className={cn(
-              "min-w-0 min-[900px]:min-h-0 min-[900px]:overflow-y-auto min-[900px]:pb-8",
-              !explicitSelection &&
-                (activeId || activeFolder) &&
-                "max-[899px]:hidden",
-            )}
-          >
-            {explicitSelection && (
-              <div className="mb-4 min-[900px]:hidden">
-                {recorder.status === "idle" ? (
-                  <>
+                  onFolder={selectFolder}
+                  onOpen={open}
+                  onNew={() => {
+                    setCreating({ parentId: null });
+                    setRenamingId(null);
+                  }}
+                  onNewChild={(parentId) => {
+                    setCreating({ parentId });
+                    setRenamingId(null);
+                    setExpanded((old) => ({ ...old, [parentId]: true }));
+                  }}
+                  onCancelCreate={() => setCreating(null)}
+                  onCreate={async (name) => {
+                    const parentId = creating?.parentId ?? null;
+                    if (parentId) {
+                      // A new child folder shows under its parent. The
+                      // selection stays.
+                      await folderData.create(name, parentId);
+                      setCreating(null);
+                      return;
+                    }
+                    const folder = await folderData.create(name);
+                    setCreating(null);
+                    selectFolder(folder.id);
+                  }}
+                  onRename={(id) => {
+                    setCreating(null);
+                    setRenamingId(id);
+                  }}
+                  onCancelName={() => setRenamingId(null)}
+                  onSaveName={async (id, name) => {
+                    await folderData.update(id, { name });
+                    setRenamingId(null);
+                  }}
+                  onAction={(id, kind) => {
+                    selectFolder(id);
+                    setPanelAction({ kind, seq: ++actionSequence.current });
+                  }}
+                  onMoveFolder={(id, parentId) => void moveFolder(id, parentId)}
+                  onMove={(meeting, id) => void move(meeting, id)}
+                  onDrop={drop}
+                />
+              )}
+            </aside>
+            <div
+              ref={detailColumn}
+              data-testid="meetings-detail-column"
+              style={{ scrollbarWidth: "none" }}
+              className={cn(
+                "min-w-0 min-[900px]:min-h-0 min-[900px]:overflow-y-auto min-[900px]:pb-8",
+                !explicitSelection &&
+                  (activeId || activeFolder) &&
+                  "max-[899px]:hidden",
+              )}
+            >
+              {explicitSelection && (
+                <div className="mb-4 min-[900px]:hidden">
+                  {recorder.status === "idle" ? (
+                    <>
+                      <Button
+                        size="xs"
+                        disabled={
+                          !recorder.supported ||
+                          recorder.starting ||
+                          !targetReady
+                        }
+                        onClick={() => void recorder.start()}
+                      >
+                        <Mic />
+                        {t("meetings.start")}
+                      </Button>
+                      <p className="text-muted-foreground mt-2 text-[11.5px]">
+                        {t("meetings.folders.recordsInto")}{" "}
+                        <strong className="text-foreground">
+                          {targetName}
+                        </strong>
+                      </p>
+                    </>
+                  ) : (
                     <Button
-                      size="xs"
-                      disabled={
-                        !recorder.supported || recorder.starting || !targetReady
-                      }
-                      onClick={() => void recorder.start()}
+                      variant="default"
+                      size="sm"
+                      disabled={recorder.status === "finalizing"}
+                      onClick={() => void recorder.stop()}
                     >
-                      <Mic />
-                      {t("meetings.start")}
+                      <Square
+                        data-icon="inline-start"
+                        className="fill-current text-[var(--live-brand)]"
+                      />
+                      {t(
+                        recorder.status === "finalizing"
+                          ? "meetings.finalizing"
+                          : "meetings.stop",
+                      )}
                     </Button>
-                    <p className="text-muted-foreground mt-2 text-[11.5px]">
-                      {t("meetings.folders.recordsInto")}{" "}
-                      <strong className="text-foreground">{targetName}</strong>
+                  )}
+                  {recorder.error && (
+                    <p role="alert" className="text-destructive mt-2 text-xs">
+                      {recorder.error}
                     </p>
-                  </>
-                ) : (
-                  <Button
-                    variant="destructive"
-                    size="xs"
-                    disabled={recorder.status === "finalizing"}
-                    onClick={() => void recorder.stop()}
-                  >
-                    <Square />
-                    {t(
-                      recorder.status === "finalizing"
-                        ? "meetings.finalizing"
-                        : "meetings.stop",
-                    )}
-                  </Button>
-                )}
-                {recorder.error && (
-                  <p role="alert" className="text-destructive mt-2 text-xs">
-                    {recorder.error}
-                  </p>
-                )}
-              </div>
-            )}
-            {searchQuery ? (
-              <MeetingSearchResults
-                query={searchQuery}
-                folderId={activeFolder?.id ?? null}
-                scopeName={activeFolder?.name ?? null}
-                onOpen={openHit}
-                onClose={() => setSearchQuery(null)}
-              />
-            ) : activeFolder ? (
-              <FolderPanel
-                key={`${activeFolder.id}-${panelAction?.seq ?? 0}`}
-                folder={activeFolder}
-                folders={folders}
-                meetings={folderGroup?.meetings ?? []}
-                loading={folderGroup?.loading ?? true}
-                failed={folderGroup?.failed ?? false}
-                initialAction={panelAction?.kind}
-                onUpdate={(values) =>
-                  folderData.update(activeFolder.id, values)
-                }
-                onDelete={async () => {
-                  await folderData.remove(activeFolder.id);
-                  back();
-                }}
-                onOpen={open}
-                onMove={(meeting, id) => void move(meeting, id)}
-                onBack={back}
-                onStartBatch={batch.start}
-                autoRun={
-                  enhanceSettings?.[SETTINGS_KEYS.meetingEnhanceAutoRun] ===
-                  "true"
-                }
-              />
-            ) : showLive && recordingId ? (
-              <LiveView
-                meetingId={recordingId}
-                title={openMeeting?.title ?? null}
-                startedAt={recorder.startedAt}
-                pausedAt={recorder.pausedAt}
-              />
-            ) : activeId ? (
-              <MeetingDetailView
-                key={activeId}
-                id={activeId}
-                focus={
-                  searchFocus?.meetingId === activeId ? searchFocus : undefined
-                }
-                folders={folders}
-                onMove={(meeting, id) => void move(meeting, id)}
-                onBack={back}
-                onDeleted={back}
-              />
-            ) : (
-              <MeetingsEmptyState
-                onFile={meetingImport.handleFile}
-                onPick={() => void meetingImport.handlePick()}
-                importing={meetingImport.importing}
-                error={importError}
-              />
-            )}
+                  )}
+                </div>
+              )}
+              {searchQuery ? (
+                <MeetingSearchResults
+                  query={searchQuery}
+                  folderId={activeFolder?.id ?? null}
+                  scopeName={activeFolder?.name ?? null}
+                  onOpen={openHit}
+                  onClose={() => setSearchQuery(null)}
+                />
+              ) : activeFolder ? (
+                <FolderPanel
+                  key={`${activeFolder.id}-${panelAction?.seq ?? 0}`}
+                  folder={activeFolder}
+                  folders={folders}
+                  meetings={folderGroup?.meetings ?? []}
+                  loading={folderGroup?.loading ?? true}
+                  failed={folderGroup?.failed ?? false}
+                  initialAction={panelAction?.kind}
+                  onUpdate={(values) =>
+                    folderData.update(activeFolder.id, values)
+                  }
+                  onDelete={async () => {
+                    await folderData.remove(activeFolder.id);
+                    back();
+                  }}
+                  onOpen={open}
+                  onMove={(meeting, id) => void move(meeting, id)}
+                  onBack={back}
+                  onStartBatch={batch.start}
+                  autoRun={
+                    enhanceSettings?.[SETTINGS_KEYS.meetingEnhanceAutoRun] ===
+                    "true"
+                  }
+                />
+              ) : showLive && recordingId ? (
+                <LiveView
+                  meetingId={recordingId}
+                  title={openMeeting?.title ?? null}
+                  startedAt={recorder.startedAt}
+                  pausedAt={recorder.pausedAt}
+                />
+              ) : activeId ? (
+                <MeetingDetailView
+                  key={activeId}
+                  id={activeId}
+                  focus={
+                    searchFocus?.meetingId === activeId
+                      ? searchFocus
+                      : undefined
+                  }
+                  folders={folders}
+                  onMove={(meeting, id) => void move(meeting, id)}
+                  onBack={back}
+                  onDeleted={back}
+                />
+              ) : (
+                <MeetingsEmptyState
+                  onFile={meetingImport.handleFile}
+                  onPick={() => void meetingImport.handlePick()}
+                  importing={meetingImport.importing}
+                  error={importError}
+                />
+              )}
+            </div>
           </div>
         </div>
       </div>

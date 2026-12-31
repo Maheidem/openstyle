@@ -18,6 +18,7 @@ import { queryKeys } from "@renderer/lib/query";
 import { cn } from "@renderer/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  ArrowLeft,
   Book,
   ChevronLeft,
   ChevronRight,
@@ -33,6 +34,7 @@ import {
 import { memo, useCallback, useEffect, useRef, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Trans, useTranslation } from "react-i18next";
+import { Link } from "react-router";
 
 interface VocabularyEntry {
   id: number;
@@ -288,255 +290,266 @@ export default function VocabularyPage(): React.JSX.Element {
     <div className="flex h-full min-h-0 flex-col">
       <DragSpacer />
       <div className="responsive-page-scroll flex-1 overflow-auto">
-        <PageHeader title={t("vocabulary.title")} />
+        <div className="mx-auto w-full max-w-[1060px]">
+          <div className="mb-3">
+            <Link
+              to="/settings"
+              className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 text-[12.5px] font-medium transition-colors"
+            >
+              <ArrowLeft className="size-3.5" />
+              {t("shell.nav.settings")}
+            </Link>
+          </div>
+          <PageHeader title={t("vocabulary.title")} />
 
-        {isEmpty && !showForm ? (
-          <EmptyState
-            onAdd={() => {
-              resetForm();
-              setShowForm(true);
-            }}
-          />
-        ) : (
-          <>
-            <div className="mb-5 flex flex-col items-start gap-2.5 min-[1080px]:flex-row min-[1080px]:items-center">
-              <div className="border-border bg-card flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-full border px-3.5 py-2">
-                <Search className="text-muted-foreground h-3.5 w-3.5 shrink-0" />
-                <input
-                  ref={searchInputRef}
-                  type="text"
-                  value={search}
-                  onChange={(e) => {
-                    setSearch(e.target.value);
-                    setPage(0);
-                  }}
-                  placeholder={t("vocabulary.searchPlaceholder")}
-                  className="placeholder:text-muted-foreground/80 text-foreground min-w-0 flex-1 bg-transparent text-[13px] outline-none"
-                />
-                <span className="mono text-muted-foreground shrink-0 text-[10px]">
-                  {SEARCH_SHORTCUT_LABEL}
-                </span>
-              </div>
-              <div className="flex shrink-0 flex-wrap items-center gap-2.5">
-                {entries.length > 0 &&
-                  (selecting ? (
-                    <ToolbarButton
-                      onClick={clearSelection}
-                      title={t("vocabulary.cancelSelection")}
-                    >
-                      <X data-icon="inline-start" />
-                      {t("vocabulary.cancelSelection")}
-                    </ToolbarButton>
-                  ) : (
-                    <ToolbarButton
-                      onClick={() => setSelecting(true)}
-                      title={t("vocabulary.select")}
-                    >
-                      <ListChecks data-icon="inline-start" />
-                      {t("vocabulary.select")}
-                    </ToolbarButton>
-                  ))}
-                <ToolbarButton
-                  onClick={exportJson}
-                  title={t("vocabulary.exportTitle")}
-                >
-                  <Download data-icon="inline-start" />
-                  {t("vocabulary.exportLabel")}
-                </ToolbarButton>
-                <ToolbarButton
-                  onClick={() => importRef.current?.click()}
-                  title={t("vocabulary.importTitle")}
-                >
-                  <Upload data-icon="inline-start" />
-                  {t("vocabulary.importLabel")}
-                </ToolbarButton>
-                <input
-                  ref={importRef}
-                  type="file"
-                  accept=".json"
-                  className="hidden"
-                  onChange={handleImport}
-                />
-                <Button
-                  variant="default"
-                  className="shrink-0"
-                  onClick={() => {
-                    resetForm();
-                    setShowForm(true);
-                  }}
-                >
-                  <Plus data-icon="inline-start" />
-                  {t("vocabulary.addTerm")}
-                </Button>
-              </div>
-            </div>
-
-            {importError && (
-              <p className="text-destructive mb-4 text-xs">{importError}</p>
-            )}
-
-            {showForm && (
-              <form
-                onSubmit={handleSubmit(saveEntry)}
-                className="border-border bg-card mb-6 rounded-lg border px-[18px] py-4"
-              >
-                <div className="mb-3 flex items-center justify-between">
-                  <span className="mono text-muted-foreground text-[10px] uppercase tracking-[0.16em]">
-                    {editingId
-                      ? t("vocabulary.editTerm")
-                      : t("vocabulary.newTerm")}
+          {isEmpty && !showForm ? (
+            <EmptyState
+              onAdd={() => {
+                resetForm();
+                setShowForm(true);
+              }}
+            />
+          ) : (
+            <>
+              <div className="mb-5 flex flex-col items-start gap-2.5 min-[1080px]:flex-row min-[1080px]:items-center">
+                <div className="border-border bg-card flex min-w-0 flex-1 items-center gap-2 self-stretch rounded-full border px-3.5 py-2">
+                  <Search className="text-muted-foreground h-3.5 w-3.5 shrink-0" />
+                  <input
+                    ref={searchInputRef}
+                    type="text"
+                    value={search}
+                    onChange={(e) => {
+                      setSearch(e.target.value);
+                      setPage(0);
+                    }}
+                    placeholder={t("vocabulary.searchPlaceholder")}
+                    className="placeholder:text-muted-foreground/80 text-foreground min-w-0 flex-1 bg-transparent text-[13px] outline-none"
+                  />
+                  <span className="mono text-muted-foreground shrink-0 text-[10px]">
+                    {SEARCH_SHORTCUT_LABEL}
                   </span>
+                </div>
+                <div className="flex shrink-0 flex-wrap items-center gap-2.5">
+                  {entries.length > 0 &&
+                    (selecting ? (
+                      <ToolbarButton
+                        onClick={clearSelection}
+                        title={t("vocabulary.cancelSelection")}
+                      >
+                        <X data-icon="inline-start" />
+                        {t("vocabulary.cancelSelection")}
+                      </ToolbarButton>
+                    ) : (
+                      <ToolbarButton
+                        onClick={() => setSelecting(true)}
+                        title={t("vocabulary.select")}
+                      >
+                        <ListChecks data-icon="inline-start" />
+                        {t("vocabulary.select")}
+                      </ToolbarButton>
+                    ))}
+                  <ToolbarButton
+                    onClick={exportJson}
+                    title={t("vocabulary.exportTitle")}
+                  >
+                    <Download data-icon="inline-start" />
+                    {t("vocabulary.exportLabel")}
+                  </ToolbarButton>
+                  <ToolbarButton
+                    onClick={() => importRef.current?.click()}
+                    title={t("vocabulary.importTitle")}
+                  >
+                    <Upload data-icon="inline-start" />
+                    {t("vocabulary.importLabel")}
+                  </ToolbarButton>
+                  <input
+                    ref={importRef}
+                    type="file"
+                    accept=".json"
+                    className="hidden"
+                    onChange={handleImport}
+                  />
                   <Button
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={resetForm}
-                    aria-label={t("vocabulary.cancel")}
+                    variant="default"
+                    className="shrink-0"
+                    onClick={() => {
+                      resetForm();
+                      setShowForm(true);
+                    }}
                   >
-                    <X />
+                    <Plus data-icon="inline-start" />
+                    {t("vocabulary.addTerm")}
                   </Button>
                 </div>
-                <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
-                  <FormField
-                    label={t("vocabulary.termLabel")}
-                    error={formErrors.term?.message}
-                  >
-                    <Input
-                      type="text"
-                      {...register("term")}
-                      placeholder={t("vocabulary.termPlaceholder")}
-                      aria-invalid={!!formErrors.term}
-                    />
-                  </FormField>
-                  <FormField
-                    label={t("vocabulary.notesLabel")}
-                    error={formErrors.notes?.message}
-                  >
-                    <Input
-                      type="text"
-                      {...register("notes")}
-                      placeholder={t("vocabulary.notesPlaceholder")}
-                      aria-invalid={!!formErrors.notes}
-                    />
-                  </FormField>
-                </div>
-                <p className="text-muted-foreground mt-3 text-xs leading-relaxed">
-                  {t("vocabulary.biasNote")}
-                </p>
-                {formError && (
-                  <p className="text-destructive mt-3 text-xs">{formError}</p>
-                )}
-                <div className="mt-4 flex flex-wrap justify-end gap-2">
-                  <Button variant="outline" size="sm" onClick={resetForm}>
-                    {t("vocabulary.cancel")}
-                  </Button>
-                  <Button type="submit" variant="default" size="sm">
-                    {editingId
-                      ? t("vocabulary.update")
-                      : t("vocabulary.addTerm")}
-                  </Button>
-                </div>
-              </form>
-            )}
+              </div>
 
-            {entries.length === 0 ? (
-              <NoSearchResults
-                message={
-                  search
-                    ? t("vocabulary.noResults", { search })
-                    : t("vocabulary.noTerms")
-                }
-              />
-            ) : (
-              <>
-                {selecting && (
-                  <div className="border-border bg-accent/40 mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2">
-                    <div className="flex items-center gap-3">
-                      <label className="text-foreground flex cursor-pointer select-none items-center gap-2 text-[13px]">
-                        <input
-                          type="checkbox"
-                          checked={allOnPageSelected}
-                          onChange={toggleSelectAll}
-                          className="accent-primary h-3.5 w-3.5 cursor-pointer"
-                        />
-                        {t("vocabulary.selectAll")}
-                      </label>
-                      <span className="mono text-muted-foreground text-[11px]">
-                        {t("vocabulary.selectedCount", {
-                          count: selectedIds.size,
-                        })}
-                      </span>
-                    </div>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      onClick={deleteSelected}
-                      disabled={selectedIds.size === 0}
-                      className="hover:text-destructive shrink-0"
-                    >
-                      <Trash2 data-icon="inline-start" />
-                      {t("vocabulary.deleteSelected")}
-                    </Button>
-                  </div>
-                )}
-                {bulkError && (
-                  <p className="text-destructive mb-2 text-xs">{bulkError}</p>
-                )}
-                <div className="border-border bg-card overflow-hidden rounded-lg border">
-                  {entries.map((entry, i) => (
-                    <EntryRow
-                      key={entry.id}
-                      entry={entry}
-                      isLast={i === entries.length - 1}
-                      selecting={selecting}
-                      selected={selectedIds.has(entry.id)}
-                      onToggleSelect={toggleSelected}
-                      onEdit={startEdit}
-                      onDelete={deleteEntry}
-                    />
-                  ))}
-                </div>
-              </>
-            )}
+              {importError && (
+                <p className="text-destructive mb-4 text-xs">{importError}</p>
+              )}
 
-            {total > 0 && (
-              <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
-                <span className="mono text-muted-foreground text-[11px] tracking-[0.04em]">
-                  {total}{" "}
-                  {total === 1
-                    ? t("vocabulary.termSingular")
-                    : t("vocabulary.termPlural")}
-                </span>
-                {totalPages > 1 && (
-                  <div className="flex items-center gap-1">
-                    <Button
-                      variant="ghost"
-                      size="icon-sm"
-                      onClick={() => setPage((p) => Math.max(0, p - 1))}
-                      disabled={page === 0}
-                      aria-label={t("common.previousPage")}
-                    >
-                      <ChevronLeft />
-                    </Button>
-                    <span className="mono text-muted-foreground px-2 text-[11px]">
-                      {page + 1} / {totalPages}
+              {showForm && (
+                <form
+                  onSubmit={handleSubmit(saveEntry)}
+                  className="border-border bg-card mb-6 rounded-lg border px-[18px] py-4"
+                >
+                  <div className="mb-3 flex items-center justify-between">
+                    <span className="mono text-muted-foreground text-[10px] uppercase tracking-[0.16em]">
+                      {editingId
+                        ? t("vocabulary.editTerm")
+                        : t("vocabulary.newTerm")}
                     </span>
                     <Button
                       variant="ghost"
                       size="icon-sm"
-                      onClick={() =>
-                        setPage((p) => Math.min(totalPages - 1, p + 1))
-                      }
-                      disabled={page >= totalPages - 1}
-                      aria-label={t("common.nextPage")}
+                      onClick={resetForm}
+                      aria-label={t("vocabulary.cancel")}
                     >
-                      <ChevronRight />
+                      <X />
                     </Button>
                   </div>
-                )}
-              </div>
-            )}
-          </>
-        )}
+                  <div className="grid grid-cols-1 gap-3.5 md:grid-cols-2">
+                    <FormField
+                      label={t("vocabulary.termLabel")}
+                      error={formErrors.term?.message}
+                    >
+                      <Input
+                        type="text"
+                        {...register("term")}
+                        placeholder={t("vocabulary.termPlaceholder")}
+                        aria-invalid={!!formErrors.term}
+                      />
+                    </FormField>
+                    <FormField
+                      label={t("vocabulary.notesLabel")}
+                      error={formErrors.notes?.message}
+                    >
+                      <Input
+                        type="text"
+                        {...register("notes")}
+                        placeholder={t("vocabulary.notesPlaceholder")}
+                        aria-invalid={!!formErrors.notes}
+                      />
+                    </FormField>
+                  </div>
+                  <p className="text-muted-foreground mt-3 text-xs leading-relaxed">
+                    {t("vocabulary.biasNote")}
+                  </p>
+                  {formError && (
+                    <p className="text-destructive mt-3 text-xs">{formError}</p>
+                  )}
+                  <div className="mt-4 flex flex-wrap justify-end gap-2">
+                    <Button variant="outline" size="sm" onClick={resetForm}>
+                      {t("vocabulary.cancel")}
+                    </Button>
+                    <Button type="submit" variant="default" size="sm">
+                      {editingId
+                        ? t("vocabulary.update")
+                        : t("vocabulary.addTerm")}
+                    </Button>
+                  </div>
+                </form>
+              )}
+
+              {entries.length === 0 ? (
+                <NoSearchResults
+                  message={
+                    search
+                      ? t("vocabulary.noResults", { search })
+                      : t("vocabulary.noTerms")
+                  }
+                />
+              ) : (
+                <>
+                  {selecting && (
+                    <div className="border-border bg-accent/40 mb-2.5 flex flex-wrap items-center justify-between gap-2 rounded-lg border px-3 py-2">
+                      <div className="flex items-center gap-3">
+                        <label className="text-foreground flex cursor-pointer select-none items-center gap-2 text-[13px]">
+                          <input
+                            type="checkbox"
+                            checked={allOnPageSelected}
+                            onChange={toggleSelectAll}
+                            className="accent-primary h-3.5 w-3.5 cursor-pointer"
+                          />
+                          {t("vocabulary.selectAll")}
+                        </label>
+                        <span className="mono text-muted-foreground text-[11px]">
+                          {t("vocabulary.selectedCount", {
+                            count: selectedIds.size,
+                          })}
+                        </span>
+                      </div>
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        onClick={deleteSelected}
+                        disabled={selectedIds.size === 0}
+                        className="hover:text-destructive shrink-0"
+                      >
+                        <Trash2 data-icon="inline-start" />
+                        {t("vocabulary.deleteSelected")}
+                      </Button>
+                    </div>
+                  )}
+                  {bulkError && (
+                    <p className="text-destructive mb-2 text-xs">{bulkError}</p>
+                  )}
+                  <div className="border-border bg-card overflow-hidden rounded-lg border">
+                    {entries.map((entry, i) => (
+                      <EntryRow
+                        key={entry.id}
+                        entry={entry}
+                        isLast={i === entries.length - 1}
+                        selecting={selecting}
+                        selected={selectedIds.has(entry.id)}
+                        onToggleSelect={toggleSelected}
+                        onEdit={startEdit}
+                        onDelete={deleteEntry}
+                      />
+                    ))}
+                  </div>
+                </>
+              )}
+
+              {total > 0 && (
+                <div className="mt-3.5 flex flex-wrap items-center justify-between gap-2">
+                  <span className="mono text-muted-foreground text-[11px] tracking-[0.04em]">
+                    {total}{" "}
+                    {total === 1
+                      ? t("vocabulary.termSingular")
+                      : t("vocabulary.termPlural")}
+                  </span>
+                  {totalPages > 1 && (
+                    <div className="flex items-center gap-1">
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() => setPage((p) => Math.max(0, p - 1))}
+                        disabled={page === 0}
+                        aria-label={t("common.previousPage")}
+                      >
+                        <ChevronLeft />
+                      </Button>
+                      <span className="mono text-muted-foreground px-2 text-[11px]">
+                        {page + 1} / {totalPages}
+                      </span>
+                      <Button
+                        variant="ghost"
+                        size="icon-sm"
+                        onClick={() =>
+                          setPage((p) => Math.min(totalPages - 1, p + 1))
+                        }
+                        disabled={page >= totalPages - 1}
+                        aria-label={t("common.nextPage")}
+                      >
+                        <ChevronRight />
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </>
+          )}
+        </div>
       </div>
     </div>
   );
@@ -588,7 +601,7 @@ const EntryRow = memo(function EntryRow({
       <span className="text-secondary-foreground min-w-0 line-clamp-2 text-[13px] leading-[1.4]">
         {entry.notes || "—"}
       </span>
-      <div className="flex justify-end gap-0.5 opacity-0 transition-opacity group-hover:opacity-100 max-[900px]:row-span-2 max-[900px]:opacity-100">
+      <div className="flex justify-end gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100 max-[900px]:row-span-2 max-[900px]:opacity-100">
         <Button
           variant="ghost"
           size="icon-sm"

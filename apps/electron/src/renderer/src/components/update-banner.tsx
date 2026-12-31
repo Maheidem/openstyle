@@ -8,6 +8,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@renderer/components/ui/alert-dialog";
+import { Button } from "@renderer/components/ui/button";
 import { cn } from "@renderer/lib/utils";
 import { Download } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -115,12 +116,12 @@ export function UpdateBanner({
       {stopConfirm}
       <div
         className={cn(
-          "border-primary/30 bg-primary/5 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3",
+          "border-border bg-card flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3",
           className,
         )}
       >
         <div className="flex min-w-0 items-center gap-2">
-          <Download className="text-primary h-4 w-4" />
+          <Download className="text-foreground h-4 w-4 shrink-0" />
           <span className="min-w-0 text-sm">
             {updateDownloaded
               ? t("settings.updateReady", { version: updateAvailable })
@@ -128,22 +129,22 @@ export function UpdateBanner({
           </span>
         </div>
         {updateDownloaded ? (
-          <button
-            type="button"
+          <Button
+            size="xs"
             onClick={() => window.api?.installUpdate()}
-            className="bg-primary text-primary-foreground hover:bg-primary/90 rounded px-3 py-1 text-xs font-medium"
+            className="px-3"
           >
             {t("common.restartAndUpdate")}
-          </button>
+          </Button>
         ) : downloadPercent !== null ? (
-          <span className="text-muted-foreground text-xs">
+          <span className="mono text-muted-foreground text-xs tabular-nums">
             {downloadPercent > 0
               ? `${Math.round(downloadPercent)}%`
               : t("common.downloading")}
           </span>
         ) : (
-          <button
-            type="button"
+          <Button
+            size="xs"
             // downloadUpdate() fires the updater:download IPC message. On a
             // packaged macOS build the main process downloads, verifies, and
             // installs the update itself (see self-updater.ts). Squirrel.Mac
@@ -155,10 +156,10 @@ export function UpdateBanner({
             // manual download, which is why the label switches to "View
             // Release" once updateError is set.
             onClick={() => window.api?.downloadUpdate()}
-            className="bg-primary text-primary-foreground hover:bg-primary/90 rounded px-3 py-1 text-xs font-medium"
+            className="px-3"
           >
             {updateError ? t("common.viewRelease") : t("common.downloadUpdate")}
-          </button>
+          </Button>
         )}
         {updateError && (
           <span className="text-destructive w-full text-xs">{updateError}</span>

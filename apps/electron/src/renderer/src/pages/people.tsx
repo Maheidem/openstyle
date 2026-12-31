@@ -29,7 +29,15 @@ import { useTranslation } from "react-i18next";
 import { useNavigate } from "react-router";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "../components/ui/select";
 import { Switch } from "../components/ui/switch";
+import { Textarea } from "../components/ui/textarea";
 import { apiFetch } from "../lib/api";
 import { settingsQueryOptions } from "../lib/query";
 import { cn } from "../lib/utils";
@@ -264,17 +272,17 @@ function strengthMeta(
   if (s === "strong") {
     return {
       label: t("people.strength.strong"),
-      dotClass: "bg-emerald-500",
+      dotClass: "bg-[var(--feedback-success)]",
       badgeClass:
-        "bg-emerald-500/12 text-emerald-700 dark:text-emerald-300 border-emerald-500/20",
+        "bg-[var(--feedback-success-tint)] text-[color:var(--feedback-success)] border-[var(--feedback-success)]/25",
     };
   }
   if (s === "good") {
     return {
       label: t("people.strength.good"),
-      dotClass: "bg-amber-500",
+      dotClass: "bg-ring",
       badgeClass:
-        "bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/20",
+        "bg-[var(--accent-passive-tint)] text-[color:var(--accent-passive-ink)] border-[var(--accent-passive-border)]",
     };
   }
   return {
@@ -1135,10 +1143,10 @@ export default function PeoplePage(): React.JSX.Element {
       {/* Top header */}
       <div className="border-border/50 flex shrink-0 flex-wrap items-center justify-between gap-3 border-b px-6 pt-4 pb-3">
         <div>
-          <h1 className="text-foreground text-[22px] font-semibold tracking-tight">
+          <h1 className="display text-foreground text-[28px] font-medium leading-tight tracking-[-0.02em]">
             {t("people.title")}
           </h1>
-          <p className="text-muted-foreground text-[13px]">
+          <p className="text-muted-foreground mt-0.5 text-[13px]">
             {t("people.subtitle")}
           </p>
         </div>
@@ -1175,7 +1183,7 @@ export default function PeoplePage(): React.JSX.Element {
               <Sparkles className="mr-1.5 h-3.5 w-3.5" />
               {t("people.scanLibrary")}
               {unindexedCount > 0 ? (
-                <span className="bg-primary/15 text-primary ml-1.5 rounded-full px-1.5 py-0.2 text-[11px] font-medium tabular-nums">
+                <span className="bg-primary/15 text-primary ml-1.5 rounded-full px-1.5 py-0.5 text-[11px] font-medium tabular-nums">
                   {unindexedCount}
                 </span>
               ) : null}
@@ -1215,7 +1223,7 @@ export default function PeoplePage(): React.JSX.Element {
           )}
         >
           <span>{t("people.tabs.people")}</span>
-          <span className="bg-muted text-muted-foreground rounded-full px-1.5 py-0.2 text-[11px] tabular-nums">
+          <span className="bg-muted text-muted-foreground rounded-full px-1.5 py-0.5 text-[11px] tabular-nums">
             {voiceprints.length}
           </span>
           {activeTab === "people" ? (
@@ -1235,11 +1243,11 @@ export default function PeoplePage(): React.JSX.Element {
         >
           <span>{t("people.tabs.review")}</span>
           {totalReviewCount > 0 ? (
-            <span className="rounded-full bg-amber-500/15 px-1.5 py-0.2 text-[11px] font-medium text-amber-600 tabular-nums dark:text-amber-400">
+            <span className="rounded-full bg-[var(--feedback-warning-tint)] px-1.5 py-0.5 text-[11px] font-medium text-[color:var(--feedback-warning)] tabular-nums">
               {totalReviewCount}
             </span>
           ) : (
-            <span className="bg-muted text-muted-foreground rounded-full px-1.5 py-0.2 text-[11px] tabular-nums">
+            <span className="bg-muted text-muted-foreground rounded-full px-1.5 py-0.5 text-[11px] tabular-nums">
               0
             </span>
           )}
@@ -1286,8 +1294,8 @@ export default function PeoplePage(): React.JSX.Element {
           className={cn(
             "flex shrink-0 items-center justify-between gap-3 border-b px-6 py-2 text-[13px]",
             banner?.tone === "error" || player.audioError
-              ? "border-destructive/30 bg-destructive/10 text-destructive"
-              : "border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300",
+              ? "border-destructive/30 bg-[var(--feedback-destructive-tint)] text-destructive"
+              : "border-[var(--feedback-success)]/30 bg-[var(--feedback-success-tint)] text-[color:var(--feedback-success)]",
           )}
         >
           <span>{player.audioError ?? banner?.text}</span>
@@ -1341,7 +1349,7 @@ export default function PeoplePage(): React.JSX.Element {
                   <span>{pill.label}</span>
                   <span
                     className={cn(
-                      "rounded-full px-1.5 py-0.2 text-[11px] tabular-nums",
+                      "rounded-full px-1.5 py-0.5 text-[11px] tabular-nums",
                       active
                         ? "bg-primary/20 text-primary"
                         : "bg-muted text-muted-foreground",
@@ -1358,7 +1366,7 @@ export default function PeoplePage(): React.JSX.Element {
             <div className="mx-auto max-w-4xl space-y-3">
               {totalReviewCount === 0 ? (
                 <div className="text-muted-foreground flex flex-col items-center justify-center py-20 text-center">
-                  <CheckCircle2 className="mb-3 h-9 w-9 text-emerald-500/70" />
+                  <CheckCircle2 className="mb-3 h-9 w-9 text-[color:var(--feedback-success)]/75" />
                   <p className="text-foreground text-[15px] font-medium">
                     {t("people.review.allCaughtUpTitle")}
                   </p>
@@ -1378,10 +1386,10 @@ export default function PeoplePage(): React.JSX.Element {
                     return (
                       <div
                         key={`${pair.sourceId}-${pair.targetId}`}
-                        className="border-amber-500/25 bg-amber-500/6 flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3.5 text-[13.5px]"
+                        className="border-[var(--feedback-warning)]/30 bg-[var(--feedback-warning-tint)]/60 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border px-4 py-3.5 text-[13.5px]"
                       >
                         <div className="flex flex-wrap items-center gap-2">
-                          <AlertTriangle className="h-4 w-4 shrink-0 text-amber-500" />
+                          <AlertTriangle className="h-4 w-4 shrink-0 text-[color:var(--feedback-warning)]" />
                           <Button
                             size="icon"
                             variant="outline"
@@ -1435,7 +1443,7 @@ export default function PeoplePage(): React.JSX.Element {
                           <strong className="text-foreground">
                             {pair.targetName}
                           </strong>
-                          <span className="bg-amber-500/15 rounded-full px-2 py-0.5 text-[12px] font-medium text-amber-700 tabular-nums dark:text-amber-300">
+                          <span className="bg-[var(--feedback-warning-tint)] rounded-full px-2 py-0.5 text-[12px] font-medium text-[color:var(--feedback-warning)] tabular-nums">
                             {t("people.review.alike", {
                               pct: Math.round(pair.similarity * 100),
                             })}
@@ -1536,7 +1544,7 @@ export default function PeoplePage(): React.JSX.Element {
                               type="button"
                               onClick={() =>
                                 navigate(
-                                  `/meetings?id=${encodeURIComponent(s.meetingId)}`,
+                                  `/meetings?meeting=${encodeURIComponent(s.meetingId)}`,
                                 )
                               }
                               className="text-muted-foreground hover:text-foreground mt-0.5 block truncate text-left text-[12.5px] hover:underline"
@@ -1829,7 +1837,7 @@ export default function PeoplePage(): React.JSX.Element {
                   </p>
                 </div>
               ) : (
-                <div className="space-y-0.5">
+                <div className="space-y-2 p-1">
                   {filtered.map((vp) => {
                     const active = vp.id === selectedId;
                     const sm = strengthMeta(vp.strength, t);
@@ -1839,10 +1847,10 @@ export default function PeoplePage(): React.JSX.Element {
                         type="button"
                         onClick={() => selectPerson(vp.id)}
                         className={cn(
-                          "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2.5 text-left transition-colors",
+                          "flex w-full items-center gap-2.5 rounded-[10px] border px-3 py-2.5 text-left transition-colors",
                           active
-                            ? "bg-accent text-accent-foreground"
-                            : "hover:bg-muted/50 text-foreground",
+                            ? "border-[var(--accent-passive-border)] bg-[var(--accent-passive-tint)] text-[color:var(--accent-passive-ink)]"
+                            : "border-border/80 bg-card text-foreground hover:border-foreground/25",
                         )}
                       >
                         <div className="bg-muted text-foreground/80 relative flex h-8.5 w-8.5 shrink-0 items-center justify-center rounded-full text-[11.5px] font-semibold">
@@ -1863,7 +1871,7 @@ export default function PeoplePage(): React.JSX.Element {
                               {vp.displayName}
                             </span>
                             {vp.isOwner ? (
-                              <span className="bg-primary/15 text-primary shrink-0 rounded-full px-1.5 py-0.2 text-[10.5px] font-medium">
+                              <span className="bg-secondary text-foreground shrink-0 rounded-full px-1.5 py-0.5 text-[10.5px] font-medium">
                                 {t("people.meBadge")}
                               </span>
                             ) : null}
@@ -2160,19 +2168,23 @@ export default function PeoplePage(): React.JSX.Element {
                         name: detail.displayName,
                       })}
                     </span>
-                    <select
+                    <Select
                       value={mergeTargetId}
-                      onChange={(e) => setMergeTargetId(e.target.value)}
-                      className="border-border bg-background text-foreground h-8 rounded-md border px-2 text-[13px]"
+                      onValueChange={setMergeTargetId}
                     >
-                      {voiceprints
-                        .filter((v) => v.id !== detail.id)
-                        .map((v) => (
-                          <option key={v.id} value={v.id}>
-                            {v.displayName}
-                          </option>
-                        ))}
-                    </select>
+                      <SelectTrigger className="h-8 min-w-44 text-[13px]">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        {voiceprints
+                          .filter((v) => v.id !== detail.id)
+                          .map((v) => (
+                            <SelectItem key={v.id} value={v.id}>
+                              {v.displayName}
+                            </SelectItem>
+                          ))}
+                      </SelectContent>
+                    </Select>
                     <Button
                       size="sm"
                       className="h-8 text-[12.5px]"
@@ -2336,7 +2348,7 @@ export default function PeoplePage(): React.JSX.Element {
                                 }
                                 onOpenMeeting={(meetingId) =>
                                   navigate(
-                                    `/meetings?id=${encodeURIComponent(meetingId)}`,
+                                    `/meetings?meeting=${encodeURIComponent(meetingId)}`,
                                   )
                                 }
                               />
@@ -2381,7 +2393,7 @@ export default function PeoplePage(): React.JSX.Element {
                                 }
                                 onOpenMeeting={(meetingId) =>
                                   navigate(
-                                    `/meetings?id=${encodeURIComponent(meetingId)}`,
+                                    `/meetings?meeting=${encodeURIComponent(meetingId)}`,
                                   )
                                 }
                               />
@@ -2430,7 +2442,7 @@ export default function PeoplePage(): React.JSX.Element {
                               }
                               onOpenMeeting={(meetingId) =>
                                 navigate(
-                                  `/meetings?id=${encodeURIComponent(meetingId)}`,
+                                  `/meetings?meeting=${encodeURIComponent(meetingId)}`,
                                 )
                               }
                             />
@@ -2479,7 +2491,7 @@ export default function PeoplePage(): React.JSX.Element {
                               }
                               onOpenMeeting={(meetingId) =>
                                 navigate(
-                                  `/meetings?id=${encodeURIComponent(meetingId)}`,
+                                  `/meetings?meeting=${encodeURIComponent(meetingId)}`,
                                 )
                               }
                             />
@@ -2511,7 +2523,7 @@ export default function PeoplePage(): React.JSX.Element {
                         </Button>
                       ) : null}
                     </div>
-                    <textarea
+                    <Textarea
                       value={notesDraft}
                       onChange={(e) => {
                         setNotesDraft(e.target.value);
@@ -2519,7 +2531,7 @@ export default function PeoplePage(): React.JSX.Element {
                       }}
                       placeholder={t("people.dossier.notesPlaceholder")}
                       rows={2}
-                      className="border-border/60 bg-background/60 text-foreground placeholder:text-muted-foreground/70 w-full resize-y rounded-lg border px-3.5 py-2.5 text-[13.5px] focus:outline-none"
+                      className="resize-y px-3.5 py-2.5 text-[13.5px]"
                     />
                   </div>
                 </div>
@@ -2673,7 +2685,7 @@ export default function PeoplePage(): React.JSX.Element {
                               })}
                             </span>
                             {sp.kind === "likely_duplicate" ? (
-                              <span className="text-[12px] text-amber-600 dark:text-amber-400">
+                              <span className="text-[12px] text-[color:var(--feedback-warning)]">
                                 {t("people.similar.likelyDuplicate")}
                               </span>
                             ) : null}
@@ -2765,7 +2777,7 @@ export default function PeoplePage(): React.JSX.Element {
                                   type="button"
                                   onClick={() =>
                                     navigate(
-                                      `/meetings?id=${encodeURIComponent(m.id)}`,
+                                      `/meetings?meeting=${encodeURIComponent(m.id)}`,
                                     )
                                   }
                                   className="text-foreground group flex items-center gap-1.5 text-left text-[14px] font-medium hover:underline"
@@ -2854,11 +2866,11 @@ export default function PeoplePage(): React.JSX.Element {
                               ) : (
                                 <>
                                   {m.status === "confirmed" ? (
-                                    <span className="rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[12px] font-medium text-emerald-700 dark:text-emerald-300">
+                                    <span className="rounded-full bg-[var(--feedback-success-tint)] px-2.5 py-0.5 text-[12px] font-medium text-[color:var(--feedback-success)]">
                                       {t("people.meetings.statusConfirmed")}
                                     </span>
                                   ) : m.status === "auto" ? (
-                                    <span className="rounded-full bg-sky-500/12 px-2.5 py-0.5 text-[12px] font-medium text-sky-700 dark:text-sky-300">
+                                    <span className="rounded-full bg-[var(--accent-passive-tint)] px-2.5 py-0.5 text-[12px] font-medium text-[color:var(--accent-passive-ink)]">
                                       {m.source === "calendar_1on1"
                                         ? t(
                                             "people.meetings.statusCalendar1on1",
@@ -2872,7 +2884,7 @@ export default function PeoplePage(): React.JSX.Element {
                                           : t("people.meetings.statusAuto")}
                                     </span>
                                   ) : (
-                                    <span className="rounded-full bg-amber-500/12 px-2.5 py-0.5 text-[12px] font-medium text-amber-700 dark:text-amber-300">
+                                    <span className="rounded-full bg-[var(--feedback-warning-tint)] px-2.5 py-0.5 text-[12px] font-medium text-[color:var(--feedback-warning)]">
                                       {m.confidence !== null
                                         ? t(
                                             "people.meetings.statusSuggestedPct",

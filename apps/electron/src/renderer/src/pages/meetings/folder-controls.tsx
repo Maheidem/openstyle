@@ -34,22 +34,38 @@ import {
   type MeetingFolder,
 } from "./folders-model";
 
-// Full class strings, so Tailwind keeps them.
+// Desaturated editorial palette mapped from FolderColor schema keys
+// (zero red, zero bright blue — never competes with Coral/Blue fences).
 const FOLDER_COLORS: Record<FolderColor, { icon: string; swatch: string }> = {
-  red: { icon: "text-red-600 dark:text-red-400", swatch: "bg-red-500" },
+  red: { icon: "text-[var(--folder-plum)]", swatch: "bg-[var(--folder-plum)]" },
   orange: {
-    icon: "text-orange-600 dark:text-orange-400",
-    swatch: "bg-orange-500",
+    icon: "text-[var(--folder-ochre)]",
+    swatch: "bg-[var(--folder-ochre)]",
   },
-  amber: { icon: "text-amber-600 dark:text-amber-400", swatch: "bg-amber-500" },
-  green: { icon: "text-green-600 dark:text-green-400", swatch: "bg-green-500" },
-  teal: { icon: "text-teal-600 dark:text-teal-400", swatch: "bg-teal-500" },
-  blue: { icon: "text-blue-600 dark:text-blue-400", swatch: "bg-blue-500" },
+  amber: {
+    icon: "text-[var(--folder-sand)]",
+    swatch: "bg-[var(--folder-sand)]",
+  },
+  green: {
+    icon: "text-[var(--folder-sage)]",
+    swatch: "bg-[var(--folder-sage)]",
+  },
+  teal: {
+    icon: "text-[var(--folder-sage)]",
+    swatch: "bg-[var(--folder-sage)]",
+  },
+  blue: {
+    icon: "text-[var(--folder-slate)]",
+    swatch: "bg-[var(--folder-slate)]",
+  },
   violet: {
-    icon: "text-violet-600 dark:text-violet-400",
-    swatch: "bg-violet-500",
+    icon: "text-[var(--folder-plum)]",
+    swatch: "bg-[var(--folder-plum)]",
   },
-  pink: { icon: "text-pink-600 dark:text-pink-400", swatch: "bg-pink-500" },
+  pink: {
+    icon: "text-[var(--folder-sand)]",
+    swatch: "bg-[var(--folder-sand)]",
+  },
 };
 
 export function FolderIcon({

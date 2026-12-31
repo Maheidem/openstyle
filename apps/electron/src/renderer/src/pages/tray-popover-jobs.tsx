@@ -3,6 +3,7 @@ import type {
   MeetingJobItem,
   ModelJobItem,
 } from "@openstyle/validations";
+import { Progress } from "@renderer/components/ui/progress";
 import { getClient, initApiBase } from "@renderer/lib/api";
 import { formatNumber } from "@renderer/lib/format";
 import { Download, LoaderCircle, Sparkles } from "lucide-react";
@@ -67,21 +68,7 @@ function ProgressBar({
   percent: number;
   label: string;
 }): React.JSX.Element {
-  return (
-    <div
-      role="progressbar"
-      aria-label={label}
-      aria-valuemin={0}
-      aria-valuemax={100}
-      aria-valuenow={percent}
-      className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted"
-    >
-      <div
-        className="h-full rounded-full bg-foreground transition-[width] duration-300"
-        style={{ width: `${percent}%` }}
-      />
-    </div>
-  );
+  return <Progress value={percent} aria-label={label} className="mt-1.5 h-1" />;
 }
 
 function MeetingJobRow({ job }: { job: MeetingJobItem }): React.JSX.Element {
@@ -124,7 +111,7 @@ function MeetingJobRow({ job }: { job: MeetingJobItem }): React.JSX.Element {
             {text}
           </span>
           {percent !== null && (
-            <span className="shrink-0 text-[12px] font-semibold tabular-nums">
+            <span className="mono shrink-0 text-[12px] font-semibold tabular-nums">
               {percent}%
             </span>
           )}
@@ -173,11 +160,11 @@ function ModelJobRow({ model }: { model: ModelJobItem }): React.JSX.Element {
       <div className="min-w-0 flex-1">
         <div className="flex items-baseline gap-2">
           <span className="min-w-0 flex-1 truncate text-[13px]">{text}</span>
-          <span className="shrink-0 text-[12px] font-semibold tabular-nums">
+          <span className="mono shrink-0 text-[12px] font-semibold tabular-nums">
             {percent}%
           </span>
         </div>
-        <div className="mt-0.5 text-[11px] text-muted-foreground tabular-nums">
+        <div className="mono mt-0.5 text-[11px] text-muted-foreground tabular-nums">
           {detail}
         </div>
         <ProgressBar percent={percent} label={`${text}, ${detail}`} />

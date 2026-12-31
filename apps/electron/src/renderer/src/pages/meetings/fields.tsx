@@ -111,7 +111,7 @@ export function EditableTitle({
           }
         }}
         aria-label={t("meetings.renameLabel")}
-        className="h-7 text-[15px] font-medium"
+        className="display h-10 text-[24px] font-medium tracking-[-0.02em]"
       />
     );
   }
@@ -124,10 +124,10 @@ export function EditableTitle({
         className="group flex min-w-0 max-w-full items-center gap-1.5 text-left"
         title={t("meetings.rename")}
       >
-        <span className="text-foreground truncate text-[15px] font-medium">
+        <span className="display text-foreground truncate text-[28px] font-medium leading-tight tracking-[-0.02em]">
           {title || t("meetings.untitled")}
         </span>
-        <Pencil className="text-muted-foreground/0 group-hover:text-muted-foreground h-3 w-3 shrink-0 transition-colors" />
+        <Pencil className="text-muted-foreground/0 group-hover:text-muted-foreground h-3.5 w-3.5 shrink-0 transition-colors" />
       </button>
       <button
         type="button"

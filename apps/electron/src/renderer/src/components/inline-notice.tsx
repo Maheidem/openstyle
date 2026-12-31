@@ -2,8 +2,13 @@ import { cn } from "@renderer/lib/utils";
 import type { LucideIcon } from "lucide-react";
 
 const TONE_CLASS = {
-  neutral: "border-border bg-card/30 text-foreground",
-  destructive: "border-destructive/40 bg-destructive/10 text-destructive",
+  neutral: "border-border bg-card text-foreground",
+  success:
+    "border-[var(--feedback-success)]/30 bg-[var(--feedback-success-tint)] text-[color:var(--feedback-success)]",
+  warning:
+    "border-[var(--feedback-warning)]/35 bg-[var(--feedback-warning-tint)] text-[color:var(--feedback-warning)]",
+  destructive:
+    "border-destructive/35 bg-[var(--feedback-destructive-tint)] text-destructive",
 } as const;
 
 /** One banner line: an icon and a message. `className` overrides the defaults. */

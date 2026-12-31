@@ -1,3 +1,6 @@
+import { Badge } from "@renderer/components/ui/badge";
+import { OpenstyleBrandMark } from "@renderer/components/ui/brand-mark";
+import { LiveEqualizer } from "@renderer/components/ui/live-equalizer";
 import { useElapsedClock } from "@renderer/hooks/use-elapsed-clock";
 import {
   acceleratorToCombo,
@@ -14,9 +17,9 @@ import type { TrayPopoverState } from "@shared/tray-popover";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   AppWindow,
-  AudioLines,
   Check,
   Copy,
+  Mic,
   Pause,
   Play,
   Power,
@@ -184,12 +187,7 @@ export default function TrayPopoverPage(): React.JSX.Element {
       className="flex flex-col gap-3 overflow-hidden rounded-[14px] border border-border bg-card p-3 text-card-foreground select-none"
     >
       <header className="flex items-center gap-2.5">
-        <span
-          aria-hidden="true"
-          className="flex size-9 shrink-0 items-center justify-center rounded-[9px] bg-foreground text-background"
-        >
-          <AudioLines className="size-[18px]" />
-        </span>
+        <OpenstyleBrandMark size="lg" />
         <div className="min-w-0 flex-1">
           <div className="display text-[16px] leading-tight">Openstyle</div>
           <div
@@ -279,26 +277,27 @@ function StatusChip({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const live = status !== "ready" && status !== "paused";
+  const paused = status === "paused";
   return (
-    <span
+    <Badge
+      variant={live ? "live" : paused ? "warning" : "secondary"}
       data-testid="tray-popover-status"
       data-status={status}
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 rounded-[5px] px-2 py-1 text-[11px] font-medium",
-        live
-          ? "bg-(--live-tint) text-(--live)"
-          : "bg-muted text-muted-foreground",
-      )}
+      className="h-auto gap-1.5 px-2 py-1"
     >
       <span
         aria-hidden="true"
         className={cn(
           "size-1.5 rounded-full",
-          live ? "bg-(--live)" : "bg-muted-foreground",
+          live
+            ? "bg-[var(--live-brand)] motion-safe:animate-pulse"
+            : paused
+              ? "bg-[var(--feedback-warning)]"
+              : "bg-muted-foreground",
         )}
       />
       {t(`trayPopover.status.${status}`)}
-    </span>
+    </Badge>
   );
 }
 
@@ -413,27 +412,17 @@ function MeetingControl({
           data-testid="tray-popover-recording"
           data-paused={paused ? "true" : "false"}
           className={cn(
-            "flex items-center gap-3 rounded-[10px] border py-2.5 pr-2.5 pl-3",
-            paused
-              ? "border-border bg-muted"
-              : "border-(--live)/30 bg-(--live-tint)",
+            "flex items-center gap-3 rounded-[10px] border border-border py-2.5 pr-2.5 pl-3",
+            paused ? "bg-muted" : "bg-card",
           )}
         >
-          <span
-            aria-hidden="true"
-            className={cn(
-              "size-2.5 shrink-0 rounded-full",
-              paused
-                ? "bg-muted-foreground"
-                : "bg-(--live) motion-safe:animate-pulse",
-            )}
-          />
+          <LiveEqualizer paused={paused} />
           <div className="min-w-0 flex-1">
             <div
               role="timer"
               aria-label={t("trayPopover.meeting.elapsed")}
               data-testid="tray-popover-elapsed"
-              className="display text-[26px] tabular-nums"
+              className="mono text-[24px] font-semibold leading-tight tracking-[-0.02em] tabular-nums"
             >
               {elapsed}
             </div>
@@ -484,9 +473,12 @@ function MeetingControl({
             onClick={() => void stop()}
             disabled={busy}
             aria-label={t("trayPopover.meeting.stopLabel")}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-foreground px-3.5 text-[13px] font-medium text-background hover:bg-foreground/90 disabled:opacity-50"
+            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-primary px-3.5 text-[13px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
           >
-            <Square aria-hidden="true" className="size-3 fill-current" />
+            <Square
+              aria-hidden="true"
+              className="size-3 fill-current text-[var(--live-brand)]"
+            />
             {t("trayPopover.meeting.stop")}
           </button>
         </div>
@@ -495,12 +487,9 @@ function MeetingControl({
           type="button"
           onClick={() => void start()}
           disabled={busy || meeting.status === "finalizing"}
-          className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-foreground text-[14px] font-medium text-background hover:bg-foreground/90 disabled:opacity-50"
+          className="inline-flex h-11 w-full items-center justify-center gap-2 rounded-full bg-primary text-[14px] font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
-          <span
-            aria-hidden="true"
-            className="size-2 rounded-full bg-(--live)"
-          />
+          <Mic aria-hidden="true" className="size-4 shrink-0" />
           {t("trayPopover.meeting.start")}
         </button>
       )}
@@ -522,9 +511,7 @@ function SectionTitle({
 }): React.JSX.Element {
   return (
     <div className="mb-1.5 flex items-center justify-between px-0.5">
-      <h2 className="text-[11px] font-bold tracking-[0.08em] text-(--muted-soft) uppercase">
-        {children}
-      </h2>
+      <h2 className="eyebrow">{children}</h2>
       {action}
     </div>
   );
@@ -590,7 +577,7 @@ function RecentDictations({
             >
               <div className="min-w-0 flex-1">
                 <p className="line-clamp-2 text-[13px] leading-snug">{text}</p>
-                <p className="mt-1 text-[11px] text-muted-foreground tabular-nums">
+                <p className="mono mt-1 text-[11px] text-muted-foreground tabular-nums">
                   {formatClock(item.created_at, i18n.language)}
                 </p>
               </div>

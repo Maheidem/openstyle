@@ -90,7 +90,7 @@ export function CoachStrip({
             className={cn(
               "h-[7px] w-[7px] rounded-full transition-all duration-200",
               statusEmphasis
-                ? "bg-primary opacity-100"
+                ? "bg-[var(--live-brand)] opacity-100"
                 : "bg-muted-foreground opacity-40",
             )}
             style={

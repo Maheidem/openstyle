@@ -76,17 +76,17 @@ export function LiveTranscriptPanel({
       data-testid="live-transcript"
       aria-label={t("meetings.liveChat.transcriptTitle")}
     >
-      <div className="mb-2 flex shrink-0 items-center gap-2">
-        <span className="text-foreground text-[12px] font-medium">
+      <div className="mb-3 flex shrink-0 items-center gap-2">
+        <span className="eyebrow">
           {t("meetings.liveChat.transcriptTitle")}
         </span>
-        <span className="mono text-muted-foreground text-[9px] uppercase tracking-[0.14em]">
+        <span className="mono text-muted-foreground text-[10.5px] uppercase tracking-[0.08em]">
           {t("meetings.liveChat.experimental")}
         </span>
       </div>
       {data?.status === "unavailable" ? (
         <p
-          className="text-muted-foreground text-[12px] leading-snug"
+          className="text-muted-foreground text-[13.5px] leading-relaxed"
           data-testid="live-unavailable"
           data-reason={data.reason ?? ""}
         >
@@ -94,11 +94,14 @@ export function LiveTranscriptPanel({
         </p>
       ) : (
         <div
-          className="min-h-0 flex-1 overflow-y-auto pr-1 text-[12.5px] leading-snug"
+          className="min-h-0 flex-1 space-y-2.5 overflow-y-auto pr-2 text-[16px] leading-[1.6]"
           data-testid="live-transcript-scroll"
         >
           {data?.status === "warming" && lines.length === 0 && (
-            <p className="text-muted-foreground" data-testid="live-warming">
+            <p
+              className="text-muted-foreground text-[14px]"
+              data-testid="live-warming"
+            >
               {t("meetings.liveChat.warming")}
             </p>
           )}
@@ -106,15 +109,17 @@ export function LiveTranscriptPanel({
             <p
               key={`${line.source}-${line.startMs}-${line.final}`}
               className={cn(
-                "py-0.5",
-                line.final ? "text-foreground" : "text-muted-foreground",
+                "rounded-[10px] px-2.5 py-1.5 transition-colors",
+                line.final
+                  ? "text-foreground"
+                  : "bg-[var(--accent-passive-tint)] text-foreground",
               )}
               data-testid={line.final ? "live-line" : "live-partial"}
             >
-              <span className="mono text-muted-foreground mr-2 text-[10px] tabular-nums">
+              <span className="mono text-muted-foreground mr-2 text-[11px] tabular-nums">
                 {formatLiveTime(line.startMs)}
               </span>
-              <span className="mono text-muted-foreground mr-2 text-[9px] uppercase tracking-[0.14em]">
+              <span className="mono text-muted-foreground mr-2 text-[11px] font-semibold uppercase tracking-[0.06em]">
                 {line.source === "mic"
                   ? t("meetings.liveChat.sourceMe")
                   : t("meetings.liveChat.sourceThem")}

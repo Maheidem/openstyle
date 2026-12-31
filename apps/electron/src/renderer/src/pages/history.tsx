@@ -871,21 +871,33 @@ function StatsTab({
   const { t } = useTranslation();
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-7 overflow-auto pt-4 pr-1">
-      {/* Headline numbers — cards in a 2-up grid */}
-      <div className="grid grid-cols-2 gap-2.5">
-        <HeadlineStat
-          n={formatNumber(avgWpm)}
-          l={t("today.wpmLabel")}
-          sub={timeLabel}
-        />
-        <StatCard
-          n={formatNumber(stats?.total_words ?? 0)}
-          l={t("today.wordsLabel")}
-        />
-        <StatCard
-          n={formatNumber(stats?.total_fixes ?? 0)}
-          l={t("today.fixesLabel")}
-        />
+      {/* Headline numbers — cards in a 2-up grid under an explicit section header */}
+      <div className="flex flex-col gap-2.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <RailLabel>
+            {t("today.statsHeading", { defaultValue: "Dictation stats" })}
+          </RailLabel>
+          <span className="text-muted-foreground/80 text-[10.5px]">
+            {timeLabel}
+          </span>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5">
+          <HeadlineStat
+            n={formatNumber(avgWpm)}
+            l={t("today.wpmLabel")}
+            sub={t("today.wpmHint", {
+              defaultValue: "Average speaking pace vs ~40 wpm typing",
+            })}
+          />
+          <StatCard
+            n={formatNumber(stats?.total_words ?? 0)}
+            l={t("today.wordsLabel")}
+          />
+          <StatCard
+            n={formatNumber(stats?.total_fixes ?? 0)}
+            l={t("today.fixesLabel")}
+          />
+        </div>
       </div>
 
       {/* Words share and speed per language (issue #443). An older remote
@@ -982,16 +994,16 @@ function LanguageRow({
             </span>
           </span>
           <span className="flex w-full items-center gap-2">
-            <span className="bg-muted h-1 min-w-0 flex-1 overflow-hidden rounded-full">
+            <span className="bg-muted h-1.5 min-w-0 flex-1 overflow-hidden rounded-full">
               <span
                 className={cn(
                   "block h-full rounded-full",
-                  known ? "bg-primary" : "bg-muted-foreground/40",
+                  known ? "bg-ring" : "bg-muted-foreground/40",
                 )}
                 style={{ width: `${fill}%` }}
               />
             </span>
-            <span className="text-muted-foreground w-7 shrink-0 text-right text-[10px] tabular-nums">
+            <span className="mono text-muted-foreground w-8 shrink-0 text-right text-[11px] tabular-nums">
               {share}
             </span>
           </span>
@@ -1013,7 +1025,7 @@ function RailLabel({
 }: {
   children: React.ReactNode;
 }): React.JSX.Element {
-  return <div className="text-muted-foreground text-[10px]">{children}</div>;
+  return <div className="eyebrow">{children}</div>;
 }
 
 /** The wide headline card: number and label on one row, then the time range. */
@@ -1028,15 +1040,15 @@ function HeadlineStat({
   sub?: string;
 }): React.JSX.Element {
   return (
-    <div className="border-border bg-card col-span-2 rounded-lg border px-3.5 py-3">
+    <div className="border-border bg-card col-span-2 rounded-[10px] border px-4 py-3.5">
       <div className="flex items-baseline gap-2">
-        <span className="display text-primary text-[24px] leading-none">
+        <span className="display text-foreground text-[28px] leading-none tabular-nums">
           {n}
         </span>
-        <span className="text-muted-foreground text-[11px]">{l}</span>
+        <span className="text-muted-foreground text-[12px]">{l}</span>
       </div>
       {sub && (
-        <div className="text-muted-foreground/70 mt-1.5 text-[9.5px]">
+        <div className="text-muted-foreground mt-1.5 text-[11.5px] leading-snug">
           {sub}
         </div>
       )}
@@ -1047,11 +1059,11 @@ function HeadlineStat({
 /** A bordered stat card matching the filter panel's card styling. */
 function StatCard({ n, l }: { n: string; l: string }): React.JSX.Element {
   return (
-    <div className="border-border bg-card rounded-lg border px-3.5 py-3">
-      <div className="display text-foreground text-[24px] leading-none">
+    <div className="border-border bg-card rounded-[10px] border px-4 py-3.5">
+      <div className="display text-foreground text-[26px] leading-none tabular-nums">
         {n}
       </div>
-      <div className="text-muted-foreground mt-2 text-[11px] leading-tight">
+      <div className="text-muted-foreground mt-2 text-[12px] leading-tight">
         {l}
       </div>
     </div>
@@ -1243,11 +1255,11 @@ function FeedGroup({
   children: React.ReactNode;
 }): React.JSX.Element {
   return (
-    <div className="mb-7">
+    <div className="mb-8">
       <div className="mb-3 flex items-center gap-3">
-        <div className="text-muted-foreground text-[10px]">{label}</div>
+        <div className="eyebrow">{label}</div>
       </div>
-      <div className="flex flex-col">{children}</div>
+      <div className="flex flex-col gap-3">{children}</div>
     </div>
   );
 }
@@ -1315,15 +1327,15 @@ const FeedItem = memo(function FeedItem({
   const copyText = useCallback(() => copy(text), [copy, text]);
 
   return (
-    <div className="group px-1.5 py-3.5">
+    <div className="group border-border bg-card hover:border-foreground/25 rounded-[10px] border px-4 py-3.5 transition-colors">
       <div className="mb-2 flex items-center gap-2.5">
-        <span className="text-foreground shrink-0 text-[11px] font-medium">
+        <span className="mono text-foreground shrink-0 text-[11.5px] font-medium tabular-nums">
           {formatClock(entry.created_at, i18n.language)}
         </span>
-        <span className="bg-muted-foreground/50 h-[3px] w-[3px] shrink-0 rounded-full" />
+        <span className="bg-muted-foreground/45 h-[3px] w-[3px] shrink-0 rounded-full" />
         <Tooltip>
           <TooltipTrigger asChild>
-            <span className="mono min-w-0 max-w-fit cursor-default truncate rounded-[5px] bg-[var(--accent-passive-tint)] px-[7px] py-[2.5px] text-[9px] font-medium tracking-[0.1em] text-[var(--accent-passive-ink)] uppercase">
+            <span className="mono border-border/80 bg-secondary text-muted-foreground min-w-0 max-w-fit cursor-default truncate rounded-[5px] border px-2 py-[2px] text-[10px] font-medium tracking-[0.06em] uppercase">
               {modelLabel}
             </span>
           </TooltipTrigger>
@@ -1334,7 +1346,7 @@ const FeedItem = memo(function FeedItem({
             <TooltipTrigger asChild>
               <span
                 data-testid="history-cleanup-skipped"
-                className="mono shrink-0 cursor-default rounded-[5px] border border-yellow-500/35 bg-yellow-300/15 px-[7px] py-[2px] text-[9px] font-medium tracking-[0.06em] text-yellow-950 uppercase dark:border-yellow-300/35 dark:bg-yellow-400/15 dark:text-yellow-100"
+                className="mono shrink-0 cursor-default rounded-[5px] border border-[var(--feedback-warning)]/35 bg-[var(--feedback-warning-tint)] px-2 py-[2px] text-[10px] font-medium tracking-[0.06em] text-[color:var(--feedback-warning)] uppercase"
               >
                 {t("history.cleanupSkipped")}
               </span>
@@ -1345,7 +1357,7 @@ const FeedItem = memo(function FeedItem({
         <div className="flex-1" />
         {/* Copy/delete sit before the duration so the actions don't leave a
             reserved blank at the far-right edge when not hovering. */}
-        <div className="mr-1 flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+        <div className="mr-1 flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
           <Button
             variant="ghost"
             size="icon-xs"
@@ -1366,24 +1378,24 @@ const FeedItem = memo(function FeedItem({
             <Trash2 />
           </Button>
         </div>
-        <span className="text-muted-foreground shrink-0 text-[10px]">
+        <span className="mono text-muted-foreground shrink-0 text-[11px] tabular-nums">
           {formatSeconds(entry.audio_duration_ms || entry.duration_ms)}
         </span>
         {entry.cost_usd > 0 && (
-          <span className="text-muted-foreground shrink-0 text-[10px]">
+          <span className="mono text-muted-foreground shrink-0 text-[11px] tabular-nums">
             · {formatCost(entry.cost_usd)}
           </span>
         )}
       </div>
       <p
-        className="text-foreground m-0 text-[16px] leading-[1.55]"
+        className="text-foreground m-0 text-[16.5px] leading-[1.55]"
         style={{ textWrap: "pretty" as never }}
         dir="auto"
       >
         “{diff ? <DiffText segments={diff} /> : text}”
       </p>
       {nerdMode && (
-        <div className="text-muted-foreground/80 mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px]">
+        <div className="mono text-muted-foreground/85 mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-[11px]">
           <span>
             {t("history.nerdCompute", {
               label: formatSeconds(entry.duration_ms),
@@ -1462,7 +1474,7 @@ function TranscriptionsPageHeader(): React.JSX.Element {
 function HistoryPausedNotice(): React.JSX.Element {
   const { t } = useTranslation();
   return (
-    <div className="border-yellow-500/35 bg-yellow-300/15 mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-yellow-950 dark:border-yellow-300/35 dark:bg-yellow-400/15 dark:text-yellow-100">
+    <div className="border-[var(--feedback-warning)]/35 bg-[var(--feedback-warning-tint)] text-[color:var(--feedback-warning)] mb-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3">
       <div className="min-w-0">
         <div className="text-[13px] font-semibold">
           {t("history.pausedTitle")}

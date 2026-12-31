@@ -11,6 +11,7 @@ import {
   reportError,
 } from "@renderer/lib/report-error";
 import HistoryPage from "@renderer/pages/history";
+import HomePage from "@renderer/pages/home";
 import NotFoundPage from "@renderer/pages/not-found";
 import AppShell from "@renderer/shell";
 import { QueryClientProvider } from "@tanstack/react-query";
@@ -99,11 +100,12 @@ function mount(): void {
                     <Routes>
                       <Route
                         path="/"
-                        element={<Navigate to="/today" replace />}
+                        element={<Navigate to="/home" replace />}
                       />
                       <Route path="/onboarding" element={<OnboardingPage />} />
 
                       <Route element={<AppShell />}>
+                        <Route path="/home" element={<HomePage />} />
                         <Route path="/today" element={<HistoryPage />} />
                         <Route element={<PagePad />}>
                           <Route path="/meetings" element={<MeetingsPage />} />

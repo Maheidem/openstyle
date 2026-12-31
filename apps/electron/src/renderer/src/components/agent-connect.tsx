@@ -95,7 +95,7 @@ export function AddedChip(): React.JSX.Element {
   return (
     <span
       data-testid="agent-added-chip"
-      className="mono shrink-0 rounded-[6px] bg-emerald-500/15 px-2 py-0.5 text-[10px] tracking-[0.08em] whitespace-nowrap text-emerald-700 uppercase dark:text-emerald-300"
+      className="mono shrink-0 rounded-[5px] bg-[var(--feedback-success-tint)] px-2 py-0.5 text-[10.5px] tracking-[0.08em] whitespace-nowrap text-[color:var(--feedback-success)] uppercase"
     >
       {t("agents.added")}
     </span>
@@ -132,7 +132,7 @@ export function AgentCommand({
         className={cn(
           "rounded-full",
           copied &&
-            "border-emerald-500/30 bg-emerald-500/15 text-emerald-700 dark:text-emerald-300",
+            "border-[var(--feedback-success)]/30 bg-[var(--feedback-success-tint)] text-[color:var(--feedback-success)]",
         )}
         onClick={() => void copy(command).catch(() => {})}
         data-testid={`${testId}-copy`}

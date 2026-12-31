@@ -506,7 +506,7 @@ export function speakerPatchBody(name: string): {
 /** The chip looks exactly like the plain span it replaces, plus a
  * pointer/hover affordance and a data-testid hook. */
 const CHIP_CLASSES =
-  "mono inline-block max-w-[140px] truncate align-bottom whitespace-nowrap rounded-[5px] px-[7px] py-[2.5px] text-[9px] font-medium uppercase tracking-[0.1em]";
+  "mono inline-block max-w-[148px] truncate align-bottom whitespace-nowrap rounded-[5px] px-2 py-[3px] text-[10.5px] font-medium uppercase tracking-[0.08em]";
 
 export function SpeakerChip({
   seg,
@@ -567,7 +567,10 @@ export function SpeakerChip({
           title={label}
           className={cn(
             CHIP_CLASSES,
-            "cursor-pointer bg-[var(--accent-passive-tint)] text-[color:var(--accent-passive-ink)] transition-opacity hover:opacity-80",
+            "cursor-pointer border transition-colors",
+            open
+              ? "border-[var(--accent-passive-border)] bg-[var(--accent-passive-tint)] text-[color:var(--accent-passive-ink)]"
+              : "border-border bg-secondary/75 text-foreground/85 hover:border-foreground/30 hover:bg-secondary",
           )}
         >
           {label}

@@ -47,7 +47,7 @@ function RadioCard({
       className={cn(
         "group border-border bg-card relative overflow-hidden rounded-lg border text-left transition-all duration-150 focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/40 focus-visible:outline-none",
         "hover:border-foreground/20 hover:bg-card/90",
-        "data-[state=checked]:border-primary/40 data-[state=checked]:bg-accent/45",
+        "data-[state=checked]:border-[var(--accent-passive-border)] data-[state=checked]:bg-[var(--accent-passive-tint)]",
         className,
       )}
       {...props}

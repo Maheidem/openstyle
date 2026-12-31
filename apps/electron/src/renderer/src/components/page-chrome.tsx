@@ -22,7 +22,7 @@ export function PageShell({
 }
 
 // ---------------------------------------------------------------------------
-// PageHeader — editorial title with italic accent
+// PageHeader — Space Grotesk display title + Urbanist subtitle
 // ---------------------------------------------------------------------------
 
 export function PageHeader({

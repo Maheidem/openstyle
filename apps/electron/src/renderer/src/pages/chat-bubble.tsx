@@ -8,11 +8,12 @@ import {
   Message,
   MessageContent,
 } from "@renderer/components/ai-elements/message";
+import { OpenstyleBrandMark } from "@renderer/components/ui/brand-mark";
 import { Button } from "@renderer/components/ui/button";
 import { Textarea } from "@renderer/components/ui/textarea";
 import { cn } from "@renderer/lib/utils";
 import type { ChatBubbleShown } from "@shared/chat-bubble";
-import { MessageSquareText, Square, X } from "lucide-react";
+import { Square, X } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import {
@@ -293,13 +294,10 @@ export default function ChatBubblePage(): React.JSX.Element {
       data-scope={scope.kind === "all" ? "all" : `${scope.kind}:${scope.id}`}
       className="border-border bg-card text-card-foreground m-3 flex flex-col gap-3 overflow-hidden rounded-[14px] border p-3 shadow-(--shadow-card)"
     >
-      <header className="flex items-center gap-2">
-        <MessageSquareText
-          className="text-muted-foreground size-4 shrink-0"
-          aria-hidden="true"
-        />
+      <header className="flex items-center gap-2.5">
+        <OpenstyleBrandMark size="sm" />
         <p
-          className="m-0 min-w-0 flex-1 truncate text-[12.5px] font-medium"
+          className="m-0 min-w-0 flex-1 truncate text-[13px] font-medium"
           data-testid="chat-bubble-scope"
           title={nameOf(scope)}
         >

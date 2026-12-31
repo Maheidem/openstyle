@@ -310,7 +310,8 @@
       "data": "Data",
       "network": "Network",
       "ask": "Ask",
-      "agents": "Agents (MCP)"
+      "agents": "Agents (MCP)",
+      "dictationTools": "Dictation tools"
     },
     "application": {
       "autoUpdate": "Automatic updates",
@@ -544,7 +545,9 @@
   },
   "today": {
     "wordsLabel": "Words",
+    "statsHeading": "Dictation stats",
     "wpmLabel": "Words per minute",
+    "wpmHint": "Average speaking pace vs ~40 wpm typing",
     "fixesLabel": "AI fixes",
     "dailyActivity": "Daily activity",
     "byLanguage": "By language",
@@ -657,8 +660,8 @@
     "biasNote": "Multi-word phrases work on Nova 3, OpenAI, and Groq. Nova 2 boosts single words. Scribe v1 does not use vocabulary bias."
   },
   "tone": {
-    "title": "Cleanup",
-    "subtitle": "How much Openstyle cleans up what you say.",
+    "title": "Text cleanup",
+    "subtitle": "How much Openstyle polishes what you dictate before pasting.",
     "loading": "Loading cleanup…",
     "switch": {
       "label": "AI cleanup",
@@ -1186,11 +1189,50 @@
       "savedAiModel": "Saved AI model: {{model}}"
     }
   },
+  "home": {
+    "title": "Home",
+    "subtitle": "Start a meeting, dictate into any app, or pick up where you left off.",
+    "quickActions": "Quick actions",
+    "viewAll": "View all",
+    "meetingsCard": {
+      "eyebrow": "Meeting Mode",
+      "title": "Record and summarize your next meeting",
+      "desc": "Captures your microphone and system audio locally on separate channels.",
+      "recordEvent": "Record event",
+      "openLive": "Open active meeting"
+    },
+    "dictationCard": {
+      "eyebrow": "Dictation",
+      "title": "Dictate into any app",
+      "holdHint": "Hold your shortcut in any text field, speak naturally, and release to paste.",
+      "pressHint": "Press your shortcut anywhere to start and stop dictating.",
+      "shortcutLabel": "Shortcut",
+      "openHistory": "Open dictations",
+      "configure": "Configure"
+    },
+    "recentMeetings": {
+      "title": "Recent meetings",
+      "empty": "No meetings recorded yet. Start a recording or import an audio file."
+    },
+    "recentDictations": {
+      "title": "Recent dictations",
+      "empty": "Your dictated snippets will show up here as soon as you use your shortcut."
+    },
+    "askCard": {
+      "eyebrow": "Ask your meetings",
+      "placeholder": "What did we decide about the launch?"
+    }
+  },
   "shell": {
+    "groups": {
+      "workspace": "Workspace",
+      "tools": "Tools"
+    },
     "nav": {
-      "today": "Transcriptions",
+      "home": "Home",
+      "today": "Dictations",
       "vocabulary": "Vocabulary",
-      "tone": "Cleanup",
+      "tone": "Text cleanup",
       "models": "Models",
       "settings": "Settings",
       "help": "Help",
@@ -1514,6 +1556,8 @@
     "summaryInstructionsPerMeetingPointer": "For this meeting only, use the context field above.",
     "save": "Save",
     "saving": "Saving…",
+    "optionsLabel": "Options",
+    "optionsHeading": "Meeting options",
     "diarizationLabel": "Speaker labels",
     "diarizationHint": "Label other participants separately (Them 1, Them 2, ...) using on-device speaker detection.",
     "diarizationNotReady": "Speaker models are missing from this build.",

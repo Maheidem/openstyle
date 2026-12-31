@@ -71,7 +71,7 @@ import {
 import { putSetting } from "@renderer/lib/settings";
 import { cn } from "@renderer/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { Check, Loader2 } from "lucide-react";
+import { ArrowLeft, Check, Loader2 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { Link } from "react-router";
@@ -432,6 +432,15 @@ export default function TonePage(): React.JSX.Element {
   return (
     <PageShell>
       <div className="mx-auto w-full max-w-[1060px]">
+        <div className="mb-3">
+          <Link
+            to="/settings"
+            className="text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5 text-[12.5px] font-medium transition-colors"
+          >
+            <ArrowLeft className="size-3.5" />
+            {t("shell.nav.settings")}
+          </Link>
+        </div>
         <PageHeader title={t("tone.title")} subtitle={t("tone.subtitle")} />
 
         {builtInCleanupModelName ? (
@@ -705,7 +714,7 @@ function CleanupTonePanel({
           value={value}
           onValueChange={(next) => onChange(next as CleanupCardValue)}
           aria-label={t("tone.cleanup.title")}
-          className="grid grid-cols-2 gap-2.5 min-[560px]:grid-cols-3 min-[1000px]:grid-cols-5"
+          className="grid grid-cols-2 gap-2.5 min-[560px]:grid-cols-2 min-[1000px]:grid-cols-4"
         >
           {CLEANUP_OPTIONS.map((option) => (
             <RadioCard

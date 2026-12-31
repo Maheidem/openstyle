@@ -956,12 +956,12 @@ export function AskPanel({
                             }}
                             data-testid="ask-thread-item"
                             className={cn(
-                              "w-full rounded-lg py-1.5 pr-12 pl-2.5 text-left text-[12.5px] leading-snug break-words transition-colors",
-                              "hover:bg-muted focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none",
+                              "w-full rounded-[10px] border py-2 pr-12 pl-3 text-left text-[13px] leading-snug break-words transition-colors",
+                              "focus-visible:ring-ring/50 focus-visible:ring-[3px] focus-visible:outline-none",
                               "disabled:cursor-not-allowed disabled:opacity-60",
                               isActive
-                                ? "bg-muted text-foreground font-medium"
-                                : "text-muted-foreground",
+                                ? "border-[var(--accent-passive-border)] bg-[var(--accent-passive-tint)] text-[color:var(--accent-passive-ink)] font-medium"
+                                : "border-transparent text-muted-foreground hover:border-border/80 hover:bg-card hover:text-foreground",
                             )}
                           >
                             <span className="line-clamp-2">
@@ -986,7 +986,7 @@ export function AskPanel({
                                 e.stopPropagation();
                                 beginRename(th);
                               }}
-                              className="text-muted-foreground hover:bg-background hover:text-foreground rounded p-1 transition-colors disabled:opacity-40"
+                              className="text-muted-foreground hover:bg-background hover:text-foreground rounded-full p-1 transition-colors disabled:opacity-40"
                             >
                               <Pencil className="size-3" aria-hidden="true" />
                             </button>
@@ -1000,7 +1000,7 @@ export function AskPanel({
                                 e.stopPropagation();
                                 setDeleteTarget(th);
                               }}
-                              className="text-muted-foreground hover:bg-background hover:text-destructive rounded p-1 transition-colors disabled:opacity-40"
+                              className="text-muted-foreground hover:bg-background hover:text-destructive rounded-full p-1 transition-colors disabled:opacity-40"
                             >
                               <Trash2 className="size-3" aria-hidden="true" />
                             </button>

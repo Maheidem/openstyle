@@ -1,4 +1,5 @@
 import { Badge } from "@renderer/components/ui/badge";
+import { OpenstyleBrandMark } from "@renderer/components/ui/brand-mark";
 import { UpdateBanner } from "@renderer/components/update-banner";
 import { LINKS } from "@renderer/lib/links";
 import { IS_MAC, MOD_LABEL } from "@renderer/lib/platform";
@@ -13,19 +14,18 @@ import { useQuery } from "@tanstack/react-query";
 import type { LucideIcon } from "lucide-react";
 import {
   AudioLines,
-  Book,
-  BookOpen,
   CircleHelp,
   Cpu,
-  FileText,
+  Home,
   MessageSquareText,
+  Mic,
   Settings,
   Upload,
   Users,
 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { NavLink, Outlet, useNavigate } from "react-router";
+import { NavLink, Outlet, useLocation, useNavigate } from "react-router";
 
 /** GitHub mark — the Simple Icons path react-icons' SiGithub rendered, kept
  *  glyph-identical. Inlined because lucide dropped brand icons and pulling
@@ -43,14 +43,16 @@ function GitHubMark({ className }: { className?: string }): React.JSX.Element {
   );
 }
 
+type NavGroup = "workspace" | "tools" | "footer";
+
 type NavItem = {
   to: string;
   label: string;
   icon: LucideIcon;
   /** Keyboard shortcut digit (e.g. "1" for Cmd+1). */
   shortcut?: string;
-  /** Renders in the bottom group of the sidebar instead of the top. */
-  footer?: boolean;
+  /** Visual grouping in the global navigation rail. */
+  group: NavGroup;
   /** Selected models that are not on the disk. A number above 0 shows a badge. */
   badge?: number;
 };
@@ -60,131 +62,162 @@ const STATIC_NAV: {
   icon: LucideIcon;
   shortcut: string;
   labelKey: string;
-  footer?: boolean;
+  defaultLabel?: string;
+  group: NavGroup;
 }[] = [
-  { to: "/today", icon: BookOpen, shortcut: "1", labelKey: "shell.nav.today" },
+  {
+    to: "/home",
+    icon: Home,
+    shortcut: "1",
+    labelKey: "shell.nav.home",
+    defaultLabel: "Home",
+    group: "workspace",
+  },
   {
     to: "/meetings",
     icon: AudioLines,
-    shortcut: "3",
+    shortcut: "2",
     labelKey: "shell.nav.meetings",
+    group: "workspace",
+  },
+  {
+    to: "/today",
+    icon: Mic,
+    shortcut: "3",
+    labelKey: "shell.nav.today",
+    group: "workspace",
   },
   {
     to: "/ask",
     icon: MessageSquareText,
     shortcut: "4",
     labelKey: "shell.nav.ask",
+    group: "workspace",
   },
   {
     to: "/people",
     icon: Users,
     shortcut: "5",
     labelKey: "shell.nav.people",
+    group: "workspace",
   },
   {
     to: "/import",
     icon: Upload,
-    shortcut: "8",
+    shortcut: "6",
     labelKey: "shell.nav.import",
-  },
-  {
-    to: "/settings/vocabulary",
-    icon: Book,
-    shortcut: "3",
-    labelKey: "shell.nav.vocabulary",
-  },
-  {
-    to: "/settings/tone",
-    icon: FileText,
-    shortcut: "4",
-    labelKey: "shell.nav.tone",
+    group: "tools",
   },
   {
     to: "/settings/models",
     icon: Cpu,
-    shortcut: "5",
+    shortcut: "7",
     labelKey: "shell.nav.models",
+    group: "tools",
   },
   {
     to: "/settings",
     icon: Settings,
-    shortcut: "6",
+    shortcut: "8",
     labelKey: "shell.nav.settings",
-    footer: true,
+    group: "footer",
   },
   {
     to: "/help",
     icon: CircleHelp,
-    shortcut: "7",
+    shortcut: "9",
     labelKey: "shell.nav.help",
-    footer: true,
+    group: "footer",
   },
 ];
 
-function NavList({ items }: { items: NavItem[] }): React.JSX.Element {
+function NavList({
+  items,
+  label,
+}: {
+  items: NavItem[];
+  label?: string;
+}): React.JSX.Element {
   const { t } = useTranslation();
+  const location = useLocation();
   return (
-    <nav
-      className="flex flex-col gap-px px-3"
+    <div
+      className="px-3"
       style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
     >
-      {items.map((item) => {
-        const Icon = item.icon;
-        return (
-          <NavLink
-            key={item.to}
-            to={item.to}
-            end={item.to === "/settings"}
-            className="block"
-          >
-            {({ isActive }) => (
-              <div
-                className={cn(
-                  "flex items-center gap-2.5 rounded-[7px] border px-2.5 py-1.5 text-[13px] transition-colors",
-                  isActive
-                    ? "glass-nav-active text-[color:var(--accent-passive-ink)] font-medium"
-                    : "text-secondary-foreground/80 hover:bg-card/50 border-transparent font-normal",
-                )}
-              >
-                <Icon
-                  size={14}
-                  className={
-                    isActive ? "text-sidebar-primary" : "text-muted-foreground"
-                  }
-                />
-                <span className="flex-1 truncate">{item.label}</span>
-                {item.badge ? (
-                  <span
-                    role="status"
-                    data-testid="nav-models-missing-badge"
-                    title={t("shell.nav.modelsMissing", { count: item.badge })}
-                    aria-label={t("shell.nav.modelsMissing", {
-                      count: item.badge,
-                    })}
-                    className="mono inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-yellow-400 px-1 text-[9.5px] font-semibold text-yellow-950 dark:bg-yellow-300"
-                  >
-                    {item.badge}
-                  </span>
-                ) : null}
-                {item.shortcut ? (
-                  <span
+      {label && (
+        <div className="eyebrow mb-1.5 px-2.5 text-[10px]">{label}</div>
+      )}
+      <nav className="flex flex-col gap-0.5">
+        {items.map((item) => {
+          const Icon = item.icon;
+          const settingsChildActive =
+            item.to === "/settings" &&
+            (location.pathname === "/settings/tone" ||
+              location.pathname === "/settings/vocabulary");
+          return (
+            <NavLink
+              key={item.to}
+              to={item.to}
+              end={item.to === "/settings"}
+              className="block"
+            >
+              {({ isActive }) => {
+                const active = isActive || settingsChildActive;
+                return (
+                  <div
                     className={cn(
-                      "mono shrink-0 text-[9.5px] tabular-nums",
-                      isActive
-                        ? "text-[color:var(--accent-passive-ink)] opacity-[0.72]"
-                        : "text-muted-foreground/60",
+                      "flex items-center gap-2.5 rounded-lg border px-2.5 py-1.5 text-[13px] transition-colors",
+                      active
+                        ? "glass-nav-active text-[color:var(--accent-passive-ink)] font-medium"
+                        : "text-foreground/80 hover:bg-card/80 border-transparent font-normal",
                     )}
                   >
-                    {MOD_LABEL}
-                    {item.shortcut}
-                  </span>
-                ) : null}
-              </div>
-            )}
-          </NavLink>
-        );
-      })}
-    </nav>
+                    <Icon
+                      size={15}
+                      className={
+                        active
+                          ? "text-sidebar-primary"
+                          : "text-muted-foreground"
+                      }
+                    />
+                    <span className="flex-1 truncate">{item.label}</span>
+                    {item.badge ? (
+                      <span
+                        role="status"
+                        data-testid="nav-models-missing-badge"
+                        title={t("shell.nav.modelsMissing", {
+                          count: item.badge,
+                        })}
+                        aria-label={t("shell.nav.modelsMissing", {
+                          count: item.badge,
+                        })}
+                        className="mono inline-flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full border border-[var(--feedback-warning)]/35 bg-[var(--feedback-warning-tint)] px-1 text-[9.5px] font-semibold text-[color:var(--feedback-warning)]"
+                      >
+                        {item.badge}
+                      </span>
+                    ) : null}
+                    {item.shortcut ? (
+                      <span
+                        className={cn(
+                          "mono shrink-0 text-[10px] tabular-nums",
+                          active
+                            ? "text-[color:var(--accent-passive-ink)] opacity-[0.75]"
+                            : "text-muted-foreground/70",
+                        )}
+                      >
+                        {MOD_LABEL}
+                        {item.shortcut}
+                      </span>
+                    ) : null}
+                  </div>
+                );
+              }}
+            </NavLink>
+          );
+        })}
+      </nav>
+    </div>
   );
 }
 
@@ -232,12 +265,15 @@ export default function AppShell(): React.JSX.Element {
     () =>
       staticNav.map((item) => ({
         ...item,
-        label: t(item.labelKey) as string,
+        label: item.defaultLabel
+          ? t(item.labelKey, { defaultValue: item.defaultLabel })
+          : (t(item.labelKey) as string),
       })),
     [staticNav, t],
   );
-  const mainNav = navItems.filter((item) => !item.footer);
-  const footerNav = navItems.filter((item) => item.footer);
+  const workspaceNav = navItems.filter((item) => item.group === "workspace");
+  const toolsNav = navItems.filter((item) => item.group === "tools");
+  const footerNav = navItems.filter((item) => item.group === "footer");
 
   // Cmd/Ctrl+1..9 jumps between sidebar items
   useEffect(() => {
@@ -270,19 +306,14 @@ export default function AppShell(): React.JSX.Element {
             !IS_MAC || isFullscreen ? "pt-4" : "pt-[44px]",
           )}
         >
-          <div
-            className="flex h-6 w-6 shrink-0 items-center justify-center rounded-[7px] bg-foreground"
-            aria-hidden="true"
-          >
-            <span className="h-1.5 w-1.5 rounded-full bg-background" />
-          </div>
+          <OpenstyleBrandMark size="sm" />
           <span className="display text-foreground text-[19px] font-medium tracking-tight">
             Openstyle
           </span>
           {import.meta.env.DEV && (
             <Badge
-              variant="outline"
-              className="mono h-4 border-yellow-500/30 bg-yellow-500/15 px-1.5 text-[9px] text-yellow-700 uppercase tracking-[0.12em] dark:text-yellow-300"
+              variant="warning"
+              className="mono h-4 border-[var(--feedback-warning)]/30 px-1.5 text-[9px] font-semibold uppercase tracking-[0.12em]"
             >
               dev
             </Badge>
@@ -290,12 +321,21 @@ export default function AppShell(): React.JSX.Element {
         </div>
 
         <div
-          className="no-scrollbar min-h-0 flex-1 overflow-y-auto"
+          className="no-scrollbar flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto"
           style={{ WebkitAppRegion: "no-drag" } as React.CSSProperties}
         >
-          <NavList items={mainNav} />
+          <NavList
+            items={workspaceNav}
+            label={t("shell.groups.workspace", { defaultValue: "Workspace" })}
+          />
+          <NavList
+            items={toolsNav}
+            label={t("shell.groups.tools", { defaultValue: "Tools" })}
+          />
         </div>
-        <NavList items={footerNav} />
+        <div className="border-border/80 border-t pt-2.5">
+          <NavList items={footerNav} />
+        </div>
         <div className="h-3" />
       </aside>
 

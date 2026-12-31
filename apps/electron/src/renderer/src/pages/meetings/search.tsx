@@ -69,7 +69,7 @@ export function MeetingSearchBar({
   return (
     <div className="mb-4">
       <form
-        className="relative max-w-xl"
+        className="relative w-full"
         onSubmit={(e) => {
           e.preventDefault();
           const q = text.trim();

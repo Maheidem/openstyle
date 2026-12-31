@@ -35,7 +35,7 @@ export function MissingModelBanner({
           role="alert"
           data-testid="missing-model-banner"
           data-model={`${model.engine}:${model.defId}`}
-          className="border-yellow-500/35 bg-yellow-300/15 flex flex-wrap items-center justify-between gap-3 rounded-lg border px-4 py-3 text-yellow-950 dark:border-yellow-300/35 dark:bg-yellow-400/15 dark:text-yellow-100"
+          className="border-[var(--feedback-warning)]/35 bg-[var(--feedback-warning-tint)] flex flex-wrap items-center justify-between gap-3 rounded-[10px] border px-4 py-3 text-[color:var(--feedback-warning)]"
         >
           <div className="flex min-w-0 items-start gap-2.5">
             <AlertTriangle className="mt-0.5 size-4 shrink-0" />

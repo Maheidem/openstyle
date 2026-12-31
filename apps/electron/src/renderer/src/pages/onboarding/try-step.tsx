@@ -96,7 +96,7 @@ export function TryStep({
             <p
               role="status"
               data-testid="onboarding-try-ok"
-              className="mt-4 mb-0 rounded-[10px] bg-emerald-500/10 px-3 py-2.5 text-[12.5px] text-emerald-800 dark:text-emerald-300"
+              className="mt-4 mb-0 rounded-[10px] bg-[var(--feedback-success-tint)] px-3 py-2.5 text-[12.5px] text-[color:var(--feedback-success)]"
             >
               <strong>{t("onboarding.try.worked")}</strong>{" "}
               {words > 0 ? t("onboarding.try.typed", { count: words }) : ""}

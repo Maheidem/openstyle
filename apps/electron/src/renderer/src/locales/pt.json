@@ -311,7 +311,8 @@
       "data": "Dados",
       "network": "Rede",
       "ask": "Ask",
-      "agents": "Agentes (MCP)"
+      "agents": "Agentes (MCP)",
+      "dictationTools": "Ferramentas de ditado"
     },
     "application": {
       "autoUpdate": "Atualizações automáticas",
@@ -550,7 +551,9 @@
     "minSpoken": "min falados",
     "emptyTimeline": "seu dia está em branco — sua primeira sessão aparecerá aqui.",
     "wordsLabel": "Palavras",
+    "statsHeading": "Estatísticas de ditado",
     "wpmLabel": "Palavras por minuto",
+    "wpmHint": "Ritmo médio falando vs ~40 ppm digitando",
     "fixesLabel": "Correções de IA",
     "dailyActivity": "Atividade diária",
     "byLanguage": "Por idioma",
@@ -663,8 +666,8 @@
     "deleteSelectedFailed": "Falha ao excluir os termos selecionados."
   },
   "tone": {
-    "title": "Limpeza",
-    "subtitle": "O quanto o Openstyle limpa o que você diz.",
+    "title": "Limpeza de ditado",
+    "subtitle": "O quanto o Openstyle refina o texto que você dita antes de colar.",
     "loading": "Carregando limpeza…",
     "switch": {
       "label": "Limpeza por IA",
@@ -1226,11 +1229,50 @@
       "saved": "Salvo"
     }
   },
+  "home": {
+    "title": "Início",
+    "subtitle": "Grave uma reunião, dite em qualquer aplicativo ou continue de onde parou.",
+    "quickActions": "Ações rápidas",
+    "viewAll": "Ver todos",
+    "meetingsCard": {
+      "eyebrow": "Modo Reunião",
+      "title": "Grave e resuma sua próxima reunião",
+      "desc": "Captura seu microfone e o áudio do sistema localmente em canais separados.",
+      "recordEvent": "Gravar evento",
+      "openLive": "Abrir reunião ativa"
+    },
+    "dictationCard": {
+      "eyebrow": "Ditado",
+      "title": "Dite em qualquer aplicativo",
+      "holdHint": "Segure seu atalho em qualquer campo de texto, fale naturalmente e solte para colar.",
+      "pressHint": "Pressione seu atalho em qualquer lugar para iniciar e parar o ditado.",
+      "shortcutLabel": "Atalho",
+      "openHistory": "Ver ditados",
+      "configure": "Configurar"
+    },
+    "recentMeetings": {
+      "title": "Reuniões recentes",
+      "empty": "Nenhuma reunião gravada ainda. Inicie uma gravação ou importe um arquivo de áudio."
+    },
+    "recentDictations": {
+      "title": "Ditados recentes",
+      "empty": "Seus trechos ditados aparecerão aqui assim que você usar o atalho."
+    },
+    "askCard": {
+      "eyebrow": "Pergunte às reuniões",
+      "placeholder": "O que decidimos sobre o lançamento?"
+    }
+  },
   "shell": {
+    "groups": {
+      "workspace": "Principal",
+      "tools": "Ferramentas"
+    },
     "nav": {
-      "today": "Transcrições",
+      "home": "Início",
+      "today": "Ditados",
       "vocabulary": "Vocabulário",
-      "tone": "Limpeza",
+      "tone": "Limpeza de ditado",
       "models": "Modelos",
       "settings": "Configurações",
       "help": "Ajuda",
@@ -1553,6 +1595,8 @@
     "summaryInstructionsPerMeetingPointer": "Apenas para esta reunião, use o campo de contexto acima.",
     "save": "Salvar",
     "saving": "Salvando…",
+    "optionsLabel": "Opções",
+    "optionsHeading": "Opções de reunião",
     "diarizationLabel": "Rótulos de interlocutor",
     "diarizationHint": "Identifica cada participante separadamente (Eles 1, Eles 2, ...) usando detecção de interlocutores no dispositivo.",
     "diarizationNotReady": "Os modelos de interlocutor estão ausentes nesta versão.",

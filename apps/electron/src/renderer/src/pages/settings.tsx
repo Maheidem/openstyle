@@ -82,8 +82,11 @@ import { stableSwitchDialogKeys } from "@renderer/lib/update-dialogs";
 import { cn } from "@renderer/lib/utils";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  Book,
   Check,
+  ChevronRight,
   ExternalLink,
+  FileText,
   FolderOpen,
   Info,
   Loader2,
@@ -817,13 +820,13 @@ export default function SettingsPage(): React.JSX.Element {
     [queryClient],
   );
 
+  const [clearHistoryOpen, setClearHistoryOpen] = useState(false);
+
   const clearHistory = useCallback(async () => {
-    if (!confirm(t("settings.data.clearHistoryConfirm"))) {
-      return;
-    }
+    setClearHistoryOpen(false);
     await getClient().api.history.$delete();
     void queryClient.invalidateQueries({ queryKey: queryKeys.history.all });
-  }, [t, queryClient]);
+  }, [queryClient]);
 
   const handleSoundToggle = useCallback((enabled: boolean) => {
     setSoundEnabled(enabled);
@@ -1780,10 +1783,40 @@ export default function SettingsPage(): React.JSX.Element {
                 label={t("settings.data.history")}
                 desc={t("settings.data.historyDesc")}
               >
-                <Button variant="destructive" size="sm" onClick={clearHistory}>
+                <Button
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => setClearHistoryOpen(true)}
+                >
                   <Trash2 data-icon="inline-start" />
                   {t("settings.data.clearHistory")}
                 </Button>
+                <AlertDialog
+                  open={clearHistoryOpen}
+                  onOpenChange={setClearHistoryOpen}
+                >
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>
+                        {t("settings.data.clearHistory")}
+                      </AlertDialogTitle>
+                      <AlertDialogDescription>
+                        {t("settings.data.clearHistoryConfirm")}
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>
+                        {t("common.cancel")}
+                      </AlertDialogCancel>
+                      <AlertDialogAction
+                        variant="destructive"
+                        onClick={() => void clearHistory()}
+                      >
+                        {t("settings.data.clearHistory")}
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
               </Row>
               <Row
                 label={t("settings.data.logs")}
@@ -1889,6 +1922,7 @@ function SettingsSidebar({
   showAsk: boolean;
 }): React.JSX.Element {
   const { t } = useTranslation();
+  const navigate = useNavigate();
 
   return (
     <nav className="border-border flex h-full min-h-0 shrink-0 gap-1 overflow-x-auto pb-1 min-[900px]:flex-col min-[900px]:overflow-visible min-[900px]:border-r min-[900px]:pr-4 min-[900px]:pb-0">
@@ -1905,16 +1939,43 @@ function SettingsSidebar({
               type="button"
               onClick={() => onSelect(id)}
               className={cn(
-                "shrink-0 rounded-[7px] border px-2.5 py-1.5 text-left text-[13px] transition-colors min-[900px]:w-full",
+                "shrink-0 rounded-lg border px-2.5 py-1.5 text-left text-[13px] transition-colors min-[900px]:w-full",
                 isActive
-                  ? "border-border bg-card text-foreground font-medium"
-                  : "text-muted-foreground hover:bg-card/50 border-transparent font-normal",
+                  ? "border-[var(--accent-passive-border)] bg-[var(--accent-passive-tint)] text-[color:var(--accent-passive-ink)] font-medium"
+                  : "text-muted-foreground hover:bg-card/70 hover:text-foreground border-transparent font-normal",
               )}
             >
               {t(`settings.sections.${id}`)}
             </button>
           );
         })}
+
+      {/* Dictation customization pages moved out of the global sidebar into Settings */}
+      <div className="border-border/80 mt-3 hidden flex-col gap-1 border-t pt-3 min-[900px]:flex">
+        <span className="eyebrow mb-1 px-2.5 text-[10px]">
+          {t("settings.sections.dictationTools", {
+            defaultValue: "Dictation tools",
+          })}
+        </span>
+        <button
+          type="button"
+          onClick={() => navigate("/settings/tone")}
+          className="text-muted-foreground hover:bg-card/70 hover:text-foreground flex w-full items-center gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-left text-[13px] transition-colors"
+        >
+          <FileText className="size-3.5 shrink-0" />
+          <span className="flex-1 truncate">{t("shell.nav.tone")}</span>
+          <ChevronRight className="size-3.5 shrink-0 opacity-60" />
+        </button>
+        <button
+          type="button"
+          onClick={() => navigate("/settings/vocabulary")}
+          className="text-muted-foreground hover:bg-card/70 hover:text-foreground flex w-full items-center gap-2 rounded-lg border border-transparent px-2.5 py-1.5 text-left text-[13px] transition-colors"
+        >
+          <Book className="size-3.5 shrink-0" />
+          <span className="flex-1 truncate">{t("shell.nav.vocabulary")}</span>
+          <ChevronRight className="size-3.5 shrink-0 opacity-60" />
+        </button>
+      </div>
     </nav>
   );
 }

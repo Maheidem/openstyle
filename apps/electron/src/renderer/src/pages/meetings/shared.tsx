@@ -33,11 +33,9 @@ export const STATUS_BADGE_VARIANT: Record<string, "destructive" | "outline"> = {
   failed: "destructive",
 };
 
-// "recording"/"transcribing" are this page's only in-progress states — the
-// one spot that earns the fenced accent-live coral (spec: record / live /
-// in-progress ONLY). Mirrors the mockup's `.badge.live` treatment (tinted
-// background + a small dot), never reused for anything else.
-export const LIVE_STATUSES = new Set(["recording", "transcribing"]);
+// Only active live audio capture earns the Coral Fence (`recording`).
+// Post-recording transcription uses the Blue Fence (deterministic progress).
+export const LIVE_STATUSES = new Set(["recording"]);
 
 export function StatusBadge({ status }: { status: string }): React.JSX.Element {
   // Only a recording can be paused. The other badges need no status event.
@@ -63,19 +61,24 @@ function StatusBadgeView({
 }): React.JSX.Element {
   const { t } = useTranslation();
   const live = LIVE_STATUSES.has(status) && !paused;
-  const variant = STATUS_BADGE_VARIANT[status] ?? "outline";
+  const transcribing = status === "transcribing";
+  const variant = live
+    ? "live"
+    : paused
+      ? "warning"
+      : transcribing
+        ? "passive"
+        : (STATUS_BADGE_VARIANT[status] ?? "outline");
   return (
     <Badge
       variant={variant}
       className={cn(
-        "mono h-4 shrink-0 gap-1 px-1.5 text-[9px] uppercase tracking-[0.12em]",
-        variant === "outline" && !live && "text-muted-foreground",
-        live &&
-          "border-[color:var(--live)]/30 bg-[var(--live-tint)] text-[color:var(--live)]",
+        "mono h-[19px] shrink-0 gap-1 px-1.5 text-[10px] font-medium uppercase tracking-[0.07em]",
+        variant === "outline" && "border-border/80 text-muted-foreground",
       )}
     >
       {live && (
-        <span className="h-[5px] w-[5px] shrink-0 animate-pulse rounded-full bg-[var(--live)]" />
+        <span className="h-[5px] w-[5px] shrink-0 rounded-full bg-[var(--live-brand)] motion-safe:animate-pulse" />
       )}
       {paused ? t("meetings.paused") : t(`meetings.status.${status}`, status)}
     </Badge>
@@ -122,10 +125,9 @@ export function jobProgressLine(
   return `${label.replace(/(\u2026|\.\.\.)$/, "")} · ${value}`;
 }
 
-// A running job (Transcribe, Enhance, Summarize, Diarize, Retry) is an
-// in-progress state too, so it uses the live badge with a spinner. The
-// percent shows when the job knows its total. A queued job keeps the live
-// badge but shows a static clock, because it does not move yet.
+// Post-recording jobs (Transcribe, Enhance, Summarize, Diarize, Retry) use the
+// Blue Fence when active and neutral secondary when queued — keeping the Coral
+// Fence strictly for live audio capture.
 export function JobBadge({
   job,
 }: {
@@ -137,10 +139,10 @@ export function JobBadge({
   const Icon = queued ? Clock : RefreshCw;
   return (
     <Badge
-      variant="outline"
+      variant={queued ? "secondary" : "passive"}
       data-testid="meetings-job-badge"
       data-queued={queued ? "true" : undefined}
-      className="mono h-4 shrink-0 gap-1 border-[color:var(--live)]/30 bg-[var(--live-tint)] px-1.5 text-[9px] uppercase tracking-[0.12em] text-[color:var(--live)]"
+      className="mono h-[19px] shrink-0 gap-1 px-1.5 text-[10px] font-medium uppercase tracking-[0.07em]"
     >
       <Icon className={cn("h-2.5 w-2.5 shrink-0", !queued && "animate-spin")} />
       {t(`meetings.jobBadge.${key}`)}

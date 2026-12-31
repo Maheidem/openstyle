@@ -100,10 +100,12 @@ const NAV_SHORTCUT_ITEMS: {
   labelKey: string;
   hidden?: (ctx: { meetingsEnabled: boolean }) => boolean;
 }[] = [
-  { labelKey: "shell.nav.today" },
+  { labelKey: "shell.nav.home" },
   { labelKey: "shell.nav.meetings", hidden: (ctx) => !ctx.meetingsEnabled },
-  { labelKey: "shell.nav.vocabulary" },
-  { labelKey: "shell.nav.tone" },
+  { labelKey: "shell.nav.today" },
+  { labelKey: "shell.nav.ask", hidden: (ctx) => !ctx.meetingsEnabled },
+  { labelKey: "shell.nav.people", hidden: (ctx) => !ctx.meetingsEnabled },
+  { labelKey: "shell.nav.import" },
   { labelKey: "shell.nav.models" },
   { labelKey: "shell.nav.settings" },
   { labelKey: "shell.nav.help" },

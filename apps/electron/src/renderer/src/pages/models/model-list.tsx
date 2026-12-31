@@ -797,7 +797,7 @@ function FitLine({ fit }: { fit: MlxLlmFit }): React.JSX.Element {
       : fit.label === "tight"
         ? {
             Icon: AlertTriangle,
-            tone: "text-yellow-700 dark:text-yellow-300",
+            tone: "text-[color:var(--feedback-warning)]",
             label: t("models.fit.tight"),
             // The owner rule raised the label: the model is slow here.
             hint: t(
@@ -837,10 +837,7 @@ function DownloadProgress({
     <div className="mt-2 space-y-1">
       <Progress
         value={p ? p.percent : 100}
-        className={cn(
-          "h-[5px] [&>[data-slot=progress-indicator]]:bg-[var(--live)]",
-          !p && "animate-pulse",
-        )}
+        className={cn("h-[5px]", !p && "animate-pulse")}
       />
       <div className="text-muted-foreground mono flex justify-between text-[10px]">
         {p ? (
