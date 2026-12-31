@@ -9,6 +9,7 @@ import { missingForTask, missingForTasks } from "@renderer/lib/missing-models";
 import type {
   ApiKeyEntry,
   AvailableModel,
+  CleanupMode,
   ConfiguredModel,
   LocalEngine,
   LocalLlmItem,
@@ -124,7 +125,11 @@ export default function ModelsPage(): React.JSX.Element {
   const openVoice = (): void => setModal({ kind: "list", type: "voice" });
 
   const openLlm = (): void => {
-    m.setCleanup(true);
+    if (m.builtInCleanupModelName) {
+      m.setCleanupMode("ai");
+    } else {
+      m.setCleanup(true);
+    }
     setModal({ kind: "list", type: "llm" });
   };
 
@@ -145,6 +150,13 @@ export default function ModelsPage(): React.JSX.Element {
     m.setCleanup(true);
     if (!m.defaultLlm) {
       openLlm();
+    }
+  };
+
+  const onChangeCleanupMode = (next: CleanupMode): void => {
+    m.setCleanupMode(next);
+    if (next === "ai" && !m.defaultLlm) {
+      setModal({ kind: "list", type: "llm" });
     }
   };
 
@@ -287,7 +299,10 @@ export default function ModelsPage(): React.JSX.Element {
           servers={m.servers.servers}
           llm={m.defaultLlm}
           llmCleanup={m.llmCleanup}
+          cleanupMode={m.cleanupMode}
+          builtInCleanupModelName={m.builtInCleanupModelName}
           onToggleCleanup={onToggleCleanup}
+          onChangeCleanupMode={onChangeCleanupMode}
           onChangeVoice={openVoice}
           onChangeLlm={openLlm}
           onConfigureWarming={

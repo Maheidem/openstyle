@@ -675,6 +675,16 @@
       "descModel": "{{model}} removes fillers and repetitions built in — no AI model needed.",
       "descAi": "Openstyle cleans up your dictation with the AI model you chose."
     },
+    "status": {
+      "offTitle": "Cleanup is off (verbatim)",
+      "offDesc": "Your dictation keeps every word, filler, and hesitation. The AI cleanup rules below are paused.",
+      "modelTitle": "Built-in cleanup active",
+      "modelDesc": "{{model}} removes fillers and repetitions natively — no AI model is running. The AI cleanup rules below only apply when AI cleanup is selected.",
+      "aiTitle": "AI cleanup active",
+      "aiDesc": "Openstyle cleans up your dictation with the AI model you chose.",
+      "aiDescModel": "Openstyle cleans up your dictation with {{model}}.",
+      "changeInModels": "Change in Models"
+    },
     "routesFrom": "Routes from",
     "previewLabel": "Preview",
     "tabs": {
@@ -944,7 +954,16 @@
       "noneSelected": "None selected",
       "via": "via",
       "configureWarming": "Configure model warming",
-      "configureSampling": "Sampling parameters"
+      "configureSampling": "Sampling parameters",
+      "cleanupModeKicker": "Cleanup · optional",
+      "modeOff": "Off",
+      "modeBuiltIn": "Built-in",
+      "modeAi": "AI",
+      "builtInTitle": "Built-in cleanup",
+      "builtInDesc": "Removes fillers and repetitions natively — no AI model needed.",
+      "offTitle": "Off (verbatim)",
+      "offDesc": "Keeps every word, filler, and hesitation.",
+      "savedAiModel": "Saved AI model: {{model}}"
     },
     "meetingModel": {
       "label": "Meeting transcription",

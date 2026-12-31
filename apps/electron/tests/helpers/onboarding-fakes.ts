@@ -374,6 +374,25 @@ export async function installOnboardingFakes(
     return cors(route, { valid: true });
   });
 
+  // Stub mediaDevices before reload/navigation: onboarding tests launch with
+  // OPENSTYLE_E2E_PERMISSIONS=granted, so navigating to Settings would
+  // otherwise see checkMicPermission()==="granted" and call the real
+  // getUserMedia({ audio: true }), raising a macOS TCC Microphone prompt.
+  await page.addInitScript(() => {
+    const md = navigator.mediaDevices;
+    if (!md) return;
+    Object.defineProperty(md, "getUserMedia", {
+      configurable: true,
+      value: async () => ({
+        getTracks: () => [],
+      }),
+    });
+    Object.defineProperty(md, "enumerateDevices", {
+      configurable: true,
+      value: async () => [],
+    });
+  });
+
   await page.reload();
   return fakes;
 }

@@ -645,6 +645,16 @@
       "descModel": "{{model}} elimina muletillas y repeticiones de forma nativa, sin necesidad de un modelo de IA.",
       "descAi": "Openstyle limpia tu dictado con el modelo de IA que elegiste."
     },
+    "status": {
+      "offTitle": "Limpieza desactivada (literal)",
+      "offDesc": "Tu dictado conserva todas las palabras, muletillas y vacilaciones. Las reglas de limpieza con IA de abajo están en pausa.",
+      "modelTitle": "Limpieza integrada activa",
+      "modelDesc": "{{model}} elimina muletillas y repeticiones de forma nativa — no hay ningún modelo de IA en ejecución. Las reglas de IA de abajo solo se aplican al elegir limpieza con IA.",
+      "aiTitle": "Limpieza con IA activa",
+      "aiDesc": "Openstyle limpia tu dictado con el modelo de IA que elegiste.",
+      "aiDescModel": "Openstyle limpia tu dictado con {{model}}.",
+      "changeInModels": "Cambiar en Modelos"
+    },
     "routesFrom": "Se enruta desde",
     "previewLabel": "Vista previa",
     "tabs": {
@@ -1027,6 +1037,17 @@
         "ask": "Preguntar",
         "search": "Búsqueda"
       }
+    },
+    "pair": {
+      "cleanupModeKicker": "Limpieza · opcional",
+      "modeOff": "Desactivada",
+      "modeBuiltIn": "Integrada",
+      "modeAi": "IA",
+      "builtInTitle": "Limpieza integrada",
+      "builtInDesc": "Elimina muletillas y repeticiones de forma nativa, sin modelo de IA.",
+      "offTitle": "Desactivada (literal)",
+      "offDesc": "Conserva todas las palabras, muletillas y vacilaciones.",
+      "savedAiModel": "Modelo de IA guardado: {{model}}"
     }
   },
   "shell": {

@@ -4,6 +4,8 @@
 For long-term knowledge entries managed by [lore](https://github.com/BYK/loreai) (gotchas, patterns, decisions, architecture), see [`.lore.md`](.lore.md) in the project root.
 <!-- End lore-managed section -->
 
+For cross-platform speech & audio engineering knowledge shared with Openstyle Mobile (audio capture, VAD/segmentation, ASR models/runtimes/quantization, speaker diarization & voiceprints, forced alignment & word timestamps, decoder loop/leak guards, LLM cleanup, and real Mac/Android benchmarks), consult and maintain `/Documents/Tecnologia/Engenharia de Audio e Transcricao/INDICE.md` via the `nextcloud` MCP.
+
 ## Working rules (read first)
 
 You work for the owner in this repository.

@@ -242,6 +242,52 @@
         "$description": "Favorited star icon fill exclusively (Light). Dark: #FBBF24.",
         "$extensions": { "openstyle": { "dark": "#FBBF24" } }
       }
+    },
+    "speaker": {
+      "speaker1": {
+        "$type": "color",
+        "$value": "#4338CA",
+        "$description": "Speaker 1 editorial accent (Slate Indigo) for diarization SpeakerBadge dot and label. Never competes with Coral Fence or Blue Focus wash (Light). Dark: #A5B4FC.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#A5B4FC",
+            "kotlinToken": "OpenstyleTheme.colors.speaker1"
+          }
+        }
+      },
+      "speaker2": {
+        "$type": "color",
+        "$value": "#0F766E",
+        "$description": "Speaker 2 editorial accent (Editorial Teal) for diarization SpeakerBadge dot and label (Light). Dark: #5EEAD4.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#5EEAD4",
+            "kotlinToken": "OpenstyleTheme.colors.speaker2"
+          }
+        }
+      },
+      "speaker3": {
+        "$type": "color",
+        "$value": "#7E22CE",
+        "$description": "Speaker 3 editorial accent (Deep Plum) for diarization SpeakerBadge dot and label (Light). Dark: #D8B4FE.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#D8B4FE",
+            "kotlinToken": "OpenstyleTheme.colors.speaker3"
+          }
+        }
+      },
+      "speaker4": {
+        "$type": "color",
+        "$value": "#A16207",
+        "$description": "Speaker 4 editorial accent (Warm Ochre) for diarization SpeakerBadge dot and label (Light). Dark: #FCD34D.",
+        "$extensions": {
+          "openstyle": {
+            "dark": "#FCD34D",
+            "kotlinToken": "OpenstyleTheme.colors.speaker4"
+          }
+        }
+      }
     }
   },
   "typography": {
