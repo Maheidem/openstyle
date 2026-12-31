@@ -373,7 +373,8 @@ fn the_electron_app_reads_a_dictation_of_rust() {
         .unwrap();
     let id = db
         .add_server("http://127.0.0.1:1", "http://127.0.0.1:1")
-        .unwrap();
+        .unwrap()
+        .0;
     let row = NewHistory {
         raw_text: "um a zebra".into(),
         cleaned_text: Some("A zebra.".into()),

@@ -18,9 +18,13 @@ struct ToneView: View {
                 Text(model.tab.heading).osText(.sectionTitle, OSColor.Neutral.foreground).accessibilityAddTraits(.isHeader)
                 Text(model.tab.note).osText(.body, OSColor.Neutral.mutedForeground)
             }
-            choices
-            if model.tab == .cleanup, model.chosen[.cleanup] == "custom" { ownPrompt } else { example }
-            if model.tab.target != nil { apps }
+            // Without the cleanup none of it does anything.
+            Group {
+                choices
+                if model.tab == .cleanup, model.chosen[.cleanup] == "custom" { ownPrompt } else { example }
+                if model.tab.target != nil { apps }
+            }
+            .disabled(!model.on)
         }
     }
 
@@ -38,7 +42,7 @@ struct ToneView: View {
         let choice = model.tab.choices.first { $0.id == model.chosen[model.tab] }
         return VStack(alignment: .leading, spacing: OSSpace.space4) {
             part("You say", model.tab.raw, OSColor.Neutral.mutedForeground)
-            part("You get", choice?.sample ?? "", OSColor.Neutral.foreground)
+            part("You get", model.on ? choice?.sample ?? "" : model.tab.raw, model.on ? OSColor.Neutral.foreground : OSColor.Neutral.mutedForeground)
         }
         .osCard()
     }
@@ -73,11 +77,8 @@ struct ToneView: View {
             if model.ownRules.isEmpty { Text("No other app yet.").osText(.caption, OSColor.Neutral.mutedForeground) } else {
                 OSList {
                     ForEach(model.ownRules, id: \.self) { rule in
-                        HStack(spacing: 0) {
-                            OSAppIcon(model.url(of: rule), fallback: rule.isSite ? .web : .appWindow).padding(.leading, OSSpace.space4)
-                            OSRow(rule.label, note: rule.isSite ? "Website. This version looks only at the name of the app." : nil) { EmptyView() } trailing: {
-                                OSIconButton("Remove \(rule.label)", symbol: .close) { model.remove(rule) }
-                            }
+                        OSRow(rule.label, note: rule.isSite ? "Websites do not work yet." : nil, app: OSAppIcon(model.url(of: rule), fallback: rule.isSite ? .web : .appWindow)) { EmptyView() } trailing: {
+                            OSIconButton("Remove \(rule.label)", symbol: .close) { model.remove(rule) }
                         }
                     }
                 }
@@ -94,21 +95,17 @@ struct ToneAppsForm: View {
         VStack(alignment: .leading, spacing: OSSpace.space4) {
             Text("Add an app to \(model.tab.title)").osText(.sectionTitle, OSColor.Neutral.foreground).accessibilityAddTraits(.isHeader)
             if model.apps.isEmpty { OSEmptyState("No other app is open", note: "Open the app, and come back.", symbol: .appWindow) } else {
-                ScrollView {
+                OSModalScroll {
                     OSList {
                         ForEach(model.apps, id: \.self) { app in
-                            HStack(spacing: 0) {
-                                OSAppIcon(app.url).padding(.leading, OSSpace.space4)
-                                OSRow(app.name, note: model.tone(of: app).map { $0 == model.tab ? "Already here" : "Now in \($0.title)" }) { EmptyView() } trailing: {
-                                    OSButton("Add", size: .sm) { model.add(app); model.addsApp = false }
-                                        .accessibilityLabel("Add \(app.name)")
-                                        .disabled(model.tone(of: app) == model.tab)
-                                }
+                            OSRow(app.name, note: model.tone(of: app).map { $0 == model.tab ? "Already here" : "Now in \($0.title)" }, app: OSAppIcon(app.url)) { EmptyView() } trailing: {
+                                OSButton("Add", size: .sm) { model.add(app); model.addsApp = false }
+                                    .accessibilityLabel("Add \(app.name)")
+                                    .disabled(model.tone(of: app) == model.tab)
                             }
                         }
                     }
                 }
-                .frame(maxHeight: 400)
             }
             HStack {
                 Spacer(minLength: 0)

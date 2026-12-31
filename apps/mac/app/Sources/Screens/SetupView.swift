@@ -49,7 +49,7 @@ struct SetupView: View {
     @ViewBuilder private var language: some View {
         let settings = app.settings
         OSPageHeader("Which languages do you speak?", subtitle: "Choose up to \(SettingsModel.mostLanguages). One language gives the best result.")
-        HStack(spacing: OSSpace.space2) {
+        OSFlow {
             ForEach(settings.languages, id: \.self) { code in OSToken(settings.name(code), removeLabel: "Remove \(settings.name(code))") { settings.choose(code) } }
             if settings.languages.count < SettingsModel.mostLanguages {
                 OSButton("Add language", symbol: .add, size: .sm) { choosesLanguage = true }
@@ -69,12 +69,12 @@ struct SetupView: View {
         OSList {
             OSRow("Microphone", note: "To hear your voice, only while you dictate.", symbol: .mic) { EmptyView() } trailing: {
                 if app.microphoneAllowed == true { OSStatus("Allowed", tone: .success) } else {
-                    OSButton(app.microphoneAllowed == nil ? "Allow microphone" : "Open System Settings", kind: .primary, size: .sm) { Task { await app.allowMicrophone() } }
+                    OSButton(app.microphoneAllowed == nil ? "Allow microphone" : "Open System Settings", size: .sm) { Task { await app.allowMicrophone() } }
                 }
             }
-            OSRow("Accessibility", note: "To hear your hotkey and to paste into other apps.", symbol: .accessibility) { EmptyView() } trailing: {
+            OSRow("Accessibility", note: "To hear your shortcut and to paste into other apps.", symbol: .accessibility) { EmptyView() } trailing: {
                 if app.accessibilityAllowed { OSStatus("Allowed", tone: .success) } else {
-                    OSButton("Open Accessibility settings", kind: .primary, size: .sm) { app.devices.openSettings(.accessibility) }
+                    OSButton("Open Accessibility settings", size: .sm) { app.devices.openSettings(.accessibility) }
                 }
             }
         }
@@ -85,7 +85,7 @@ struct SetupView: View {
     @ViewBuilder private var voice: some View {
         OSPageHeader("What turns your voice into text?", subtitle: "A model on this Mac keeps your voice here. A cloud needs its API key.")
         if let name = app.models.chosen[.voice]?.name { OSStatus("\(name) is in use", tone: .success) }
-        ModelList(model: app.models, kind: .voice).frame(height: 360)
+        ModelList(model: app.models, kind: .voice)
         HStack { OSButton("Add server", symbol: .server, size: .sm) { app.models.form = .server } }
     }
 
@@ -95,7 +95,7 @@ struct SetupView: View {
             row("Microphone", app.microphoneAllowed == true, .mic)
             row("Accessibility", app.accessibilityAllowed, .accessibility)
             row("Voice model", app.hasVoiceModel, .models)
-            OSRow("Hotkey", symbol: .keyboard) { EmptyView() } trailing: { OSKeys(app.caps) }
+            OSRow("Shortcut", symbol: .keyboard) { EmptyView() } trailing: { OSKeys(app.caps) }
         }
     }
 

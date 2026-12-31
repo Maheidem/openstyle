@@ -7,7 +7,7 @@ struct ModelsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: OSSpace.space5) {
             OSPageHeader("Models", subtitle: "What turns your voice into text, and what corrects the text.")
-            if let fault = model.fault { OSNotice(fault, tone: .destructive) }
+            if let fault = model.fault ?? model.keyFault { OSNotice(fault, tone: .destructive) }
             OSList {
                 chosen(.voice, "Voice", "No model yet. A dictation gives no text without one.")
                 chosen(.llm, "Language, for the cleanup", "No model. You get the words as you said them.")
@@ -57,7 +57,7 @@ struct ModelsView: View {
         let problem = model.problem(kind)
         return OSRow(model.chosen[kind]?.name ?? "Not chosen", note: model.chosen[kind] == nil ? "\(title) · \(none)" : title, symbol: kind == .voice ? .mic : .sparkles) { EmptyView() } trailing: {
             if let problem { OSStatus(problem, tone: .warning) }
-            OSButton(model.chosen[kind] == nil ? "Choose" : "Change", kind: model.chosen[kind] == nil ? .primary : .outline, size: .sm) { model.picks = kind }
+            OSButton(model.chosen[kind] == nil ? "Choose" : "Change", kind: kind == .voice && model.chosen[kind] == nil ? .primary : .outline, size: .sm) { model.picks = kind }
                 .accessibilityLabel(kind == .voice ? "Choose the voice model" : "Choose the language model")
         }
     }
@@ -76,13 +76,18 @@ struct ModelsView: View {
 struct ModelList: View {
     @Bindable var model: ModelsModel
     let kind: ModelKind
+    /// The person can type at once. Not on the page of the first run.
+    var startsInSearch = false
+    @FocusState private var searches: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: OSSpace.space4) {
             OSSearchField("Search models", text: $model.search, clearLabel: "Clear search")
+                .focused($searches)
+                .onAppear { searches = startsInSearch }
             let groups = model.groups(kind)
             if groups.isEmpty { OSEmptyState("No model matches", note: "Nothing matches “\(model.search)”.", symbol: .search) }
-            ScrollView {
+            OSModalScroll {
                 VStack(alignment: .leading, spacing: OSSpace.space5) {
                     ForEach(groups) { group in
                         VStack(alignment: .leading, spacing: OSSpace.space2) {
@@ -104,7 +109,7 @@ struct ModelList: View {
             default: if let notice = line.notice { OSStatus(notice, tone: .warning) }
             }
         } trailing: {
-            if chosen { OSActiveBadge("In use") } else if !line.runsHere { OSStatus("Not in this build", tone: .neutral) } else {
+            if chosen { OSActiveBadge("In use") } else if !line.runsHere { OSStatus("Not available yet", tone: .neutral) } else {
                 switch line.state {
                 case .ready: button("Use", line, .primary) { model.use(line, kind) }
                 case .notDownloaded: button("Download", line) { model.download(line) }
@@ -127,7 +132,7 @@ struct ModelPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: OSSpace.space4) {
             Text(kind == .voice ? "Voice model" : "Language model").osText(.sectionTitle, OSColor.Neutral.foreground).accessibilityAddTraits(.isHeader)
-            ModelList(model: model, kind: kind).frame(height: 440)
+            ModelList(model: model, kind: kind, startsInSearch: true)
             HStack {
                 Spacer(minLength: 0)
                 OSButton("Close") { model.picks = nil }.keyboardShortcut(.cancelAction)
@@ -140,16 +145,17 @@ struct ModelPicker: View {
 struct ModelForm: View {
     @Bindable var model: ModelsModel
     let form: ModelsModel.Form
+    @FocusState private var focused: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: OSSpace.space4) {
             Text(title).osText(.sectionTitle, OSColor.Neutral.foreground).accessibilityAddTraits(.isHeader)
             if form == .server {
-                field("Address") { OSTextField("Address", text: $model.address, prompt: "http://192.168.1.20:8000", state: model.formFault.map(OSFieldState.error) ?? .normal) }
+                field("Address") { OSTextField("Address", text: $model.address, prompt: "http://192.168.1.20:8000", state: model.formFault.map(OSFieldState.error) ?? .normal).focused($focused) }
                 field("API key, optional") { OSSecretField("API key, optional", text: $model.secret, show: "Show the key", hide: "Hide the key") }
                 Text("Your voice and your texts go to this address.").osText(.caption, OSColor.Neutral.mutedForeground)
             } else {
-                field("API key") { OSSecretField("API key", text: $model.secret, show: "Show the key", hide: "Hide the key", state: model.formFault.map(OSFieldState.error) ?? .normal) }
+                field("API key") { OSSecretField("API key", text: $model.secret, show: "Show the key", hide: "Hide the key", state: model.formFault.map(OSFieldState.error) ?? .normal).focused($focused) }
                 Text("The key stays in the Keychain of this Mac.").osText(.caption, OSColor.Neutral.mutedForeground)
             }
             HStack(spacing: OSSpace.space2) {
@@ -162,6 +168,7 @@ struct ModelForm: View {
                     .disabled(needed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.checking)
             }
         }
+        .onAppear { focused = true }
     }
 
     private var needed: String { form == .server ? model.address : model.secret }

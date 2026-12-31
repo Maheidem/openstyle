@@ -22,6 +22,11 @@ import XCTest
     override func tearDown() async throws { screen.close() }
 
     private func show(_ page: Page, height: CGFloat = 1_300) { screen.model.page = page; screen.app.window?.setContentSize(NSSize(width: 1_080, height: height)); view.settle() }
+    /// The person can type at once: the field has the focus and its blue ring.
+    private func typesAt(_ place: String, file: StaticString = #filePath, line: UInt = #line) {
+        view.settle()
+        XCTAssertTrue(screen.app.window?.firstResponder is NSTextView, place, file: file, line: line)
+    }
     private func eachControlHasAName(_ place: String, file: StaticString = #filePath, line: UInt = #line) {
         for control in view.voices.filter(\.isControl) where control.label.isEmpty { XCTFail("\(place): \(control.role?.rawValue ?? "") without a name", file: file, line: line) }
     }
@@ -75,21 +80,56 @@ import XCTest
         view.settle()
         view.press("Save")
         await screen.until("refused") { self.models.formFault != nil }
-        XCTAssertNil(screen.secrets.get(name: "api_key.deepgram"))
+        XCTAssertNil(try screen.secrets.get(name: "api_key.deepgram"))
         view.settle()
         try view.picture("models-key-refused")
         models.secret = "good-key-1234"
         XCTAssertNil(models.formFault, "a new text has no error yet")
         models.saveForm()
         await screen.until("saved") { self.models.form == nil }
-        XCTAssertEqual(screen.secrets.get(name: "api_key.deepgram"), "good-key-1234")
+        XCTAssertEqual(try screen.secrets.get(name: "api_key.deepgram"), "good-key-1234")
         XCTAssertEqual(line("deepgram/nova-3")?.state, .ready)
+        XCTAssertEqual(line("local-mlx/cohere-transcribe-2.0-nano-8bit")?.details.first, "MLX", "two engines have this model")
+        XCTAssertNotEqual(line("local-mlx/qwen3-0.6b-8bit")?.details.first, "MLX")
         XCTAssertEqual(models.providers.first { $0.id == "deepgram" }?.hint, "…1234")
+        view.settle()
+        try view.picture("models-key-saved")
         models.use(try XCTUnwrap(line("deepgram/nova-3")), .voice)
         view.settle()
         view.press("Remove key for Deepgram")
         view.press("Remove")
         XCTAssertEqual(models.problem(.voice), "It needs an API key.")
+    }
+
+    func testTheFormsStartInTheirField() throws {
+        Voice.turn(on: false)
+        for (form, name) in [(ModelsModel.Form.key(provider: "deepgram"), "key"), (.server, "server")] {
+            models.form = form
+            typesAt(name)
+            try view.picture("models-focus-\(name)")
+            models.form = nil
+            view.settle()
+        }
+        models.picks = .voice
+        typesAt("search")
+        try view.picture("models-focus-search")
+    }
+
+    /// The smallest window: the title, the search and the button stay visible, and the rows scroll.
+    func testThePickerInASmallWindow() throws {
+        screen.app.window?.setContentSize(NSSize(width: 760, height: 480))
+        models.picks = .voice
+        view.settle()
+        try view.picture("models-picker-small")
+        for name in ["Search models", "Close"] {
+            let control = try XCTUnwrap(view.voices.first { $0.label == name && $0.isControl })
+            let frame = try XCTUnwrap(screen.app.window).convertFromScreen(control.element.accessibilityFrame?() ?? .zero)
+            XCTAssertTrue(view.bounds.contains(frame), "\(name) at \(frame)")
+        }
+        models.picks = nil
+        screen.model.setup = .model
+        view.settle()
+        try view.picture("setup-4-model-small")
     }
 
     /// The Keychain refuses: the person must know, or the key is gone after the next start.
@@ -101,7 +141,15 @@ import XCTest
         await screen.until("told") { self.models.formFault != nil }
         XCTAssertEqual(models.formFault, "The Keychain did not save the key.")
         XCTAssertNotNil(models.form)
+        models.form = nil
+        models.load()
+        view.settle()
+        XCTAssertNotNil(models.keyFault, "the page says why no key is there")
+        XCTAssertNotNil(line("local-mlx/qwen3-0.6b-8bit"), "the local models stay")
+        try view.picture("models-keychain-fault")
         screen.secrets.broken = false
+        models.load()
+        XCTAssertNil(models.keyFault)
     }
 
     /// The person closes the form while the provider still thinks.
@@ -112,7 +160,7 @@ import XCTest
         let check = models.check
         models.form = nil
         await check?.value
-        XCTAssertNil(screen.secrets.get(name: "api_key.deepgram"))
+        XCTAssertNil(try screen.secrets.get(name: "api_key.deepgram"))
         XCTAssertFalse(models.checking)
     }
 
@@ -179,6 +227,13 @@ import XCTest
         try view.picture("setup-2-language")
         view.press("Continue")
         try view.picture("setup-3-permissions")
+        screen.mac.microphoneAllowed = false
+        screen.model.refresh()
+        view.settle()
+        try view.picture("setup-3-microphone-denied")
+        screen.mac.microphoneAllowed = nil
+        screen.model.refresh()
+        view.settle()
         view.press("Allow microphone")
         await screen.until("allowed") { self.screen.model.microphoneAllowed == true }
         view.settle()

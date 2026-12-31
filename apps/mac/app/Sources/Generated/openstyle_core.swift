@@ -1581,7 +1581,8 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     
     /**
      * Adds a server of the person and gives its id. A model of it is `server/<id>/<model>`. An
-     * address that is already there keeps its id, and takes the new key when there is one.
+     * address that is already there keeps its id, and takes the new key when there is one. Without
+     * a key it keeps the state that it has: `set_server_key` removes a key.
      */
     func addServer(address: String, key: String?) throws  -> String
     
@@ -1608,6 +1609,11 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
      * Removes all dictations and gives their number. Nobody can get them back.
      */
     func clearHistory() throws  -> UInt32
+    
+    /**
+     * How many dictations go away now when the person chooses these days.
+     */
+    func dictationsOlderThan(days: UInt32) throws  -> UInt32
     
     /**
      * Starts the download of a local model, or does nothing when it is there or on its way. Ask
@@ -1969,7 +1975,8 @@ open func vocabulary(search: String, limit: UInt32, offset: UInt32)throws  -> Vo
     
     /**
      * Adds a server of the person and gives its id. A model of it is `server/<id>/<model>`. An
-     * address that is already there keeps its id, and takes the new key when there is one.
+     * address that is already there keeps its id, and takes the new key when there is one. Without
+     * a key it keeps the state that it has: `set_server_key` removes a key.
      */
 open func addServer(address: String, key: String?)throws  -> String  {
     return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -2055,6 +2062,19 @@ open func clearHistory()throws  -> UInt32  {
         uniffiCallStatus in
     uniffi_openstyle_core_fn_method_openstylecore_clear_history(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * How many dictations go away now when the person chooses these days.
+     */
+open func dictationsOlderThan(days: UInt32)throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_dictations_older_than(
+            self.uniffiCloneHandle(),
+        FfiConverterUInt32.lower(days),uniffiCallStatus
     )
 })
 }
@@ -2297,7 +2317,10 @@ public func FfiConverterTypeOpenstyleCore_lift(_ handle: UInt64) throws -> Opens
  */
 public protocol SecretStore: AnyObject, Sendable {
     
-    func get(name: String)  -> String?
+    /**
+     * `None`: there is no such secret. An error is something else: then nobody may take an older key.
+     */
+    func get(name: String) throws  -> String?
     
     /**
      * `None` removes the secret. An error means that it is not stored, so the person can read it.
@@ -2361,8 +2384,11 @@ open class SecretStoreImpl: SecretStore, @unchecked Sendable {
     
 
     
-open func get(name: String) -> String?  {
-    return try!  FfiConverterOptionString.lift(try! rustCall() {
+    /**
+     * `None`: there is no such secret. An error is something else: then nobody may take an older key.
+     */
+open func get(name: String)throws  -> String?  {
+    return try  FfiConverterOptionString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
     uniffi_openstyle_core_fn_method_secretstore_get(
             self.uniffiCloneHandle(),
@@ -2425,17 +2451,18 @@ fileprivate struct UniffiCallbackInterfaceSecretStore {
                 guard let uniffiObj = try? FfiConverterTypeSecretStore.handleMap.get(handle: uniffiHandle) else {
                     throw UniffiInternalError.unexpectedStaleHandle
                 }
-                return uniffiObj.get(
+                return try uniffiObj.get(
                      name: try FfiConverterString.lift(name)
                 )
             }
 
             
             let writeReturn = { uniffiOutReturn.pointee = FfiConverterOptionString.lower($0) }
-            uniffiTraitInterfaceCall(
+            uniffiTraitInterfaceCallWithError(
                 callStatus: uniffiCallStatus,
                 makeCall: makeCall,
-                writeReturn: writeReturn
+                writeReturn: writeReturn,
+                lowerError: FfiConverterTypeCoreError_lower
             )
         },
         set: { (
@@ -2933,7 +2960,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_vocabulary() != 59968) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_add_server() != 18599) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_add_server() != 39876) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_api_keys() != 5106) {
@@ -2949,6 +2976,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_clear_history() != 63893) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_dictations_older_than() != 8744) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_download_model() != 41126) {
@@ -2993,7 +3023,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_tone_rules() != 31169) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_secretstore_get() != 59086) {
+    if (uniffi_openstyle_core_checksum_method_secretstore_get() != 1890) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_secretstore_set() != 12323) {

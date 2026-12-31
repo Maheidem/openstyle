@@ -73,23 +73,60 @@ import XCTest
         XCTAssertFalse(settings.translates)
     }
 
-    /// The old hotkey must not start a dictation while the person records a new one.
+    /// The old hotkey must not start a dictation while the person records a new one, and it always comes back.
     func testNoGlobalHotkeyWhileOneIsRecorded() throws {
         show(.settings)
-        XCTAssertNotNil(screen.mac.hotkeys["Control+Alt"])
-        view.press("Hotkey")
-        XCTAssertTrue(screen.mac.hotkeys.isEmpty)
-        try view.picture("settings-records-hotkey")
-        view.press("Cancel")
-        XCTAssertNotNil(screen.mac.hotkeys["Control+Alt"])
+        let ends: [(String, () -> Void)] = [
+            ("cancel", { self.view.press("Cancel") }),
+            ("another page", { self.show(.home) }),
+            ("first steps", { self.screen.model.setup = .welcome; self.view.settle(); self.screen.model.setup = nil }),
+            ("another app", { NotificationCenter.default.post(name: NSApplication.didResignActiveNotification, object: NSApp); self.view.settle() }),
+            ("closed window", { self.screen.app.window?.close(); RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.2)) }),
+        ]
+        for (name, end) in ends {
+            screen.app.openWindow()
+            show(.settings)
+            XCTAssertNotNil(screen.mac.hotkeys["Control+Alt"], name)
+            view.press("Shortcut")
+            XCTAssertTrue(screen.model.recordsHotkey && screen.mac.hotkeys.isEmpty, name)
+            if name == "cancel" { try view.picture("settings-records-shortcut") }
+            end()
+            XCTAssertFalse(screen.model.recordsHotkey, name)
+            XCTAssertEqual(screen.mac.hotkeys.count, 1, name)
+        }
         settings.set(hotkey: OSHotkey(accelerator: "Control+Shift+D"))
         XCTAssertEqual(Array(screen.mac.hotkeys.keys), ["Control+Shift+D"])
         XCTAssertEqual(stored("hotkey"), "Control+Shift+D")
-        // The page goes away in the middle of it.
-        view.press("Hotkey")
-        XCTAssertTrue(screen.mac.hotkeys.isEmpty)
-        show(.home)
-        XCTAssertEqual(screen.mac.hotkeys.count, 1)
+    }
+
+    /// A shorter time deletes dictations at once, so it asks first.
+    func testAShorterTimeAsksBeforeItDeletes() async throws {
+        await screen.dictate()
+        await screen.until("saved") { self.screen.model.dictations.total == 1 }
+        let old = Process()
+        old.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+        old.arguments = [screen.dir.appending(path: "openstyle-native.sqlite").path, "PRAGMA trusted_schema = ON; UPDATE transcription_history SET created_at = datetime('now', '-20 days')"]
+        try old.run()
+        old.waitUntilExit()
+        XCTAssertEqual(old.terminationStatus, 0)
+        show(.settings, height: 1_500)
+        settings.set(retention: 90)
+        XCTAssertNil(settings.shorter, "nothing goes away")
+        settings.set(retention: 7)
+        XCTAssertEqual(settings.shorter?.count, 1)
+        XCTAssertEqual(stored("history_retention_days"), "90")
+        view.settle()
+        try view.picture("settings-shorter-time")
+        view.press("Cancel")
+        XCTAssertNil(settings.shorter)
+        XCTAssertEqual([stored("history_retention_days"), "\(settings.retention)", "\(screen.model.dictations.total)"], ["90", "90", "1"], "all as before")
+        settings.set(retention: 7)
+        view.settle()
+        view.press("Delete")
+        XCTAssertEqual(stored("history_retention_days"), "7")
+        XCTAssertEqual(screen.model.dictations.total, 0)
+        settings.set(retention: 0)
+        XCTAssertNil(settings.shorter)
     }
 
     func testAllDictationsAreDeletedOnlyAfterAQuestion() async throws {
@@ -109,6 +146,7 @@ import XCTest
         eachControlHasAName("tone", in: view)
         XCTAssertFalse(tone.on)
         try view.picture("tone-off")
+        XCTAssertFalse(try XCTUnwrap(view.voices.first { $0.label.hasPrefix("High") }).enabled, "without the cleanup it does nothing")
         tone.set(on: true)
         view.settle()
         try view.picture("tone-cleanup")
@@ -139,6 +177,7 @@ import XCTest
 
     func testAnOwnPrompt() async throws {
         show(.tone, height: 900)
+        tone.set(on: true)
         tone.choose("high")
         tone.choose("custom")
         view.settle()
@@ -160,6 +199,7 @@ import XCTest
 
     func testAnAppGetsATone() throws {
         show(.tone, height: 900)
+        tone.set(on: true)
         tone.tab = .work
         view.settle()
         view.press("Add app")
@@ -177,19 +217,59 @@ import XCTest
         XCTAssertEqual(try core.toneRules().map(\.label), ["mail.x"], "a rule for a website stays")
     }
 
+    /// An error of the Keychain is not "no key", and it changes nothing.
+    func testAKeychainThatFails() throws {
+        var status = errSecItemNotFound, item: Data?, services: Set<String> = [], accessible: [String] = []
+        let calls = Keychain(
+            copy: { query, found in
+                services.insert((query as NSDictionary)[kSecAttrService] as? String ?? "")
+                if status == errSecSuccess { found?.pointee = item as CFTypeRef? }
+                return status
+            },
+            add: { all, _ in item = (all as NSDictionary)[kSecValueData] as? Data; accessible.append((all as NSDictionary)[kSecAttrAccessible] as? String ?? ""); return errSecSuccess },
+            update: { _, new in
+                if status == errSecSuccess { item = (new as NSDictionary)[kSecValueData] as? Data }
+                return status
+            },
+            delete: { _ in status }
+        )
+        func store(_ dir: String = "/tmp/a") -> KeychainSecrets { KeychainSecrets(URL(fileURLWithPath: dir), service: "test", keychain: calls) }
+        XCTAssertNil(try store().get(name: "a"), "not there")
+        for fault in [errSecInteractionNotAllowed, errSecAuthFailed, errSecUserCanceled] {
+            status = fault
+            XCTAssertThrowsError(try store().get(name: "a"), "locked is not empty")
+            XCTAssertThrowsError(try store().set(name: "a", value: nil))
+        }
+        // The person removed the key: an empty secret. A later change that fails does not lose it.
+        status = errSecItemNotFound
+        let own = store()
+        try own.set(name: "a", value: "")
+        XCTAssertEqual(accessible, [kSecAttrAccessibleWhenUnlockedThisDeviceOnly as String])
+        status = errSecInteractionNotAllowed
+        XCTAssertThrowsError(try own.set(name: "a", value: "new"))
+        XCTAssertThrowsError(try own.set(name: "a", value: nil))
+        XCTAssertEqual(try own.get(name: "a"), "")
+        XCTAssertEqual(item, Data())
+        // What is no text is an error too.
+        (status, item) = (errSecSuccess, Data([0xFF, 0xFE]))
+        XCTAssertThrowsError(try store().get(name: "a"))
+        _ = try? store("/tmp/b").get(name: "a")
+        XCTAssertEqual(services.count, 2, "each data folder has its own")
+    }
+
     /// Only with OPENSTYLE_KEYCHAIN=1: it writes one item of the tests into the Keychain and removes it.
     func testTheKeychain() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["OPENSTYLE_KEYCHAIN"] == "1", "it uses the real Keychain")
-        let service = "com.openstyle.app.native-dev.tests", store = KeychainSecrets(service: service)
+        let service = "com.openstyle.app.native-dev.tests", dir = screen.dir, store = KeychainSecrets(screen.dir, service: service)
         defer { try? store.set(name: "a", value: nil) }
-        XCTAssertNil(store.get(name: "a"))
+        XCTAssertNil(try store.get(name: "a"))
         for value in ["one", "", "two"] {
             try store.set(name: "a", value: value)
-            XCTAssertEqual(store.get(name: "a"), value)
-            XCTAssertEqual(KeychainSecrets(service: service).get(name: "a"), value, "also after a new start")
+            XCTAssertEqual(try store.get(name: "a"), value)
+            XCTAssertEqual(try KeychainSecrets(dir, service: service).get(name: "a"), value, "also after a new start")
         }
         try store.set(name: "a", value: nil)
-        XCTAssertNil(KeychainSecrets(service: service).get(name: "a"))
+        XCTAssertNil(try KeychainSecrets(dir, service: service).get(name: "a"))
         try store.set(name: "a", value: nil)
     }
 }

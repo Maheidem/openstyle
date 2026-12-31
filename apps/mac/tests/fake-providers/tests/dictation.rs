@@ -12,10 +12,13 @@ use std::{sync::Arc, time::Duration};
 /// One key for the clouds of the live tests, and none for the others.
 struct NoSecrets;
 impl SecretStore for NoSecrets {
-    fn get(&self, name: String) -> Option<String> {
-        ["api_key.deepgram", "api_key.soniox", "api_key.openai"]
-            .contains(&&*name)
-            .then(|| "k".into())
+    fn get(&self, name: String) -> Result<Option<String>, CoreError> {
+        let secret = {
+            ["api_key.deepgram", "api_key.soniox", "api_key.openai"]
+                .contains(&&*name)
+                .then(|| "k".into())
+        };
+        Ok(secret)
     }
     fn set(&self, _: String, _: Option<String>) -> Result<(), CoreError> {
         Ok(())

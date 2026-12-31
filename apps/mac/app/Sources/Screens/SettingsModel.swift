@@ -26,6 +26,8 @@ import OpenstyleDesignSystem
     /// After "Delete all".
     private(set) var cleared: String?
     var asksToClear = false
+    /// The question before a shorter time: the days, and the dictations that go away now.
+    var shorter: (days: Int, count: Int)?
     let allLanguages: [Language]
     static let mostLanguages = 5
     /// The other parts of the app read their settings again.
@@ -76,7 +78,16 @@ import OpenstyleDesignSystem
     func set(cues: Bool) { set(["sound_enabled": String(cues)]) }
     func set(sound: Sound) { set(["audio_playback_mode": sound.rawValue, "audio_ducking_enabled": String(sound == .duck)]) }
     func set(paused: Bool) { set(["history_paused": String(paused)]) }
-    func set(retention: Int) { set(["history_retention_days": retention == 0 ? nil : String(retention)]) }
+    /// Asks first when dictations go away at once.
+    func set(retention: Int) {
+        let count = retention == 0 ? 0 : (try? core.dictationsOlderThan(days: UInt32(retention))) ?? 0
+        if count > 0 { shorter = (retention, Int(count)) } else { store(retention) }
+    }
+
+    /// The person said yes.
+    func shorten(to days: Int) { shorter = nil; store(days) }
+
+    private func store(_ days: Int) { set(["history_retention_days": days == 0 ? nil : String(days)]) }
     func set(theme: Theme) { set(["theme": theme.rawValue]) }
 
     /// Adds the language, or takes it away.

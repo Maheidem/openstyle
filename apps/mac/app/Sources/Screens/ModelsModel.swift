@@ -23,6 +23,8 @@ import OpenstyleDesignSystem
     private(set) var keeps: [ModelKind: Double] = [:]
     static let forever = 11.0
     private(set) var fault: String?
+    /// The Keychain does not answer.
+    private(set) var keyFault: String?
     /// The list of one kind is open.
     var picks: ModelKind? { didSet { search = "" } }
     var search = ""
@@ -47,7 +49,11 @@ import OpenstyleDesignSystem
         for kind in [ModelKind.voice, .llm] { chosen[kind] = (try? core.defaultModel(kind: kind)) ?? nil }
         let known = Dictionary(uniqueKeysWithValues: servers.map { ($0.id, $0.check) })
         servers = ((try? core.servers()) ?? []).map { Server(id: $0.id, address: $0.address, hasKey: $0.hasKey, check: known[$0.id] ?? nil) }
-        let keys = Dictionary(uniqueKeysWithValues: ((try? core.apiKeys()) ?? []).map { ($0.provider, $0.hint) })
+        var keys: [String: String] = [:]
+        do {
+            keys = Dictionary(uniqueKeysWithValues: try core.apiKeys().map { ($0.provider, $0.hint) })
+            keyFault = nil
+        } catch { keyFault = DictationFlow.words(error) }
         providers = entries.filter { !$0.local }.reduce(into: []) { all, entry in
             let id = entry.choice.provider
             if !all.contains(where: { $0.id == id }) { all.append(Provider(id: id, name: entry.providerName, hint: keys[id])) }
@@ -93,7 +99,9 @@ import OpenstyleDesignSystem
             let text = ([line.choice.name, line.choice.id] + line.details).joined(separator: " ").lowercased()
             return words.allSatisfy { text.contains($0) }
         }
-        let own = entries.filter { $0.kind == kind }.map(Self.line)
+        let ofKind = entries.filter { $0.kind == kind }
+        // Two engines can have a model of the same name.
+        let own = ofKind.map { entry in Self.line(entry, twin: ofKind.contains { $0.local && $0.choice.name == entry.choice.name && $0.choice != entry.choice }) }
         let local = own.filter { line in entries.contains { $0.local && $0.choice == line.choice } }
         var all = [Group(title: "On this Mac", lines: local)]
         for server in servers {
@@ -107,12 +115,11 @@ import OpenstyleDesignSystem
         return all.map { Group(title: $0.title, lines: $0.lines.filter(fits)) }.filter { !$0.lines.isEmpty }
     }
 
-    private static func line(_ entry: ModelEntry) -> Line {
-        // Two engines can have a model of the same name.
-        var details = [entry.local ? String(entry.providerName.trimmingPrefix("Local ")) : entry.providerName]
+    private static func line(_ entry: ModelEntry, twin: Bool) -> Line {
+        var details = entry.local ? (twin ? [entry.choice.provider == "local-coreml" ? "CoreML" : "MLX"] : []) : [entry.providerName]
         if let size = entry.sizeBytes { details.append(Int64(size).formatted(.byteCount(style: .file).locale(Locale(identifier: "en")))) }
         if let ram = entry.ram { details.append("\(ram) memory") }
-        if let speed = entry.speed { details.append(speed) }
+        if let speed = entry.speed { details.append(speed.capitalizedSentence) }
         if entry.recommended { details.append("Recommended") }
         return Line(choice: entry.choice, details: details, state: entry.state, runsHere: entry.runsHere, notice: entry.notice)
     }
@@ -225,4 +232,9 @@ import OpenstyleDesignSystem
             }
         }
     }
+}
+
+private extension String {
+    /// "Very Fast" is "Very fast".
+    var capitalizedSentence: String { prefix(1).uppercased() + dropFirst().lowercased() }
 }

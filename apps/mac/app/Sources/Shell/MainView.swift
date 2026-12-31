@@ -15,6 +15,9 @@ struct MainView: View {
             if let entry { app.vocabulary.delete(entry) }
         }
         .osDialog("Delete all dictations?", isPresented: Binding { app.settings.asksToClear } set: { app.settings.asksToClear = $0 }, message: "Each saved text leaves this Mac. You cannot get it back.", confirm: "Delete all", cancel: "Cancel", destructive: true) { app.settings.clearHistory() }
+        .osDialog("Delete dictations older than \(days(app.settings.shorter?.days ?? 0))?", isPresented: shown(app.settings, \.shorter), message: "\(app.settings.shorter?.count == 1 ? "1 dictation leaves" : "\(app.settings.shorter?.count ?? 0) dictations leave") this Mac now. You cannot get them back.", confirm: "Delete", cancel: "Cancel", destructive: true) { [days = app.settings.shorter?.days] in
+            if let days { app.settings.shorten(to: days) }
+        }
         .osDialog(removal.title, isPresented: shown(app.models, \.toRemove), message: removal.message, confirm: "Remove", cancel: "Cancel", destructive: true) { [what = app.models.toRemove] in
             if let what { app.models.remove(what) }
         }
@@ -51,6 +54,8 @@ struct MainView: View {
             .id(app.page) // each page starts at its top
         }
     }
+
+    private func days(_ count: Int) -> String { count == 1 ? "1 day" : "\(count) days" }
 
     private var removal: (title: String, message: String) {
         switch app.models.toRemove {

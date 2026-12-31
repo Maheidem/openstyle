@@ -10,6 +10,8 @@ import SwiftUI
     private(set) var pill: PillPanel!
     private(set) var tray: Tray!
     private var watch: Timer?
+    /// Of the last window, for the next one.
+    private var frame: NSRect?
 
     static var testing: Bool { ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil }
     static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
@@ -24,7 +26,8 @@ import SwiftUI
         guard let dir = Self.value("--data") else {
             return stop("Give a data folder: Openstyle --data <folder>. There is no default folder in this build.")
         }
-        do { try begin(URL(fileURLWithPath: dir), KeychainSecrets(), .mac()) } catch { return stop(error.localizedDescription) }
+        let folder = URL(fileURLWithPath: dir)
+        do { try begin(folder, KeychainSecrets(folder), .mac()) } catch { return stop(error.localizedDescription) }
         NSApp.mainMenu = Menus.make(self)
         tray.addToMenuBar()
         // macOS does not tell when the person gives a permission.
@@ -81,10 +84,21 @@ import SwiftUI
             w.contentMinSize = NSSize(width: 760, height: 480)
             w.contentView = NSHostingView(rootView: MainView(app: model))
             w.center()
+            if let frame { w.setFrame(frame, display: false) }
+            w.delegate = self
             window = w
         }
         NSApp.activate()
         window?.makeKeyAndOrderFront(nil)
+    }
+
+    /// The views go too, so that nothing in them works on without a window, for example the recorder of a shortcut. All state is in AppModel.
+    func windowWillClose(_ notification: Notification) {
+        guard let closed = notification.object as? NSWindow, closed === window else { return }
+        closed.makeFirstResponder(nil) // a field gives its text to the model
+        frame = closed.frame
+        closed.contentView = NSView()
+        window = nil
     }
 
     @objc func go(_ item: NSMenuItem) { Page(rawValue: item.tag).map(model.open) }

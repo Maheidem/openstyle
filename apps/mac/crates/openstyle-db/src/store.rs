@@ -263,6 +263,14 @@ impl Db {
         Ok(self.conn.execute(sql, [format!("-{days} days")])?)
     }
 
+    /// The same dictations as `purge_history` removes.
+    pub fn older_than(&self, days: u32) -> Result<u32, Error> {
+        let sql =
+            "SELECT count(*) FROM transcription_history WHERE created_at < datetime('now', ?1)";
+        let days = format!("-{days} days");
+        Ok(self.conn.query_row(sql, [days], |r| r.get(0))?)
+    }
+
     pub fn clear_history(&self) -> Result<u32, Error> {
         let gone = self.conn.execute("DELETE FROM transcription_history", [])?;
         Ok(gone as u32)
@@ -386,16 +394,16 @@ impl Db {
     }
 
     /// Adds a server without a key, or gives the id of the one with the same `key`: the address in
-    /// one form, so that `localhost` and `127.0.0.1` are one server.
-    pub fn add_server(&self, base_url: &str, key: &str) -> Result<String, Error> {
-        self.conn.execute(
+    /// one form, so that `localhost` and `127.0.0.1` are one server. Also tells whether it is new.
+    pub fn add_server(&self, base_url: &str, key: &str) -> Result<(String, bool), Error> {
+        let new = self.conn.execute(
             "INSERT INTO own_servers (id, base_url, server_key)
              VALUES ('srv_' || lower(hex(randomblob(4))), ?1, ?2)
              ON CONFLICT(server_key) DO NOTHING",
             [base_url, key],
         )?;
         let sql = "SELECT id FROM own_servers WHERE server_key = ?1";
-        Ok(self.conn.query_row(sql, [key], |r| r.get(0))?)
+        Ok((self.conn.query_row(sql, [key], |r| r.get(0))?, new == 1))
     }
 
     /// The key that the Electron app stored. This app only reads this table.

@@ -15,8 +15,9 @@ use std::{process::Command, sync::Arc, time::Instant};
 
 struct NoSecrets;
 impl SecretStore for NoSecrets {
-    fn get(&self, _: String) -> Option<String> {
-        None
+    fn get(&self, _: String) -> Result<Option<String>, CoreError> {
+        let secret = { None };
+        Ok(secret)
     }
     fn set(&self, _: String, _: Option<String>) -> Result<(), CoreError> {
         Ok(())

@@ -1,7 +1,6 @@
 //! What the Models, Tone and Settings screens read and change.
 
 use crate::{Core, CoreError, OpenstyleCore, RT, database, keys};
-use openstyle_db::Error as DbError;
 use openstyle_model::*;
 use openstyle_providers::{
     data::{Card, DATA},
@@ -43,17 +42,24 @@ impl Core {
         Some(self.cloud.clone().unwrap_or_else(|| base.into()))
     }
 
-    /// A key that the person gave to this app comes before one that the Electron app stored.
-    pub fn api_key(&self, provider: &str) -> Result<Option<String>, DbError> {
-        match self.secrets.get(format!("api_key.{provider}")) {
+    /// A key that the person gave to this app comes before one that the Electron app stored. The
+    /// stored one counts only when there is no other, and not when the secret store fails.
+    pub fn api_key(&self, provider: &str) -> Result<Option<String>, CoreError> {
+        match self.secrets.get(format!("api_key.{provider}"))? {
             Some(key) => Ok(some(Some(key))), // an empty one: the person removed it
-            None => self.db().api_key(provider),
+            None => self.db().api_key(provider).map_err(database),
         }
     }
 
     /// The same for a server of the person.
-    pub fn server_key(&self, id: &str, stored: Option<String>) -> Option<String> {
-        some(self.secrets.get(format!("server_key.{id}")).or(stored))
+    pub fn server_key(
+        &self,
+        id: &str,
+        stored: Option<String>,
+    ) -> Result<Option<String>, CoreError> {
+        Ok(some(
+            self.secrets.get(format!("server_key.{id}"))?.or(stored),
+        ))
     }
 
     async fn look(&self, address: &str, key: Option<&str>) -> ServerCheck {
@@ -173,7 +179,8 @@ impl OpenstyleCore {
         for m in &DATA.llm_models {
             local(llm, "local-mlx-llm", "Local MLX", &m.id, &m.card, mlx);
         }
-        let keys = self.api_keys()?;
+        // The local models stay in the list when the secret store fails. `api_keys` tells the error.
+        let keys = self.api_keys().unwrap_or_default();
         for m in &DATA.cloud_models {
             let has_key = keys.iter().any(|k| k.provider == m.provider);
             all.push(ModelEntry {
@@ -223,7 +230,10 @@ impl OpenstyleCore {
         let all = self.0.db().servers().map_err(database)?;
         let own = all.into_iter().map(|(id, server)| OwnServer {
             address: server.base_url,
-            has_key: self.0.server_key(&id, server.key).is_some(),
+            has_key: self
+                .0
+                .server_key(&id, server.key)
+                .is_ok_and(|k| k.is_some()),
             id,
         });
         Ok(own.collect())
@@ -236,16 +246,23 @@ impl OpenstyleCore {
     }
 
     /// Adds a server of the person and gives its id. A model of it is `server/<id>/<model>`. An
-    /// address that is already there keeps its id, and takes the new key when there is one.
+    /// address that is already there keeps its id, and takes the new key when there is one. Without
+    /// a key it keeps the state that it has: `set_server_key` removes a key.
     pub fn add_server(&self, address: String, key: Option<String>) -> Result<String, CoreError> {
         let own = http::server_key(&address);
         let own =
             own.ok_or_else(|| invalid("Write an address that starts with http:// or https://."))?;
         let base = http::server_base(&address);
         let base = base.strip_suffix("/v1").unwrap_or(&base);
-        let id = self.0.db().add_server(base, &own).map_err(database)?;
-        if let Some(key) = some(key) {
-            self.set_server_key(id.clone(), Some(key))?;
+        let (id, is_new) = self.0.db().add_server(base, &own).map_err(database)?;
+        if let Some(key) = some(key)
+            && let Err(e) = self.set_server_key(id.clone(), Some(key))
+        {
+            // Not a server without the key that the person gave.
+            if is_new {
+                self.0.db().remove_server(&id).map_err(database)?;
+            }
+            return Err(e);
         }
         Ok(id)
     }
@@ -264,21 +281,27 @@ impl OpenstyleCore {
         let server = self.0.db().server(&id).map_err(database)?;
         let server = server.ok_or_else(|| invalid("This server is not in the list any more."))?;
         let core = self.0.clone();
-        let key = self.0.server_key(&id, server.key);
+        let key = self.0.server_key(&id, server.key)?;
         Ok(run(async move { core.look(&server.base_url, key.as_deref()).await }).await)
     }
 
     /// Also removes its key, and its models from the choices. False when it was not there.
     pub fn remove_server(&self, id: String) -> Result<bool, CoreError> {
-        let gone = self.0.db().remove_server(&id).map_err(database)?;
-        self.0.secrets.set(format!("server_key.{id}"), None)?;
-        Ok(gone)
+        let name = format!("server_key.{id}");
+        // First the secret: when it fails, nothing has changed. When the database fails, it comes back.
+        let secret = self.0.secrets.get(name.clone())?;
+        self.0.secrets.set(name.clone(), None)?;
+        let gone = self.0.db().remove_server(&id).map_err(database);
+        if gone.is_err() && secret.is_some() {
+            self.0.secrets.set(name, secret)?;
+        }
+        gone
     }
 
     pub fn api_keys(&self) -> Result<Vec<ApiKey>, CoreError> {
         let mut all = vec![];
         for provider in CLOUDS {
-            if let Some(key) = self.0.api_key(provider).map_err(database)? {
+            if let Some(key) = self.0.api_key(provider)? {
                 all.push(ApiKey {
                     provider: provider.into(),
                     hint: servers::key_hint(&key),
@@ -306,6 +329,11 @@ impl OpenstyleCore {
         let stored = self.0.db().api_key(&provider).map_err(database)?;
         let key = some(key).or(stored.map(|_| String::new()));
         self.0.secrets.set(format!("api_key.{provider}"), key)
+    }
+
+    /// How many dictations go away now when the person chooses these days.
+    pub fn dictations_older_than(&self, days: u32) -> Result<u32, CoreError> {
+        self.0.db().older_than(days).map_err(database)
     }
 
     /// Removes all dictations and gives their number. Nobody can get them back.

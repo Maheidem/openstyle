@@ -373,7 +373,7 @@ All providers of dictation, live connections, and the contracts for the screens 
 
 ## 12. Phase 1C-screens Evidence (2026-12-31)
 
-Settings, Cleanup, Models and the first run, with `OpenstyleDesignSystem` 1.4.1. The tests press the controls through the accessibility tree (`SettingsTests`, `ModelsTests`), and `TEST_RUNNER_OPENSTYLE_EVIDENCE=<folder> scripts/screens` makes a light and a dark picture of each state.
+Settings, Cleanup, Models and the first run, with `OpenstyleDesignSystem` 1.4.2. The tests press the controls through the accessibility tree (`SettingsTests`, `ModelsTests`), and `TEST_RUNNER_OPENSTYLE_EVIDENCE=<folder> scripts/screens` makes a light and a dark picture of each state.
 
 | Page | What it does | Proof |
 |---|---|---|
@@ -382,8 +382,9 @@ Settings, Cleanup, Models and the first run, with `OpenstyleDesignSystem` 1.4.1.
 | Models | Voice and language model from this Mac, a cloud or a server; downloads; keys; servers; memory | A false Hugging Face, cloud and server: good, slow, refused, cancelled |
 | First run | Five steps. Each one can wait. It comes one time, and Settings shows it again | `testTheFirstRun` |
 
-- **Hotkeys while one is recorded:** all global hotkeys are off, also when the page goes away in the middle.
-- **Keys:** `KeychainSecrets` for the app, `MemorySecrets` for the tests and for `--check`. The person sees when the Keychain does not save a key. A key is checked with its provider first; without a connection the person can save it anyway. A closed form saves nothing.
+- **Shortcuts while one is recorded:** all global shortcuts are off. They come back after a cancel, another page, another app and a closed window. The views go with their window; the state is in `AppModel`.
+- **A shorter time for the history** asks first when it deletes a dictation at once, and says how many.
+- **Keys:** `KeychainSecrets` for the app, `MemorySecrets` for the tests and for `--check`. Each data folder has its own items. An error of the Keychain is not "no key": then no older key of the Electron app is used, a dictation says it, and the cleanup gives the words without a model. A server is added or removed together with its key, or not at all. The person sees when the Keychain does not save a key. A key is checked with its provider first; without a connection the person can save it anyway. A closed form saves nothing.
 - **Honest limits on the page:** a model that this build cannot run says so and has no download. A tone rule for a website from the Electron app stays and says that this version looks only at the name of the app.
 
 **Different from the Electron app, for now:** all tone tabs show without an advanced mode. No choice of the microphone, no position of the pill, no launch at login, no update channel, no proxy, no English or other language of the interface to choose, no presets of a model, no change between the cleanup built into a speech model and the one with AI, no deletion of a model. The first run has no try step.
