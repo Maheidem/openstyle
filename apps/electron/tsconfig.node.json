@@ -2,6 +2,8 @@
   "extends": "@electron-toolkit/tsconfig/tsconfig.node.json",
   "include": [
     "electron.vite.config.*",
+    "vite.review.config.*",
+    "renderer-vite-shared.ts",
     "src/main/**/*",
     "src/server-host/**/*",
     "src/mcp-bridge/**/*",

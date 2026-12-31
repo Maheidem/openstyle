@@ -10,6 +10,13 @@ export type Scenario = {
 
 export const SCENARIOS: Scenario[] = [
   {
+    id: "review-full",
+    description:
+      "complete UI review seed: dictations, meetings, folders, Ask threads, vocabulary, People dossiers & flags on",
+    route: "/today",
+    module: "./review-full.mts",
+  },
+  {
     id: "demo",
     description:
       "busy account: history, summarized meetings, colored folders, tags",
