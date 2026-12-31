@@ -577,7 +577,9 @@ function defineScenario(): void {
       await expect(page.getByTestId("meeting-ask-user")).toContainText(
         question,
       );
-      await expect(page.getByTestId("meeting-ask-status")).not.toBeEmpty();
+      // Stop is there for the whole turn. The status text is not: it ends at the
+      // first text of the answer, which the fake server sends at once.
+      await expect(page.getByTestId("meeting-ask-stop")).toBeVisible();
       // The server holds the turn as pending.
       await waitForRunningTurn(b, SUBJECT.id);
       const other = MEETINGS[1];
