@@ -47,7 +47,7 @@ import XCTest
     }
 
     func testTheDesignSystemAndItsFontsAreInTheApp() throws {
-        XCTAssertEqual(openstyleDesignSystemVersion, "1.2.0")
+        XCTAssertEqual(openstyleDesignSystemVersion, "1.2.2")
         let fonts = Bundle.main.url(forResource: "OpenstyleDesignSystem_OpenstyleDesignSystem", withExtension: "bundle")
         XCTAssertNotNil(fonts, "the package looks for its fonts in the app")
         XCTAssertTrue(OSFonts.register())
@@ -62,7 +62,7 @@ import XCTest
     func testTheColorsOfTheDesignSystemFollowLightAndDark() {
         for (name, hex) in [(NSAppearance.Name.aqua, [0xF6, 0xF7, 0xF9]), (.darkAqua, [0x17, 0x18, 0x1B])] {
             NSAppearance(named: name)!.performAsCurrentDrawingAppearance {
-                let c = screen.app.window!.backgroundColor.usingColorSpace(.sRGB)!
+                let c = OSColor.Neutral.background.nsColor.usingColorSpace(.sRGB)!
                 XCTAssertEqual([c.redComponent, c.greenComponent, c.blueComponent].map { Int(($0 * 255).rounded()) }, hex)
             }
         }

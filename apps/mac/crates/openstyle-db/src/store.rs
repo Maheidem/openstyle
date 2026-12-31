@@ -262,7 +262,13 @@ impl Db {
         Ok(self.conn.execute(sql, [format!("-{days} days")])?)
     }
 
-    pub fn history(&self, search: &str, page: (u32, u32)) -> Result<Page<History>, Error> {
+    /// `since`: UTC, `YYYY-MM-DD HH:MM:SS`.
+    pub fn history(
+        &self,
+        search: &str,
+        since: Option<&str>,
+        page: (u32, u32),
+    ) -> Result<Page<History>, Error> {
         const TABLE: &str = "transcription_history";
         let row = |r: &Row| {
             Ok(History {
@@ -281,21 +287,31 @@ impl Db {
                 created_at: r.get("created_at")?,
             })
         };
-        let text = search.trim();
+        // An empty text is before each time.
+        const SINCE: &str = "WHERE created_at >= ?1";
+        let (text, since) = (search.trim(), since.unwrap_or_default().to_owned());
         match text.chars().count() {
-            0 => self.page(TABLE, "", [], page, row),
+            0 => self.page(TABLE, SINCE, [since], page, row),
             // The trigram index needs three characters.
             1..3 => {
-                let filter =
-                    "WHERE (raw_text LIKE ?1 OR cleaned_text LIKE ?1 OR voice_model LIKE ?1)";
-                self.page(TABLE, filter, [format!("%{text}%")], page, row)
+                let filter = format!(
+                    "{SINCE} AND (raw_text LIKE ?2 OR cleaned_text LIKE ?2 OR voice_model LIKE ?2)"
+                );
+                self.page(TABLE, &filter, [since, format!("%{text}%")], page, row)
             }
             _ => {
-                let filter = "WHERE id IN (SELECT rowid FROM transcription_history_fts WHERE transcription_history_fts MATCH ?1)";
+                let filter = format!(
+                    "{SINCE} AND id IN (SELECT rowid FROM transcription_history_fts WHERE transcription_history_fts MATCH ?2)"
+                );
                 let phrase = format!("\"{}\"", text.replace('"', "\"\""));
-                self.page(TABLE, filter, [phrase], page, row)
+                self.page(TABLE, &filter, [since, phrase], page, row)
             }
         }
+    }
+
+    pub fn remove_history(&self, id: i64) -> Result<bool, Error> {
+        let sql = "DELETE FROM transcription_history WHERE id = ?1";
+        Ok(self.conn.execute(sql, [id])? == 1)
     }
 
     /// `kind`: `voice` or `llm`.

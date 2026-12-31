@@ -77,6 +77,26 @@ pub struct DictationStatus {
     pub phase: DictationPhase,
     /// Since the start of the phase.
     pub elapsed_ms: u64,
+    /// A local model starts now. That can take many seconds.
+    pub loading: bool,
+}
+
+/// What happens to the sound of the other apps while a person dictates.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum HeldSound {
+    /// Quieter.
+    Duck,
+    /// Quieter, and the media stops.
+    Pause,
+}
+
+/// A hotkey that starts a dictation.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct DictationHotkey {
+    /// For example `Control+Alt`.
+    pub accelerator: String,
+    /// `None`: the languages of the settings.
+    pub language: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
@@ -148,8 +168,15 @@ pub enum CoreError {
     #[error("{text}")]
     Setup { text: String },
     /// The recording gave no text. Nothing is in the history.
-    #[error("The transcription failed: {text}")]
-    Transcription { text: String },
+    #[error("{text}")]
+    Transcription {
+        text: String,
+        /// The technical text, for the log only.
+        detail: String,
+    },
+    /// A program of the app that talks to macOS did not work.
+    #[error("macOS did not do it: {text}")]
+    Helper { text: String },
     #[error("The dictation was cancelled.")]
     Cancelled,
 }

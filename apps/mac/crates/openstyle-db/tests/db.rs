@@ -102,7 +102,7 @@ fn history_search_pause_and_retention() {
         db.save_history(&dictation(text)).unwrap().unwrap();
     }
     let find = |text: &str| -> Vec<String> {
-        let page = db.history(text, (50, 0)).unwrap();
+        let page = db.history(text, None, (50, 0)).unwrap();
         assert_eq!(page.total as usize, page.items.len());
         page.items.into_iter().map(|h| h.raw_text).collect()
     };
@@ -124,6 +124,18 @@ fn history_search_pause_and_retention() {
             [],
         )
         .unwrap();
+    let since = |search: &str, days: &str| {
+        let sql = "SELECT datetime('now', ?1)";
+        let day: String = db.conn.query_row(sql, [days], |r| r.get(0)).unwrap();
+        db.history(search, Some(&day), (50, 0)).unwrap().total
+    };
+    assert_eq!((since("", "-7 days"), since("", "-10 days")), (2, 3));
+    // Each of the three ways to search has the limit of the time.
+    assert_eq!((since("ol", "-7 days"), since("ol", "-10 days")), (0, 1));
+    assert_eq!(
+        (since("girassol", "-7 days"), since("girassol", "-10 days")),
+        (0, 1)
+    );
     assert_eq!(db.purge_history().unwrap(), 0, "no setting: nothing goes");
     for wrong in [
         "0",
@@ -142,7 +154,13 @@ fn history_search_pause_and_retention() {
     }
     db.set_setting("history_retention_days", Some("7")).unwrap();
     assert_eq!(db.purge_history().unwrap(), 1);
+    assert!(db.remove_history(2).unwrap());
+    assert!(!db.remove_history(2).unwrap());
+    assert!(
+        find("hi\" to").is_empty(),
+        "also from the index of the search"
+    );
     db.set_setting("history_paused", Some("true")).unwrap();
     assert_eq!(db.save_history(&dictation("secret")).unwrap(), None);
-    assert_eq!(find("").len(), 2);
+    assert_eq!(find("").len(), 1);
 }

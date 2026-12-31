@@ -40,7 +40,7 @@ impl Case {
         let programs = Programs {
             mlx_worker: Some(PROGRAM.into()),
             hf_home: Some(
-                common::hf_home(&[common::ASR[1], common::LLM])
+                common::hf_home(&[common::ASR[1], common::ASR[3], common::LLM])
                     .keep()
                     .to_string_lossy()
                     .into(),
@@ -79,7 +79,7 @@ impl Case {
         self.core.dictate(wav(), options, Cancel::new()).await
     }
     fn rows(&self) -> i64 {
-        self.core.history(String::new(), 50, 0).unwrap().total
+        self.core.history(String::new(), None, 50, 0).unwrap().total
     }
 }
 
@@ -93,7 +93,7 @@ async fn from_the_recording_to_the_history() {
     assert_eq!(done.text, "Send the report tomorrow at 9 AM.");
     assert_eq!((done.audio_ms, done.cleanup_fault), (2000, None));
     assert!(done.llm_model.unwrap().ends_with("/chat"));
-    let page = case.core.history("report".into(), 50, 0).unwrap();
+    let page = case.core.history("report".into(), None, 50, 0).unwrap();
     let row = &page.items[0];
     assert_eq!((page.total, Some(row.id)), (1, done.history_id));
     assert_eq!(
@@ -125,7 +125,7 @@ async fn from_the_recording_to_the_history() {
         .map(|r| r["body"]["language"].clone())
         .collect();
     assert_eq!(languages, ["en", "pt", "en"]);
-    let rows = case.core.history(String::new(), 50, 0).unwrap().items;
+    let rows = case.core.history(String::new(), None, 50, 0).unwrap().items;
     assert_eq!(
         (rows[1].language.as_deref(), rows[0].language.as_deref()),
         (Some("pt"), None)
@@ -145,7 +145,12 @@ async fn no_row_when_the_speech_fails_or_there_is_no_speech() {
     let case = Case::new();
     case.model(ModelKind::Voice, "broken");
     let error = case.run(DictationOptions::default()).await.unwrap_err();
-    assert!(matches!(error, CoreError::Transcription { .. }), "{error}");
+    let CoreError::Transcription { text, detail } = error else {
+        panic!("{error}")
+    };
+    assert!(!text.contains("it broke"), "{text}");
+    assert!(text.ends_with("(HTTP 500). Try again."), "{text}");
+    assert!(detail.contains("it broke"), "{detail}");
     case.model(ModelKind::Voice, "nothing");
     assert_eq!(
         case.run(DictationOptions::default()).await.unwrap().text,
@@ -178,7 +183,7 @@ async fn the_text_comes_also_without_the_cleanup() {
     let off = case.run(DictationOptions::default()).await.unwrap();
     assert_eq!((off.text.as_str(), off.llm_model), (raw, None));
     assert!(case.fake.seen().iter().all(|r| r["path"] == "speech"));
-    let row = &case.core.history(String::new(), 1, 0).unwrap().items[0];
+    let row = &case.core.history(String::new(), None, 1, 0).unwrap().items[0];
     assert_eq!((row.cleaned.as_deref(), row.fixes), (None, 0));
     case.set("llm_cleanup", "true");
     case.model(ModelKind::Llm, "refused");
@@ -306,7 +311,7 @@ async fn the_history_tells_that_the_cleanup_model_is_missing() {
         (done.raw == done.text, done.cleanup_model_missing),
         (true, true)
     );
-    let row = &case.core.history(String::new(), 1, 0).unwrap().items[0];
+    let row = &case.core.history(String::new(), None, 1, 0).unwrap().items[0];
     assert_eq!(row.cleanup_skipped.as_deref(), Some("model_missing"));
 }
 
@@ -368,7 +373,7 @@ async fn two_local_models_and_a_clean_end() {
     }
     let done = case.run(DictationOptions::default()).await.unwrap();
     assert_eq!(done.text, "Send the report tomorrow at 9 AM.");
-    let row = &case.core.history(String::new(), 1, 0).unwrap().items[0];
+    let row = &case.core.history(String::new(), None, 1, 0).unwrap().items[0];
     assert_eq!(row.language.as_deref(), Some("en"), "the engine found it");
     assert_eq!(common::models(), 2);
     let core = case.core.clone();
@@ -376,4 +381,35 @@ async fn two_local_models_and_a_clean_end() {
         .await
         .unwrap();
     assert_eq!(common::models(), 0, "no model stays in the memory");
+}
+
+/// The app says it only while a model really starts, and not for each slow answer.
+#[tokio::test]
+async fn the_status_tells_that_a_local_model_starts() {
+    let case = Case::new();
+    let model = ModelChoice {
+        provider: "local-mlx".into(),
+        id: "local-mlx/parakeet-tdt-0.6b-v3".into(),
+        name: "x".into(),
+    };
+    case.core
+        .set_default_model(ModelKind::Voice, model)
+        .unwrap();
+    let loads = async || {
+        let core = case.core.clone();
+        let work = tokio::spawn(async move {
+            core.dictate(wav(), DictationOptions::default(), Cancel::new())
+                .await
+        });
+        let mut loads = false;
+        while !work.is_finished() {
+            loads |= case.core.dictation_status().loading;
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+        work.await.unwrap().unwrap();
+        loads
+    };
+    assert!(loads().await, "the first one starts it");
+    assert!(!loads().await, "the second one finds it");
+    assert!(!case.core.dictation_status().loading);
 }

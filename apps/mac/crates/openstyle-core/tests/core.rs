@@ -170,5 +170,30 @@ async fn a_dictation_without_a_model_a_key_or_a_sound_says_what_is_missing() {
         run(b"RIFF".to_vec()).await,
         CoreError::Invalid { .. }
     ));
-    assert_eq!(core.history(String::new(), 50, 0).unwrap().total, 0);
+    assert_eq!(core.history(String::new(), None, 50, 0).unwrap().total, 0);
+}
+
+#[test]
+fn hotkeys_of_the_settings() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = core(&dir);
+    let set = |key: &str, value: &str| core.set_setting(key.into(), Some(value.into())).unwrap();
+    let all = || {
+        let all = core.dictation_hotkeys().unwrap().into_iter();
+        all.map(|h| (h.accelerator, h.language.unwrap_or_default()))
+            .collect::<Vec<_>>()
+    };
+    let pair = |a: &str, b: &str| (a.to_owned(), b.to_owned());
+    assert_eq!(all(), [pair("Control+Alt", "")]);
+    set("hotkey", "K"); // it would block the letter
+    assert_eq!(all(), [pair("Control+Alt", "")]);
+    set("hotkey", "ctrl+option+space");
+    let languages = r#"{"pt":"RightOption","de":"Control+Alt+Space","fr":"x","es":"rightalt","it":3,"en":"mouse4"}"#;
+    set("language_hotkeys", languages);
+    assert_eq!(
+        all(),
+        [pair("Control+Alt+Space", ""), pair("RightAlt", "pt")]
+    );
+    set("language_hotkeys", "broken");
+    assert_eq!(all().len(), 1);
 }

@@ -1058,6 +1058,8 @@ dependencies = [
  "openstyle-db",
  "openstyle-model",
  "openstyle-providers",
+ "openstyle-workers",
+ "serde_json",
  "tempfile",
  "tokio",
  "uniffi",

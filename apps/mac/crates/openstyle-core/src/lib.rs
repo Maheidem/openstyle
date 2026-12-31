@@ -1,6 +1,10 @@
 //! What Swift can ask from the core.
 
 mod dictation;
+mod helpers;
+mod keys;
+
+pub use helpers::{Helpers, Hotkey, HotkeyListener};
 
 use openstyle_db::{Db, Error, Model};
 pub use openstyle_model::*;
@@ -14,6 +18,9 @@ use std::{
 uniffi::setup_scaffolding!("openstyle_core");
 
 /// The core has its own threads: its work goes on when no window waits for it.
+/// The hotkey of a person who chose none: Control and Option.
+const HOTKEY: &str = "Control+Alt";
+
 static RT: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
     tokio::runtime::Builder::new_multi_thread()
         .worker_threads(4)
@@ -241,6 +248,33 @@ impl OpenstyleCore {
         self.0.db().setting(&key).map_err(database)
     }
 
+    /// The hotkey of the settings first, then those of the languages. A language does not get a hotkey
+    /// that is already in use.
+    pub fn dictation_hotkeys(&self) -> Result<Vec<DictationHotkey>, CoreError> {
+        let own = self.setting("hotkey".into())?;
+        let own = own.filter(|h| keys::valid(h)).unwrap_or(HOTKEY.into());
+        let mut all = vec![DictationHotkey {
+            accelerator: keys::normalize(&own),
+            language: None,
+        }];
+        let languages = self.setting("language_hotkeys".into())?.unwrap_or_default();
+        let languages: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_str(&languages).unwrap_or_default();
+        for (language, hotkey) in languages {
+            let Some(hotkey) = hotkey.as_str().filter(|h| keys::valid(h)) else {
+                continue;
+            };
+            let accelerator = keys::normalize(hotkey);
+            if all.iter().all(|h| h.accelerator != accelerator) {
+                all.push(DictationHotkey {
+                    accelerator,
+                    language: Some(language),
+                });
+            }
+        }
+        Ok(all)
+    }
+
     /// The keys and values are those of the Electron app. `None` gives the default back.
     pub fn set_setting(&self, key: String, value: Option<String>) -> Result<(), CoreError> {
         let db = self.0.db();
@@ -281,7 +315,12 @@ impl OpenstyleCore {
         self.0.db().add_server(base, &key).map_err(database)
     }
 
-    /// Newest first. `limit` is at most 200.
+    /// False when the entry does not exist any more.
+    pub fn remove_history(&self, id: i64) -> Result<bool, CoreError> {
+        self.0.db().remove_history(id).map_err(database)
+    }
+
+    /// Newest first. `limit` is at most 200. `since`: UTC, `YYYY-MM-DD HH:MM:SS`.
     pub fn vocabulary(
         &self,
         search: String,
@@ -326,14 +365,18 @@ impl OpenstyleCore {
         self.0.db().remove_vocabulary(&ids).map_err(database)
     }
 
-    /// Newest first. `limit` is at most 200.
+    /// Newest first. `limit` is at most 200. `since`: UTC, `YYYY-MM-DD HH:MM:SS`.
     pub fn history(
         &self,
         search: String,
+        since: Option<String>,
         limit: u32,
         offset: u32,
     ) -> Result<HistoryPage, CoreError> {
-        let page = self.0.db().history(&search, (limit, offset));
+        let page = self
+            .0
+            .db()
+            .history(&search, since.as_deref(), (limit, offset));
         let page = page.map_err(database)?;
         let entry = |h: openstyle_db::History| HistoryEntry {
             id: h.id,

@@ -313,3 +313,23 @@ Planted errors in the Rust rules make the comparison fail, so it is not blind. T
 Limits: the catalog copy of the speech model was not on this Mac. The test used the same model of another publisher, with its audio weights changed to 16 bits in a temporary folder. The default cleanup model, Gemma 4 E2B, was also not there.
 
 **Not proven yet:** a real microphone, a real cloud, the real Whisper server, and the catalog copies of the default models.
+
+## 10. Phase 1B Evidence (2026-12-31)
+
+The path from the hotkey to the text in the other app: `macos-key-listener` → `keys.rs` → `DictationFlow` → recorder → `dictate` → clipboard → `macos-fast-paste`. `scripts/screens` runs it with the real core, pill window and clipboard code, and with false devices and helpers.
+
+| Part | Where | Proof |
+|---|---|---|
+| Hotkeys, also for each language; hold and toggle | `openstyle-core/src/{keys,helpers}.rs` | 70,000 random lines for 14 hotkeys give the same result as `key-listener.ts`; a crash of the helper lets the key go |
+| Paste, volume, media | `helpers.rs`, `System/TextOutput.swift` | False helpers. The old clipboard comes back: each item with each type that has readable data (`data(forType:)`), proven with text and HTML. A type without data, for example a promised file, does not. New content stays. After a failed paste the text stays |
+| Voice Pill | `Shell/PillPanel.swift` | Never takes the keyboard. The window goes away only in `onEnd` |
+| Queue, retry, cancel, silence, slow local model | `Dictation/DictationFlow.swift` | `FlowTests` |
+| Cancel and end of the app during a paste; sound of other apps | `DictationFlow.swift`, `helpers.rs` | After a cancel, no text is pasted that was not already on its way. A hold and a give-back run one after the other. A failed give-back is tried again and not forgotten |
+| Home, Dictations, Vocabulary, tray | `Screens/` | `PagesTests` presses the controls through the accessibility tree. A control without a name fails |
+| End of the app | `AppDelegate.end` | The open form is saved, the sound comes back, no hotkey helper stays |
+
+**Decisions:** the helpers stay supervised processes (section 2). "Dictations" is the history, as in `feat/design-system-v1`, so there is no second entry for it, and no entry for a page that does not exist yet. Escape for the tray uses the hotkey service of macOS, which needs no permission. A failed paste shows a card; the Electron app says nothing.
+
+**Different from the Electron app, for now:** two dictations that overlap are cleaned and pasted one after the other, and not joined. Only the name of the app in front chooses the tone, not its window title or address. The pill is always at the lower edge of the screen with the pointer. Only English. No statistics, import, export or selection of several rows. No fallback hotkey when the helper does not start: it tries again each 60 seconds, and Home says it. If the app crashes while the volume is low, it stays low.
+
+**Not proven yet, because a person must be there:** the real microphone, the real hotkey, a real paste, the pause of real media, the tones, the icon in the real menu bar, a click on the pill while another app is in front, the keyboard focus of the term form with VoiceOver on (in that mode, SwiftUI did not move it in a test), and Tab to the hidden actions of a row (a hidden test window never moves the focus to a button).

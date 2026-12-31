@@ -257,6 +257,27 @@ typedef void (*UniffiCallbackInterfaceSecretStoreMethod1)(uint64_t, RustBuffer, 
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_HOTKEY_LISTENER_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_HOTKEY_LISTENER_METHOD0
+typedef void (*UniffiCallbackInterfaceHotkeyListenerMethod0)(uint64_t, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_HOTKEY_LISTENER_METHOD1
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_HOTKEY_LISTENER_METHOD1
+typedef void (*UniffiCallbackInterfaceHotkeyListenerMethod1)(uint64_t, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_HOTKEY_LISTENER_METHOD2
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_HOTKEY_LISTENER_METHOD2
+typedef void (*UniffiCallbackInterfaceHotkeyListenerMethod2)(uint64_t, RustBuffer, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_SECRET_STORE
 #define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_SECRET_STORE
 typedef struct UniffiVTableCallbackInterfaceSecretStore {
@@ -265,6 +286,17 @@ typedef struct UniffiVTableCallbackInterfaceSecretStore {
     UniffiCallbackInterfaceSecretStoreMethod0 _Nonnull get;
     UniffiCallbackInterfaceSecretStoreMethod1 _Nonnull set;
 } UniffiVTableCallbackInterfaceSecretStore;
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_HOTKEY_LISTENER
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_HOTKEY_LISTENER
+typedef struct UniffiVTableCallbackInterfaceHotkeyListener {
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+    UniffiCallbackInterfaceClone _Nonnull uniffiClone;
+    UniffiCallbackInterfaceHotkeyListenerMethod0 _Nonnull down;
+    UniffiCallbackInterfaceHotkeyListenerMethod1 _Nonnull up;
+    UniffiCallbackInterfaceHotkeyListenerMethod2 _Nonnull fault;
+} UniffiVTableCallbackInterfaceHotkeyListener;
 
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_CANCEL
@@ -333,6 +365,11 @@ RustBuffer uniffi_openstyle_core_fn_method_openstylecore_default_model(uint64_t 
 uint64_t uniffi_openstyle_core_fn_method_openstylecore_dictate(uint64_t ptr, RustBuffer wav, RustBuffer options, uint64_t cancel
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_DICTATION_HOTKEYS
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_DICTATION_HOTKEYS
+RustBuffer uniffi_openstyle_core_fn_method_openstylecore_dictation_hotkeys(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_DICTATION_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_DICTATION_STATUS
 RustBuffer uniffi_openstyle_core_fn_method_openstylecore_dictation_status(uint64_t ptr, RustCallStatus *_Nonnull out_status
@@ -345,7 +382,12 @@ RustBuffer uniffi_openstyle_core_fn_method_openstylecore_foundation_status(uint6
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_HISTORY
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_HISTORY
-RustBuffer uniffi_openstyle_core_fn_method_openstylecore_history(uint64_t ptr, RustBuffer search, uint32_t limit, uint32_t offset, RustCallStatus *_Nonnull out_status
+RustBuffer uniffi_openstyle_core_fn_method_openstylecore_history(uint64_t ptr, RustBuffer search, RustBuffer since, uint32_t limit, uint32_t offset, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_REMOVE_HISTORY
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_REMOVE_HISTORY
+int8_t uniffi_openstyle_core_fn_method_openstylecore_remove_history(uint64_t ptr, int64_t id, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_REMOVE_VOCABULARY
@@ -401,6 +443,91 @@ RustBuffer uniffi_openstyle_core_fn_method_secretstore_get(uint64_t ptr, RustBuf
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_SECRETSTORE_SET
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_SECRETSTORE_SET
 void uniffi_openstyle_core_fn_method_secretstore_set(uint64_t ptr, RustBuffer name, RustBuffer value, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_HELPERS
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_HELPERS
+uint64_t uniffi_openstyle_core_fn_clone_helpers(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_FREE_HELPERS
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_FREE_HELPERS
+void uniffi_openstyle_core_fn_free_helpers(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CONSTRUCTOR_HELPERS_NEW
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CONSTRUCTOR_HELPERS_NEW
+uint64_t uniffi_openstyle_core_fn_constructor_helpers_new(RustBuffer folder, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HELPERS_HOLD_SOUND
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HELPERS_HOLD_SOUND
+uint64_t uniffi_openstyle_core_fn_method_helpers_hold_sound(uint64_t ptr, RustBuffer how
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HELPERS_LISTEN
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HELPERS_LISTEN
+uint64_t uniffi_openstyle_core_fn_method_helpers_listen(uint64_t ptr, RustBuffer accelerator, uint64_t listener, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HELPERS_PASTE
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HELPERS_PASTE
+uint64_t uniffi_openstyle_core_fn_method_helpers_paste(uint64_t ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HELPERS_RELEASE_SOUND
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HELPERS_RELEASE_SOUND
+uint64_t uniffi_openstyle_core_fn_method_helpers_release_sound(uint64_t ptr
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HELPERS_RELEASE_SOUND_NOW
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HELPERS_RELEASE_SOUND_NOW
+void uniffi_openstyle_core_fn_method_helpers_release_sound_now(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_HOTKEY
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_HOTKEY
+uint64_t uniffi_openstyle_core_fn_clone_hotkey(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_FREE_HOTKEY
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_FREE_HOTKEY
+void uniffi_openstyle_core_fn_free_hotkey(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HOTKEY_STOP
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HOTKEY_STOP
+void uniffi_openstyle_core_fn_method_hotkey_stop(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_HOTKEYLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_HOTKEYLISTENER
+uint64_t uniffi_openstyle_core_fn_clone_hotkeylistener(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_FREE_HOTKEYLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_FREE_HOTKEYLISTENER
+void uniffi_openstyle_core_fn_free_hotkeylistener(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_INIT_CALLBACK_VTABLE_HOTKEYLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_INIT_CALLBACK_VTABLE_HOTKEYLISTENER
+void uniffi_openstyle_core_fn_init_callback_vtable_hotkeylistener(const UniffiVTableCallbackInterfaceHotkeyListener* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HOTKEYLISTENER_DOWN
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HOTKEYLISTENER_DOWN
+void uniffi_openstyle_core_fn_method_hotkeylistener_down(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HOTKEYLISTENER_UP
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HOTKEYLISTENER_UP
+void uniffi_openstyle_core_fn_method_hotkeylistener_up(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HOTKEYLISTENER_FAULT
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_HOTKEYLISTENER_FAULT
+void uniffi_openstyle_core_fn_method_hotkeylistener_fault(uint64_t ptr, RustBuffer text, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_FFI_OPENSTYLE_CORE_RUSTBUFFER_ALLOC
@@ -705,6 +832,12 @@ uint16_t uniffi_openstyle_core_checksum_method_openstylecore_dictate(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_DICTATION_HOTKEYS
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_DICTATION_HOTKEYS
+uint16_t uniffi_openstyle_core_checksum_method_openstylecore_dictation_hotkeys(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_DICTATION_STATUS
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_DICTATION_STATUS
 uint16_t uniffi_openstyle_core_checksum_method_openstylecore_dictation_status(void
@@ -720,6 +853,12 @@ uint16_t uniffi_openstyle_core_checksum_method_openstylecore_foundation_status(v
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_HISTORY
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_HISTORY
 uint16_t uniffi_openstyle_core_checksum_method_openstylecore_history(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_REMOVE_HISTORY
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_REMOVE_HISTORY
+uint16_t uniffi_openstyle_core_checksum_method_openstylecore_remove_history(void
     
 );
 #endif
@@ -771,6 +910,60 @@ uint16_t uniffi_openstyle_core_checksum_method_secretstore_set(void
     
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HELPERS_HOLD_SOUND
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HELPERS_HOLD_SOUND
+uint16_t uniffi_openstyle_core_checksum_method_helpers_hold_sound(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HELPERS_LISTEN
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HELPERS_LISTEN
+uint16_t uniffi_openstyle_core_checksum_method_helpers_listen(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HELPERS_PASTE
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HELPERS_PASTE
+uint16_t uniffi_openstyle_core_checksum_method_helpers_paste(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HELPERS_RELEASE_SOUND
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HELPERS_RELEASE_SOUND
+uint16_t uniffi_openstyle_core_checksum_method_helpers_release_sound(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HELPERS_RELEASE_SOUND_NOW
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HELPERS_RELEASE_SOUND_NOW
+uint16_t uniffi_openstyle_core_checksum_method_helpers_release_sound_now(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HOTKEY_STOP
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HOTKEY_STOP
+uint16_t uniffi_openstyle_core_checksum_method_hotkey_stop(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HOTKEYLISTENER_DOWN
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HOTKEYLISTENER_DOWN
+uint16_t uniffi_openstyle_core_checksum_method_hotkeylistener_down(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HOTKEYLISTENER_UP
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HOTKEYLISTENER_UP
+uint16_t uniffi_openstyle_core_checksum_method_hotkeylistener_up(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HOTKEYLISTENER_FAULT
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_HOTKEYLISTENER_FAULT
+uint16_t uniffi_openstyle_core_checksum_method_hotkeylistener_fault(void
+    
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_CONSTRUCTOR_CANCEL_NEW
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_CONSTRUCTOR_CANCEL_NEW
 uint16_t uniffi_openstyle_core_checksum_constructor_cancel_new(void
@@ -780,6 +973,12 @@ uint16_t uniffi_openstyle_core_checksum_constructor_cancel_new(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_CONSTRUCTOR_OPENSTYLECORE_NEW
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_CONSTRUCTOR_OPENSTYLECORE_NEW
 uint16_t uniffi_openstyle_core_checksum_constructor_openstylecore_new(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_CONSTRUCTOR_HELPERS_NEW
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_CONSTRUCTOR_HELPERS_NEW
+uint16_t uniffi_openstyle_core_checksum_constructor_helpers_new(void
     
 );
 #endif

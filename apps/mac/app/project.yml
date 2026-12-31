@@ -2,7 +2,7 @@ name: OpenstyleNative
 options: { bundleIdPrefix: com.openstyle.app, deploymentTarget: { macOS: "15.0" }, createIntermediateGroups: true }
 packages:
   # The only place with the version: scripts/design takes the checker from the same download.
-  OpenstyleDesignSystem: { url: https://github.com/Maheidem/openstyle-design-system, exactVersion: 1.2.0 }
+  OpenstyleDesignSystem: { url: https://github.com/Maheidem/openstyle-design-system, exactVersion: 1.2.2 }
 settings:
   base:
     ARCHS: arm64
@@ -27,6 +27,18 @@ targets:
       # sqlite-vec. Rust loads it when it opens a database. Xcode signs the copy with the identity of the app: the Hardened Runtime refuses each other signature.
       - { framework: ../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib, embed: true, link: false, codeSign: true }
     postBuildScripts:
+      # The helpers of the Electron app, from the same source and with the same command. Rust starts them as processes of their own. Xcode does not compile their top-level code.
+      - name: Helpers
+        inputFiles: ["$(SRCROOT)/../../electron/native/macos-key-listener.swift", "$(SRCROOT)/../../electron/native/macos-fast-paste.swift", "$(SRCROOT)/../../electron/native/macos-output-volume.swift", "$(SRCROOT)/../../electron/native/macos-media-control.swift"]
+        outputFiles: ["$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-key-listener", "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-fast-paste", "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-output-volume", "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-media-control"]
+        script: |
+          for i in $(seq 0 $((SCRIPT_INPUT_FILE_COUNT - 1))); do
+            IN=SCRIPT_INPUT_FILE_$i; OUT=SCRIPT_OUTPUT_FILE_$i
+            mkdir -p "$(dirname "${!OUT}")"
+            xcrun swiftc -O -target "arm64-apple-macos$MACOSX_DEPLOYMENT_TARGET" "${!IN}" -o "${!OUT}"
+            [ "$ENABLE_HARDENED_RUNTIME" = YES ] && RUNTIME="--options runtime" || RUNTIME=""
+            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" $RUNTIME --timestamp=none "${!OUT}"
+          done
       # The tests run in the Debug app. Without this, macOS brings it to the front when it starts. main.swift makes it a normal app again when it is not a test.
       # The input makes Xcode write Info.plist first. Without it, Xcode can write the file later and the change is lost.
       - name: Quiet tests
