@@ -1266,6 +1266,66 @@ public func FfiConverterTypeHistoryPage_lift(_ buf: RustBuffer) throws -> Histor
 }
 
 
+public struct Language: Equatable, Hashable {
+    /**
+     * ISO 639-1, for example `pt`.
+     */
+    public var code: String
+    public var name: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * ISO 639-1, for example `pt`.
+         */code: String, name: String) {
+        self.code = code
+        self.name = name
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Language: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLanguage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Language {
+        return
+            try Language(
+                code: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Language, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.code, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLanguage_lift(_ buf: RustBuffer) throws -> Language {
+    return try FfiConverterTypeLanguage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLanguage_lower(_ value: Language) -> RustBuffer {
+    return FfiConverterTypeLanguage.lower(value)
+}
+
+
 public struct Meeting: Equatable, Hashable {
     public var id: String
     public var title: String?
@@ -1939,13 +1999,21 @@ public struct OwnServer: Equatable, Hashable {
     public var id: String
     public var address: String
     public var hasKey: Bool
+    /**
+     * Its key cannot be read, so nobody knows whether it has one.
+     */
+    public var keyFault: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: String, address: String, hasKey: Bool) {
+    public init(id: String, address: String, hasKey: Bool, 
+        /**
+         * Its key cannot be read, so nobody knows whether it has one.
+         */keyFault: String?) {
         self.id = id
         self.address = address
         self.hasKey = hasKey
+        self.keyFault = keyFault
     }
 
     
@@ -1966,7 +2034,8 @@ public struct FfiConverterTypeOwnServer: FfiConverterRustBuffer {
             try OwnServer(
                 id: FfiConverterString.read(from: &buf), 
                 address: FfiConverterString.read(from: &buf), 
-                hasKey: FfiConverterBool.read(from: &buf)
+                hasKey: FfiConverterBool.read(from: &buf), 
+                keyFault: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -1974,6 +2043,7 @@ public struct FfiConverterTypeOwnServer: FfiConverterRustBuffer {
         FfiConverterString.write(value.id, into: &buf)
         FfiConverterString.write(value.address, into: &buf)
         FfiConverterBool.write(value.hasKey, into: &buf)
+        FfiConverterOptionString.write(value.keyFault, into: &buf)
     }
 }
 
@@ -2600,6 +2670,11 @@ enum CoreError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
     case Invalid(text: String
     )
     /**
+     * There is something with this id already, and it stays as it is.
+     */
+    case Conflict(text: String
+    )
+    /**
      * A setting is missing: a model, a key, or a program.
      */
     case Setup(text: String
@@ -2656,17 +2731,20 @@ public struct FfiConverterTypeCoreError: FfiConverterRustBuffer {
         case 3: return .Invalid(
             text: try FfiConverterString.read(from: &buf)
             )
-        case 4: return .Setup(
+        case 4: return .Conflict(
             text: try FfiConverterString.read(from: &buf)
             )
-        case 5: return .Transcription(
+        case 5: return .Setup(
+            text: try FfiConverterString.read(from: &buf)
+            )
+        case 6: return .Transcription(
             text: try FfiConverterString.read(from: &buf), 
             detail: try FfiConverterString.read(from: &buf)
             )
-        case 6: return .Helper(
+        case 7: return .Helper(
             text: try FfiConverterString.read(from: &buf)
             )
-        case 7: return .Cancelled
+        case 8: return .Cancelled
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -2694,24 +2772,29 @@ public struct FfiConverterTypeCoreError: FfiConverterRustBuffer {
             FfiConverterString.write(text, into: &buf)
             
         
-        case let .Setup(text):
+        case let .Conflict(text):
             writeInt(&buf, Int32(4))
             FfiConverterString.write(text, into: &buf)
             
         
-        case let .Transcription(text,detail):
+        case let .Setup(text):
             writeInt(&buf, Int32(5))
+            FfiConverterString.write(text, into: &buf)
+            
+        
+        case let .Transcription(text,detail):
+            writeInt(&buf, Int32(6))
             FfiConverterString.write(text, into: &buf)
             FfiConverterString.write(detail, into: &buf)
             
         
         case let .Helper(text):
-            writeInt(&buf, Int32(6))
+            writeInt(&buf, Int32(7))
             FfiConverterString.write(text, into: &buf)
             
         
         case .Cancelled:
-            writeInt(&buf, Int32(7))
+            writeInt(&buf, Int32(8))
         
         }
     }

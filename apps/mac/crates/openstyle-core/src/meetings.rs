@@ -5,15 +5,16 @@ use openstyle_db::{self as db, Db, NewMeeting, State};
 use openstyle_meetings::{
     calendar::{self, Access, Guest},
     devices::{Memory, Plan, Snapshot, plan},
+    folders::{Folders, Place},
     import,
-    recorder::{self, Mic, Recorder, Setup},
+    recorder::{self, Mic, Recorder, Setup, Tracks},
     tracks,
+    works::{Hold, Works},
 };
 use openstyle_model::*;
 use std::{
     fs,
     path::{Path, PathBuf},
-    process::Stdio,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering::SeqCst},
@@ -37,16 +38,14 @@ pub trait MeetingListener: Send + Sync {
 }
 
 pub struct Meetings {
-    /// One folder for each meeting.
-    folder: PathBuf,
+    folders: Folders,
     capture: Option<PathBuf>,
     calendar: Option<PathBuf>,
     ffmpeg: Option<PathBuf>,
     /// A recording starts or runs. There is only one.
     busy: Arc<AtomicBool>,
     now: Mutex<Option<Arc<Live>>>,
-    /// No recording starts any more.
-    stopped: AtomicBool,
+    works: Works,
 }
 
 /// The recorder, and the sign that its row is written.
@@ -85,50 +84,49 @@ impl Meetings {
     pub fn new(data: &Path, programs: &Programs) -> Self {
         let helper = |name| programs.helpers.as_ref().map(|h| Path::new(h).join(name));
         Self {
-            folder: data.join("meetings"),
+            folders: Folders::new(data),
             capture: helper("macos-meeting-capture"),
             calendar: helper("macos-calendar"),
             ffmpeg: programs.ffmpeg.as_ref().map(Into::into),
             busy: Arc::default(),
             now: Mutex::default(),
-            stopped: AtomicBool::new(false),
+            works: Works::default(),
         }
     }
 
-    /// Only a folder that this data folder holds. A copied database can name the folders of another app,
-    /// and nothing may change those.
-    fn own(&self, folder: &str) -> Option<PathBuf> {
-        let folder = PathBuf::from(folder);
-        let own = folder.parent() == Some(&*self.folder) && folder.file_name().is_some();
-        own.then_some(folder)
-    }
-
-    /// Before anything else: a crash can have left a meeting that looks as if it runs.
+    /// Before anything else: a crash can have left a meeting that looks as if it runs, and new folders
+    /// without a meeting.
     pub fn recover(&self, db: &Db) -> Result<(), CoreError> {
-        db.recover_meetings(|folder| match self.own(folder) {
-            Some(own) if tracks::is_live(&own) => None,
-            Some(own) => Some(tracks::repair_headers(&own).ok().flatten()),
-            None => Some(None),
+        // When the database does not answer, the folder stays.
+        let known = |id: &str| !matches!(db.meeting(id), Ok(None));
+        let _ = self.folders.sweep(known); // the next start tries it again
+        db.recover_meetings(|id, folder| match self.folders.find(id, folder) {
+            Place::Own(own) if tracks::is_live(&own) => None,
+            Place::Own(own) => Some(tracks::repair_headers(&own).ok().flatten()),
+            Place::Gone | Place::Foreign => Some(None),
         })
         .map_err(database)?;
         self.purge(db)
     }
 
-    /// Deletes the sound of old meetings.
+    /// Deletes the sound of old meetings. When a file stays, its meeting still shows its sound.
     fn purge(&self, db: &Db) -> Result<(), CoreError> {
         let gone = |file: PathBuf| match fs::remove_file(file) {
             Ok(()) => true,
             Err(e) => e.kind() == std::io::ErrorKind::NotFound,
         };
-        db.purge_meeting_audio(|folder| {
+        db.purge_meeting_audio(|id, folder| {
             let files = [
                 tracks::MIC,
                 tracks::SYSTEM,
                 tracks::ORIGINAL,
                 tracks::REPAIR,
             ];
-            let own = self.own(folder);
-            own.is_some_and(|own| files.map(|name| gone(own.join(name))) == [true; 4])
+            match self.folders.find(id, folder) {
+                Place::Own(own) => files.map(|name| gone(own.join(name))) == [true; 4],
+                Place::Gone => true,
+                Place::Foreign => false,
+            }
         })
         .map_err(database)
     }
@@ -137,12 +135,18 @@ impl Meetings {
         self.now.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
-    /// Saves the recording before the app ends.
+    /// Before the app ends: saves the recording, cancels all else, and waits for each program.
     pub async fn stop(&self) {
-        self.stopped.store(true, SeqCst);
+        self.works.stop();
         if let Some(live) = self.live() {
             live.stop().await;
         }
+        self.works.ended().await;
+    }
+
+    /// A place for new work, or the error when the app ends.
+    fn hold(&self) -> Result<Hold, CoreError> {
+        self.works.hold().ok_or(CoreError::Cancelled)
     }
 }
 
@@ -156,6 +160,15 @@ impl Live {
 
 fn setup(text: &str) -> CoreError {
     CoreError::Setup { text: text.into() }
+}
+
+fn file(error: std::io::Error) -> CoreError {
+    match error.kind() {
+        std::io::ErrorKind::AlreadyExists => CoreError::Conflict {
+            text: "The folder of this meeting is there already.".into(),
+        },
+        _ => recording(error.into()),
+    }
 }
 
 fn recording(error: recorder::Error) -> CoreError {
@@ -291,12 +304,11 @@ impl Core {
         let helper =
             helper.ok_or_else(|| setup("This build of Openstyle cannot record meetings."))?;
         let mut command = tokio::process::Command::new(helper);
-        let command = command.arg("--list-devices").stdin(Stdio::null());
-        let output = command.stderr(Stdio::null()).kill_on_drop(true).output();
-        let Ok(Ok(output)) = tokio::time::timeout(LIST, output).await else {
+        let output = self.meetings.works.output(command.arg("--list-devices"));
+        let Ok(Ok((_, output))) = tokio::time::timeout(LIST, output).await else {
             return Ok(None);
         };
-        let line = String::from_utf8_lossy(&output.stdout);
+        let line = String::from_utf8_lossy(&output);
         let Some(now) = Snapshot::parse(&line) else {
             return Ok(None);
         };
@@ -335,9 +347,7 @@ impl Core {
         listener: Arc<dyn MeetingListener>,
     ) -> Result<MeetingStart, CoreError> {
         let meetings = &self.meetings;
-        if meetings.stopped.load(SeqCst) {
-            return Err(CoreError::Cancelled);
-        }
+        let hold = meetings.hold()?;
         if meetings.busy.swap(true, SeqCst) {
             return Err(CoreError::Invalid {
                 text: "A meeting is recorded now.".into(),
@@ -362,7 +372,7 @@ impl Core {
         let event = match (options.event, self.calendar()) {
             (Some(event), _) => Some(row_event(event)),
             (None, Some(helper)) => {
-                let now = calendar::now(&helper, tracks::now_ms());
+                let now = calendar::now(&meetings.works, &helper, tracks::now_ms());
                 let event = tokio::time::timeout(CALENDAR, now).await;
                 event.ok().flatten().map(|e| row_event(own_event(e)))
             }
@@ -374,37 +384,46 @@ impl Core {
             let hours = db.longest_meeting_hours().map_err(database)?;
             (db.new_meeting_id().map_err(database)?, hours)
         };
-        let folder = meetings.folder.join(&id);
-        let failed = |e: std::io::Error| recording(e.into());
-        fs::create_dir_all(&folder).map_err(failed)?;
-        let recorder = Recorder::start(Setup {
-            helper: meetings.capture.clone().expect("the list used it"),
-            mic,
-            folder: folder.clone(),
-            meeting_id: id.clone(),
-            longest: Duration::from_secs(u64::from(hours) * 3600),
-        });
-        // Only its own new folder, and only while nothing is in the database.
-        let undo = |e: CoreError| {
-            let _ = fs::remove_dir_all(&folder);
-            e
-        };
-        let recorder = recorder.await.map_err(|e| undo(recording(e)))?;
+        // The app can have ended while the helpers answered.
+        if meetings.works.stopped() {
+            return Err(CoreError::Cancelled);
+        }
+        // First the files with their locks, then the row, and then the microphone. So after a crash at any
+        // moment, the next start finds the recording, and another copy of the app leaves it alone.
+        let folder = meetings.folders.create(&id).map_err(file)?;
+        let tracks = Tracks::create(folder.path()).map_err(file)?;
         let new = NewMeeting {
             id: id.clone(),
             title: options.title,
             file: None,
             event,
             folder: options.folder,
-            audio_dir: folder.to_string_lossy().into_owned(),
-            started_at: recorder.state().borrow().started_at,
+            audio_dir: meetings.folders.path(&id).to_string_lossy().into_owned(),
+            started_at: tracks::now_ms(),
             duration_ms: None,
         };
-        let added = self.db().add_meeting(&new).map_err(database);
-        if let Err(e) = added {
-            recorder.stop().await;
-            return Err(undo(e));
-        }
+        self.db().add_meeting(&new).map_err(database)?;
+        let setup = Setup {
+            helper: meetings.capture.clone().expect("the list used it"),
+            mic,
+            folder: folder.path().into(),
+            meeting_id: id.clone(),
+            longest: Duration::from_secs(u64::from(hours) * 3600),
+            works: meetings.works.clone(),
+        };
+        let recorder = match Recorder::start(setup, tracks).await {
+            Ok(recorder) => recorder,
+            Err(e) => {
+                self.db().forget_meeting(&id).map_err(database)?;
+                return Err(match meetings.works.stopped() {
+                    true => CoreError::Cancelled,
+                    false => recording(e),
+                });
+            }
+        };
+        folder.keep();
+        let started_at = recorder.state().borrow().started_at;
+        let _ = self.db().meeting_started(&id, started_at); // the row has almost the same time
         if let Some((plan, mut memory)) = plan {
             memory.used(&plan);
             let _ = self.remember(&memory, None); // the recording counts more
@@ -413,14 +432,17 @@ impl Core {
         let live = Arc::new(Live { recorder, saved });
         *meetings.now.lock().unwrap_or_else(|e| e.into_inner()) = Some(live.clone());
         // The app can have stopped in the meantime. Then it did not see this recording.
-        if meetings.stopped.load(SeqCst) {
+        if meetings.works.stopped() {
             live.recorder.leave();
         }
         let work = MeetingRecording { id, live };
-        RT.spawn(
-            self.clone()
-                .follow(work.id.clone(), work.live.clone(), tell, busy, listener),
-        );
+        RT.spawn(self.clone().follow(
+            work.id.clone(),
+            work.live.clone(),
+            tell,
+            (busy, hold),
+            listener,
+        ));
         Ok(MeetingStart::Started {
             recording: Arc::new(work),
         })
@@ -432,7 +454,7 @@ impl Core {
         id: String,
         live: Arc<Live>,
         tell: tokio::sync::watch::Sender<Option<Meeting>>,
-        busy: Busy,
+        (busy, _hold): (Busy, Hold),
         listener: Arc<dyn MeetingListener>,
     ) {
         let mut changes = live.recorder.state();
@@ -477,11 +499,21 @@ impl Core {
         file: PathBuf,
         options: MeetingOptions,
     ) -> Result<Meeting, CoreError> {
+        let _hold = self.meetings.hold()?;
+        tokio::select! {
+            biased;
+            () = self.meetings.works.stops() => Err(CoreError::Cancelled),
+            done = self.import(&file, options) => done,
+        }
+    }
+
+    async fn import(&self, from: &Path, options: MeetingOptions) -> Result<Meeting, CoreError> {
         let meetings = &self.meetings;
         let id = self.db().new_meeting_id().map_err(database)?;
-        let folder = meetings.folder.join(&id);
+        // It goes away again after an error, a cancel or a crash.
+        let folder = meetings.folders.create(&id).map_err(file)?;
         let ffmpeg = meetings.ffmpeg.as_deref();
-        let ms = import::import(ffmpeg, &file, &folder).await;
+        let ms = import::import(&meetings.works, ffmpeg, from, folder.path()).await;
         let ms = ms.map_err(|e| CoreError::Invalid {
             text: e.to_string(),
         })?;
@@ -490,15 +522,15 @@ impl Core {
         let new = NewMeeting {
             id: id.clone(),
             title: options.title,
-            file: import::title(&file),
+            file: import::title(from),
             event,
             folder: options.folder,
-            audio_dir: folder.to_string_lossy().into_owned(),
+            audio_dir: meetings.folders.path(&id).to_string_lossy().into_owned(),
             started_at: start.unwrap_or_else(tracks::now_ms),
             duration_ms: Some(ms),
         };
-        let added = self.db().add_meeting(&new).map_err(database);
-        added.inspect_err(|_| _ = fs::remove_dir_all(&folder))?;
+        self.db().add_meeting(&new).map_err(database)?;
+        folder.keep();
         self.row(&id)
     }
 }
@@ -609,7 +641,8 @@ impl OpenstyleCore {
     /// turns the calendar on. `None`: the helper does not work.
     pub async fn calendar_access(&self, question: bool) -> Option<CalendarAccess> {
         let helper = self.0.meetings.calendar.clone()?;
-        let access = run(async move { calendar::access(&helper, question).await }).await?;
+        let works = self.0.meetings.works.clone();
+        let access = run(async move { calendar::access(&works, &helper, question).await }).await?;
         Some(match access {
             Access::NotDetermined => CalendarAccess::NotAsked,
             Access::FullAccess => CalendarAccess::Allowed,
@@ -623,7 +656,8 @@ impl OpenstyleCore {
         let Some(helper) = self.0.calendar() else {
             return vec![];
         };
-        let events = run(async move { calendar::events(&helper, from, to).await }).await;
+        let works = self.0.meetings.works.clone();
+        let events = run(async move { calendar::events(&works, &helper, from, to).await }).await;
         events
             .unwrap_or_default()
             .into_iter()

@@ -1,6 +1,7 @@
 //! The events of the calendar (`calendar.ts`). `macos-calendar` reads them, and only when the person
 //! turned it on. Never write a title, a name or an address into a log.
 
+use crate::works::Works;
 use openstyle_providers::js;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -157,37 +158,39 @@ impl Event {
 }
 
 async fn ask(
+    works: &Works,
     helper: &Path,
     args: &[&str],
     limit: Duration,
 ) -> Option<(Access, Option<Vec<Event>>)> {
-    let output = Command::new(helper).args(args).kill_on_drop(true).output();
-    let output = tokio::time::timeout(limit, output).await.ok()?.ok()?;
-    parse(&String::from_utf8(output.stdout).ok()?)
+    let mut command = Command::new(helper);
+    let output = works.output(command.args(args));
+    let (_, output) = tokio::time::timeout(limit, output).await.ok()?.ok()?;
+    parse(&String::from_utf8(output).ok()?)
 }
 
 /// `question`: macOS asks the person, when it has not asked before. Else it shows nothing. `None`: the
 /// helper does not work.
-pub async fn access(helper: &Path, question: bool) -> Option<Access> {
+pub async fn access(works: &Works, helper: &Path, question: bool) -> Option<Access> {
     let answer = match question {
-        true => ask(helper, &["request"], ANSWER).await,
-        false => ask(helper, &["status"], LIMIT).await,
+        true => ask(works, helper, &["request"], ANSWER).await,
+        false => ask(works, helper, &["status"], LIMIT).await,
     };
     Some(answer?.0)
 }
 
 /// The events between two times, by their start. `None`: no permission, or the helper does not work.
-pub async fn events(helper: &Path, from: i64, to: i64) -> Option<Vec<Event>> {
+pub async fn events(works: &Works, helper: &Path, from: i64, to: i64) -> Option<Vec<Event>> {
     let args = ["events", "--from", &iso(from), "--to", &iso(to)];
-    let mut events = ask(helper, &args, LIMIT).await?.1?;
+    let mut events = ask(works, helper, &args, LIMIT).await?.1?;
     events.retain(|e| !e.is_all_day);
     events.sort_by_key(|e| e.start);
     Some(events)
 }
 
 /// The event for a recording that starts now.
-pub async fn now(helper: &Path, now: i64) -> Option<Event> {
+pub async fn now(works: &Works, helper: &Path, now: i64) -> Option<Event> {
     // The helper gives each event that touches this time.
-    let events = events(helper, now, now + SOON).await?;
+    let events = events(works, helper, now, now + SOON).await?;
     current(&events, now).cloned().map(Event::clamp)
 }

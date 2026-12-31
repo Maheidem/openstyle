@@ -124,7 +124,10 @@ impl NewMeeting {
     /// The title of the person, then that of the event, then the name of the file.
     fn title(&self) -> (Option<&str>, Source) {
         fn some(text: Option<&str>) -> Option<&str> {
-            text.map(str::trim).filter(|t| !t.is_empty())
+            // As `trim` in JavaScript.
+            let space = |c: char| c == '\u{feff}' || c.is_whitespace() && c != '\u{85}';
+            text.map(|t| t.trim_matches(space))
+                .filter(|t| !t.is_empty())
         }
         let event = self.event.as_ref().map(|e| &*e.title);
         let all = [
@@ -160,6 +163,10 @@ impl Db {
             && !self.conn.prepare_cached(folder)?.exists([id])?
         {
             return Err(Error::Invalid("This folder is not there any more."));
+        }
+        let known = "SELECT 1 FROM meetings WHERE id = ?1";
+        if self.conn.prepare_cached(known)?.exists([&new.id])? {
+            return Err(Error::Exists("A meeting with this id is there already."));
         }
         let (title, source) = new.title();
         let source = match source {
@@ -200,6 +207,20 @@ impl Db {
         Ok(())
     }
 
+    /// The microphone is open now. The row is older, so that a crash in between finds it.
+    pub fn meeting_started(&self, id: &str, at: i64) -> Result<(), Error> {
+        let sql = "UPDATE meetings SET started_at = ?2 WHERE id = ?1";
+        self.conn.execute(sql, params![id, at])?;
+        Ok(())
+    }
+
+    /// The recording of this row never started.
+    pub fn forget_meeting(&self, id: &str) -> Result<(), Error> {
+        let sql = "DELETE FROM meetings WHERE id = ?1 AND status = 'recording'";
+        self.conn.execute(sql, [id])?;
+        Ok(())
+    }
+
     /// The recording has ended. `failed`: it could not go on, and `error` says why.
     pub fn end_meeting(
         &self,
@@ -222,11 +243,11 @@ impl Db {
     }
 
     /// At the start of the app nothing records and nothing works. A meeting that looks so was left by a
-    /// crash. `repair` corrects its sound files and tells their length. It gives `None` for a meeting that
+    /// crash. `repair` gets its id and folder, corrects its sound files and tells their length. It gives `None` for a meeting that
     /// another copy of the app still records.
     pub fn recover_meetings(
         &self,
-        repair: impl Fn(&str) -> Option<Option<i64>>,
+        repair: impl Fn(&str, &str) -> Option<Option<i64>>,
     ) -> Result<(), Error> {
         self.conn.execute(
             "UPDATE meetings SET status = 'failed', error = 'Interrupted — app quit during transcription'
@@ -237,14 +258,14 @@ impl Db {
         let mut query = self.conn.prepare(sql)?;
         let rows = query.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
         for (id, folder) in rows.collect::<Result<Vec<(String, Option<String>)>, _>>()? {
-            let ms = match folder.as_deref().map(&repair) {
+            let ms = match folder.as_deref().map(|folder| repair(&id, folder)) {
                 None => None,
                 Some(None) => continue,
                 Some(Some(ms)) => ms,
             };
             self.conn.execute(
                 "UPDATE meetings SET status = 'interrupted', duration_ms = COALESCE(?2, duration_ms)
-                 WHERE id = ?1",
+                 WHERE id = ?1 AND status = 'recording'",
                 params![id, ms],
             )?;
         }
@@ -271,9 +292,10 @@ impl Db {
         Ok(query.query_row([id], meeting).optional()?)
     }
 
-    /// Deletes the sound of old meetings, and keeps their text. `delete` says whether it is gone.
+    /// Deletes the sound of old meetings, and keeps their text. `delete` gets the id and the folder, and says
+    /// whether the sound is gone.
     /// Setting `meeting_retention_days`: 30 without a good value, and "never" or "0" for no end.
-    pub fn purge_meeting_audio(&self, delete: impl Fn(&str) -> bool) -> Result<(), Error> {
+    pub fn purge_meeting_audio(&self, delete: impl Fn(&str, &str) -> bool) -> Result<(), Error> {
         let setting = self.setting("meeting_retention_days")?;
         let setting = setting.as_deref().unwrap_or("").trim().to_lowercase();
         if setting == "never" || setting == "0" {
@@ -287,7 +309,7 @@ impl Db {
         )?;
         let rows = query.query_map([days], |r| Ok((r.get(0)?, r.get(1)?)))?;
         for (id, folder) in rows.collect::<Result<Vec<(String, String)>, _>>()? {
-            if delete(&folder) {
+            if delete(&id, &folder) {
                 let sql = "UPDATE meetings SET audio_dir = NULL WHERE id = ?1";
                 self.conn.execute(sql, [id])?;
             }

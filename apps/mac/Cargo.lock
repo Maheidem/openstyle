@@ -501,6 +501,7 @@ dependencies = [
  "openstyle-db",
  "openstyle-meetings",
  "openstyle-providers",
+ "rustix",
  "serde_json",
  "sha2",
  "tempfile",

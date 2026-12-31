@@ -133,6 +133,7 @@ fn database(error: Error) -> CoreError {
     let text = error.to_string();
     match error {
         Error::Invalid(_) => CoreError::Invalid { text },
+        Error::Exists(_) => CoreError::Conflict { text },
         _ => CoreError::Database { text },
     }
 }

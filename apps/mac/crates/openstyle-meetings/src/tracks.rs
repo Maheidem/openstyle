@@ -1,15 +1,16 @@
 //! The two sound files of a meeting: 16 kHz, one channel, 16 bits.
 
 use crate::{
+    folders::is_linked,
     repair::{self, Mismatch},
-    segmenter::round,
 };
-use rustix::fs::{FlockOperation, flock};
+use openstyle_providers::js::round;
+use rustix::fs::{FlockOperation, OFlags, flock};
 use serde_json::{Map, Value, json};
 use std::{
     fs::{self, File},
     io::{self, Read, Seek, SeekFrom, Write},
-    os::unix::fs::FileExt,
+    os::unix::fs::{FileExt, OpenOptionsExt},
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -101,10 +102,21 @@ impl Track {
     }
 }
 
+/// Never through a link.
+fn existing(path: &Path, write: bool) -> io::Result<File> {
+    let flags = OFlags::NOFOLLOW.bits() as i32;
+    let mut options = File::options();
+    options
+        .read(true)
+        .write(write)
+        .custom_flags(flags)
+        .open(path)
+}
+
 /// A recorder writes into this folder now, perhaps in another copy of the app.
 pub fn is_live(folder: &Path) -> bool {
     let lock = |name| {
-        let file = File::open(folder.join(name)).ok()?;
+        let file = existing(&folder.join(name), false).ok()?;
         flock(&file, FlockOperation::NonBlockingLockExclusive).err()
     };
     [MIC, SYSTEM].into_iter().any(|name| lock(name).is_some())
@@ -113,13 +125,16 @@ pub fn is_live(folder: &Path) -> bool {
 /// After a crash: gives each sound file of a meeting the header for its real length. The longest one in
 /// milliseconds, or `None` when there is none.
 pub fn repair_headers(folder: &Path) -> io::Result<Option<i64>> {
+    if is_linked(folder) {
+        return Err(io::Error::other("a link in the folder of a meeting"));
+    }
     let mut longest = None;
     for entry in fs::read_dir(folder)? {
         let path = entry?.path();
         if path.extension().is_none_or(|e| e != "wav") {
             continue;
         }
-        let file = File::options().read(true).write(true).open(&path)?;
+        let file = existing(&path, true)?;
         let Some(bytes) = file.metadata()?.len().checked_sub(HEADER as u64) else {
             continue;
         };
@@ -269,6 +284,9 @@ pub fn resample(input: &[i16], up: u32, down: u32) -> Vec<i16> {
 /// file stays next to it. `sync.json` is the last step, so after a crash all starts again from the old
 /// file, and a second call does nothing.
 pub fn repair_system(folder: &Path) -> io::Result<Option<Mismatch>> {
+    if is_linked(folder) {
+        return Ok(None);
+    }
     let sync = folder.join(SYNC);
     let journal = fs::read(&sync)
         .ok()
@@ -291,12 +309,13 @@ pub fn repair_system(folder: &Path) -> io::Result<Option<Mismatch>> {
     if journal.get("sampleRate").and_then(Value::as_u64) != Some(old.rate.into()) {
         return Ok(None);
     }
-    match slower(folder, &mut journal, plan, old) {
+    let mut replaced = false;
+    match slower(folder, &mut journal, plan, old, &mut replaced) {
         Ok(()) => Ok(Some(plan)),
         Err(e) => {
             // The files as they were, and a note for the page. Each step can fail too.
             let _ = fs::remove_file(folder.join(REPAIR));
-            if original.exists() {
+            if (replaced || !system.exists()) && original.exists() {
                 let _ = fs::rename(&original, &system);
             }
             if let Ok(Some(Value::Object(mut journal))) =
@@ -316,6 +335,7 @@ fn slower(
     journal: &mut Map<String, Value>,
     plan: Mismatch,
     old: Sound,
+    replaced: &mut bool,
 ) -> io::Result<()> {
     let (system, original) = (folder.join(SYSTEM), folder.join(ORIGINAL));
     let new = folder.join(REPAIR);
@@ -330,6 +350,7 @@ fn slower(
         fs::rename(&system, &original)?;
     }
     fs::rename(&new, &system)?;
+    *replaced = true;
     journal.remove("repairError");
     journal.insert("systemSamples".into(), pcm.len().into());
     let done = json!({
@@ -347,7 +368,8 @@ fn slower(
 pub fn write_journal(folder: &Path, journal: &impl serde::Serialize) -> io::Result<()> {
     let new = folder.join("sync.json.new");
     let text = serde_json::to_string_pretty(journal)?;
-    fs::write(&new, text + "\n")?;
+    let _ = fs::remove_file(&new); // of a crash, or a link
+    File::create_new(&new)?.write_all((text + "\n").as_bytes())?;
     fs::rename(new, folder.join(SYNC))
 }
 

@@ -32,6 +32,9 @@ pub enum Error {
     /// The person can correct it.
     #[error("{0}")]
     Invalid(&'static str),
+    /// There is a row with this id.
+    #[error("{0}")]
+    Exists(&'static str),
 }
 
 pub struct Db {

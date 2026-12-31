@@ -5,9 +5,10 @@
 //! - `crash <frames>`, `fault <frames> <line>`, `garbage <frames>`: a fault after so many frames
 //! - `lost <frames>`: the microphone goes away
 //! - `mute`: neither a line nor sound
+//! - `late`: as `mute`, and it needs half a second to end
 //! - `stubborn`: as `good`, but it does not end after SIGTERM
 //!
-//! With `--list-devices` it prints the file `devices`.
+//! With `--list-devices` it prints the file `devices`. With the text `wait` in it, it does not answer.
 //!
 //! Each frame has 20 ms. A sample of the microphone is `n * 100 + 1`, one of the Mac `n * 100 + 2`, and
 //! one of the last frame has 50 more.
@@ -15,14 +16,25 @@
 use std::{fs, io::Write, path::Path, time::Duration};
 use tokio::signal::unix::{SignalKind, signal};
 
+/// So that a test can ask whether it still runs.
+fn tell(folder: &Path) {
+    let mut all = fs::File::options()
+        .create(true)
+        .append(true)
+        .open(folder.join("pids"));
+    writeln!(all.as_mut().expect("pids"), "{}", std::process::id()).expect("pids");
+}
+
 pub async fn run(folder: &Path) {
+    tell(folder);
     let mut term = signal(SignalKind::terminate()).expect("a signal");
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args == ["--list-devices"] {
-        print!(
-            "{}",
-            fs::read_to_string(folder.join("devices")).unwrap_or_default()
-        );
+        let list = fs::read_to_string(folder.join("devices")).unwrap_or_default();
+        if list == "wait" {
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        }
+        print!("{list}");
         return;
     }
     let calls = folder.join("calls");
@@ -45,7 +57,8 @@ pub async fn run(folder: &Path) {
         let mut out = std::io::stdout().lock();
         out.write_all(&frame).and_then(|()| out.flush()).is_ok()
     };
-    if mode != "mute" {
+    let mute = ["mute", "late"].contains(&mode);
+    if !mute {
         eprintln!("DEVICE BuiltIn False microphone");
         if end > 0 {
             eprintln!("READY");
@@ -57,9 +70,12 @@ pub async fn run(folder: &Path) {
         tokio::select! {
             _ = tick.tick() => {}
             _ = term.recv(), if mode != "stubborn" => {
-                if mode != "mute" {
+                if !mute {
                     send(b'M', 50);
                     send(b'S', 50);
+                }
+                if mode == "late" {
+                    tokio::time::sleep(Duration::from_millis(500)).await;
                 }
                 return;
             }
@@ -76,7 +92,7 @@ pub async fn run(folder: &Path) {
                 _ => {}
             }
         }
-        if mode == "mute" {
+        if mute {
             continue;
         }
         eprintln!("LEVEL 0.5");
@@ -91,6 +107,7 @@ pub async fn run(folder: &Path) {
 /// A false `macos-calendar`. It writes its call into `calendar.calls` and prints the file `calendar`.
 /// Without that file it does not answer.
 pub async fn calendar(folder: &Path) {
+    tell(folder);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let calls = folder.join("calendar.calls");
     let mut log = fs::File::options().create(true).append(true).open(calls);
@@ -102,8 +119,9 @@ pub async fn calendar(folder: &Path) {
 }
 
 /// A false `ffmpeg`. It writes its arguments into `ffmpeg.calls`, and copies the file `sound` to the last
-/// one. The file `ffmpeg.mode` can say `fail` or `wait`.
+/// one. The file `ffmpeg.mode` can say `fail`, `huge` or `wait`.
 pub async fn ffmpeg(folder: &Path) {
+    tell(folder);
     let args: Vec<String> = std::env::args().skip(1).collect();
     fs::write(folder.join("ffmpeg.calls"), args.join("\n")).expect("calls");
     let mode = fs::read_to_string(folder.join("ffmpeg.mode")).unwrap_or_default();
@@ -111,9 +129,14 @@ pub async fn ffmpeg(folder: &Path) {
         .last()
         .and_then(|a| a.strip_prefix("file:"))
         .expect("a file");
+    if mode == "huge" {
+        // More than 1 GB at once. It takes no space on the disk.
+        fs::copy(folder.join("sound"), to).expect("a sound");
+        let file = fs::File::options().write(true).open(to).expect("a file");
+        file.set_len((1 << 30) + 1).expect("a length");
+        return;
+    }
     if mode == "wait" {
-        let id = std::process::id().to_string();
-        fs::write(folder.join("ffmpeg.pid"), id).expect("a file");
         fs::write(to, "half").expect("a file");
         tokio::time::sleep(Duration::from_secs(30)).await;
     }

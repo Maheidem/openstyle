@@ -8,12 +8,13 @@ use crate::{
     frames::{Frames, Line, line},
     merge::Channel,
     tracks::{self, MIC, RATE, SYSTEM, Track, now_ms},
+    works::{Hold, Works},
 };
 use rustix::process::{Pid, Signal, kill_process};
 use serde::Serialize;
 use std::{
     io,
-    path::PathBuf,
+    path::{Path, PathBuf},
     process::Stdio,
     time::{Duration, Instant},
 };
@@ -57,6 +58,23 @@ pub struct Setup {
     pub meeting_id: String,
     /// The recording ends by itself after so much recorded time.
     pub longest: Duration,
+    /// The end of the app also waits for the helper.
+    pub works: Works,
+}
+
+/// The empty files of a recording. Another copy of the app sees their locks.
+pub struct Tracks {
+    mic: Track,
+    system: Track,
+}
+
+impl Tracks {
+    pub fn create(folder: &Path) -> io::Result<Self> {
+        Ok(Self {
+            mic: Track::create(&folder.join(MIC))?,
+            system: Track::create(&folder.join(SYSTEM))?,
+        })
+    }
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -149,7 +167,7 @@ pub struct Recorder {
 
 impl Recorder {
     /// Returns when the helper records, or when it waits for the answer of the person to macOS.
-    pub async fn start(setup: Setup) -> Result<Self, Error> {
+    pub async fn start(setup: Setup, tracks: Tracks) -> Result<Self, Error> {
         let disk = rustix::fs::statvfs(&setup.folder).map_err(io::Error::from)?;
         let free = disk.f_bavail.saturating_mul(disk.f_frsize);
         if free < FREE {
@@ -162,8 +180,8 @@ impl Recorder {
             ..State::default()
         });
         let work = Work {
-            mic: Track::create(&setup.folder.join(MIC))?,
-            system: Track::create(&setup.folder.join(SYSTEM))?,
+            mic: tracks.mic,
+            system: tracks.system,
             journal: Journal {
                 meeting_id: setup.meeting_id.clone(),
                 sample_rate: RATE,
@@ -253,14 +271,30 @@ enum Heard {
 
 /// One run of the helper.
 struct Helper {
-    child: Child,
+    /// `None`: it is gone.
+    child: Option<Child>,
+    hold: Option<Hold>,
     heard: mpsc::UnboundedReceiver<Heard>,
     /// They end when the helper has closed its outputs.
     readers: [JoinHandle<()>; 2],
 }
 
+/// When nobody waits for its end, for example because the person stops while it starts.
+impl Drop for Helper {
+    fn drop(&mut self) {
+        let (child, hold) = (self.child.take(), self.hold.take());
+        if let (Some(mut child), Ok(runtime)) = (child, tokio::runtime::Handle::try_current()) {
+            runtime.spawn(async move {
+                let _ = child.kill().await;
+                drop(hold);
+            });
+        }
+    }
+}
+
 impl Helper {
     fn start(setup: &Setup) -> Result<Self, Error> {
+        let hold = setup.works.hold().ok_or(Error::Ended)?;
         let mut command = Command::new(&setup.helper);
         match &setup.mic {
             Mic::Default => command.args(["--mic", "default"]),
@@ -293,7 +327,8 @@ impl Helper {
             }
         });
         Ok(Self {
-            child,
+            child: Some(child),
+            hold: Some(hold),
             heard,
             readers: [sound, lines],
         })
@@ -301,8 +336,17 @@ impl Helper {
 
     async fn begin(setup: &Setup) -> Result<(Self, Option<Heard>), Error> {
         let mut helper = Self::start(setup)?;
-        let first = helper.ready().await?;
-        Ok((helper, first))
+        let first = tokio::select! {
+            first = helper.ready() => first,
+            () = setup.works.stops() => Err(Error::Ended),
+        };
+        match first {
+            Ok(first) => Ok((helper, first)),
+            Err(e) => {
+                helper.stop().await;
+                Err(e)
+            }
+        }
     }
 
     /// Waits for the first sign that it records, and gives the sound that came with it.
@@ -328,15 +372,19 @@ impl Helper {
 
     /// Closes the microphone, and gives the sound that was still on its way.
     async fn stop(mut self) -> Vec<Heard> {
-        if let Some(id) = self.child.id().and_then(|id| Pid::from_raw(id as i32)) {
+        let Some(child) = &mut self.child else {
+            return vec![];
+        };
+        if let Some(id) = child.id().and_then(|id| Pid::from_raw(id as i32)) {
             let _ = kill_process(id, Signal::TERM);
         }
         let [sound, lines] = &mut self.readers;
-        let all = async { tokio::join!(sound, lines, self.child.wait()) };
+        let all = async { tokio::join!(sound, lines, child.wait()) };
         if tokio::time::timeout(END, all).await.is_err() {
-            let _ = self.child.kill().await; // and waits until the microphone is closed
+            let _ = child.kill().await; // and waits until the microphone is closed
             self.readers.iter().for_each(JoinHandle::abort);
         }
+        self.child = None;
         let mut last = vec![];
         while let Ok(heard) = self.heard.try_recv() {
             last.push(heard);

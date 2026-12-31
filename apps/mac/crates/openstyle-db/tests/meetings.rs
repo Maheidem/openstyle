@@ -230,7 +230,7 @@ fn a_crash_leaves_no_meeting_that_runs() {
         }
     }
     let asked = RefCell::new(vec![]);
-    own.recover_meetings(|dir| {
+    own.recover_meetings(|_, dir| {
         asked.borrow_mut().push(dir.to_owned());
         Some(Some(4_321))
     })
@@ -258,8 +258,58 @@ fn a_meeting_that_still_runs_stays() {
     let db = case.open("own");
     let sql = "INSERT INTO meetings (id, status, audio_dir) VALUES ('a', 'recording', '/x')";
     db.conn.execute(sql, []).unwrap();
-    db.recover_meetings(|_| None).unwrap();
+    db.recover_meetings(|_, _| None).unwrap();
     assert_eq!(db.meeting("a").unwrap().unwrap().state, State::Recording);
+    // It ends while its sound is repaired: the end counts.
+    db.recover_meetings(|id, _| {
+        db.end_meeting(id, 9, 5, false, None).unwrap();
+        Some(Some(1))
+    })
+    .unwrap();
+    let row = db.meeting("a").unwrap().unwrap();
+    assert_eq!((row.state, row.duration_ms), (State::Recorded, Some(5)));
+}
+
+/// The rows of a recording that starts, and of one that never did.
+#[test]
+fn a_row_before_the_microphone() {
+    let case = Case::new();
+    let db = case.open("own");
+    let new = NewMeeting {
+        id: "a".into(),
+        title: Some("\u{feff} \u{a0}Weekly\u{85} ".into()),
+        file: None,
+        event: None,
+        folder: None,
+        audio_dir: "/x/a".into(),
+        started_at: 10,
+        duration_ms: None,
+    };
+    db.add_meeting(&new).unwrap();
+    assert!(matches!(
+        db.add_meeting(&new),
+        Err(openstyle_db::Error::Exists(_))
+    ));
+    db.meeting_started("a", 25).unwrap();
+    let row = db.meeting("a").unwrap().unwrap();
+    // The spaces of JavaScript: a byte order mark is one, and U+0085 is none.
+    assert_eq!(
+        (row.title.as_deref(), row.started_at),
+        (Some("Weekly\u{85}"), Some(25))
+    );
+    db.end_meeting("a", 30, 5, false, None).unwrap();
+    db.forget_meeting("a").unwrap();
+    assert!(
+        db.meeting("a").unwrap().is_some(),
+        "only one that still starts"
+    );
+    db.add_meeting(&NewMeeting {
+        id: "b".into(),
+        ..new
+    })
+    .unwrap();
+    db.forget_meeting("b").unwrap();
+    assert!(db.meeting("b").unwrap().is_none());
 }
 
 #[test]
@@ -338,7 +388,7 @@ fn old_sound_goes_and_the_text_stays() {
         fill();
         db.set_setting("meeting_retention_days", setting).unwrap();
         let gone = RefCell::new(vec![]);
-        db.purge_meeting_audio(|dir| {
+        db.purge_meeting_audio(|_, dir| {
             gone.borrow_mut().push(dir.to_owned());
             works
         })

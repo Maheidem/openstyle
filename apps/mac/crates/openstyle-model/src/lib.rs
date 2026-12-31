@@ -296,6 +296,9 @@ pub enum CoreError {
     /// What the person typed cannot be saved. The text says why.
     #[error("{text}")]
     Invalid { text: String },
+    /// There is something with this id already, and it stays as it is.
+    #[error("{text}")]
+    Conflict { text: String },
     /// A setting is missing: a model, a key, or a program.
     #[error("{text}")]
     Setup { text: String },

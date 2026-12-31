@@ -1087,6 +1087,15 @@ fn a_repair_on_the_disk() {
     assert_eq!(sound(&bad, "system.wav"), pcm);
     assert!(state(&bad)["repairError"]["message"].is_string());
 
+    // It fails before it changes anything: both files stay where they are, as in the Electron app.
+    let early = make("early");
+    std::fs::copy(early.join("system.wav"), early.join(tracks::ORIGINAL)).unwrap();
+    std::fs::write(early.join("system.wav"), b"half").unwrap();
+    std::fs::create_dir(early.join(tracks::REPAIR)).unwrap();
+    assert!(tracks::repair_system(&early).is_err());
+    assert_eq!(std::fs::read(early.join("system.wav")).unwrap(), b"half");
+    assert_eq!(sound(&early, tracks::ORIGINAL), pcm);
+
     // The last step fails: the old sound is back in its place.
     let last = make("last");
     std::fs::create_dir(last.join("sync.json.new")).unwrap();

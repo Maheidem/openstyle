@@ -4,6 +4,7 @@
 pub mod align;
 pub mod calendar;
 pub mod devices;
+pub mod folders;
 pub mod frames;
 pub mod import;
 pub mod merge;
@@ -14,3 +15,4 @@ pub mod repeats;
 pub mod segmenter;
 pub mod terms;
 pub mod tracks;
+pub mod works;

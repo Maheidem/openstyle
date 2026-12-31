@@ -16,10 +16,12 @@ use std::{
 
 struct NoSecrets;
 impl SecretStore for NoSecrets {
-    fn get(&self, _: String) -> Option<String> {
-        None
+    fn get(&self, _: String) -> Result<Option<String>, CoreError> {
+        Ok(None)
     }
-    fn set(&self, _: String, _: Option<String>) {}
+    fn set(&self, _: String, _: Option<String>) -> Result<(), CoreError> {
+        Ok(())
+    }
 }
 
 #[derive(Default)]
@@ -90,6 +92,19 @@ impl Case {
         let sql = format!("PRAGMA trusted_schema = ON; PRAGMA foreign_keys = ON; {sql}");
         let done = Command::new("/usr/bin/sqlite3").arg(file).arg(sql).status();
         assert!(done.unwrap().success());
+    }
+    /// How many of the helpers still run.
+    fn alive(&self) -> usize {
+        let quiet = std::process::Stdio::null;
+        let runs = |id: &String| {
+            let mut kill = Command::new("/bin/kill");
+            kill.args(["-0", id])
+                .stderr(quiet())
+                .status()
+                .unwrap()
+                .success()
+        };
+        self.calls("pids").iter().filter(|id| runs(id)).count()
     }
     fn folders(&self) -> Vec<String> {
         let all = fs::read_dir(self.data().join("meetings"))
@@ -480,6 +495,23 @@ async fn an_import() {
     import("cd.wav", MeetingOptions::default()).await.unwrap();
     assert!(!case.calls("ffmpeg.calls").is_empty(), "another rate");
 
+    // Not a single sample: a meeting of no time, as in the Electron app. Also from the program.
+    case.put("none.wav", wav(16_000, 0));
+    case.put("sound", wav(16_000, 0));
+    for name in ["none.wav", "cd.wav"] {
+        let none = import(name, MeetingOptions::default()).await.unwrap();
+        assert_eq!(
+            (none.duration_ms, none.state),
+            (Some(0), MeetingState::Recorded)
+        );
+        assert_eq!(
+            fs::metadata(case.sound(&none.id, "system.wav"))
+                .unwrap()
+                .len(),
+            44
+        );
+    }
+
     // What fails leaves nothing.
     let count = case.folders().len();
     for (name, body) in [("a.txt", &b"x"[..]), ("a", b"x"), ("empty.mp3", b"")] {
@@ -509,10 +541,15 @@ async fn an_import() {
         ..MeetingOptions::default()
     };
     assert!(import("cd.wav", folder).await.is_err());
-    for bad in [&b"noise"[..], &wav(16_000, 0), &wav(8_000, 900)] {
+    for bad in [&b"noise"[..], &wav(8_000, 900)] {
         case.put("sound", bad);
         assert!(import("cd.wav", MeetingOptions::default()).await.is_err());
     }
+    // A long sound that is there before anybody looks at its size.
+    case.put("sound", wav(16_000, 900));
+    case.put("ffmpeg.mode", "huge");
+    let long = import("cd.wav", MeetingOptions::default()).await;
+    assert!(matches!(long, Err(CoreError::Invalid { text }) if text.contains("9 hours")));
     case.put("ffmpeg.mode", "fail");
     assert!(import("cd.wav", MeetingOptions::default()).await.is_err());
     // The person cancels.
@@ -524,15 +561,10 @@ async fn an_import() {
     .await;
     assert!(cancelled.is_err());
     ms(300).await;
-    let id = &case.calls("ffmpeg.pid")[0];
-    let alive = Command::new("/bin/kill")
-        .args(["-0", id])
-        .stderr(std::process::Stdio::null())
-        .status();
-    assert!(!alive.unwrap().success(), "the program ends too");
+    assert_eq!(case.alive(), 0, "the program ends too");
     assert_eq!(
         (case.folders().len(), core.meetings(99, 0).unwrap().total),
-        (count, 3)
+        (count, 5)
     );
 }
 
@@ -649,4 +681,302 @@ async fn a_real_list_of_devices() {
     let devices = case.open().meeting_devices(None).await.unwrap();
     let devices = devices.expect("a list");
     assert!(devices.speaker.is_some() && !devices.changed);
+}
+
+/// All that the end of the app must stop: each program of it is gone when `stop` returns, and nothing
+/// is half there.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_end_of_the_app_waits_for_all() {
+    let quiet = || Arc::new(Heard::default());
+    for what in [
+        "import",
+        "copy",
+        "calendar",
+        "event",
+        "devices",
+        "microphone",
+        "again",
+    ] {
+        let case = Case::new();
+        let core = case.open();
+        core.set_setting("calendar_enabled".into(), Some("true".into()))
+            .unwrap();
+        case.put("cd.wav", wav(44_100, 9_000));
+        case.put("ffmpeg.mode", "wait");
+        case.put("calendar", json!({ "status": "denied" }).to_string());
+        match what {
+            "calendar" | "event" => fs::remove_file(case.path("calendar")).unwrap(),
+            "devices" => case.put("devices", "wait"),
+            "microphone" => case.put("capture", "late"),
+            // It fails, and the next one does not answer.
+            "again" => {
+                case.put("capture", "mute");
+                case.put("capture.1", "crash 3");
+            }
+            _ => {}
+        }
+        let mut heard = quiet();
+        if what == "again" {
+            heard = start(&core, MeetingOptions::default()).await.1;
+        }
+        let (own, file) = (
+            core.clone(),
+            case.path("cd.wav").to_string_lossy().into_owned(),
+        );
+        let work = tokio::spawn(async move {
+            let options = MeetingOptions::default();
+            match what {
+                "import" => own.import_meeting(file, options).await.err(),
+                "calendar" => own.calendar_access(true).await.map(|a| panic!("{a:?}")),
+                "again" => None,
+                "copy" => Some(CoreError::Cancelled),
+                _ => own.start_meeting(options, quiet()).await.err(),
+            }
+        });
+        let wanted = usize::from(what != "copy");
+        let began = Instant::now();
+        while case.alive() < wanted || what == "again" && case.calls("calls").len() < 2 {
+            assert!(began.elapsed() < Duration::from_secs(5), "{what}");
+            ms(10).await;
+        }
+        ms(100).await;
+        let (began, own) = (Instant::now(), core.clone());
+        tokio::task::spawn_blocking(move || own.stop())
+            .await
+            .unwrap();
+        assert!(
+            began.elapsed() < Duration::from_secs(2),
+            "{what}: {:?}",
+            began.elapsed()
+        );
+        assert_eq!(case.alive(), 0, "{what}");
+        let error = work.await.unwrap();
+        assert!(
+            matches!(error, None | Some(CoreError::Cancelled)),
+            "{what}: {error:?}"
+        );
+        let there = usize::from(what == "again");
+        assert_eq!(heard.1.lock().unwrap().len(), there, "{what}");
+        let rows = core.meetings(9, 0).unwrap().total as usize;
+        assert_eq!((rows, case.folders().len()), (there, there), "{what}");
+
+        // Nothing new starts, and no program runs.
+        let count = case.calls("pids").len();
+        let file = case.path("cd.wav").to_string_lossy().into_owned();
+        let late = core.import_meeting(file, MeetingOptions::default()).await;
+        assert!(matches!(late, Err(CoreError::Cancelled)));
+        let late = core.start_meeting(MeetingOptions::default(), quiet()).await;
+        assert!(matches!(late, Err(CoreError::Cancelled)));
+        assert_eq!(core.calendar_access(false).await, None);
+        assert_eq!(core.meeting_devices(None).await.unwrap(), None);
+        assert!(core.calendar_events(0, 9).await.is_empty());
+        assert_eq!(case.calls("pids").len(), count, "{what}");
+        assert_eq!(core.meetings(9, 0).unwrap().total as usize, rows);
+    }
+}
+
+/// The row and the locked files are there before the microphone opens. So nothing that a crash or
+/// another copy of the app does in this time can lose the recording.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_row_comes_before_the_microphone() {
+    let case = Case::new();
+    let core = case.open();
+    case.put("capture", "mute"); // macOS asks the person now
+    let own = core.clone();
+    let work = tokio::spawn(async move {
+        own.start_meeting(MeetingOptions::default(), Arc::new(Heard::default()))
+            .await
+    });
+    let began = Instant::now();
+    while case.calls("calls").is_empty() {
+        assert!(began.elapsed() < Duration::from_secs(4));
+        ms(5).await;
+    }
+    let row = core.meetings(9, 0).unwrap().items.remove(0);
+    assert_eq!((row.state, row.has_audio), (MeetingState::Recording, true));
+    let folder = case.data().join("meetings").join(&row.id);
+    assert!(tracks::is_live(&folder));
+    // Another copy of the app starts.
+    let other = case.open();
+    assert_eq!(
+        other.meeting(row.id.clone()).unwrap().state,
+        MeetingState::Recording
+    );
+    assert!(folder.join("mic.wav").exists());
+    let MeetingStart::Started { recording } = work.await.unwrap().unwrap() else {
+        panic!("it starts")
+    };
+    let meeting = recording.stop().await.unwrap();
+    assert_eq!(meeting.state, MeetingState::Recorded);
+    let files = fs::read_dir(&folder).unwrap().count();
+    assert_eq!(files, 3, "two tracks and the clock");
+
+    // What the person must correct comes before the microphone.
+    let calls = case.calls("calls").len();
+    let gone = MeetingOptions {
+        folder: Some("gone".into()),
+        ..MeetingOptions::default()
+    };
+    assert!(
+        core.start_meeting(gone, Arc::new(Heard::default()))
+            .await
+            .is_err()
+    );
+    assert_eq!(
+        (case.calls("calls").len(), case.folders().len()),
+        (calls, 1)
+    );
+}
+
+/// A crash in the middle of a new folder.
+#[tokio::test(flavor = "multi_thread")]
+async fn new_folders_after_a_crash() {
+    let case = Case::new();
+    drop(case.open());
+    let meetings = case.data().join("meetings");
+    let add = |id: &str, new: bool| {
+        fs::create_dir_all(meetings.join(id)).unwrap();
+        fs::write(meetings.join(id).join("system.wav"), wav(16_000, 16_000)).unwrap();
+        if new {
+            fs::write(meetings.join(id).join("new"), "").unwrap();
+        }
+    };
+    for (id, new) in [
+        ("lost", true),
+        ("row", true),
+        ("unknown", false),
+        ("now", true),
+    ] {
+        add(id, new);
+    }
+    case.sql(&format!(
+        "INSERT INTO meetings (id, status, audio_dir) VALUES ('row', 'recording', '{}')",
+        meetings.join("row").display()
+    ));
+    let lock = fs::File::open(meetings.join("now/new")).unwrap();
+    rustix::fs::flock(&lock, rustix::fs::FlockOperation::LockExclusive).unwrap();
+    let core = case.open();
+    let mut folders = case.folders();
+    folders.sort();
+    assert_eq!(
+        folders,
+        ["now", "row", "unknown"],
+        "only its own half work goes away"
+    );
+    assert!(!meetings.join("row/new").exists());
+    let row = core.meeting("row".into()).unwrap();
+    assert_eq!(
+        (row.state, row.duration_ms),
+        (MeetingState::Interrupted, Some(1_000))
+    );
+}
+
+/// A link never leads the app to files outside the folder of the meeting.
+#[tokio::test(flavor = "multi_thread")]
+async fn links_lead_nowhere() {
+    use std::os::unix::fs::symlink;
+    let case = Case::new();
+    drop(case.open());
+    let (meetings, outside) = (case.data().join("meetings"), case.path("outside"));
+    fs::create_dir_all(&meetings).unwrap();
+    let mut sound = wav(16_000, 16_000);
+    sound[40..44].fill(0); // a repair would change it
+    let there = |name: &str| {
+        let folder = outside.join(name);
+        fs::create_dir_all(&folder).unwrap();
+        for file in ["mic.wav", "system.wav", "sync.json", "new"] {
+            fs::write(folder.join(file), &sound).unwrap();
+        }
+        folder
+    };
+    for (id, state, days) in [
+        ("open", "recording", 0),
+        ("old", "recorded", 40),
+        ("file", "recording", 0),
+        ("old-file", "recorded", 40),
+    ] {
+        let target = there(id);
+        let own = meetings.join(id);
+        if id.ends_with("file") {
+            fs::create_dir(&own).unwrap();
+            for name in ["mic.wav", "system.wav"] {
+                symlink(target.join(name), own.join(name)).unwrap();
+            }
+        } else {
+            symlink(target, &own).unwrap();
+        }
+        case.sql(&format!("INSERT INTO meetings (id, status, audio_dir, created_at) VALUES ('{id}', '{state}', '{}', (unixepoch() - {days} * 86400) * 1000)", own.display()));
+    }
+    // The row of one meeting names the folder of another one.
+    fs::create_dir(meetings.join("b")).unwrap();
+    fs::write(meetings.join("b/system.wav"), &sound).unwrap();
+    case.sql(&format!("INSERT INTO meetings (id, status, audio_dir, created_at) VALUES ('a', 'recorded', '{}', 1)", meetings.join("b").display()));
+    let untouched = || {
+        for id in ["open", "old", "file", "old-file"] {
+            for name in ["mic.wav", "system.wav", "sync.json", "new"] {
+                assert!(
+                    fs::read(outside.join(id).join(name)).unwrap() == sound,
+                    "{id}/{name}"
+                );
+            }
+        }
+    };
+    let core = case.open();
+    untouched();
+    assert!(fs::read(meetings.join("b/system.wav")).unwrap() == sound);
+    for (id, state) in [
+        ("open", MeetingState::Interrupted),
+        ("file", MeetingState::Interrupted),
+        ("old", MeetingState::Recorded),
+        ("old-file", MeetingState::Recorded),
+        ("a", MeetingState::Recorded),
+    ] {
+        let row = core.meeting(id.into()).unwrap();
+        assert_eq!(
+            (row.state, row.has_audio, row.duration_ms),
+            (state, true, None),
+            "{id}"
+        );
+    }
+    drop(core);
+
+    // The folder of all meetings is a link.
+    fs::rename(&meetings, case.path("moved")).unwrap();
+    symlink(&outside, &meetings).unwrap();
+    let core = case.open();
+    case.put("plain.wav", wav(16_000, 8_000));
+    let file = case.path("plain.wav").to_string_lossy().into_owned();
+    assert!(
+        core.import_meeting(file, MeetingOptions::default())
+            .await
+            .is_err()
+    );
+    let start = core
+        .start_meeting(MeetingOptions::default(), Arc::new(Heard::default()))
+        .await;
+    assert!(start.is_err() && case.calls("calls").is_empty());
+    untouched();
+    assert_eq!(
+        fs::read_dir(&outside).unwrap().count(),
+        4,
+        "nothing new outside"
+    );
+}
+
+/// The sound of an old meeting that cannot be deleted: the meeting still shows it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_sound_that_stays() {
+    let case = Case::new();
+    drop(case.open());
+    let meetings = case.data().join("meetings");
+    for id in ["stuck", "none"] {
+        case.sql(&format!("INSERT INTO meetings (id, status, audio_dir, created_at) VALUES ('{id}', 'recorded', '{}', 1)", meetings.join(id).display()));
+    }
+    fs::create_dir_all(meetings.join("stuck/mic.wav")).unwrap(); // a folder is no file
+    let core = case.open();
+    assert!(core.meeting("stuck".into()).unwrap().has_audio);
+    assert!(
+        !core.meeting("none".into()).unwrap().has_audio,
+        "its folder is gone already"
+    );
 }

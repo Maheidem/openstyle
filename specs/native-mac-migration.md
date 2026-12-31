@@ -432,6 +432,8 @@ The core can record a meeting, import a file, read the calendar, and clean up af
 | Two tracks, repair after a crash and of a wrong rate | `tracks.rs` | The repaired sound is equal to that of the Electron app, sample by sample |
 | Recorder | `recorder.rs` | 13 tests with a false capture helper: pause, longest time, lost microphone, faults |
 | Rows of `meetings` | `openstyle-db/src/meetings.rs` | The real routes of the Electron app write the same 16 rows (`tools/electron-db/meeting-rows.mjs`) |
+| Folder of a meeting | `folders.rs` | Links, folders of other meetings and apps, and what a crash leaves |
+| End of the app | `works.rs` | Seven moments with a program that does not answer |
 | Import | `import.rs` | A false `ffmpeg`, and by hand the real one with m4a, flac and a WAV file with 44.1 kHz |
 | Calendar | `calendar.rs` | 6,000 cases equal to `calendar.ts` |
 | API for Swift | `openstyle-core/src/meetings.rs` | `tests/fake-providers/tests/meetings.rs` |
@@ -442,9 +444,12 @@ The core can record a meeting, import a file, read the calendar, and clean up af
 
 - The two channels are never mixed. Both files are on the disk every five seconds.
 - A stop or a pause also takes the sound that is still on its way.
-- The end of the app saves the recording. After a crash, the next start repairs the files and marks the meeting as interrupted.
+- The end of the app saves the recording, starts nothing new, stops `ffmpeg`, the calendar and the capture helper, and waits until each of them is gone. After a crash, the next start repairs the files and marks the meeting as interrupted.
 - A recording locks its file. A second copy of the app does not touch a meeting that still runs.
-- The app changes and deletes sound only in its own folder `<data>/meetings`. A copied database can name folders of another app, and these stay as they are.
+- The app reads, changes and deletes sound only in `<data>/meetings/<id of the meeting>`. A copied database can name the folder of another app or meeting, and that stays as it is. The same is true when `meetings`, the folder of a meeting or one of its files is a link.
+- A start makes the two locked files, then the row, and then it opens the microphone. So after a crash at any moment the next start finds the recording.
+- A new folder holds the file `new` until its row is written. After a crash, the next start deletes only folders that have this file and no row.
+- When the sound of an old meeting cannot be deleted, the meeting still shows it. The Electron app marks it as deleted.
 - An import copies. The file of the person stays, and a cancel leaves nothing.
 
 **Different from the Electron app, on purpose:**
@@ -453,7 +458,10 @@ The core can record a meeting, import a file, read the calendar, and clean up af
 - The calendar is asked only for the time around now, and not for the whole day. The result is the same event.
 - At a start, spaces around a typed title go away, as they do in an import.
 - An import gives no text of `ffmpeg` to a log, because it can hold the name of the file.
-- When the row of a new meeting cannot be written, its new folder goes away.
+- When the row of a new meeting cannot be written, its new folder goes away, and the microphone never opens.
+- The core chooses the id of a meeting, so the answer 409 of the Electron app cannot come from Swift. The error for it is `Conflict`.
+
+**ECC review of `1348d9a8`.** It found links that lead out of the folder, work that started or went on after the end of the app, a long sound that `ffmpeg` writes before anybody looks at its size, a crash before the row, and a race at the start after a crash. All are corrected, each with a test. A file without a single sample is now a meeting of 0 milliseconds, as in the Electron app.
 
 **Not there yet:** "Record when it starts", the deletion of a meeting, the live transcript, folders and tags. The helpers and `ffmpeg` are not in the app bundle, and the app has no text for the questions of macOS about the sound of the Mac and the calendar. All that comes with 2B.
 

@@ -13,6 +13,7 @@ sha2.workspace = true
 tokio = { workspace = true, features = ["signal"] }
 
 [dev-dependencies]
+rustix.workspace = true
 openstyle-db.workspace = true
 openstyle-core.workspace = true
 openstyle-meetings.workspace = true

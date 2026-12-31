@@ -3,8 +3,9 @@
 mod common;
 
 use openstyle_meetings::{
-    recorder::{End, Error, Mic, Recorder, Setup},
+    recorder::{End, Error, Mic, Recorder, Setup, Tracks},
     tracks::{self, MIC, SYSTEM},
+    works::Works,
 };
 use serde_json::Value;
 use std::{
@@ -38,10 +39,11 @@ impl Case {
             folder: self.folder(),
             meeting_id: "m1".into(),
             longest: Duration::from_secs(60),
+            works: Works::default(),
         }
     }
     async fn start(&self) -> Recorder {
-        Recorder::start(self.setup()).await.unwrap()
+        begin(self.setup()).await.unwrap()
     }
     fn calls(&self) -> Vec<String> {
         let calls = fs::read_to_string(self.0.path().join("calls")).unwrap_or_default();
@@ -73,6 +75,11 @@ impl Case {
         assert_eq!(journal["systemSamples"], system.len());
         (mic, system)
     }
+}
+
+async fn begin(setup: Setup) -> Result<Recorder, Error> {
+    let tracks = Tracks::create(&setup.folder)?;
+    Recorder::start(setup, tracks).await
 }
 
 fn ms(ms: u64) -> tokio::time::Sleep {
@@ -294,28 +301,22 @@ async fn starts_that_fail() {
         let case = Case::new(&[mode]);
         let mut setup = case.setup();
         setup.mic = Mic::Name("My Mic".into());
-        let error = Recorder::start(setup).await.err().expect(mode);
+        let error = begin(setup).await.err().expect(mode);
         assert_eq!(matches!(error, Error::NoMic), no_mic, "{error}");
         assert_eq!(case.calls(), ["--mic-name My Mic"]);
         assert_eq!(
             fs::read_dir(case.folder()).unwrap().count(),
-            0,
-            "no empty recording"
+            2,
+            "only the two files that were there before"
         );
     }
     let case = Case::new(&["good"]);
     let mut setup = case.setup();
     setup.helper = "/nowhere".into();
-    assert!(matches!(
-        Recorder::start(setup).await,
-        Err(Error::Helper(_))
-    ));
+    assert!(matches!(begin(setup).await, Err(Error::Helper(_))));
     // A folder with a recording: it stays as it is.
     fs::write(case.folder().join(MIC), "old").unwrap();
-    assert!(matches!(
-        Recorder::start(case.setup()).await,
-        Err(Error::File(_))
-    ));
+    assert!(matches!(begin(case.setup()).await, Err(Error::File(_))));
     assert_eq!(fs::read(case.folder().join(MIC)).unwrap(), b"old");
 }
 
@@ -350,7 +351,7 @@ async fn the_longest_time_counts_without_pauses() {
     let case = Case::new(&["good"]);
     let mut setup = case.setup();
     setup.longest = Duration::from_millis(1_500);
-    let recorder = Recorder::start(setup).await.unwrap();
+    let recorder = begin(setup).await.unwrap();
     ms(1_000).await;
     recorder.pause().await.unwrap();
     ms(1_000).await;
