@@ -2,10 +2,12 @@
 
 use openstyle_meetings::{
     align,
+    devices::{Confirmed, Memory, Snapshot, plan},
+    frames::{Frames, Line, line},
     merge::{self, Merged, Segment, Sync},
     names, repair, repeats,
     segmenter::{self, Chunk, Span, Turn},
-    terms,
+    terms, tracks,
 };
 use openstyle_providers::js;
 use serde_json::{Value, json};
@@ -788,4 +790,338 @@ fn the_largest_times() {
             align::is_mixed(start, i64::MAX, &[turn("A", a, b), turn("B", b, a)]);
         }
     }
+}
+
+#[test]
+fn the_devices_of_a_recording() {
+    let mut random = Random(131);
+    let uids = [
+        "AA-1:input",
+        "AA-1:output",
+        "BB-2:input",
+        "BB-2:output",
+        "Mac",
+        "USB",
+        "",
+        "x",
+    ];
+    let names = [
+        "Buds",
+        "Default - USB (0d8c:0014)",
+        "USB (Built-in)",
+        "USB",
+        "Mac",
+        "(x)",
+        "",
+        " USB ",
+    ];
+    let transports = ["blue", "blue", "blea", "bltn", "usb ", "virt"];
+    let mut cases = vec![];
+    for i in 0..20_000 {
+        let device = |r: &mut Random| match r.below(25) {
+            0 => json!({ "uid": 4, "name": "x", "transport": "usb " }),
+            1 => json!(null),
+            _ => {
+                json!({ "uid": *r.pick(&uids), "name": *r.pick(&names), "transport": *r.pick(&transports) })
+            }
+        };
+        let list = |r: &mut Random| (0..r.below(5)).map(|_| device(r)).collect::<Vec<_>>();
+        let now = match i % 60 {
+            0 => json!([]),
+            1 => json!({ "inputs": [] }),
+            _ => {
+                json!({ "defaultInput": *random.pick(&uids[..6]), "defaultOutput": *random.pick(&uids[..6]), "inputs": list(&mut random), "outputs": list(&mut random) })
+            }
+        };
+        let mut now = now;
+        if i % 3 == 1 && now.is_object() {
+            // A headset that is both defaults, or nearly.
+            let half = |uid: &str, r: &mut Random| json!({ "uid": uid, "name": *r.pick(&["Buds", "Mac"]), "transport": *r.pick(&["blue", "blue", "blea", "usb "]) });
+            let (mic, sound) = (
+                "AA-1:input",
+                *random.pick(&["AA-1:output", "AA-1:output", "BB-2:output"]),
+            );
+            now["defaultInput"] = json!(mic);
+            now["defaultOutput"] = json!(sound);
+            for (list, uid) in [("inputs", mic), ("outputs", sound)] {
+                let device = half(uid, &mut random);
+                if let Some(list) = now[list].as_array_mut() {
+                    list.insert(0, device);
+                }
+            }
+        }
+        let now = if i % 100 == 0 {
+            "{".into()
+        } else {
+            now.to_string()
+        };
+        let some = |r: &mut Random| match r.below(5) {
+            0 => Value::Null,
+            _ => json!({ "uid": *r.pick(&uids), "name": *r.pick(&names) }),
+        };
+        let setting = match random.below(8) {
+            0 => None,
+            1 => Some("{".to_owned()),
+            2 => Some("null".to_owned()),
+            3 => Some(json!({ "userDefaultInputUid": 1, "lastMeeting": [] }).to_string()),
+            _ => Some(json!({ "userDefaultInputUid": *random.pick(&uids), "lastMeeting": { "input": some(&mut random), "output": some(&mut random) } }).to_string()),
+        };
+        let chosen = (random.below(3) == 0).then(|| *random.pick(&names));
+        let mut memory = Memory::parse(setting.as_deref());
+        let mut own = vec![json!(memory)];
+        let mut confirmed = None;
+        if let Some(now) = Snapshot::parse(&now) {
+            memory.see(&now);
+            let plan = plan(&now, chosen, &memory);
+            confirmed = [
+                None,
+                Some(plan.keys()),
+                Some(Confirmed {
+                    input: None,
+                    output: None,
+                }),
+            ][random.below(3)]
+            .clone();
+            own.extend([
+                json!(memory),
+                json!(plan),
+                json!(plan.needs_confirmation(confirmed.as_ref())),
+            ]);
+            memory.used(&plan);
+            own.push(json!(memory));
+        }
+        cases.push((
+            vec![json!(setting), json!(now), json!(chosen), json!(confirmed)],
+            json!(own),
+        ));
+    }
+    let skipped = cases
+        .iter()
+        .filter(|(_, c)| c[2]["skippedInput"].is_object())
+        .count();
+    assert!(skipped > 300, "{skipped}");
+    compare("devices", cases);
+}
+
+#[test]
+fn frames_of_the_helper() {
+    let mut random = Random(151);
+    let mut cases = vec![];
+    for i in 0..4_000 {
+        let mut all = vec![];
+        for _ in 0..random.below(8) {
+            let sound: Vec<u8> = (0..random.below(40)).map(|n| n as u8).collect();
+            all.push(*random.pick(b"MS"));
+            all.extend((sound.len() as u32).to_le_bytes());
+            all.extend(sound);
+        }
+        if i % 10 == 0 {
+            all.push(b'x');
+        }
+        let (mut parser, mut own, mut chunks) = (Frames::default(), vec![], vec![]);
+        let mut rest = &all[..];
+        let mut broken = false;
+        while !rest.is_empty() {
+            let (chunk, after) = rest.split_at((1 + random.below(30)).min(rest.len()));
+            chunks.push(chunk.to_vec());
+            rest = after;
+            if !broken {
+                match parser.push(chunk) {
+                    Ok(frames) => own.extend(frames.iter().map(|f| json!(f))),
+                    Err(_) => broken = true,
+                }
+            }
+        }
+        // Rust gives nothing from a broken piece, and the helper stops at once.
+        if broken {
+            continue;
+        }
+        cases.push((vec![json!(chunks)], json!(own)));
+    }
+    compare("frames", cases);
+    let mut parser = Frames::default();
+    assert!(parser.push(b"M\x02\0\0\0abX").is_err());
+    assert!(
+        Frames::default().push(b"M\xff\xff\xff\xff").is_err(),
+        "4 GB in one frame"
+    );
+}
+
+#[test]
+fn lines_of_the_helper() {
+    use merge::Channel::{Mic, System};
+    let sync = Line::Sync {
+        wallclock_ms: 5.5,
+        samples: 7.0,
+    };
+    let fault = "ERR_MIC_NOT_FOUND My Mic";
+    for (text, own) in [
+        ("READY\r", Line::Ready),
+        ("LEVEL 0.25", Line::Level(System, 0.25)),
+        ("LEVEL_MIC 1", Line::Level(Mic, 1.0)),
+        ("LEVEL NaN", Line::Other),
+        ("SYNC 5.5 6 7", sync),
+        ("SYNC 5 6", Line::Other),
+        ("SYNC 5 6 7 8", Line::Other),
+        ("OVERRUN 3", Line::Lost(3)),
+        ("ERR_MIC_LOST", Line::MicLost),
+        (fault, Line::Fault(fault.into())),
+        ("DEVICE BuiltIn Mac", Line::Other),
+        ("", Line::Other),
+    ] {
+        assert_eq!(line(text), own, "{text}");
+    }
+}
+
+#[test]
+fn a_track_with_another_rate() {
+    let mut random = Random(163);
+    let mut cases = vec![];
+    for i in 0..160 {
+        let rates = [48_000, 44_100, 16_000, 24_000, 11_025, 8_000];
+        let (up, down) = (*random.pick(&rates), *random.pick(&rates));
+        let count = if i < 4 { i } else { random.below(900) };
+        let tone = 0.01 + random.below(100) as f64 / 40.0;
+        let pcm: Vec<i16> = (0..count)
+            .map(|n| match i % 3 {
+                0 => (random.below(65_536) as i64 - 32_768) as i16,
+                1 => ((n as f64 * tone).sin() * 32_767.0) as i16,
+                _ => [-32_768, 32_767][n / 9 % 2],
+            })
+            .collect();
+        let own = tracks::resample(&pcm, up, down);
+        cases.push((vec![json!(pcm), json!(up), json!(down)], json!(own)));
+    }
+    compare("resample", cases);
+}
+
+#[test]
+fn files_of_sound() {
+    let folder = tempfile::tempdir().unwrap();
+    let good = wav(&[1, -2, 300, -32_768], 22_050);
+    let part = |name: &[u8], body: &[u8]| {
+        let size = (body.len() as u32).to_le_bytes();
+        let pad = &[0][..body.len() % 2];
+        [name, &size, body, pad].concat()
+    };
+    let between = [&good[..36], &part(b"LIST", b"abc"), &good[36..]].concat();
+    let long = [
+        &good[..12],
+        &part(b"fmt ", &[&good[20..36], &[0, 0]].concat()),
+        &good[36..],
+    ]
+    .concat();
+    let mut open = good.clone();
+    open[40..44].fill(0xff); // as a program writes that cannot go back
+    let mut cases = vec![];
+    for (i, bytes) in [&good, &between, &long, &open, &good[..49].to_vec()]
+        .iter()
+        .enumerate()
+    {
+        let file = folder.path().join(format!("{i}.wav"));
+        std::fs::write(&file, bytes).unwrap();
+        let sound = tracks::read(&file).unwrap();
+        cases.push((vec![json!(file)], json!([sound.rate, sound.pcm])));
+    }
+    compare("wav", cases);
+    let mut stereo = good.clone();
+    stereo[22] = 2;
+    for bad in [&good[..8], &good[..40], b"RIFF1234WAVX", &stereo] {
+        let file = folder.path().join("bad.wav");
+        std::fs::write(&file, bad).unwrap();
+        assert!(tracks::read(&file).is_err());
+    }
+}
+
+/// The whole repair of a folder by both apps: the same sound, and the same `sync.json`.
+#[test]
+fn a_repair_on_the_disk() {
+    let base = tempfile::tempdir().unwrap();
+    let (rate, seconds) = (16_000, 36);
+    let pcm: Vec<i16> = (0..rate * seconds / 3)
+        .map(|n| (n * 37 % 9_000) as i16)
+        .collect();
+    let marks: Vec<Value> = (0..4)
+        .map(|n| json!({ "wallclockMs": n * 12_000, "totalSamples": n * 12 * rate / 3 }))
+        .collect();
+    let journal = json!({ "meetingId": "m", "sampleRate": rate, "micSamples": rate * seconds, "systemSamples": pcm.len(), "sharedClock": true, "syncMarkers": marks, "epochs": [{ "reason": "start" }] });
+    let make = |name: &str| {
+        let folder = base.path().join(name);
+        std::fs::create_dir(&folder).unwrap();
+        std::fs::write(folder.join("system.wav"), wav(&pcm, 16_000)).unwrap();
+        std::fs::write(folder.join("sync.json"), journal.to_string()).unwrap();
+        folder
+    };
+    let sound =
+        |folder: &std::path::Path, name: &str| tracks::read(&folder.join(name)).unwrap().pcm;
+    let state = |folder: &std::path::Path| -> Value {
+        let text = std::fs::read(folder.join("sync.json")).unwrap();
+        let mut all: Value = serde_json::from_slice(&text).unwrap();
+        all["repair"]["repairedAt"].take();
+        all
+    };
+    let (own, theirs) = (make("own"), make("theirs"));
+    let done = tracks::repair_system(&own).unwrap();
+    assert!(done.is_some());
+    compare("repair_file", vec![(vec![json!(theirs)], json!(done))]);
+    assert_eq!(state(&own), state(&theirs));
+    assert_eq!(sound(&own, "system.wav"), sound(&theirs, "system.wav"));
+    assert_eq!(sound(&own, "system.wav").len(), pcm.len() * 3);
+    assert_eq!(sound(&own, tracks::ORIGINAL), pcm);
+    assert_eq!(tracks::repair_system(&own).unwrap(), None, "only one time");
+
+    // It stopped before the last step: the old file is the source again.
+    let half = make("half");
+    std::fs::rename(half.join("system.wav"), half.join(tracks::ORIGINAL)).unwrap();
+    std::fs::write(half.join("system.wav"), b"half").unwrap();
+    std::fs::write(half.join(tracks::REPAIR), b"half").unwrap();
+    assert!(tracks::repair_system(&half).unwrap().is_some());
+    assert_eq!(sound(&half, "system.wav"), sound(&own, "system.wav"));
+    assert!(!half.join(tracks::REPAIR).exists());
+
+    // It fails: the old sound is back, and the page can say why.
+    let bad = make("bad");
+    std::fs::create_dir(bad.join(tracks::REPAIR)).unwrap();
+    std::fs::write(bad.join(tracks::REPAIR).join("x"), b"").unwrap();
+    assert!(tracks::repair_system(&bad).is_err());
+    assert_eq!(sound(&bad, "system.wav"), pcm);
+    assert!(state(&bad)["repairError"]["message"].is_string());
+}
+
+#[test]
+fn a_track_that_grows() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join(tracks::SYSTEM);
+    let mut track = tracks::Track::create(&path).unwrap();
+    assert!(
+        tracks::Track::create(&path).is_err(),
+        "never over a recording"
+    );
+    track.push(&[1, 0, 2, 0]);
+    track.push_silence(2);
+    track.flush().unwrap();
+    track.push(&[3, 0]);
+    assert_eq!(track.samples(), 5);
+    // The app crashes: the header says 0, and the last piece is lost.
+    std::fs::copy(&path, folder.path().join("crash.wav")).unwrap();
+    std::fs::write(
+        folder.path().join(tracks::REPAIR),
+        b"not a sound file, and it stays as it is.....",
+    )
+    .unwrap();
+    std::fs::write(folder.path().join("empty.wav"), b"").unwrap();
+    track.finish().unwrap();
+    assert_eq!(tracks::read(&path).unwrap().pcm, [1, 2, 0, 0, 3]);
+    let crash = folder.path().join("crash.wav");
+    assert!(tracks::read(&crash).unwrap().pcm.is_empty());
+    std::fs::File::options()
+        .append(true)
+        .open(&crash)
+        .unwrap()
+        .write_all(&[0; 32_000])
+        .unwrap();
+    assert_eq!(tracks::repair_headers(folder.path()).unwrap(), Some(1000));
+    assert_eq!(tracks::read(&crash).unwrap().pcm.len(), 16_004);
+    let other = std::fs::read(folder.path().join(tracks::REPAIR)).unwrap();
+    assert!(other.starts_with(b"not"));
 }

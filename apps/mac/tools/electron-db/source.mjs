@@ -38,6 +38,23 @@ registerHooks({
   },
 });
 
+registerHooks({
+  resolve(name, context, next) {
+    // The main process imports its own files without an ending. No test here starts a program, so
+    // Electron itself is not needed.
+    if (name === "electron") {
+      const url = "data:text/javascript,export const app={}";
+      return { url, shortCircuit: true };
+    }
+    const own =
+      context.parentURL?.includes("/apps/electron/src/") &&
+      /^\.\.?\/[^.]+$/.test(name);
+    return next(own ? `${name}.ts` : name, context);
+  },
+});
+
+/** A module of the main process of the Electron app. */
+export const main = (file) => import(`${repo}/apps/electron/src/main/${file}`);
 /** A module of apps/server/src/lib. */
 export const server = (file) => import(`${repo}/apps/server/src/lib/${file}`);
 export const vec0 = `${repo}/apps/electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib`;

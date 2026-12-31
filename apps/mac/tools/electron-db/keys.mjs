@@ -1,23 +1,7 @@
 // The hotkey rules of the Electron app: names, and the edges for random lines of the key listener.
-import { registerHooks } from "node:module";
-import { repo } from "./source.mjs";
+import { main, repo } from "./source.mjs";
 
-// The class never starts a program here, so Electron itself is not needed. The main process imports
-// its own files without an ending.
-registerHooks({
-  resolve(name, context, next) {
-    if (name === "electron") {
-      const url = "data:text/javascript,export const app={}";
-      return { url, shortCircuit: true };
-    }
-    const own =
-      context.parentURL?.includes("/apps/electron/src/") &&
-      /^\.\.?\/[^.]+$/.test(name);
-    return next(own ? `${name}.ts` : name, context);
-  },
-});
 globalThis.__dirname = repo; // the build of the app gives it
-const main = (file) => import(`${repo}/apps/electron/src/main/${file}`);
 const { NativeKeyListener } = await main("key-listener.ts");
 const { isValidAccelerator, normalizeAccelerator } =
   await main("hotkey-utils.ts");
