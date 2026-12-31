@@ -44,7 +44,8 @@ import XCTest
         p.arguments = [screen.dir.appending(path: "openstyle-native.sqlite").path]
         p.standardInput = input
         try p.run()
-        input.fileHandleForWriting.write(Data((".timeout 2000\n" + text + ";").utf8))
+        // The sqlite3 of macOS 15 refuses the search triggers of the database without it.
+        input.fileHandleForWriting.write(Data((".timeout 2000\nPRAGMA trusted_schema = ON;\n" + text + ";").utf8))
         try input.fileHandleForWriting.close()
         p.waitUntilExit()
         XCTAssertEqual(p.terminationStatus, 0)
