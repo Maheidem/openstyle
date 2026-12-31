@@ -1,4 +1,5 @@
 import AppKit
+import OpenstyleDesignSystem
 import XCTest
 @testable import Openstyle
 
@@ -23,19 +24,143 @@ final class Fake {
     }
 }
 
-/// One app with its own data folder, false server and secrets.
+/// A Mac that does what the test says. Nothing here opens a microphone, presses a key, uses the clipboard of the person or shows a question of macOS.
+@MainActor final class FalseMac {
+    var microphoneAllowed: Bool? = true, accessibilityAllowed = true, pasteFails = false, app: String? = "Notes"
+    /// How often the app took the microphone.
+    var takes = 0
+    var tone = Tone(), hotkeys: [String: HotkeyListener] = [:], escape: (() -> Void)?
+    /// What the app did, in its order.
+    var done: [String] = []
+    let board = NSPasteboard(name: NSPasteboard.Name("openstyle-test-\(UUID().uuidString)"))
+
+    var devices: Devices {
+        Devices(
+            microphone: { self.takes += 1; self.tone = Tone(); self.tone.error = self.microphoneError; return self.tone },
+            microphoneAllowed: { self.microphoneAllowed },
+            askForMicrophone: { self.done.append("ask"); self.microphoneAllowed = true; return true },
+            accessibilityAllowed: { self.accessibilityAllowed },
+            openSettings: { self.done.append("settings \($0)") },
+            listen: { key, listener in self.hotkeys[key] = listener; return { self.hotkeys[key] = nil } },
+            escape: { action in self.escape = action; return { self.escape = nil } },
+            paste: {
+                if self.pasteFails { throw CoreError.Setup(text: "no permission") }
+                try? await Task.sleep(for: self.pasteTakes)
+                self.done.append("paste " + (self.board.string(forType: .string) ?? ""))
+            },
+            board: board,
+            holdSound: { self.done.append("hold \($0)") },
+            releaseSound: { try? await Task.sleep(for: self.releaseTakes); self.done.append("release") },
+            cue: { self.done.append("cue \($0)") },
+            appInFront: { self.app }
+        )
+    }
+    var microphoneError: Error?
+    /// How long the helpers for the paste and for the end of a hold need.
+    var pasteTakes = Duration.zero, releaseTakes = Duration.zero
+}
+
+/// One app with its own data folder, false server, false Mac and secrets.
 @MainActor final class Screen {
-    let fake: Fake, dir: URL, secrets = MemorySecrets(), app = AppDelegate()
+    let fake: Fake, dir: URL, secrets = MemorySecrets(), app = AppDelegate(), mac = FalseMac()
 
     init() throws {
         fake = try Fake()
         dir = FileManager.default.temporaryDirectory.appending(path: "openstyle-\(UUID().uuidString)")
-        try app.begin(dir, secrets)
+        try app.begin(dir, secrets, mac.devices)
     }
 
     func close() {
+        app.model.flow.cancel()
         app.window?.orderOut(nil)
+        app.tray.panel.close()
+        mac.board.releaseGlobally()
         fake.stop()
         try? FileManager.default.removeItem(at: dir)
+    }
+}
+
+extension Screen {
+    var model: AppModel { app.model }
+    var flow: DictationFlow { app.model.flow }
+
+    func use(_ kind: ModelKind, _ name: String) throws {
+        let server = try app.core.addServer(address: fake.url.absoluteString)
+        try app.core.setDefaultModel(kind: kind, model: ModelChoice(provider: "server", id: "server/\(server)/\(name)", name: name))
+        model.refresh()
+    }
+
+    /// Waits until the app is in a state. The test fails after the limit.
+    func until(_ what: String, _ limit: Duration = .seconds(10), file: StaticString = #filePath, line: UInt = #line, _ ready: () -> Bool) async {
+        let start = ContinuousClock.now
+        while !ready() {
+            guard start.duration(to: .now) < limit else { return XCTFail("not \(what)", file: file, line: line) }
+            try? await Task.sleep(for: .milliseconds(5))
+        }
+    }
+
+    /// Holds the hotkey, speaks, and lets it go.
+    func dictate(_ hotkey: String = "Control+Alt", seconds: Double = 1) async {
+        let count = mac.takes
+        mac.hotkeys[hotkey]?.down()
+        await until("open") { self.mac.takes == count + 1 && self.mac.tone.receive != nil && self.flow.phase == .listening }
+        mac.tone.play(seconds: seconds, rate: 48_000, levels: [0.4])
+        try? await Task.sleep(for: .milliseconds(300)) // a shorter hold is no dictation
+        mac.hotkeys[hotkey]?.up()
+        await until("up") { self.flow.phase != .listening }
+    }
+}
+
+/// What VoiceOver finds in a view. The tests press the controls through it, so a control without a name fails.
+@MainActor struct Voice {
+    /// The elements of SwiftUI have the methods, but they do not declare the protocol.
+    let element: AnyObject
+    var role: NSAccessibility.Role? { element.accessibilityRole?() ?? nil }
+    var label: String { [text("accessibilityLabel"), text("accessibilityTitle")].first { !$0.isEmpty } ?? "" }
+    var value: String { text("accessibilityValue") }
+    /// SwiftUI sometimes gives an attributed text.
+    private func text(_ name: String) -> String {
+        guard element.responds(to: Selector((name))) else { return "" }
+        let found = element.perform(Selector((name)))?.takeUnretainedValue()
+        return (found as? NSAttributedString)?.string ?? found as? String ?? ""
+    }
+    var enabled: Bool { element.isAccessibilityEnabled?() ?? true }
+    var isControl: Bool { role.map(Self.controls.contains) == true }
+    func press() -> Bool { element.accessibilityPerformPress?() ?? false }
+
+    static func all(_ root: AnyObject) -> [Voice] {
+        if root is NSScroller { return [] } // its buttons are of macOS
+        // SwiftUI makes its elements only for an app that VoiceOver looks at.
+        let children = (root.accessibilityChildren?() ?? nil) ?? []
+        return [Voice(element: root)] + children.flatMap { all($0 as AnyObject) }
+    }
+    static let controls: Set<NSAccessibility.Role> = [.button, .textField, .checkBox, .popUpButton, .menuButton, .link, .slider, .radioButton]
+    static func turn(on: Bool) { NSApp.accessibilitySetValue(on, forAttribute: NSAccessibility.Attribute(rawValue: "AXEnhancedUserInterface")) }
+}
+
+extension NSView {
+    @MainActor func settle() { layoutSubtreeIfNeeded(); RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.15)); layoutSubtreeIfNeeded() }
+    @MainActor var voices: [Voice] { Voice.turn(on: true); settle(); return Voice.all(self) }
+
+    @MainActor func press(_ label: String, file: StaticString = #filePath, line: UInt = #line) {
+        guard let found = voices.first(where: { $0.label == label && $0.isControl && $0.enabled }) else {
+            return XCTFail("no control “\(label)” in \(voices.filter(\.isControl).map(\.label))", file: file, line: line)
+        }
+        XCTAssertTrue(found.press(), label, file: file, line: line)
+        settle()
+    }
+
+    /// A picture in light and in dark, for the review of the design keeper: OPENSTYLE_EVIDENCE=<folder> scripts/screens
+    @MainActor func picture(_ name: String) throws {
+        guard let folder = ProcessInfo.processInfo.environment["OPENSTYLE_EVIDENCE"] else { return }
+        for (look, mode) in [(NSAppearance.Name.aqua, "light"), (.darkAqua, "dark")] {
+            window?.appearance = NSAppearance(named: look)
+            settle()
+            let image = try XCTUnwrap(bitmapImageRepForCachingDisplay(in: bounds))
+            cacheDisplay(in: bounds, to: image)
+            try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+            try XCTUnwrap(image.representation(using: .png, properties: [:])).write(to: URL(fileURLWithPath: folder).appending(path: "\(name)-\(mode).png"))
+        }
+        window?.appearance = nil
     }
 }

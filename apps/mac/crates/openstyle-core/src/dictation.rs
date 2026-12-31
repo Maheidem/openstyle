@@ -75,7 +75,8 @@ fn fault(error: Error) -> CoreError {
             text: error.to_string(),
         },
         other => CoreError::Transcription {
-            text: other.to_string(),
+            text: other.words(),
+            detail: other.to_string(),
         },
     }
 }
@@ -95,6 +96,7 @@ impl Core {
                 DictationStatus {
                     phase: *phase,
                     elapsed_ms: since.elapsed().as_millis() as u64,
+                    loading: self.speech.loading() || self.cleanup.loading(),
                 }
             })
     }

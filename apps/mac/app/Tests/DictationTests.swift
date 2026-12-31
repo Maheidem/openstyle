@@ -34,7 +34,7 @@ import XCTest
         XCTAssertEqual(done.text, "Send the report tomorrow at 9 AM.")
         XCTAssertEqual(Double(done.audioMs), 1_500, accuracy: 5)
         XCTAssertNil(done.cleanupFault)
-        let row = try XCTUnwrap(core.history(search: "report", limit: 50, offset: 0).items.first)
+        let row = try XCTUnwrap(core.history(search: "report", since: nil, limit: 50, offset: 0).items.first)
         XCTAssertEqual(row.id, done.historyId)
         XCTAssertEqual(row.cleaned, done.text)
         XCTAssertEqual(core.dictationStatus().phase, .idle)
@@ -49,11 +49,11 @@ import XCTest
         try use(.voice, "broken")
         let (session, result) = try await record()
         XCTAssertThrowsError(try result.get()) { guard case CoreError.Transcription = $0 else { return XCTFail("\($0)") } }
-        XCTAssertEqual(try core.history(search: "", limit: 50, offset: 0).total, 0)
+        XCTAssertEqual(try core.history(search: "", since: nil, limit: 50, offset: 0).total, 0)
         try use(.voice, "speech")
         let again = try await session.transcribe()
         XCTAssertEqual(again.text, "Send the report tomorrow at 9 AM.")
-        XCTAssertEqual(try core.history(search: "", limit: 50, offset: 0).total, 1)
+        XCTAssertEqual(try core.history(search: "", since: nil, limit: 50, offset: 0).total, 1)
     }
 
     func testTheMainThreadStaysFreeAndACancelEndsTheWork() async throws {
@@ -68,7 +68,7 @@ import XCTest
         core.cancelDictations()
         let (_, ended) = try await result
         XCTAssertThrowsError(try ended.get()) { XCTAssertEqual($0 as? CoreError, .Cancelled) }
-        XCTAssertEqual(try core.history(search: "", limit: 50, offset: 0).total, 0)
+        XCTAssertEqual(try core.history(search: "", since: nil, limit: 50, offset: 0).total, 0)
     }
 
     /// Swift cancels a task, and the work in Rust must end too.
@@ -91,7 +91,7 @@ import XCTest
         XCTAssertThrowsError(try second.get()) { XCTAssertEqual($0 as? CoreError, .Cancelled) }
         let after = try await requests().count
         XCTAssertEqual(after, before)
-        XCTAssertEqual(try core.history(search: "", limit: 50, offset: 0).total, 0)
+        XCTAssertEqual(try core.history(search: "", since: nil, limit: 50, offset: 0).total, 0)
     }
 
     func testACancelRemovesTheRecordingAtOnce() async throws {

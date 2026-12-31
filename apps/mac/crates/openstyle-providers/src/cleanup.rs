@@ -73,6 +73,11 @@ impl Cleanup {
         }
     }
 
+    /// A local model starts now.
+    pub fn loading(&self) -> bool {
+        self.local.loading()
+    }
+
     pub async fn stop(&self) {
         self.local.stop().await;
     }

@@ -1,13 +1,18 @@
 import AppKit
 import OpenstyleDesignSystem
+import SwiftUI
 
-/// Phase 0: hosts the tests and proves the bridge to Rust. There is no product screen here
-/// before the OpenstyleDesignSystem package exists (specs/native-mac-migration.md, section 3).
-@MainActor final class AppDelegate: NSObject, NSApplicationDelegate {
+/// Makes the app and its windows. The state is in AppModel.
+@MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private(set) var core: OpenstyleCore!
+    private(set) var model: AppModel!
     private(set) var window: NSWindow?
+    private(set) var pill: PillPanel!
+    private(set) var tray: Tray!
+    private var watch: Timer?
 
     static var testing: Bool { ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] != nil }
+    static var version: String { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "" }
 
     nonisolated static func value(_ key: String, in arguments: [String] = CommandLine.arguments) -> String? {
         guard let i = arguments.firstIndex(of: key), arguments.indices.contains(i + 1) else { return nil }
@@ -19,27 +24,68 @@ import OpenstyleDesignSystem
         guard let dir = Self.value("--data") else {
             return stop("Give a data folder: Openstyle --data <folder>. There is no default folder in this build.")
         }
-        do { try begin(URL(fileURLWithPath: dir), MemorySecrets()) } catch { stop(error.localizedDescription) }
+        do { try begin(URL(fileURLWithPath: dir), MemorySecrets(), .mac()) } catch { return stop(error.localizedDescription) }
+        NSApp.mainMenu = Menus.make(self)
+        tray.addToMenuBar()
+        // macOS does not tell when the person gives a permission.
+        watch = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in MainActor.assumeIsolated {
+            if let model = self?.model, !model.ready { model.refresh() }
+        } }
     }
 
-    /// A local model holds gigabytes, and the Whisper server does not see that the app is gone.
-    func applicationWillTerminate(_ notification: Notification) { core?.stop() }
+    func applicationDidBecomeActive(_ notification: Notification) { model?.refresh() }
 
-    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { !Self.testing }
+    /// The app lives in the menu bar.
+    func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool { openWindow(); return false }
+
+    func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
+        guard model != nil else { return .terminateNow }
+        Task { await end(); sender.reply(toApplicationShouldTerminate: true) }
+        return .terminateLater
+    }
+
+    /// A field gives its text to the model when it loses the focus. Then the model saves, and all processes stop: a local model holds gigabytes, and the Whisper server does not see that the app is gone.
+    func end() async {
+        window?.makeFirstResponder(nil)
+        await model.stop()
+        let core = core!
+        await Task.detached { core.stop() }.value
+    }
 
     /// The signed copy of sqlite-vec in this app.
     nonisolated static var vec0: String { Bundle.main.privateFrameworksURL!.appending(path: "vec0.dylib").path }
 
-    func begin(_ dir: URL, _ secrets: SecretStore, _ programs: Programs = Programs()) throws {
+    func begin(_ dir: URL, _ secrets: SecretStore, _ devices: Devices, _ programs: Programs = Programs()) throws {
         core = try OpenstyleCore(dataDir: dir.path, vec0: Self.vec0, programs: programs, secrets: secrets)
-        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 480, height: 320), styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        w.title = "Openstyle Native Dev"
-        w.isReleasedWhenClosed = false
-        w.backgroundColor = OSColor.Neutral.background.nsColor
-        w.center()
-        w.makeKeyAndOrderFront(nil)
-        window = w
+        model = AppModel(core, devices)
+        model.openWindow = { [weak self] in self?.openWindow() }
+        pill = PillPanel(model.flow)
+        tray = Tray(model) { NSApp.terminate(nil) }
+        openWindow()
     }
+
+    func openWindow() {
+        if window == nil {
+            let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 1_080, height: 720), styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
+            w.title = "Openstyle"
+            w.titleVisibility = .hidden
+            w.titlebarAppearsTransparent = true
+            w.isMovableByWindowBackground = true
+            w.isReleasedWhenClosed = false
+            w.isOpaque = false // for the blur of OSPaneBackground
+            w.backgroundColor = .clear
+            w.contentMinSize = NSSize(width: 760, height: 480)
+            w.contentView = NSHostingView(rootView: MainView(app: model))
+            w.center()
+            window = w
+        }
+        NSApp.activate()
+        window?.makeKeyAndOrderFront(nil)
+    }
+
+    @objc func go(_ item: NSMenuItem) { Page(rawValue: item.tag).map(model.open) }
 
     private func stop(_ text: String) {
         FileHandle.standardError.write(Data((text + "\n").utf8))

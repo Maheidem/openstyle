@@ -708,6 +708,75 @@ public func FfiConverterTypeDictation_lift(_ buf: RustBuffer) throws -> Dictatio
 }
 
 
+/**
+ * A hotkey that starts a dictation.
+ */
+public struct DictationHotkey: Equatable, Hashable {
+    /**
+     * For example `Control+Alt`.
+     */
+    public var accelerator: String
+    /**
+     * `None`: the languages of the settings.
+     */
+    public var language: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * For example `Control+Alt`.
+         */accelerator: String, 
+        /**
+         * `None`: the languages of the settings.
+         */language: String?) {
+        self.accelerator = accelerator
+        self.language = language
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension DictationHotkey: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeDictationHotkey: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> DictationHotkey {
+        return
+            try DictationHotkey(
+                accelerator: FfiConverterString.read(from: &buf), 
+                language: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: DictationHotkey, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.accelerator, into: &buf)
+        FfiConverterOptionString.write(value.language, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeDictationHotkey_lift(_ buf: RustBuffer) throws -> DictationHotkey {
+    return try FfiConverterTypeDictationHotkey.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeDictationHotkey_lower(_ value: DictationHotkey) -> RustBuffer {
+    return FfiConverterTypeDictationHotkey.lower(value)
+}
+
+
 public struct DictationOptions: Equatable, Hashable {
     /**
      * The language of a language hotkey. It counts only when the person has it in the settings.
@@ -793,15 +862,23 @@ public struct DictationStatus: Equatable, Hashable {
      * Since the start of the phase.
      */
     public var elapsedMs: UInt64
+    /**
+     * A local model starts now. That can take many seconds.
+     */
+    public var loading: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(phase: DictationPhase, 
         /**
          * Since the start of the phase.
-         */elapsedMs: UInt64) {
+         */elapsedMs: UInt64, 
+        /**
+         * A local model starts now. That can take many seconds.
+         */loading: Bool) {
         self.phase = phase
         self.elapsedMs = elapsedMs
+        self.loading = loading
     }
 
     
@@ -821,13 +898,15 @@ public struct FfiConverterTypeDictationStatus: FfiConverterRustBuffer {
         return
             try DictationStatus(
                 phase: FfiConverterTypeDictationPhase.read(from: &buf), 
-                elapsedMs: FfiConverterUInt64.read(from: &buf)
+                elapsedMs: FfiConverterUInt64.read(from: &buf), 
+                loading: FfiConverterBool.read(from: &buf)
         )
     }
 
     public static func write(_ value: DictationStatus, into buf: inout [UInt8]) {
         FfiConverterTypeDictationPhase.write(value.phase, into: &buf)
         FfiConverterUInt64.write(value.elapsedMs, into: &buf)
+        FfiConverterBool.write(value.loading, into: &buf)
     }
 }
 
@@ -1391,7 +1470,15 @@ enum CoreError: Swift.Error, Equatable, Hashable, Foundation.LocalizedError {
     /**
      * The recording gave no text. Nothing is in the history.
      */
-    case Transcription(text: String
+    case Transcription(text: String, 
+        /**
+         * The technical text, for the log only.
+         */detail: String
+    )
+    /**
+     * A program of the app that talks to macOS did not work.
+     */
+    case Helper(text: String
     )
     case Cancelled
 
@@ -1436,9 +1523,13 @@ public struct FfiConverterTypeCoreError: FfiConverterRustBuffer {
             text: try FfiConverterString.read(from: &buf)
             )
         case 5: return .Transcription(
+            text: try FfiConverterString.read(from: &buf), 
+            detail: try FfiConverterString.read(from: &buf)
+            )
+        case 6: return .Helper(
             text: try FfiConverterString.read(from: &buf)
             )
-        case 6: return .Cancelled
+        case 7: return .Cancelled
 
          default: throw UniffiInternalError.unexpectedEnumCase
         }
@@ -1471,13 +1562,19 @@ public struct FfiConverterTypeCoreError: FfiConverterRustBuffer {
             FfiConverterString.write(text, into: &buf)
             
         
-        case let .Transcription(text):
+        case let .Transcription(text,detail):
             writeInt(&buf, Int32(5))
+            FfiConverterString.write(text, into: &buf)
+            FfiConverterString.write(detail, into: &buf)
+            
+        
+        case let .Helper(text):
+            writeInt(&buf, Int32(6))
             FfiConverterString.write(text, into: &buf)
             
         
         case .Cancelled:
-            writeInt(&buf, Int32(6))
+            writeInt(&buf, Int32(7))
         
         }
     }
@@ -1568,6 +1665,81 @@ public func FfiConverterTypeDictationPhase_lift(_ buf: RustBuffer) throws -> Dic
 #endif
 @Sendable public func FfiConverterTypeDictationPhase_lower(_ value: DictationPhase) -> RustBuffer {
     return FfiConverterTypeDictationPhase.lower(value)
+}
+
+
+
+/**
+ * What happens to the sound of the other apps while a person dictates.
+ */
+
+public enum HeldSound: Equatable, Hashable {
+    
+    /**
+     * Quieter.
+     */
+    case duck
+    /**
+     * Quieter, and the media stops.
+     */
+    case pause
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension HeldSound: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHeldSound: FfiConverterRustBuffer {
+    typealias SwiftType = HeldSound
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HeldSound {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .duck
+        
+        case 2: return .pause
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: HeldSound, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .duck:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .pause:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHeldSound_lift(_ buf: RustBuffer) throws -> HeldSound {
+    return try FfiConverterTypeHeldSound.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHeldSound_lower(_ value: HeldSound) -> RustBuffer {
+    return FfiConverterTypeHeldSound.lower(value)
 }
 
 

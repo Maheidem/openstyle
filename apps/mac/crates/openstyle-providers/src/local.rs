@@ -4,7 +4,10 @@ use crate::http::Error;
 use openstyle_workers::{Event, Ready, Spec, Worker};
 use std::{
     path::PathBuf,
-    sync::{Arc, Weak},
+    sync::{
+        Arc, Weak,
+        atomic::{AtomicBool, Ordering::Relaxed},
+    },
     time::Duration,
 };
 use tokio::{
@@ -210,7 +213,26 @@ impl Drop for Timer {
 
 /// A place for one model at a time.
 #[derive(Clone, Default)]
-pub struct Local(Arc<Mutex<Slot>>);
+pub struct Local {
+    slot: Arc<Mutex<Slot>>,
+    starts: Arc<AtomicBool>,
+}
+
+/// True until it goes away, also when the caller cancels the start.
+struct Starts<'a>(&'a AtomicBool);
+
+impl<'a> Starts<'a> {
+    fn new(flag: &'a AtomicBool) -> Self {
+        flag.store(true, Relaxed);
+        Self(flag)
+    }
+}
+
+impl Drop for Starts<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Relaxed);
+    }
+}
 
 impl Local {
     /// Runs `work` with the model. Another model or a stopped worker starts first. A fault of the
@@ -222,7 +244,7 @@ impl Local {
         spec: impl FnOnce(u16) -> Result<Spec, Error>,
         work: impl AsyncFnOnce(&mut Running) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let mut slot = self.0.lock().await;
+        let mut slot = self.slot.lock().await;
         slot.uses += 1;
         let fits = match &mut slot.running {
             Some(r) => r.model == model && r.settles().await && r.lives(),
@@ -233,11 +255,12 @@ impl Local {
                 old.worker.stop().await;
             }
             let port = free_port()?;
+            let _starts = Starts::new(&self.starts);
             slot.running = Some(Running::start(model, port, spec(port)?).await?);
         }
         // Also when the caller cancels this future in the middle of the work.
         let _timer = Timer {
-            slot: Arc::downgrade(&self.0),
+            slot: Arc::downgrade(&self.slot),
             uses: slot.uses,
             keep,
             runtime: Handle::current(),
@@ -255,8 +278,13 @@ impl Local {
         result
     }
 
+    /// A model starts now.
+    pub fn loading(&self) -> bool {
+        self.starts.load(Relaxed)
+    }
+
     pub async fn stop(&self) {
-        if let Some(old) = self.0.lock().await.running.take() {
+        if let Some(old) = self.slot.lock().await.running.take() {
             old.worker.stop().await;
         }
     }

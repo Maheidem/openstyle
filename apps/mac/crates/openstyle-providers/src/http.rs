@@ -27,6 +27,40 @@ pub enum Error {
 }
 
 impl Error {
+    /// For the person: what happened and what to do. The text of `Display` is for the log.
+    pub fn words(&self) -> String {
+        let name = |provider: &str| match provider {
+            "openai" => "OpenAI".to_owned(),
+            "groq" => "Groq".into(),
+            "server" => "The server".into(),
+            other => other.into(),
+        };
+        match self {
+            Self::Setup(text) => text.clone(),
+            Self::Missing(_) => self.to_string(),
+            Self::Unreachable(who, _) => format!(
+                "{} does not answer. Check the connection and try again.",
+                name(who)
+            ),
+            Self::Timeout(who, _) => {
+                format!("{} did not answer in time. Try again.", name(who))
+            }
+            Self::Refused(who, status, _) => {
+                let who = name(who);
+                match status {
+                    401 | 403 => format!("{who} did not accept the API key (HTTP {status})."),
+                    413 => format!("The recording is too long for {who} (HTTP 413)."),
+                    429 => format!("{who} is busy (HTTP 429). Wait a moment and try again."),
+                    _ => format!("{who} could not transcribe it (HTTP {status}). Try again."),
+                }
+            }
+            Self::Answer(_) => {
+                "The speech model gave no text. Try again, or choose another model.".into()
+            }
+            Self::Worker(_) => "The local model did not start or it stopped. Try again.".into(),
+        }
+    }
+
     /// Another try can help: the server is busy or was not there.
     fn passes(&self) -> bool {
         match self {

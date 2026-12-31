@@ -4,6 +4,7 @@
 //!   --model M                    the MLX speech worker: JSON lines on the standard input
 //!   --llm --model M --port P …   the MLX language worker
 //!   --model F --port P --host H  the Whisper server
+//!   a name of `macos-…`          that helper: see `helper`
 //!
 //! It stops when its standard input closes, so it never outlives the test that started it.
 //! The name of the model says what goes wrong: see `fault`.
@@ -17,7 +18,9 @@ use axum::{
 };
 use serde_json::{Value, json};
 use std::{
-    io::{BufRead, Write},
+    fs::OpenOptions,
+    io::{BufRead, Read, Write},
+    path::Path,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -51,6 +54,14 @@ async fn fault(model: &str, seen: &Seen) -> Option<Response> {
         "silent" => {
             tokio::time::sleep(Duration::from_secs(120)).await;
             None
+        }
+        "slow" => {
+            tokio::time::sleep(Duration::from_millis(1_500)).await;
+            None
+        }
+        "slow-broken" => {
+            tokio::time::sleep(Duration::from_millis(1_500)).await;
+            refuse(StatusCode::INTERNAL_SERVER_ERROR, "it broke")
         }
         "no-json" => Some("<html>".into_response()),
         _ => None,
@@ -158,6 +169,13 @@ fn worker(model: &str) -> ! {
         eprintln!("not in the cache and offline");
         std::process::exit(1);
     }
+    // Large ones.
+    let start = match model {
+        m if m.contains("parakeet") => 400,
+        m if m.contains("5bit") => 4_000,
+        _ => 0,
+    };
+    std::thread::sleep(Duration::from_millis(start));
     say(json!({ "type": "ready", "model": model }));
     for line in std::io::stdin().lock().lines().map_while(Result::ok) {
         let request: Value = serde_json::from_str(&line).unwrap();
@@ -185,8 +203,63 @@ fn worker(model: &str) -> ! {
     std::process::exit(0)
 }
 
+/// A helper for macOS that only uses its own folder, so it needs no permission. `calls` gets the
+/// arguments of each start. The key listener says the lines that a test writes to `keys`. With a
+/// file `broken`, each helper fails with its text.
+fn helper(name: &str, folder: &Path) {
+    let file = |name: &str| folder.join(name);
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let mut calls = OpenOptions::new();
+    let mut calls = calls.create(true).append(true).open(file("calls")).unwrap();
+    // One write: two helpers can start at the same time.
+    let call = format!("{} {}", &name[6..], args.join(" "));
+    let line = format!("{}\n", call.trim());
+    calls.write_all(line.as_bytes()).unwrap();
+    if let Ok(text) = std::fs::read_to_string(file("broken")) {
+        eprintln!("{text}");
+        std::process::exit(if text == "permission" { 2 } else { 1 });
+    }
+    match (name, args.first().map(String::as_str)) {
+        ("macos-output-volume", Some("get")) => {
+            let volume = std::fs::read_to_string(file("volume")).unwrap_or("0.8".into());
+            println!(
+                "{}",
+                json!({ "deviceId": 7, "volume": volume.parse::<f64>().unwrap() })
+            );
+        }
+        ("macos-output-volume", _) => std::fs::write(file("volume"), &args[1]).unwrap(),
+        ("macos-key-listener", _) => {
+            std::thread::spawn(|| {
+                let _ = std::io::stdin().read_to_end(&mut vec![]);
+                std::process::exit(0);
+            });
+            println!("READY");
+            let mut said = 0;
+            loop {
+                let lines = std::fs::read_to_string(file("keys")).unwrap_or_default();
+                for line in lines.lines().skip(said) {
+                    said += 1;
+                    if line == "crash" {
+                        std::process::exit(9);
+                    }
+                    println!("{line}");
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        _ => {}
+    }
+    std::process::exit(0);
+}
+
 #[tokio::main]
 async fn main() {
+    let program = std::env::args().next().unwrap_or_default();
+    let program = Path::new(&program);
+    let name = program.file_name().and_then(|n| n.to_str());
+    if let Some(name) = name.filter(|n| n.starts_with("macos-")) {
+        helper(name, program.parent().expect("a folder"));
+    }
     let port = argument("--port");
     if let (None, Some(model)) = (&port, argument("--model")) {
         worker(&model);

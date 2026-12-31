@@ -745,6 +745,635 @@ public func FfiConverterTypeCancel_lift(_ handle: UInt64) throws -> Cancel {
 
 
 
+public protocol HelpersProtocol: AnyObject, Sendable {
+    
+    /**
+     * Makes the other apps quiet, and also pauses the media with `Pause`. A Mac without a volume
+     * control or without media is no error.
+     */
+    func holdSound(how: HeldSound) async 
+    
+    /**
+     * Needs the Accessibility permission of macOS. Ask for it before.
+     */
+    func listen(accelerator: String, listener: HotkeyListener)  -> Hotkey
+    
+    /**
+     * Presses Command and V in the app in front.
+     */
+    func paste() async throws 
+    
+    func releaseSound() async 
+    
+    /**
+     * The same, for the end of the app.
+     */
+    func releaseSoundNow() 
+    
+}
+open class Helpers: HelpersProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_openstyle_core_fn_clone_helpers(self.handle, $0) }
+    }
+    /**
+     * `folder` holds the programs with the names of the Electron app.
+     */
+public convenience init(folder: String) {
+    let handle =
+        try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_constructor_helpers_new(
+        FfiConverterString.lower(folder),uniffiCallStatus
+    )
+}
+    self.init(unsafeFromHandle: handle)
+}
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_openstyle_core_fn_free_helpers(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * Makes the other apps quiet, and also pauses the media with `Pause`. A Mac without a volume
+     * control or without media is no error.
+     */
+open func holdSound(how: HeldSound)async   {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_helpers_hold_sound(
+                        self.uniffiCloneHandle(),FfiConverterTypeHeldSound_lower(how)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_void,
+            completeFunc: ffi_openstyle_core_rust_future_complete_void,
+            freeFunc: ffi_openstyle_core_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: nil
+            
+        )
+}
+    
+    /**
+     * Needs the Accessibility permission of macOS. Ask for it before.
+     */
+open func listen(accelerator: String, listener: HotkeyListener) -> Hotkey  {
+    return try!  FfiConverterTypeHotkey_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_helpers_listen(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(accelerator),
+        FfiConverterTypeHotkeyListener_lower(listener),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Presses Command and V in the app in front.
+     */
+open func paste()async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_helpers_paste(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_void,
+            completeFunc: ffi_openstyle_core_rust_future_complete_void,
+            freeFunc: ffi_openstyle_core_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+open func releaseSound()async   {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_helpers_release_sound(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_void,
+            completeFunc: ffi_openstyle_core_rust_future_complete_void,
+            freeFunc: ffi_openstyle_core_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: nil
+            
+        )
+}
+    
+    /**
+     * The same, for the end of the app.
+     */
+open func releaseSoundNow()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_helpers_release_sound_now(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHelpers: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = Helpers
+
+    public static func lift(_ handle: UInt64) throws -> Helpers {
+        return Helpers(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: Helpers) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Helpers {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: Helpers, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHelpers_lift(_ handle: UInt64) throws -> Helpers {
+    return try FfiConverterTypeHelpers.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHelpers_lower(_ value: Helpers) -> UInt64 {
+    return FfiConverterTypeHelpers.lower(value)
+}
+
+
+
+
+
+
+/**
+ * One hotkey. It listens until `stop`, or until this value goes away.
+ */
+public protocol HotkeyProtocol: AnyObject, Sendable {
+    
+    /**
+     * Returns when the process is gone. After it, the listener gets no call.
+     */
+    func stop() 
+    
+}
+/**
+ * One hotkey. It listens until `stop`, or until this value goes away.
+ */
+open class Hotkey: HotkeyProtocol, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_openstyle_core_fn_clone_hotkey(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_openstyle_core_fn_free_hotkey(handle, $0) }
+    }
+
+    
+
+    
+    /**
+     * Returns when the process is gone. After it, the listener gets no call.
+     */
+open func stop()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_hotkey_stop(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHotkey: FfiConverter {
+    typealias FfiType = UInt64
+    typealias SwiftType = Hotkey
+
+    public static func lift(_ handle: UInt64) throws -> Hotkey {
+        return Hotkey(unsafeFromHandle: handle)
+    }
+
+    public static func lower(_ value: Hotkey) -> UInt64 {
+        return value.uniffiCloneHandle()
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Hotkey {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: Hotkey, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHotkey_lift(_ handle: UInt64) throws -> Hotkey {
+    return try FfiConverterTypeHotkey.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHotkey_lower(_ value: Hotkey) -> UInt64 {
+    return FfiConverterTypeHotkey.lower(value)
+}
+
+
+
+
+
+
+/**
+ * Swift gets the hotkey here. The calls come from a thread of Rust, in their order.
+ */
+public protocol HotkeyListener: AnyObject, Sendable {
+    
+    func down() 
+    
+    func up() 
+    
+    /**
+     * `None`: it works. A text: it does not, and Rust tries again by itself.
+     */
+    func fault(text: String?) 
+    
+}
+/**
+ * Swift gets the hotkey here. The calls come from a thread of Rust, in their order.
+ */
+open class HotkeyListenerImpl: HotkeyListener, @unchecked Sendable {
+    fileprivate let handle: UInt64
+
+    /// Used to instantiate a [FFIObject] without an actual handle, for fakes in tests, mostly.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public struct NoHandle {
+        public init() {}
+    }
+
+    // TODO: We'd like this to be `private` but for Swifty reasons,
+    // we can't implement `FfiConverter` without making this `required` and we can't
+    // make it `required` without making it `public`.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    required public init(unsafeFromHandle handle: UInt64) {
+        self.handle = handle
+    }
+
+    // This constructor can be used to instantiate a fake object.
+    // - Parameter noHandle: Placeholder value so we can have a constructor separate from the default empty one that may be implemented for classes extending [FFIObject].
+    //
+    // - Warning:
+    //     Any object instantiated with this constructor cannot be passed to an actual Rust-backed object. Since there isn't a backing handle the FFI lower functions will crash.
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public init(noHandle: NoHandle) {
+        self.handle = 0
+    }
+
+#if swift(>=5.8)
+    @_documentation(visibility: private)
+#endif
+    public func uniffiCloneHandle() -> UInt64 {
+        return try! rustCall { uniffi_openstyle_core_fn_clone_hotkeylistener(self.handle, $0) }
+    }
+    // No primary constructor declared for this class.
+
+    deinit {
+        if handle == 0 {
+            // Mock objects have handle=0 don't try to free them
+            return
+        }
+
+        try! rustCall { uniffi_openstyle_core_fn_free_hotkeylistener(handle, $0) }
+    }
+
+    
+
+    
+open func down()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_hotkeylistener_down(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+open func up()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_hotkeylistener_up(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * `None`: it works. A text: it does not, and Rust tries again by itself.
+     */
+open func fault(text: String?)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_hotkeylistener_fault(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(text),uniffiCallStatus
+    )
+}
+}
+    
+
+    
+}
+
+
+
+// Put the implementation in a struct so we don't pollute the top-level namespace
+fileprivate struct UniffiCallbackInterfaceHotkeyListener {
+
+    // Create the VTable using a series of closures.
+    // Swift automatically converts these into C callback functions.
+    //
+    // Store the vtable directly.
+    static let vtable: UniffiVTableCallbackInterfaceHotkeyListener = UniffiVTableCallbackInterfaceHotkeyListener(
+        uniffiFree: { (uniffiHandle: UInt64) -> () in
+            do {
+                try FfiConverterTypeHotkeyListener.handleMap.remove(handle: uniffiHandle)
+            } catch {
+                print("Uniffi callback interface HotkeyListener: handle missing in uniffiFree")
+            }
+        },
+        uniffiClone: { (uniffiHandle: UInt64) -> UInt64 in
+            do {
+                return try FfiConverterTypeHotkeyListener.handleMap.clone(handle: uniffiHandle)
+            } catch {
+                fatalError("Uniffi callback interface HotkeyListener: handle missing in uniffiClone")
+            }
+        },
+        down: { (
+            uniffiHandle: UInt64,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+
+            let makeCall: @Sendable () throws -> () = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeHotkeyListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.down(
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        up: { (
+            uniffiHandle: UInt64,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+
+            let makeCall: @Sendable () throws -> () = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeHotkeyListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.up(
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        },
+        fault: { (
+            uniffiHandle: UInt64,
+            text: RustBuffer,
+            uniffiOutReturn: UnsafeMutableRawPointer,
+            uniffiCallStatus: UnsafeMutablePointer<RustCallStatus>
+        ) in
+            nonisolated(unsafe) let text = text
+
+            let makeCall: @Sendable () throws -> () = {
+                () throws -> () in
+                guard let uniffiObj = try? FfiConverterTypeHotkeyListener.handleMap.get(handle: uniffiHandle) else {
+                    throw UniffiInternalError.unexpectedStaleHandle
+                }
+                return uniffiObj.fault(
+                     text: try FfiConverterOptionString.lift(text)
+                )
+            }
+
+            
+            let writeReturn = { () }
+            uniffiTraitInterfaceCall(
+                callStatus: uniffiCallStatus,
+                makeCall: makeCall,
+                writeReturn: writeReturn
+            )
+        }
+    )
+
+    // Rust stores this pointer for future callback invocations, so it must live
+    // for the process lifetime (not just for the init function call).
+    //
+    // `nonisolated(unsafe)` is needed under Swift 6 strict concurrency.
+    // This is safe because the pointee is initialized once during static init
+    // and never mutated by either side of the FFI.  Its fields are C function pointers.
+    nonisolated(unsafe) static let vtablePtr: UnsafePointer<UniffiVTableCallbackInterfaceHotkeyListener> = {
+        let ptr = UnsafeMutablePointer<UniffiVTableCallbackInterfaceHotkeyListener>.allocate(capacity: 1)
+        ptr.initialize(to: vtable)
+        return UnsafePointer(ptr)
+    }()
+}
+
+private func uniffiCallbackInitHotkeyListener() {
+    uniffi_openstyle_core_fn_init_callback_vtable_hotkeylistener(UniffiCallbackInterfaceHotkeyListener.vtablePtr)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHotkeyListener: FfiConverter {
+    fileprivate static let handleMap = UniffiHandleMap<HotkeyListener>()
+
+    typealias FfiType = UInt64
+    typealias SwiftType = HotkeyListener
+
+    public static func lift(_ handle: UInt64) throws -> HotkeyListener {
+        if ((handle & 1) == 0) {
+            // Rust-generated handle, construct a new class that uses the handle to implement the
+            // interface
+            return HotkeyListenerImpl(unsafeFromHandle: handle)
+        } else {
+            // Swift-generated handle, get the object from the handle map
+            return try handleMap.remove(handle: handle)
+        }
+    }
+
+    public static func lower(_ value: HotkeyListener) -> UInt64 {
+         if let rustImpl = value as? HotkeyListenerImpl {
+             // Rust-implemented object.  Clone the handle and return it
+            return rustImpl.uniffiCloneHandle()
+         } else {
+            // Swift object, generate a new vtable handle and return that.
+            return handleMap.insert(obj: value)
+         }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HotkeyListener {
+        let handle: UInt64 = try readInt(&buf)
+        return try lift(handle)
+    }
+
+    public static func write(_ value: HotkeyListener, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHotkeyListener_lift(_ handle: UInt64) throws -> HotkeyListener {
+    return try FfiConverterTypeHotkeyListener.lift(handle)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHotkeyListener_lower(_ value: HotkeyListener) -> UInt64 {
+    return FfiConverterTypeHotkeyListener.lower(value)
+}
+
+
+
+
+
+
 public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     
     /**
@@ -773,14 +1402,25 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
      */
     func dictate(wav: Data, options: DictationOptions, cancel: Cancel) async throws  -> Dictation
     
+    /**
+     * The hotkey of the settings first, then those of the languages. A language does not get a hotkey
+     * that is already in use.
+     */
+    func dictationHotkeys() throws  -> [DictationHotkey]
+    
     func dictationStatus()  -> DictationStatus
     
     func foundationStatus() throws  -> FoundationStatus
     
     /**
-     * Newest first. `limit` is at most 200.
+     * Newest first. `limit` is at most 200. `since`: UTC, `YYYY-MM-DD HH:MM:SS`.
      */
-    func history(search: String, limit: UInt32, offset: UInt32) throws  -> HistoryPage
+    func history(search: String, since: String?, limit: UInt32, offset: UInt32) throws  -> HistoryPage
+    
+    /**
+     * False when the entry does not exist any more.
+     */
+    func removeHistory(id: Int64) throws  -> Bool
     
     /**
      * The number of entries that are gone.
@@ -803,7 +1443,7 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func stop() 
     
     /**
-     * Newest first. `limit` is at most 200.
+     * Newest first. `limit` is at most 200. `since`: UTC, `YYYY-MM-DD HH:MM:SS`.
      */
     func vocabulary(search: String, limit: UInt32, offset: UInt32) throws  -> VocabularyPage
     
@@ -959,6 +1599,19 @@ open func dictate(wav: Data, options: DictationOptions, cancel: Cancel)async thr
         )
 }
     
+    /**
+     * The hotkey of the settings first, then those of the languages. A language does not get a hotkey
+     * that is already in use.
+     */
+open func dictationHotkeys()throws  -> [DictationHotkey]  {
+    return try  FfiConverterSequenceTypeDictationHotkey.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_dictation_hotkeys(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
 open func dictationStatus() -> DictationStatus  {
     return try!  FfiConverterTypeDictationStatus_lift(try! rustCall() {
         uniffiCallStatus in
@@ -978,16 +1631,30 @@ open func foundationStatus()throws  -> FoundationStatus  {
 }
     
     /**
-     * Newest first. `limit` is at most 200.
+     * Newest first. `limit` is at most 200. `since`: UTC, `YYYY-MM-DD HH:MM:SS`.
      */
-open func history(search: String, limit: UInt32, offset: UInt32)throws  -> HistoryPage  {
+open func history(search: String, since: String?, limit: UInt32, offset: UInt32)throws  -> HistoryPage  {
     return try  FfiConverterTypeHistoryPage_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
     uniffi_openstyle_core_fn_method_openstylecore_history(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(search),
+        FfiConverterOptionString.lower(since),
         FfiConverterUInt32.lower(limit),
         FfiConverterUInt32.lower(offset),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * False when the entry does not exist any more.
+     */
+open func removeHistory(id: Int64)throws  -> Bool  {
+    return try  FfiConverterBool.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_remove_history(
+            self.uniffiCloneHandle(),
+        FfiConverterInt64.lower(id),uniffiCallStatus
     )
 })
 }
@@ -1051,7 +1718,7 @@ open func stop()  {try! rustCall() {
 }
     
     /**
-     * Newest first. `limit` is at most 200.
+     * Newest first. `limit` is at most 200. `since`: UTC, `YYYY-MM-DD HH:MM:SS`.
      */
 open func vocabulary(search: String, limit: UInt32, offset: UInt32)throws  -> VocabularyPage  {
     return try  FfiConverterTypeVocabularyPage_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -1438,6 +2105,31 @@ fileprivate struct FfiConverterSequenceInt64: FfiConverterRustBuffer {
         return seq
     }
 }
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeDictationHotkey: FfiConverterRustBuffer {
+    typealias SwiftType = [DictationHotkey]
+
+    public static func write(_ value: [DictationHotkey], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeDictationHotkey.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [DictationHotkey] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [DictationHotkey]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeDictationHotkey.read(from: &buf))
+        }
+        return seq
+    }
+}
 private let UNIFFI_RUST_FUTURE_POLL_READY: Int8 = 0
 private let UNIFFI_RUST_FUTURE_POLL_WAKE: Int8 = 1
 
@@ -1523,13 +2215,19 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_dictate() != 47715) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_dictation_hotkeys() != 26952) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_openstyle_core_checksum_method_openstylecore_dictation_status() != 2223) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_foundation_status() != 42378) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_history() != 59464) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_history() != 62471) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_remove_history() != 21457) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_remove_vocabulary() != 50242) {
@@ -1547,7 +2245,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_stop() != 21190) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_vocabulary() != 26598) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_vocabulary() != 59968) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_secretstore_get() != 59086) {
@@ -1556,13 +2254,44 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_secretstore_set() != 58279) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_openstyle_core_checksum_method_helpers_hold_sound() != 61072) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_helpers_listen() != 38530) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_helpers_paste() != 40048) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_helpers_release_sound() != 4323) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_helpers_release_sound_now() != 27111) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_hotkey_stop() != 61240) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_hotkeylistener_down() != 42838) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_hotkeylistener_up() != 34765) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_hotkeylistener_fault() != 44737) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_openstyle_core_checksum_constructor_cancel_new() != 8810) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_constructor_openstylecore_new() != 38016) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_openstyle_core_checksum_constructor_helpers_new() != 54461) {
+        return InitializationResult.apiChecksumMismatch
+    }
 
+    uniffiCallbackInitHotkeyListener()
     uniffiCallbackInitSecretStore()
     uniffiEnsureOpenstyleModelInitialized()
     return InitializationResult.ok

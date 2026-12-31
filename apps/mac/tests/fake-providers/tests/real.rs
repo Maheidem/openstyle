@@ -91,7 +91,7 @@ async fn real_worker_and_models() {
     // The language is not set: the model finds it.
     let speech = run("speech, first").await;
     assert!(speech.raw.to_lowercase().contains("quarterly report"));
-    let row = &core.history("quarterly".into(), 1, 0).unwrap().items[0];
+    let row = &core.history("quarterly".into(), None, 1, 0).unwrap().items[0];
     println!("  language: {:?}", row.language);
     core.set_setting("languages".into(), Some(r#"["en"]"#.into()))
         .unwrap();

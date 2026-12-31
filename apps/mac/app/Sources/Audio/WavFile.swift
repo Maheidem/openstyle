@@ -22,13 +22,13 @@ final class WavFile {
 
     func close() throws { try file.close() }
 
-    private static func header(_ bytes: UInt32) -> Data {
+    static func header(_ bytes: UInt32, rate: UInt32 = 16_000) -> Data {
         var d = Data()
         func text(_ s: String) { d.append(contentsOf: s.utf8) }
         func number<T: FixedWidthInteger>(_ n: T) { withUnsafeBytes(of: n.littleEndian) { d.append(contentsOf: $0) } }
         text("RIFF"); number(36 + bytes); text("WAVE")
         text("fmt "); number(UInt32(16)); number(UInt16(1)); number(UInt16(1)) // PCM, mono
-        number(UInt32(16_000)); number(UInt32(32_000)); number(UInt16(2)); number(UInt16(16))
+        number(rate); number(rate * 2); number(UInt16(2)); number(UInt16(16))
         text("data"); number(bytes)
         return d
     }
