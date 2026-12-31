@@ -1,6 +1,7 @@
 //! Finds the pieces of speech in one channel by its loudness, and cuts them where the speaker changes
 //! (`segmenter.ts`).
 
+use crate::merge::Channel;
 use serde::{Deserialize, Serialize};
 
 const FRAME_MS: f64 = 20.0;
@@ -424,4 +425,21 @@ pub fn attach_speech(chunks: &mut [Chunk], spans: Option<&[Span]>) {
         });
         chunk.speech_spans = Some(clipped.collect());
     }
+}
+
+/// The piece that tells the language of the meeting: the longest of the first ten of each channel
+/// (`pickProbeSegment` in `language.ts`).
+pub fn language_probe(mic: &[Chunk], system: &[Chunk]) -> Option<(Channel, Span)> {
+    let first = |channel, chunks: &[Chunk]| {
+        let spans = chunks.iter().take(10).map(|c| Span {
+            start_ms: c.start_ms,
+            end_ms: c.end_ms,
+        });
+        spans.map(|s| (channel, s)).collect::<Vec<_>>()
+    };
+    let all = [first(Channel::Mic, mic), first(Channel::System, system)].concat();
+    // Of two equal ones the first, and `max_by_key` gives the last.
+    all.into_iter()
+        .rev()
+        .max_by_key(|(_, s)| s.end_ms - s.start_ms)
 }

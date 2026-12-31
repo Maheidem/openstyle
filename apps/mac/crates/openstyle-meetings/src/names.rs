@@ -1,6 +1,8 @@
-//! Names of speakers (`speaker-labels.ts`).
+//! Names of speakers (`speaker-labels.ts`, `speaker-names.ts`).
 
+use crate::merge::{Merged, Speaker};
 use openstyle_providers::{js, re};
+use serde::{Deserialize, Serialize};
 use unicode_normalization::UnicodeNormalization;
 
 /// Names of a role and not of a person, in English and Portuguese.
@@ -20,4 +22,32 @@ pub fn is_role(name: &str) -> bool {
         "i"
     );
     name.is_empty() || ROLES.split(' ').any(|r| r == name) || numbered.test(&name)
+}
+
+/// What the person said about one voice of a meeting: a row of `meeting_speakers`.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Known {
+    pub speaker_label: String,
+    pub display_name: Option<String>,
+    /// This voice is the same person as another one. That one never points to a third.
+    pub merged_into: Option<String>,
+}
+
+/// Gives each text of the others the voice that it belongs to, and the name that the person confirmed.
+/// A voice without a row has no name yet.
+pub fn resolve(segments: &mut [Merged], known: &[Known]) {
+    let row = |label: &str| known.iter().rfind(|k| k.speaker_label == label);
+    for m in segments.iter_mut().filter(|m| m.speaker == Speaker::Them) {
+        let Some(label) = m.segment.speaker_label.as_mut().filter(|l| !l.is_empty()) else {
+            continue;
+        };
+        if let Some(other) = row(label).and_then(|k| k.merged_into.clone()) {
+            *label = other;
+        }
+        let name = row(label).and_then(|k| k.display_name.clone());
+        if let Some(name) = name.filter(|n| !n.is_empty()) {
+            m.speaker_name = Some(name);
+        }
+    }
 }

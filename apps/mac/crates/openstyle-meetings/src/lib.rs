@@ -7,3 +7,4 @@ pub mod names;
 pub mod repair;
 pub mod repeats;
 pub mod segmenter;
+pub mod terms;

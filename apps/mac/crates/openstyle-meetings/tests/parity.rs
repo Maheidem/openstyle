@@ -5,6 +5,7 @@ use openstyle_meetings::{
     merge::{self, Merged, Segment, Sync},
     names, repair, repeats,
     segmenter::{self, Chunk, Span, Turn},
+    terms,
 };
 use serde_json::{Value, json};
 use std::{
@@ -443,4 +444,106 @@ fn words_of_two_speakers() {
     );
     compare("align", cases);
     compare("mixed", mixed);
+}
+
+/// Lists of guests as a person copies them from a calendar. All persons and companies are fictional.
+fn invitation(random: &mut Random) -> String {
+    const PARTS: &str = "Ana|Ana Lima|ANA LIMA|João Prado|Jane Doe (Required)|(jane.doe@acme.com)|mike-reilly@mail.doe.com.br|support@acme.io|home@x.co|a.b@c.de|x@com.br|_@acme.com|grace.gao.lee@co.uk|@handle|acmeATM|Weekly|weekly sync|Organizer|Optional|Outside Working Hours|outside working hoursX|Q3|2026|I|-|O'Neil|Status of the|Launch Plan For Acme|with|catch-up|all-hands|é|İzmir|Bob Weekly Stone|<tom@acme.dev>|foo@-bar-.com|a@b|Tom.Stone@Acme.COM";
+    let list: Vec<&str> = PARTS.split('|').collect();
+    let parts = (0..random.below(9)).map(|_| {
+        let end = *random.pick(&[" ", " ", ", ", "\n", "\r\n", " )\n(", "\u{a0}", ""]);
+        format!("{}{end}", random.pick(&list))
+    });
+    parts.collect()
+}
+
+#[test]
+fn words_for_the_speech_model() {
+    let mut random = Random(97);
+    let (mut context, mut hints, mut vocabulary) = (vec![], vec![], vec![]);
+    let names = "Ana Lima|ana|  João  Prado |J|Zé|jane.doe@acme.com|jane@acme.com|éric.côté@x.fr|a.lima@x.br|ana.maria.lima@x.br|ANA.LIMA@x.br|@x|ﬁ.ona@x.br|Ünal.ß@x.de|ßa.ßb@x.de|李 小龙|1 2|O'Neil Tom|";
+    let names: Vec<&str> = names.split('|').collect();
+    let long: String = (0..45).map(|i| format!("Person{i} Name{i}\n")).collect();
+    for i in 0..8_000 {
+        let text = if i == 0 {
+            long.clone()
+        } else {
+            invitation(&mut random)
+        };
+        context.push((vec![json!(text)], json!(terms::of_context(&text))));
+        let count = if i % 50 == 0 { 45 } else { 5 };
+        let guest = |r: &mut Random| match r.below(12) {
+            0 => json!(null),
+            1 => json!(["x"]),
+            2 => json!({ "name": 5, "email": *r.pick(&names) }),
+            3 => json!({ "name": *r.pick(&names) }),
+            _ => json!({ "name": *r.pick(&names), "email": *r.pick(&names), "isOrganizer": true }),
+        };
+        let guests: Vec<Value> = (0..random.below(count))
+            .map(|_| guest(&mut random))
+            .collect();
+        let guests = match random.below(12) {
+            0 => None,
+            1 => Some("{".to_owned()),
+            2 => Some("{\"name\":\"Ana\"}".to_owned()),
+            _ => Some(json!(guests).to_string()),
+        };
+        let owner = (i % 4 != 0).then(|| *random.pick(&names));
+        let text = (i % 3 != 0).then_some(text);
+        let own = terms::of_meeting(owner, guests.as_deref(), text.as_deref());
+        let list = |r: &mut Random| -> Vec<String> {
+            (0..r.below(6))
+                .map(|_| r.pick(&names).to_string())
+                .collect()
+        };
+        let words = list(&mut random);
+        let all = terms::with_vocabulary(&own, &words);
+        hints.push((vec![json!(owner), json!(guests), json!(text)], json!(own)));
+        vocabulary.push((vec![json!(own), json!(words)], json!(all)));
+        let (a, b) = (list(&mut random), list(&mut random));
+        vocabulary.push((
+            vec![json!(a), json!(b)],
+            json!(terms::with_vocabulary(&a, &b)),
+        ));
+    }
+    compare("context", context);
+    compare("hints", hints);
+    compare("vocabulary", vocabulary);
+}
+
+#[test]
+fn names_and_the_language_probe() {
+    let mut random = Random(113);
+    let (mut named, mut probes) = (vec![], vec![]);
+    for _ in 0..4_000 {
+        let mic = segments(&mut random, 4, false);
+        let system = segments(&mut random, 8, true);
+        let all = merge::merge(mic, system, None, &[]);
+        let label = |r: &mut Random| (1 + r.below(4)).to_string();
+        let mut rows: Vec<names::Known> = vec![];
+        for n in 1..=random.below(5) {
+            rows.push(names::Known {
+                speaker_label: n.to_string(),
+                display_name: [None, Some("Ana"), Some("")][random.below(3)].map(Into::into),
+                merged_into: (random.below(3) == 0).then(|| label(&mut random)),
+            });
+        }
+        let mut own = all.clone();
+        names::resolve(&mut own, &rows);
+        named.push((vec![json!(all), json!(rows)], json!(own)));
+        let chunks = |r: &mut Random| -> Vec<Chunk> {
+            let one = |r: &mut Random| {
+                let start = r.below(90_000);
+                // Often of the same length.
+                let end = start + [200, 900, 1_000, 5_000, r.below(30_000)][r.below(5)];
+                serde_json::from_value(json!({ "startMs": start, "endMs": end })).unwrap()
+            };
+            (0..r.below(14)).map(|_| one(r)).collect()
+        };
+        let (mic, system) = (chunks(&mut random), chunks(&mut random));
+        let probe = segmenter::language_probe(&mic, &system);
+        probes.push((vec![json!(mic), json!(system)], json!(probe)));
+    }
+    compare("names", named);
+    compare("probe", probes);
 }
