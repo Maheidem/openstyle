@@ -99,6 +99,9 @@ extension Screen {
         }
     }
 
+    /// Waits until Rust has read the settings of the dictation. Before that, a change also counts for it.
+    func atWork() async { await until("at work") { self.app.core.dictationStatus().phase != .idle } }
+
     /// Holds the hotkey, speaks, and lets it go.
     func dictate(_ hotkey: String = "Control+Alt", seconds: Double = 1) async {
         let count = mac.takes

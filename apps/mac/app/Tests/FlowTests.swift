@@ -114,6 +114,7 @@ import XCTest
     func testTwoDictationsComeInTheirOrder() async throws {
         try screen.use(.voice, "slow")
         await screen.dictate()
+        await screen.atWork()
         try screen.use(.voice, "speech")
         await screen.dictate()
         await screen.until("the second one is ready") { (try? rows()) == 1 }
@@ -127,6 +128,7 @@ import XCTest
     func testNoPasteAfterACancel() async throws {
         try screen.use(.voice, "slow")
         await screen.dictate()
+        await screen.atWork()
         try screen.use(.voice, "speech")
         await screen.dictate()
         await screen.until("the first one") { pasted.count == 1 }
@@ -154,6 +156,7 @@ import XCTest
     func testTheEndOfTheAppPastesNothing() async throws {
         try screen.use(.voice, "slow")
         await screen.dictate()
+        await screen.atWork()
         try screen.use(.voice, "speech")
         await screen.dictate()
         await screen.until("the first one") { pasted.count == 1 }
@@ -180,6 +183,7 @@ import XCTest
     func testAFailureIsToldAlsoWhenTheNextDictationWorks() async throws {
         try screen.use(.voice, "slow-broken")
         await screen.dictate()
+        await screen.atWork()
         try screen.use(.voice, "speech")
         await screen.dictate()
         await screen.until("the good one") { pasted.count == 1 }
