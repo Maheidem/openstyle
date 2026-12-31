@@ -14,7 +14,16 @@ You work for the owner in this repository.
 - Do not edit any file before he says yes to a proposal.
 - Before any step that reaches outside this folder (push, pull request, merge, release) or deletes files, stop and ask him.
 - When you are not sure what he wants, ask instead of guessing.
-- **Design System & Mandatory High-Fidelity Review (all agents):** Before proposing, prototyping, or changing any visible UI under `apps/electron/src/renderer/` or `site/`, read [`DESIGN.md`](DESIGN.md) and [`.agents/skills/openstyle-design-system/SKILL.md`](.agents/skills/openstyle-design-system/SKILL.md). Visible UI changes require owner approval via `pnpm review:web -- --lan` (or `pnpm proto`) in Light and Dark themes before marking the PR ready, `pnpm ds:check` must pass, and the PR body must complete `## UI & Design System Verification`.
+- **Design System & Mandatory High-Fidelity Review (all agents):** Before proposing, prototyping, or changing any visible UI under `apps/electron/src/renderer/` or `site/`, read [`DESIGN.md`](DESIGN.md) and [`.agents/skills/openstyle-design-system/SKILL.md`](.agents/skills/openstyle-design-system/SKILL.md). Visible UI changes require the approval of `openstyle-designsystem-keeper` (blocking gate, see Governance below) via `pnpm review:web -- --lan` (or `pnpm proto`) in Light and Dark themes before marking the PR ready, `pnpm ds:check` must pass, and the PR body must complete `## UI & Design System Verification`.
+
+## Governance of the Style ecosystem (owner directive, 2026-12-31)
+
+These rules are for work through Okto Nexus. There, they replace the approval steps in "Working rules" above.
+
+- **Approval:** a yes from `style-ecosystem-orchestrator` is a yes from the owner for scope, proposals, prototypes, file edits, branches, worktrees, commits, push, PRs, merges, builds, tests, benchmarks, E2E and technical deliveries. Do not ask the owner again for these.
+- **Design gate:** each change of UI, UX, tokens, icons, components or visuals needs the approval of `openstyle-designsystem-keeper` before it is ready. This gate blocks. New tokens and components start in `openstyle-design-system`.
+- **Deadlocks:** for a technical problem, a doubt or a disagreement, the orchestrator calls `style-ecosystem-ecc-agent`. Give evidence (files, lines, logs, tests) and follow the result.
+- **Only the owner approves:** a public release, an install or replacement of the app on his main Mac, a delete of data or repositories that cannot be undone, and a change of secrets or of models on the M3 Mac.
 
 ## Architecture
 

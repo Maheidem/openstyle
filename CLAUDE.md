@@ -14,6 +14,7 @@ Before proposing, prototyping, or modifying any visible UI under `apps/electron/
 2. Consult the pinned Design System snapshot in [`design-system.tokens.json`](design-system.tokens.json) (canonical repo: `../openstyle-design-system`). If a needed token, component, or state is missing, define and validate it there first, then run `pnpm ds:sync`.
 3. Every visible UI/UX change MUST be reviewed in high fidelity via `pnpm review:web -- --lan` (or `pnpm proto` for small single-screen mockups) in both Light and Dark themes before marking the PR ready to merge, and the PR body MUST fill `## UI & Design System Verification`.
 4. Before committing any UI change, run `pnpm ds:check` (enforced in `.husky/pre-commit` and CI).
+5. `openstyle-designsystem-keeper` must approve every UI, UX or design system change before it is ready (blocking gate). `style-ecosystem-orchestrator` approves scope, execution, PR and merge. `style-ecosystem-ecc-agent` settles technical deadlocks. Release, install on the owner's main Mac, irreversible actions and secrets stay with the owner. Full text: "Governance of the Style ecosystem" in [`AGENTS.md`](AGENTS.md).
 
 ## New gold data set: PT-BR voice commands (added 2026-11-24, from homelab-management)
 

@@ -28,13 +28,13 @@ Every visible UI or UX change in **Openstyle Desktop** (`apps/electron/src/rende
 
 ## Step 2 — Mandatory High-Fidelity Validation Before Merge
 
-Visible UI/UX changes require owner (and UX consultant, when reviewing design changes) approval **in Light and Dark themes** with realistic fictional data:
+Visible UI/UX changes require the approval of `openstyle-designsystem-keeper` **in Light and Dark themes** with realistic fictional data. This gate blocks. `style-ecosystem-orchestrator` approves scope, PR and merge ("Governance of the Style ecosystem" in [`AGENTS.md`](../../../AGENTS.md)):
 
 - **Multi-screen, interactive, or Design System changes:** run the real renderer in the browser via:
   ```bash
   pnpm review:web -- --lan
   ```
-  Share the tokenized LAN URL with the owner / UX expert. All review comments persist in `.proto/review-comments.jsonl` (gitignored). Before marking a PR ready to merge, resolve all open `blocker` comments (inspect `.proto/review-comments.jsonl` or run `pnpm review:export`).
+  Share the tokenized LAN URL with the reviewer. All review comments persist in `.proto/review-comments.jsonl` (gitignored). Before marking a PR ready to merge, resolve all open `blocker` comments (inspect `.proto/review-comments.jsonl` or run `pnpm review:export`).
 - **Small targeted single-screen mockups:** `pnpm proto` (`specs/proto-tool.md`) is also an accepted validation path.
 
 ---
@@ -61,5 +61,5 @@ pnpm run knip
 
 When a PR modifies `apps/electron/src/renderer/**` or `site/**`, the PR body MUST include a completed `## UI & Design System Verification` section (see `.github/PULL_REQUEST_TEMPLATE.md`) recording:
 - `pnpm ds:check` passed (and Ratchet tightened if legacy violations were fixed)
-- High-Fidelity Review (`pnpm review:web` or `pnpm proto`) approved by owner
+- High-Fidelity Review (`pnpm review:web` or `pnpm proto`) approved by `openstyle-designsystem-keeper`
 - Both **Light** and **Dark** themes verified
