@@ -104,7 +104,7 @@ struct ModelList: View {
         VStack(alignment: .leading, spacing: OSSpace.space4) {
             OSSearchField("Search models", text: $model.search, clearLabel: "Clear search")
                 .focused($searches)
-                .onAppear { searches = startsInSearch }
+                .takesFocus($searches, if: startsInSearch)
             let groups = model.groups(kind)
             if groups.isEmpty { OSEmptyState("No model matches", note: "Nothing matches “\(model.search)”.", symbol: .search) }
             OSModalScroll {

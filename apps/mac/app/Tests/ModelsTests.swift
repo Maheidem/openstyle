@@ -23,9 +23,9 @@ import XCTest
 
     private func show(_ page: Page, height: CGFloat = 1_300) { screen.model.page = page; screen.app.window?.setContentSize(NSSize(width: 1_080, height: height)); view.settle() }
     /// The person can type at once: the field has the focus and its blue ring.
-    private func typesAt(_ place: String, file: StaticString = #filePath, line: UInt = #line) {
+    private func typesAt(_ place: String, file: StaticString = #filePath, line: UInt = #line) async {
+        await screen.until("the cursor: \(place)", .seconds(3), file: file, line: line) { self.screen.app.window?.firstResponder is NSTextView }
         view.settle()
-        XCTAssertTrue(screen.app.window?.firstResponder is NSTextView, place, file: file, line: line)
     }
     private func eachControlHasAName(_ place: String, file: StaticString = #filePath, line: UInt = #line) {
         for control in view.voices.filter(\.isControl) where control.label.isEmpty { XCTFail("\(place): \(control.role?.rawValue ?? "") without a name", file: file, line: line) }
@@ -101,18 +101,24 @@ import XCTest
         XCTAssertEqual(models.problem(.voice), "It needs an API key.")
     }
 
-    func testTheFormsStartInTheirField() throws {
+    func testTheFormsStartInTheirField() async throws {
         Voice.turn(on: false)
         for (form, name) in [(ModelsModel.Form.key(provider: "deepgram"), "key"), (.server, "server")] {
             models.form = form
-            typesAt(name)
+            await typesAt(name)
             try view.picture("models-focus-\(name)")
             models.form = nil
-            view.settle()
+            await screen.until("the form is away") { !(self.screen.app.window?.firstResponder is NSTextView) }
         }
         models.picks = .voice
-        typesAt("search")
+        await typesAt("search")
         try view.picture("models-focus-search")
+        models.picks = nil
+        await screen.until("the list is away") { !(self.screen.app.window?.firstResponder is NSTextView) }
+        // On the page of the first run, the same list takes no cursor.
+        screen.model.setup = .model
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertFalse(screen.app.window?.firstResponder is NSTextView)
     }
 
     /// The smallest window: the title, the search and the button stay visible, and the rows scroll.
