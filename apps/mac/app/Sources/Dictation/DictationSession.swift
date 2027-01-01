@@ -3,7 +3,8 @@ import Foundation
 /// One dictation: records from a source, then gives the recording to the core.
 /// The file is gone after the stop. The recording stays in the memory of the session, so that a failed transcription can run again.
 final class DictationSession: @unchecked Sendable {
-    private let core: OpenstyleCore, file: URL, recorder: Recorder
+    private let core: OpenstyleCore, recorder: Recorder
+    let file: URL
     private let lock = NSLock()
     /// For the running transcription. After `cancel`, no other one starts.
     private var token = Cancel(), cancelled = false, sound: Data?
