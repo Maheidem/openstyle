@@ -91,6 +91,12 @@ import XCTest
     }
     /// Real time: the table goes to its place in the main queue, and `settle` blocks that in an async test.
     private func shown() async { try? await Task.sleep(for: .milliseconds(400)) }
+    /// It comes there, however much this Mac has to do, and then nothing moves it away.
+    private func staysInSight(_ what: String, file: StaticString = #filePath, line: UInt = #line) async {
+        await screen.until(what, file: file, line: line) { self.inSight("The price of the yellow lamp") }
+        await shown()
+        XCTAssertTrue(inSight("The price of the yellow lamp"), what, file: file, line: line)
+    }
     private func ask(_ question: String, in folder: MeetingFolder? = nil) async {
         search.text = question
         search.ask(in: folder)
@@ -125,13 +131,11 @@ import XCTest
         XCTAssertFalse(search.shows)
         XCTAssertEqual(model.page?.found?.id, "r40", "the text itself, and not the start of its piece")
         XCTAssertEqual(model.page?.turns.first { $0.id == "r40" }?.state, .found)
-        await shown()
-        XCTAssertTrue(inSight("The price of the yellow lamp"), "the page shows the place")
+        await staysInSight("the page shows the place")
         try view.picture("search-found")
         let window = screen.app.window!
         window.setContentSize(NSSize(width: 760, height: 480))
-        await shown()
-        XCTAssertTrue(inSight("The price of the yellow lamp"), "also in a small window")
+        await staysInSight("also in a small window")
         try view.picture("search-found-small")
         // There is no list beside it, so the way back is in the bar.
         XCTAssertEqual(labels().filter { $0 == "Back to the results" }.count, 1)
@@ -140,11 +144,9 @@ import XCTest
         model.open(first)
         await shown()
         window.setContentSize(NSSize(width: 1_080, height: 720))
-        await shown()
-        XCTAssertTrue(inSight("The price of the yellow lamp"))
+        await staysInSight("the same place")
         window.setContentSize(NSSize(width: 1_080, height: 440)) // the head stays as high as it was
-        await shown()
-        XCTAssertTrue(inSight("The price of the yellow lamp"))
+        await staysInSight("the same place")
         window.setContentSize(NSSize(width: 1_080, height: 720))
         await shown()
         // Who scrolls away stays away, also when the window gets another size.
@@ -161,8 +163,7 @@ import XCTest
         XCTAssertTrue(search.shows)
         model.open(first)
         XCTAssertEqual(model.page?.found?.number, number + 1)
-        await shown()
-        XCTAssertTrue(inSight("The price of the yellow lamp"))
+        await staysInSight("the same place")
 
         // A summary opens in its own tab.
         await ask("abacaxi")
