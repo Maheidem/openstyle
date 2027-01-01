@@ -166,7 +166,7 @@ impl Case {
     /// The Electron app gets a copy of all, with its own paths.
     fn theirs(&self) -> PathBuf {
         let theirs = self.dir.path().join("theirs");
-        copy(&self.data(), &theirs);
+        common::copy(&self.data(), &theirs);
         sql(
             &theirs,
             &format!(
@@ -318,18 +318,6 @@ fn state(data: &Path) -> HashMap<String, Value> {
         all.insert(folder.file_name().to_string_lossy().into(), json!(text));
     }
     all
-}
-
-fn copy(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let to = to.join(entry.file_name());
-        match entry.file_type().unwrap().is_dir() {
-            true => copy(&entry.path(), &to),
-            false => _ = fs::copy(entry.path(), to).unwrap(),
-        }
-    }
 }
 
 /// The rows of both apps after the same work.

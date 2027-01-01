@@ -116,3 +116,18 @@ pub fn cleanup(wait: Duration, programs: Programs) -> openstyle_providers::clean
     let pool = Arc::new(Pool::new(programs, Local::default()));
     openstyle_providers::cleanup::Cleanup::new(Http::new(wait), pool, Arc::<Lanes>::default())
 }
+
+/// A folder with a database that is open here. Never with `fs::copy`: when this process closes a file, macOS takes
+/// away all of its locks on that file, also those of SQLite. Then the next program cuts the shared file of the
+/// database, and this process dies with SIGBUS.
+pub fn copy(from: &std::path::Path, to: &std::path::Path) {
+    let mut command = Command::new("/bin/cp");
+    assert!(
+        command
+            .arg("-R")
+            .args([from, to])
+            .status()
+            .unwrap()
+            .success()
+    );
+}

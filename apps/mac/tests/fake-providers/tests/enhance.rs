@@ -137,18 +137,6 @@ fn sql(data: &Path, text: &str) -> Vec<Value> {
     serde_json::from_str(&text).unwrap_or_default()
 }
 
-fn copy(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let to = to.join(entry.file_name());
-        match entry.file_type().unwrap().is_dir() {
-            true => copy(&entry.path(), &to),
-            false => _ = fs::copy(entry.path(), to).unwrap(),
-        }
-    }
-}
-
 /// The routes of the Electron app start each run and wait for its end.
 fn theirs(data: &Path, runs: &[(String, &str)]) {
     let mut child = Command::new("node")
@@ -289,7 +277,7 @@ async fn the_same_runs_as_the_electron_app() {
         }
     }
     let data = case.dir.path().join("theirs");
-    copy(&case.data(), &data);
+    common::copy(&case.data(), &data);
     sql(
         &data,
         &format!(
