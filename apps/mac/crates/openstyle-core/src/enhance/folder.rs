@@ -16,6 +16,10 @@ enum Work {
     Description,
 }
 
+fn shown(points: &[String]) -> Vec<String> {
+    points.iter().map(|p| standing::shown(p)).collect()
+}
+
 /// What a run of a folder gives back.
 enum Wrote {
     Standing(FolderStanding),
@@ -182,7 +186,7 @@ impl Flow {
             "questions": part.questions.len(), "calls": calls.load(Relaxed),
         });
         let standing = FolderStanding {
-            points: part.points,
+            points: shown(&part.points),
             written_at: saved.at,
             is_old: false,
         };
@@ -360,7 +364,7 @@ impl Core {
         if let Some(s) = current.filter(|_| waited || by == "auto") {
             let all: Vec<String> = serde_json::from_str(&s.points).unwrap_or_default();
             return Ok(Some(FolderStanding {
-                points: standing::points(all.iter().map(String::as_str)),
+                points: shown(&standing::points(all.iter().map(String::as_str))),
                 written_at: s.at,
                 is_old: false,
             }));

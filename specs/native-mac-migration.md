@@ -801,3 +801,34 @@ The places, their order and their scores are the same. The index has the same ro
 - **Only one mark:** while the sound plays, its turn is marked, and the place of the search is not.
 
 **Not proven:** real meetings of a person, and the time of a first index for hundreds of meetings.
+
+## 25. Phase 3-2 Evidence: What a Folder Says (2027-01-01)
+
+With `OpenstyleDesignSystem` 1.5.7.
+
+| What | File |
+|---|---|
+| Equal items of many summaries become one, and the input of the model | `crates/openstyle-meetings/src/overview.rs` |
+| The prompts, the parts of a long folder, the cleaning of the answers | `crates/openstyle-meetings/src/standing.rs` |
+| What a summary reads of earlier meetings | `crates/openstyle-meetings/src/memory.rs` |
+| The overview, done tasks and hidden items | `crates/openstyle-core/src/overview.rs`, `crates/openstyle-db/src/overview.rs` |
+| The run of a folder, by the person or by itself | `crates/openstyle-core/src/enhance/folder.rs` |
+| The page | `app/Sources/Meetings/FolderOverview.swift` |
+
+**Gate: no difference.** All data is fictional.
+
+| Compared with the Electron code | Result |
+|---|---|
+| The rules, on made summaries (`openstyle-meetings/tests/overview.rs`) | all equal |
+| The overview of made folders: new, after marks, after a model wrote | equal |
+| 115 questions to a false model, 47 of them about a part of a long folder | the same messages, schemas, rows and faults |
+| What a summary reads of earlier meetings, in a real run with a false model | the same places and words |
+| Gemma 4 E2B on the 4 folders of the old chat eval (`real_texts`, by hand) | 8 of 8 questions and 8 of 8 answers are the same |
+
+- **By itself:** 4 seconds after a new summary or a move of meetings with a summary, a model writes again about the folder and the one around it. Without a change it does not ask.
+- **Different from the Electron app:** the page does not show the names that only the model knows ("[M5, M7]"), the work has a Cancel, and a decision or question that went away can come back with Undo. Each text is read only once for the comparison of items: 300 meetings needed 36 seconds before that, and now less than 0.1.
+- **The page:** two tabs, Overview and Meetings. The overview comes first as soon as one meeting has a summary. What is open stays open when the window changes its size.
+- **The description:** "Suggest" writes into the form, and only Save keeps it.
+- **Not here:** the open items of Ask come with phases 3-4 and 3-5.
+
+**Not proven:** real folders of a person, and the quality of the texts beyond the 4 fictional folders.

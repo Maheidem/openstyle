@@ -130,7 +130,7 @@ impl Folder {
                 && seen.insert(key.clone());
             good.then(|| FolderItem {
                 key,
-                text: text.into(),
+                text: standing::shown(text),
                 owner: None,
                 due: None,
                 done: false,
@@ -272,7 +272,12 @@ impl Core {
         let saved = folder.standing.as_ref();
         let written = saved
             .and_then(|s| serde_json::from_str::<Vec<String>>(&s.points).ok())
-            .map(|p| standing::points(p.iter().map(String::as_str)));
+            .map(|p| {
+                standing::points(p.iter().map(String::as_str))
+                    .iter()
+                    .map(|p| standing::shown(p))
+                    .collect::<Vec<_>>()
+            });
         let curated = (
             folder.curated(Kind::Decision, saved.and_then(|s| s.decisions.as_ref())),
             folder.curated(Kind::Question, saved.and_then(|s| s.questions.as_ref())),

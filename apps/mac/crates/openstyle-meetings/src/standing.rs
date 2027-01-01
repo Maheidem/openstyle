@@ -180,6 +180,15 @@ pub fn points<'t>(raw: impl IntoIterator<Item = &'t str>) -> Vec<String> {
     all.map(|t| cut(&t, POINT)).take(POINTS).collect()
 }
 
+/// For a person: without the names of the meetings that the model read (`[M1, M4]`). They mean nothing on a page.
+pub fn shown(text: &str) -> String {
+    let plain = re!(r"\s*[\[(]M\d+(?:\s*[,;]\s*M\d+)*[\])]", "").remove_all(text);
+    match js::trim(&plain) {
+        "" => text.into(),
+        plain => plain.into(),
+    }
+}
+
 /// An item that the model wrote, with the names of its meetings (`M1`).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Written {

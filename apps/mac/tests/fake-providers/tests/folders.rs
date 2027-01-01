@@ -5,6 +5,7 @@ mod common;
 
 use common::Fake;
 use openstyle_core::*;
+use openstyle_meetings::standing::shown;
 use serde_json::{Value, json};
 use std::{
     io::Write,
@@ -431,7 +432,7 @@ async fn the_same_texts_as_the_electron_app() {
         "SELECT r.scope_id, r.kind, s.step_key, s.node, s.status, s.attempts, s.error_kind FROM llm_run_steps s JOIN llm_runs r ON r.id = s.run_id ORDER BY r.rowid, s.step_key",
         "SELECT r.scope_id, r.kind, c.step_key, c.attempt, c.node, c.retry_reason, c.requested_model, c.messages_json, c.schema_name, c.schema_version, c.schema_json, c.params_json, c.raw_text, c.parsed_json, c.finish_unified, c.input_tokens, c.output_tokens, c.error_kind FROM llm_calls c JOIN llm_runs r ON r.id = c.run_id ORDER BY r.rowid, c.step_key, c.attempt",
     ];
-    let (mut calls, mut parts, mut good, mut failed) = (0, 0, 0, 0);
+    let (mut calls, mut parts, mut good, mut failed, mut marks) = (0, 0, 0, 0, 0);
     for seed in 1..=10 {
         let case = Model::new(seed);
         if seed % 2 == 0 {
@@ -456,9 +457,15 @@ async fn the_same_texts_as_the_electron_app() {
         }
         let theirs = electron(&copy, &steps);
         for ((own, theirs), step) in own.iter().zip(&theirs).zip(&steps) {
+            // The Electron app also shows the names that only the model knows.
+            let text = match &theirs["text"] {
+                Value::Array(all) => all.iter().map(|t| shown(t.as_str().unwrap())).collect(),
+                text => text.clone(),
+            };
+            marks += usize::from(text != theirs["text"]);
             assert_eq!(
                 own.clone().unwrap_or_default(),
-                theirs["text"],
+                text,
                 "{seed} {step} {theirs}"
             );
             good += usize::from(own.is_some());
@@ -478,7 +485,10 @@ async fn the_same_texts_as_the_electron_app() {
         parts += all.iter().filter(|c| c["step_key"] != "reduce").count();
     }
     println!("{calls} questions, {parts} about a part; {good} texts, {failed} failed");
-    assert!(parts > 10 && good > 30 && failed > 0);
+    assert!(
+        parts > 10 && good > 30 && failed > 0 && marks > 0,
+        "{marks}"
+    );
 }
 
 /// After a move of a meeting with a summary, both folders get their text, and only once.
@@ -559,4 +569,144 @@ async fn a_text_that_comes_by_itself() {
     sql(&case.file, "DELETE FROM model_configs;");
     let text = case.core.write_folder_standing("home".into()).await;
     assert!(matches!(text, Err(CoreError::Setup { .. })));
+}
+
+/// The same with a real model on the fictional meetings of the old chat eval, in both engines. By hand, with the GPU
+/// lock, as `real_searches` in `search.rs`. It prints the texts, for a person to read.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the real worker, a real model and the GPU"]
+async fn real_texts() {
+    use openstyle_providers::{local, models};
+    const ID: &str = "gemma-4-e2b-qat-4bit";
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+    let (worker, home) = (var("OPENSTYLE_REAL_WORKER"), var("OPENSTYLE_REAL_HF_HOME"));
+    let downloads = Arc::new(models::Models::new(local::Programs {
+        models: Some(home.clone().into()),
+        ..Default::default()
+    }));
+    downloads.download("local-mlx-llm", ID).unwrap();
+    let end = loop {
+        match downloads.state("local-mlx-llm", ID).unwrap() {
+            models::State::Downloading { .. } => {
+                tokio::time::sleep(std::time::Duration::from_millis(500)).await
+            }
+            end => break end,
+        }
+    };
+    assert_eq!(end, models::State::Ready);
+    let dir = tempfile::tempdir().unwrap();
+    let programs = Programs {
+        mlx_worker: Some(worker),
+        hf_home: Some(home),
+        ..Programs::default()
+    };
+    let vec0 = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
+    );
+    let data = dir.path().join("data").to_string_lossy().into_owned();
+    let core = OpenstyleCore::new(data, vec0.into(), programs, Arc::new(NoSecrets)).unwrap();
+    let file = dir.path().join("data/openstyle-native.sqlite");
+    let mut corpus = Command::new("node");
+    corpus
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tools/electron-db/chat-corpus.mjs"
+        ))
+        .arg(&file)
+        .env("TMPDIR", std::env::temp_dir());
+    pipe(corpus, "");
+    let model = ModelChoice {
+        provider: "local-mlx-llm".into(),
+        id: format!("local-mlx-llm/{ID}"),
+        name: ID.into(),
+    };
+    core.set_default_model(ModelKind::Llm, model).unwrap();
+    let copy = dir.path().join("copy.db");
+    sql(&file, &format!("VACUUM INTO '{}';", copy.display()));
+    let folders = core.meeting_folders().unwrap();
+    let mut steps = vec![];
+    for f in &folders {
+        let began = std::time::Instant::now();
+        let text = core.write_folder_standing(f.id.clone()).await;
+        println!(
+            "== {} ({} meetings), {:.1?}",
+            f.name,
+            f.meetings,
+            began.elapsed()
+        );
+        match text {
+            Ok(s) => s.points.iter().for_each(|p| println!("  - {p}")),
+            Err(e) => println!("  {e}"),
+        }
+        let all = core.folder_overview(f.id.clone()).await.unwrap();
+        println!(
+            "  {} decisions, {} questions",
+            all.decisions.len(),
+            all.questions.len()
+        );
+        all.decisions.iter().take(4).for_each(|d| {
+            println!(
+                "  D {} {:?}",
+                d.text,
+                d.meetings.iter().map(|m| &m.id).collect::<Vec<_>>()
+            )
+        });
+        all.questions
+            .iter()
+            .take(3)
+            .for_each(|d| println!("  Q {}", d.text));
+        println!(
+            "  about: {:?}",
+            core.suggest_folder_description(f.id.clone())
+                .await
+                .map_err(|e| e.to_string())
+        );
+        steps.extend([json!(["write", f.id]), json!(["suggest", f.id])]);
+    }
+    let end = core.clone();
+    tokio::task::spawn_blocking(move || end.stop())
+        .await
+        .unwrap();
+    for (step, theirs) in steps.iter().zip(electron(&copy, &steps)) {
+        println!("ELECTRON {step} {theirs}");
+    }
+    const ASKED: &str = "SELECT r.scope_id, r.kind, c.step_key, c.attempt, c.messages_json, c.params_json, c.schema_json, c.raw_text, c.finish_unified FROM llm_calls c JOIN llm_runs r ON r.id = c.run_id WHERE c.step_key = 'reduce' OR c.step_key LIKE 'map/1/%' ORDER BY r.rowid, c.step_key, c.attempt";
+    let (own, theirs) = (rows(&file, ASKED), rows(&copy, ASKED));
+    assert_eq!(own.len(), theirs.len());
+    let (mut asked, mut answered) = (0, 0);
+    for (own, theirs) in own.iter().zip(&theirs) {
+        asked += usize::from(
+            ["messages_json", "params_json", "schema_json"]
+                .iter()
+                .all(|k| own[k] == theirs[k]),
+        );
+        answered += usize::from(own["raw_text"] == theirs["raw_text"]);
+    }
+    println!(
+        "{} questions: {asked} the same, {answered} with the same answer; params {}",
+        own.len(),
+        own[0]["params_json"]
+    );
+}
+
+#[test]
+fn no_marks_of_the_model() {
+    for (written, plain) in [
+        (
+            "The cutover is on Sunday [M5, M7].",
+            "The cutover is on Sunday.",
+        ),
+        (
+            "Only payments (M1); not all [M2] systems",
+            "Only payments; not all systems",
+        ),
+        (
+            "The M1 chip and [Model 3] stay",
+            "The M1 chip and [Model 3] stay",
+        ),
+        ("[M1]", "[M1]"),
+    ] {
+        assert_eq!(shown(written), plain);
+    }
 }

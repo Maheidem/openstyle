@@ -17,6 +17,7 @@ const overview = await server("meetings/folder-overview.ts");
 const standing = await server("meetings/folder-standing.ts");
 const description = await server("meetings/folder-description.ts");
 const { callStructured } = await server("llm/gateway.ts");
+const { stopMlxLlmWorker } = await server("mlx-llm/server.ts");
 const { realSleep } = await server("meetings/workflow/context.ts");
 const db = getDb();
 const row = (id) =>
@@ -59,4 +60,6 @@ for (const line of readFileSync(0, "utf8").split("\n").filter(Boolean)) {
     `\u001e${JSON.stringify((await rules[rule](...values)) ?? null)}`,
   );
 }
+await stopMlxLlmWorker();
 closeDb();
+process.exit();
