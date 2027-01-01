@@ -40,9 +40,10 @@ pub struct Finder {
     pool: Shared,
 }
 
-/// About what the worker needs with its model and one full request.
+/// The most that the worker needs for one full request: 2.1 GiB (embed) and 2.8 GiB (rerank) in a measure on
+/// an M5 Max. What MLX keeps in its cache after that is not in it.
 fn peak(model: &FindModel) -> u64 {
-    model.card.size * 3 / 2 + (512 << 20)
+    model.card.size + 7 * (1 << 28)
 }
 
 /// The model of the setting `search_embedding_model`.

@@ -794,4 +794,10 @@ The places, their order and their scores are the same. The index has the same ro
 - **With design system 1.5.6**, a field for a name has the cursor also after the window changed its size (`testTheCursorAfterAChangeOfTheWindow`).
 - **The model:** one row in Models. One click loads it, and then it is in use. The second model has no row: it comes with Ask in phase 3-4.
 
+- **The memory:** both models are in the pool of the language models (`Pool::help`). An idle one goes first, and a language model waits only for the end of its short work, so a dictation always gets its place. When the model of the dictation needs all of it, the search says so, and the index waits. In the Electron app they are not in its pool.
+- **A known limit of the shared worker:** `mlx_asr_server.py` does not empty the cache of MLX after an answer of the embedding model. During the index it grew to 7.7 GB here and to 6.4 GB in the Electron app. The pool counts 2.3 GiB, which is right only with that one line.
+- **After the last try** of a meeting that failed, only another text brings it back, also when another program wrote it.
+- **The end of the app:** a search stops, and no program starts again (`nothing_after_the_end`).
+- **Only one mark:** while the sound plays, its turn is marked, and the place of the search is not.
+
 **Not proven:** real meetings of a person, and the time of a first index for hundreds of meetings.
