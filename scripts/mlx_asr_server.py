@@ -2615,7 +2615,10 @@ def _load_embed_engine(model_id: str, revision: str | None = None) -> _EmbedEngi
         out = model(input_ids=mx.array(input_ids), attention_mask=mx.array(attention_mask))
         vectors = out.text_embeds.astype(mx.float32)
         mx.eval(vectors)
-        return np.array(vectors)
+        found = np.array(vectors)
+        # As in the reranker: else the cache grows to many gigabytes during an index.
+        mx.clear_cache()
+        return found
 
     engine = _EmbedEngine(model_id, tok, forward)
     _log(f"embedding model ready: dims={engine.dims}")
