@@ -124,3 +124,37 @@ async fn real_worker_and_models() {
     println!("stop: {:?}", start.elapsed());
     assert_eq!(children(), Vec::<String>::new());
 }
+
+/// The real aligner gives each word of a text its place in the sound. It needs only the worker, the
+/// folder with the aligner, and the WAV.
+#[tokio::test]
+#[ignore = "needs the real worker, the real aligner and the GPU"]
+async fn real_aligner() {
+    use openstyle_providers::{http::Http, local::Programs, speech::Speech};
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+    let programs = Programs {
+        mlx: Some(var("OPENSTYLE_REAL_WORKER").into()),
+        models: Some(var("OPENSTYLE_REAL_HF_HOME").into()),
+        ..Programs::default()
+    };
+    let speech = Speech::new(Http::new(std::time::Duration::ZERO), programs);
+    assert!(speech.can_align());
+    let wav = std::fs::read(var("OPENSTYLE_REAL_WAV")).unwrap();
+    let seconds = (wav.len() - 44) as f64 / 32_000.0;
+    let text = "Um, send the quarterly report to Sarah. Tomorrow at nine thirty a m.";
+    let start = Instant::now();
+    let words = speech.align(&wav, text, "English", None).await.unwrap();
+    println!("{:?} for {seconds:.1} s", start.elapsed());
+    for w in &words {
+        println!("  {:5.2} {:5.2} {}", w.start, w.end, w.text);
+    }
+    assert_eq!(words.len(), text.split(' ').count());
+    assert!(words.windows(2).all(|w| w[0].start <= w[1].start));
+    assert!(
+        words
+            .iter()
+            .all(|w| w.start <= w.end && w.end <= seconds + 0.1)
+    );
+    speech.stop().await;
+    assert_eq!(children(), Vec::<String>::new());
+}

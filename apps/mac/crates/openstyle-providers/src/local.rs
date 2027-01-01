@@ -3,7 +3,8 @@
 use crate::http::Error;
 use openstyle_workers::{Event, Ready, Spec, Worker};
 use std::{
-    path::PathBuf,
+    ffi::OsString,
+    path::{Path, PathBuf},
     sync::{
         Arc, Weak,
         atomic::{AtomicBool, Ordering::Relaxed},
@@ -29,17 +30,32 @@ pub struct Programs {
     pub models: Option<PathBuf>,
     /// Only for tests: an address in the place of Hugging Face.
     pub hub: Option<String>,
+    /// Nothing may be downloaded.
+    pub offline: bool,
+}
+
+/// `HF_HUB_OFFLINE`, as the Hugging Face tools read it.
+pub fn is_offline(value: Option<&str>) -> bool {
+    let value = value.unwrap_or_default().to_uppercase();
+    ["1", "ON", "YES", "TRUE"].contains(&&*value)
+}
+
+/// The folder of the models. First the one of the app, then the environment in the order of the Hugging
+/// Face tools.
+fn hub_in(home: Option<&Path>, var: impl Fn(&str) -> Option<OsString>) -> Option<PathBuf> {
+    let var = |name| var(name).filter(|v| !v.is_empty()).map(PathBuf::from);
+    match home {
+        Some(home) => Some(home.join("hub")),
+        None => var("HF_HUB_CACHE")
+            .or_else(|| var("HUGGINGFACE_HUB_CACHE"))
+            .or_else(|| var("HF_HOME").map(|h| h.join("hub")))
+            .or_else(|| var("HOME").map(|h| h.join(".cache/huggingface/hub"))),
+    }
 }
 
 impl Programs {
     pub fn hub_folder(&self) -> Option<PathBuf> {
-        let var = |name| std::env::var_os(name).map(PathBuf::from);
-        match &self.models {
-            Some(home) => Some(home.join("hub")),
-            None => var("HUGGINGFACE_HUB_CACHE")
-                .or_else(|| var("HF_HOME").map(|h| h.join("hub")))
-                .or_else(|| var("HOME").map(|h| h.join(".cache/huggingface/hub"))),
-        }
+        hub_in(self.models.as_deref(), |name| std::env::var_os(name))
     }
 
     /// True when all files of the model are in the Hugging Face folder.
@@ -69,6 +85,12 @@ impl Programs {
             ("PYTHONUNBUFFERED".into(), "1".into()),
             ("HF_HUB_OFFLINE".into(), "1".into()),
         ];
+        // The same folder as the downloads, whatever the environment says.
+        if let Some(hub) = self.hub_folder() {
+            for name in ["HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE"] {
+                spec.env.push((name.into(), hub.clone().into()));
+            }
+        }
         if let Some(models) = &self.models {
             spec.env.push(("HF_HOME".into(), models.into()));
         }
@@ -306,6 +328,20 @@ impl Local {
         self.starts.load(Relaxed)
     }
 
+    /// Stops this model when it still works on something that nobody waits for. When another use has the
+    /// place already, that one looks at it itself.
+    pub async fn stop_abandoned(&self, model: &str) {
+        let Ok(mut slot) = self.slot.try_lock() else {
+            return;
+        };
+        let busy = |r: &Running| r.model == model && r.open.is_some();
+        if slot.running.as_ref().is_some_and(busy)
+            && let Some(old) = slot.running.take()
+        {
+            old.worker.stop().await;
+        }
+    }
+
     pub async fn stop(&self) {
         if let Some(old) = self.slot.lock().await.running.take() {
             old.worker.stop().await;
@@ -318,4 +354,66 @@ fn free_port() -> Result<u16, Error> {
         .and_then(|l| l.local_addr())
         .map(|a| a.port())
         .map_err(|e| Error::Worker(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_folder_for_the_models() {
+        let find = |home: Option<&str>, all: &[(&str, &str)]| {
+            let var = |name: &str| {
+                let own = all.iter().find(|(n, _)| *n == name);
+                own.map(|(_, v)| OsString::from(v))
+            };
+            let hub = hub_in(home.map(Path::new), var);
+            hub.map(|h| h.to_string_lossy().into_owned())
+        };
+        let all = [
+            ("HF_HUB_CACHE", "/a"),
+            ("HUGGINGFACE_HUB_CACHE", "/b"),
+            ("HF_HOME", "/c"),
+            ("HOME", "/d"),
+        ];
+        let wanted = ["/a", "/b", "/c/hub", "/d/.cache/huggingface/hub"];
+        for (n, wanted) in wanted.into_iter().enumerate() {
+            assert_eq!(find(None, &all[n..]).as_deref(), Some(wanted));
+        }
+        assert_eq!(
+            find(None, &[("HF_HUB_CACHE", ""), ("HOME", "/d")]).as_deref(),
+            Some(wanted[3])
+        );
+        assert_eq!(
+            find(Some("/own"), &all).as_deref(),
+            Some("/own/hub"),
+            "the one of the app"
+        );
+        assert_eq!(find(None, &[]), None);
+
+        // The worker gets exactly this folder.
+        for models in [None, Some("/own".into())] {
+            let programs = Programs {
+                mlx: Some("/worker".into()),
+                models,
+                ..Programs::default()
+            };
+            let spec = programs.mlx_spec(&[]).unwrap();
+            let hub = programs.hub_folder().unwrap().into_os_string();
+            for name in ["HF_HUB_CACHE", "HUGGINGFACE_HUB_CACHE"] {
+                let own = spec.env.iter().find(|(n, _)| n == name);
+                assert_eq!(own.unwrap().1, hub);
+            }
+        }
+    }
+
+    #[test]
+    fn the_offline_switch() {
+        for on in ["1", "true", "ON", "Yes"] {
+            assert!(is_offline(Some(on)), "{on}");
+        }
+        for off in [None, Some(""), Some("0"), Some("false"), Some("off")] {
+            assert!(!is_offline(off), "{off:?}");
+        }
+    }
 }

@@ -52,17 +52,51 @@ function sound() {
   return wav;
 }
 
+const SENTENCES = [
+  "Yes.",
+  "We look at the garden.",
+  "The trees can wait.",
+  "Tom brings the new plan for the next week.",
+  "I agree with the second part.",
+];
+
+/** Words at equal distances, as `words_of` of tests/fake-providers. */
+function wordsOf(text, n) {
+  const words = text.split(" ");
+  const ms = Math.floor(n / 16);
+  const at = (i) => Math.floor((i * ms) / words.length) / 1000;
+  return words.map((w, i) => ({
+    text: w.replace(/\.+$/, ""),
+    start: at(i),
+    end: at(i + 1),
+  }));
+}
+
 /** The same rule as the model `sizes` of tests/fake-providers. */
-async function transcribe({ audio }) {
+async function transcribe({ audio, wordTimestamps }) {
   const n = Math.floor(audio.length / 2);
   if (n % 7 === 0) throw new Error("no");
   if (n % 5 === 0) return { text: "" };
   if (n % 11 === 0) return { text: "Openstyle Friday" };
-  return { text: `Part ${n} of the talk about the garden.` };
+  const more = Array.from(
+    { length: Math.floor(n / 32000) },
+    (_, i) => SENTENCES[(n + i) % 5],
+  );
+  const text = [`Part ${n} of the talk about the garden.`, ...more].join(" ");
+  return wordTimestamps && n % 3 !== 0
+    ? { text, words: wordsOf(text, n) }
+    : { text };
+}
+
+/** The same rule as the false aligner. */
+async function alignChunk(audio, text, language) {
+  const n = Math.floor(audio.length / 2);
+  if (language !== "Portuguese" || n % 3 === 0) throw new Error("no");
+  return n % 13 === 0 ? [] : wordsOf(text, n);
 }
 
 /** `voices` and `vad`: what the helper prints. Null: it fails. */
-function fakes({ voices, vad, model, language }) {
+function fakes({ voices, vad, model, language, provider, aligner }) {
   const helper = {
     resolveBinaryPath: () => "helper",
     resolveModelsDirPath: () => "models",
@@ -74,7 +108,10 @@ function fakes({ voices, vad, model, language }) {
     },
   };
   __setMeetingsTestOverrides({
-    alignerReady: false,
+    alignerReady: aligner === true,
+    appleSilicon: true,
+    canRunMlx: true,
+    alignChunk,
     startAlignerDownload: () => false,
     diarizeDeps: helper,
     vadDeps: helper,
@@ -83,7 +120,7 @@ function fakes({ voices, vad, model, language }) {
       backoffBaseMs: 1,
       getProvider: () => ({ transcribe }),
       resolveConfig: () => ({
-        providerId: "server",
+        providerId: provider ?? "server",
         modelId: model,
         apiKey: "k",
         bias: null,

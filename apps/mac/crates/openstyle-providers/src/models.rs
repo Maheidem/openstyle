@@ -209,7 +209,8 @@ impl Models {
                 Ok(Job::Whisper(file, folder(&self.programs.whisper_models)?))
             }
             "local-mlx" => {
-                let model = DATA.asr_models.iter().find(|m| m.id == id);
+                let all = DATA.asr_models.iter().chain([&DATA.aligner]);
+                let model = all.into_iter().find(|m| m.id == id);
                 Ok(Job::Hub(
                     vec![model.ok_or_else(unknown)?.hf_id.clone()],
                     false,
@@ -245,6 +246,10 @@ impl Models {
         entries.remove(&key);
         if self.there(&job) {
             return Ok(());
+        }
+        if self.programs.offline {
+            let text = "Downloads are off on this Mac, because HF_HUB_OFFLINE is set.";
+            return Err(Error::Setup(text.into()));
         }
         let progress = Arc::new(Progress::new());
         let (me, own, name) = (self.clone(), progress.clone(), key.clone());
@@ -892,5 +897,40 @@ mod tests {
         ] {
             assert_eq!(public(&Url::parse(address).unwrap()), good, "{address}");
         }
+    }
+
+    /// `HF_HUB_OFFLINE`: nothing goes to the network, and a model that is there is no fault.
+    #[test]
+    fn no_download_without_the_network() {
+        let home = tempfile::tempdir().unwrap();
+        let there = home
+            .path()
+            .join("hub/models--mlx-community--Qwen3-ASR-0.6B-8bit/snapshots/a");
+        std::fs::create_dir_all(&there).unwrap();
+        std::fs::write(there.join("model.safetensors"), "x").unwrap();
+        let folder = |name: &str| Some(home.path().join(name));
+        let models = Arc::new(Models::new(Programs {
+            models: Some(home.path().into()),
+            whisper_models: folder("whisper"),
+            coreml_models: folder("coreml"),
+            offline: true,
+            ..Programs::default()
+        }));
+        for (provider, id) in [
+            ("local-mlx", &*DATA.aligner.id),
+            ("local-mlx", "qwen3-1.7b-8bit"),
+            ("local-mlx-llm", &*DATA.llm_models[0].id),
+            ("local-whisper", &*DATA.whisper_models[0].id),
+            ("local-coreml", ID),
+        ] {
+            // Outside of a runtime, a task for a download would panic.
+            let refused = models.download(provider, id);
+            assert!(
+                matches!(refused, Err(Error::Setup(text)) if text.contains("HF_HUB_OFFLINE")),
+                "{id}"
+            );
+            assert_eq!(models.state(provider, id), Some(State::Missing), "{id}");
+        }
+        assert!(models.download("local-mlx", "qwen3-0.6b-8bit").is_ok());
     }
 }

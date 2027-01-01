@@ -63,6 +63,7 @@ async fn speech_requests_on_the_wire() {
             context: None,
             mode: "clean",
             keep: None,
+            words: false,
         };
         speech.transcribe(&request).await.unwrap();
         let seen = &fake.seen()[i];
@@ -165,6 +166,7 @@ async fn file_requests_on_the_wire() {
             context: None,
             mode: "clean",
             keep: None,
+            words: false,
         };
         let heard = speech.transcribe(&request).await.unwrap();
         assert!(heard.text.contains("tomorrow at nine am"), "{heard:?}");

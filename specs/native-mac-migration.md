@@ -492,7 +492,7 @@ The core makes a transcript of a recorded or imported meeting, finds the voices,
 - A wrong key or a missing model (HTTP 401, 403 or 404) ends the run at the first piece. The Electron app tries each piece three times.
 - **A model that cannot find a language**, which is only the Core ML model `cohere-2-nano-coreml`: each request to it must name one. So the app does not ask it for the language, takes the first language of the person for this run, and stores nothing. The Electron app asks it with the first language, and stores for ever what comes back.
 - A search for the voices can be cancelled.
-- When a new search for the voices fails, the old voices and names stay. The Electron app deletes the names also then.
+- When a new search for the voices fails, the old voices and names stay. **Known fault of the Electron app (3.3.0):** it deletes the names of the person also then, so the person loses them. There is no issue for it yet (decided 2026-12-31 by the orchestrator, to keep the work on this migration).
 - A meeting whose sound is not in its own folder `<data>/meetings/<id>` is not transcribed, because the work writes into that folder.
 - When the voices cannot be saved, the texts stay without them, as in the Electron app. A new search then changes nothing, and the call says so (`false`): the new numbers and the end of the old names are one step in the database, so a name never goes to another person. After a fault that ends the run, `transcript.md` stays as it was.
 - The hidden setting `meeting_asr_context` does nothing here. It is off in the Electron app and has no screen.
@@ -501,7 +501,30 @@ The core makes a transcript of a recorded or imported meeting, finds the voices,
 
 **Not there yet:**
 
-- **The word aligner.** With Qwen3-ForcedAligner, or with the word times of Cohere Transcribe 2, the Electron app hears a piece with two voices as a whole and splits its text later. The rules for the split are in `align.rs`. Until the aligner comes, Rust always cuts the sound where the voice changes, as the Electron app does without the aligner.
 - Voices that the app knows from other meetings (`speaker-auto-id.ts`), the queue for several meetings, the live transcript, and the start of a transcription by itself after a recording.
 
 **Real helper (2026-12-31, by hand).** The real `fluidaudio-diarize` with its models found the two voices in a sound that macOS made from text. **Not proven yet:** a real meeting, and a real speech model with a long meeting. That comes with the eval tool in 2A-4.
+
+## 16. Phase 2A-3b Evidence: Words of Several Voices (2026-12-31)
+
+A piece of sound can have two voices. The speech model hears it as a whole, so it keeps its context, and then the text is split where the voice changes. This needs the time of each word:
+
+| Way | When |
+|---|---|
+| The words of the speech model | Cohere Transcribe 2 on MLX, and the Core ML models that have them |
+| The aligner, Qwen3-ForcedAligner | All other models, also a cloud, when the aligner is on this Mac and knows the language of the meeting (11 languages) |
+| The sound is cut where the voice changes | Else. This was the only way in 2A-3 |
+
+**The main proof.** `the_same_parts_as_the_electron_app` gives 24 made meetings to the real job of the Electron server and to Rust, by turns with the aligner and with the words of the model. The rows, the voices, the turns and the `transcript.md` files are equal, with 50 parts of split texts. Some false words are missing or fail, and then the text stays whole. The times of the rows are left out.
+
+**The aligner comes by itself**, as in the Electron app: the person is not asked, and it is not in the list of models. The first meeting starts the download (about 1.2 GB), and the next meetings use it. After a fault, the next meeting tries it again. It starts only when the voices were found and the speech model has no word times. The Electron app starts it before it knows about the voices.
+
+**A dictation comes first.** The aligner takes the place of the local speech model, so it waits for a dictation before each piece. A cancel ends the split at once, also in the middle of a piece, and keeps the transcript, with one voice for each text that is not split. One piece has 10 seconds, as in the Electron app; after that its text stays whole. In both cases the process of the aligner ends too, except when another meeting uses it in that moment.
+
+**The download belongs to the meetings that wanted it.** When the person cancels all of them, it ends too, and only the unfinished files of this app go away. When one of them came to its end, the download goes on for the next ones. The Electron app never ends it.
+
+**One folder for the models, and no network when the person says so.** The downloads and the MLX worker take the folder from the same function. Before, the worker could find `HF_HUB_CACHE` in the environment and look in another folder. With `HF_HUB_OFFLINE=1`, the app downloads no model and says why.
+
+**ECC review of `44455fd3`.** It found the time limit of five minutes for one piece, a cancel that waited for it, the download that stayed after a cancel, the missing offline switch, and the two ways to the model folder. All are corrected, each with a test.
+
+**Real aligner (2026-12-31, by hand).** The shipped worker with a copy of the real model gave all 13 words of a synthetic English sentence their times in order, in 1.5 seconds with the start (`tests/real.rs`, `real_aligner`). **Not proven yet:** the real word times of Cohere, Portuguese, and a real meeting. That comes with the eval tool in 2A-4.

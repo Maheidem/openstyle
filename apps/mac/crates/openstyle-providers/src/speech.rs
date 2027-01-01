@@ -10,10 +10,13 @@ use crate::{
 };
 use openstyle_workers::{Ready, Spec};
 use reqwest::multipart::{Form, Part};
+use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::Duration;
 
 const CLOUD: Duration = Duration::from_secs(120);
+/// Of one piece, without the start of the model.
+const ALIGN: Duration = Duration::from_secs(10);
 const WORKER: Duration = Duration::from_secs(300);
 
 pub struct Request<'a> {
@@ -34,11 +37,58 @@ pub struct Request<'a> {
     /// `clean` or `verbatim`, for a model that has both.
     pub mode: &'a str,
     pub keep: Keep,
+    /// Also the time of each word. Only for a model with `has_word_times`.
+    pub words: bool,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+/// A word, and its time in the sound in seconds.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct Word {
+    pub text: String,
+    pub start: f64,
+    pub end: f64,
+}
+
+/// The model itself tells the time of each word.
+pub fn has_word_times(provider: &str, model: &str) -> bool {
+    let id = model.split_once('/').map_or(model, |(_, id)| id);
+    match provider {
+        "local-mlx" => DATA
+            .asr_models
+            .iter()
+            .any(|m| m.id == id && m.family == "cohere-asr-v2"),
+        "local-coreml" => DATA
+            .coreml_models
+            .iter()
+            .any(|m| m.id == id && m.word_times),
+        _ => false,
+    }
+}
+
+/// The name of a language for the aligner. It knows only these.
+pub fn aligner_language(code: &str) -> Option<&'static str> {
+    let code = code.trim().to_lowercase();
+    Some(match code.split('-').next()? {
+        "zh" => "Chinese",
+        "yue" => "Cantonese",
+        "en" => "English",
+        "de" => "German",
+        "es" => "Spanish",
+        "fr" => "French",
+        "it" => "Italian",
+        "pt" => "Portuguese",
+        "ru" => "Russian",
+        "ko" => "Korean",
+        "ja" => "Japanese",
+        _ => return None,
+    })
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct Transcript {
     pub text: String,
+    /// Empty when nobody asked for them, or when the model gives none.
+    pub words: Vec<Word>,
     /// The ISO code that the model found.
     pub language: Option<String>,
 }
@@ -86,6 +136,38 @@ impl Speech {
         self.mlx.stop().await;
         self.whisper.stop().await;
         self.coreml.stop().await;
+    }
+
+    /// The aligner is on the disk, and this build can run it.
+    pub fn can_align(&self) -> bool {
+        self.programs.mlx.is_some() && self.programs.has_model(&DATA.aligner.hf_id)
+    }
+
+    /// After a cancelled `align`: the aligner does not work on for nobody.
+    pub async fn stop_align(&self) {
+        self.mlx.stop_abandoned(&DATA.aligner.id).await;
+    }
+
+    /// The time of each word of a text in its sound. `language`: from `aligner_language`. It takes the
+    /// place of the MLX speech model.
+    pub async fn align(
+        &self,
+        audio: &[u8],
+        text: &str,
+        language: &str,
+        keep: Keep,
+    ) -> Result<Vec<Word>, Error> {
+        let model = &DATA.aligner;
+        let mut spec = self.programs.mlx_spec(&["--model", &model.hf_id])?;
+        spec.start_timeout = Duration::from_secs(120);
+        let file = recording(audio)?;
+        let body = json!({
+            "type": "align", "audio_path": file.path(), "audio_format": "wav", "text": text,
+            "language": language,
+        });
+        let work = async |w: &mut crate::local::Running| w.request(body, ALIGN).await;
+        let answer = self.mlx.with(&model.id, keep, |_| Ok(spec), work).await?;
+        Ok(words(&answer))
     }
 
     async fn deepgram(&self, r: &Request<'_>) -> Result<Transcript, Error> {
@@ -216,6 +298,9 @@ impl Speech {
         if let Some(Hint::CoreMl(terms)) = r.hint {
             body["vocab"] = json!(terms);
         }
+        if r.words {
+            body["wordTimestamps"] = true.into();
+        }
         let mut spec = Spec::new(program, Ready::Started);
         spec.start_timeout = Duration::from_secs(60);
         let work = async |w: &mut crate::local::Running| {
@@ -229,6 +314,7 @@ impl Speech {
         let answer = self.coreml.with(id, r.keep, |_| Ok(spec), work).await?;
         Ok(Transcript {
             text: lines(&answer),
+            words: words(&answer),
             language: None,
         })
     }
@@ -266,10 +352,12 @@ impl Speech {
         Ok(match r.provider {
             "server" => Transcript {
                 text: js::trim(&text::collapse_asr_line_breaks(words)).into(),
+                words: vec![],
                 language: None,
             },
             _ => Transcript {
                 text: js::trim(words).into(),
+                words: vec![],
                 language: answer["language"].as_str().and_then(language::iso),
             },
         })
@@ -296,6 +384,9 @@ impl Speech {
         if let Some(prompt) = prompt(r) {
             body["context"] = prompt.into();
         }
+        if r.words {
+            body["word_timestamps"] = true.into();
+        }
         let answer = self
             .mlx
             .with(
@@ -310,6 +401,7 @@ impl Speech {
         let found = answer["language"].as_str().filter(|_| !fixed);
         Ok(Transcript {
             text: lines(&answer),
+            words: words(&answer),
             language: found.and_then(language::iso),
         })
     }
@@ -360,6 +452,7 @@ impl Speech {
         };
         Ok(Transcript {
             text: lines(&answer),
+            words: vec![],
             language: None,
         })
     }
@@ -381,6 +474,7 @@ fn prompt<'a>(r: &Request<'a>) -> Option<&'a str> {
 fn plain(text: &str) -> Transcript {
     Transcript {
         text: js::trim(text).into(),
+        words: vec![],
         language: None,
     }
 }
@@ -439,4 +533,9 @@ pub fn coreml_language(
 fn lines(answer: &Value) -> String {
     let words = answer["text"].as_str().unwrap_or_default();
     js::trim(&text::collapse_asr_line_breaks(words)).into()
+}
+
+fn words(answer: &Value) -> Vec<Word> {
+    let all = answer["words"].as_array().into_iter().flatten();
+    all.filter_map(|w| Word::deserialize(w).ok()).collect()
 }
