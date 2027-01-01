@@ -627,3 +627,30 @@ The models take almost all of this time. The worker of the language model needed
 **Privacy.** The tool refuses the data folder of the app, stored keys, own servers, and each model that is not on this Mac, also one that a setting gives to a single task. It has no network of its own accord: no download and no question to `models.dev` (`Programs.offline`). It never changes or deletes a file that is there already. The eval works on copies, without network, and nothing of a meeting is in git.
 
 **Not proven:** the scores against the answers of the owner (the folder with them was not there), a cloud, and the memory of a folder, which needs the search.
+
+## 20. Phase 2B-1 Evidence: The Functions for the Meeting Screens (2027-01-01)
+
+Phase 2B has four parts: **2B-1** the functions that the screens need and the core did not have, **2B-2** recording, list and folders, **2B-3** one meeting, **2B-4** import, calendar, the page with the model calls, and the helpers in the app. Ask, the search, the overview of a folder and the persons are phase 3. This part has no screen.
+
+| Functions | File |
+|---|---|
+| Folders, tags, title, context, event, older summaries | `openstyle-db/src/library.rs`, `openstyle-core/src/library.rs` |
+| The runs and calls of the language models | `openstyle-db/src/record.rs` |
+| A new title on request | `openstyle-core/src/enhance.rs` |
+| Delete a meeting, the sound files for the player | `openstyle-core/src/library.rs` |
+| The transcription starts after a recording | `openstyle-core/src/{meetings,transcripts}.rs` |
+
+**The main proof.** The same random actions go to Rust and to the routes of the Electron server: create, rename, color, move and delete folders, move meetings, set tags, titles, context and events. After 23,400 requests of three series, 7,903 of them refused, each answer, each list and all rows are equal (`the_same_changes_as_the_electron_app`; CI runs 780). The record of the calls is equal for 601 runs and 5,745 calls with partly damaged data (`the_same_record_as_the_electron_app`). A new title writes the same rows as the Electron app. Faults that were put in by hand were found.
+
+**The color of a folder.** The database knows eight names, and the app shows fewer colors. A new name, a description or a move never writes the color. Only `color_meeting_folder` does, after the person chose one.
+
+**What is different on purpose:**
+
+- **Delete** first ends the work on the meeting and waits for it, then deletes the sound, and then the rows. When the sound cannot go, the meeting stays in the list and says so. The Electron app deletes the rows in any case, and then a sound can stay that nobody sees.
+- **A meeting that is recorded now cannot be deleted.**
+- **After a recording**, the transcription starts only when there is a voice model. In the Electron app it starts always, and then it fails.
+- **The player** gets the files and not short pieces of sound.
+
+**Before, the list had another order** than in the Electron app: by the start of the meeting. Now it is the time when the meeting came into the app, so an import of an old sound is at the top.
+
+**Not here:** the work on many meetings at once (`/meetings/batch`), and the changes that only other programs ask for (`PUT` of a summary, of guests and of corrected texts). They belong to the MCP server of phase 3.

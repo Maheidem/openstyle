@@ -2054,6 +2054,11 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func meetingNotes(id: String) throws  -> MeetingNotes
     
     /**
+     * Writes a new title from the summary, over the one that is there. `cancel_meeting_job` ends it too.
+     */
+    func newMeetingTitle(id: String) async throws  -> String
+    
+    /**
      * Goes on with the newest run that the end of the app interrupted, also when a newer one is complete.
      */
     func resumeMeeting(id: String) throws 
@@ -2062,6 +2067,99 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
      * Only a new summary, and a title when nobody gave one.
      */
     func summarizeMeeting(id: String) throws 
+    
+    /**
+     * Gives its id. `color`: a name that the database knows.
+     */
+    func addMeetingFolder(name: String, description: String?, color: String?, parent: String?) throws  -> String
+    
+    /**
+     * Only after the person chose a color.
+     */
+    func colorMeetingFolder(id: String, color: String?) throws 
+    
+    /**
+     * With its sound, its text and all else. It cancels the work on it. Ask the person first.
+     */
+    func deleteMeeting(id: String) async throws 
+    
+    /**
+     * Only an empty one.
+     */
+    func deleteMeetingFolder(id: String) throws 
+    
+    func describeMeetingFolder(id: String, text: String?) throws 
+    
+    /**
+     * `whole`: also the questions and the answers, which can be long.
+     */
+    func llmCalls(meeting: String, which: LlmCalls, whole: Bool, most: UInt32) throws  -> [LlmCall]
+    
+    /**
+     * One run with all its steps.
+     */
+    func llmRun(meeting: String, run: String) throws  -> LlmRun?
+    
+    /**
+     * The runs of the language models, the newest first.
+     */
+    func llmRuns(meeting: String, most: UInt32) throws  -> [LlmRun]
+    
+    /**
+     * By name.
+     */
+    func meetingFolders() throws  -> [MeetingFolder]
+    
+    /**
+     * `None`: the sound is deleted, or it belongs to another app.
+     */
+    func meetingSound(id: String) throws  -> MeetingSound?
+    
+    /**
+     * All tags, by name.
+     */
+    func meetingTags() throws  -> [MeetingTag]
+    
+    /**
+     * `None`: to the top.
+     */
+    func moveMeetingFolder(id: String, parent: String?) throws 
+    
+    /**
+     * All of them or none. `None`: out of their folders.
+     */
+    func moveMeetings(ids: [String], folder: String?) throws 
+    
+    /**
+     * From now on no model writes over the title.
+     */
+    func renameMeeting(id: String, title: String) throws 
+    
+    /**
+     * Its color stays as it is.
+     */
+    func renameMeetingFolder(id: String, name: String) throws 
+    
+    /**
+     * What the models should know about the meeting. Empty: nothing.
+     */
+    func setMeetingContext(id: String, text: String) throws 
+    
+    /**
+     * Links the meeting to an event, or to none. The title comes and goes with it, but one that the person
+     * typed stays.
+     */
+    func setMeetingEvent(id: String, event: MeetingEvent?) throws 
+    
+    /**
+     * The whole list of one meeting. Gives it as it is stored: small letters, and no tag twice.
+     */
+    func setMeetingTags(id: String, tags: [String]) throws  -> [String]
+    
+    /**
+     * The older summaries, the newest first.
+     */
+    func summaryVersions(id: String) throws  -> [SummaryVersion]
     
     /**
      * `question`: macOS asks the person, when it has not asked before. Call it so only when the person
@@ -2088,9 +2186,9 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func meetingDevices(microphone: String?) async throws  -> MeetingDevices?
     
     /**
-     * Newest first.
+     * The newest first.
      */
-    func meetings(limit: UInt32, offset: UInt32) throws  -> MeetingPage
+    func meetings(within: MeetingsIn, limit: UInt32, offset: UInt32) throws  -> MeetingPage
     
     /**
      * Records the microphone and the sound of the Mac. macOS can ask the person for both.
@@ -2561,6 +2659,25 @@ open func meetingNotes(id: String)throws  -> MeetingNotes  {
 }
     
     /**
+     * Writes a new title from the summary, over the one that is there. `cancel_meeting_job` ends it too.
+     */
+open func newMeetingTitle(id: String)async throws  -> String  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_new_meeting_title(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(id)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
      * Goes on with the newest run that the end of the app interrupted, also when a newer one is complete.
      */
 open func resumeMeeting(id: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -2582,6 +2699,263 @@ open func summarizeMeeting(id: String)throws   {try rustCallWithError(FfiConvert
         FfiConverterString.lower(id),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * Gives its id. `color`: a name that the database knows.
+     */
+open func addMeetingFolder(name: String, description: String?, color: String?, parent: String?)throws  -> String  {
+    return try  FfiConverterString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_add_meeting_folder(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(name),
+        FfiConverterOptionString.lower(description),
+        FfiConverterOptionString.lower(color),
+        FfiConverterOptionString.lower(parent),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Only after the person chose a color.
+     */
+open func colorMeetingFolder(id: String, color: String?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_color_meeting_folder(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterOptionString.lower(color),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * With its sound, its text and all else. It cancels the work on it. Ask the person first.
+     */
+open func deleteMeeting(id: String)async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_delete_meeting(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(id)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_void,
+            completeFunc: ffi_openstyle_core_rust_future_complete_void,
+            freeFunc: ffi_openstyle_core_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
+     * Only an empty one.
+     */
+open func deleteMeetingFolder(id: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_delete_meeting_folder(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+}
+}
+    
+open func describeMeetingFolder(id: String, text: String?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_describe_meeting_folder(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterOptionString.lower(text),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * `whole`: also the questions and the answers, which can be long.
+     */
+open func llmCalls(meeting: String, which: LlmCalls, whole: Bool, most: UInt32)throws  -> [LlmCall]  {
+    return try  FfiConverterSequenceTypeLlmCall.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_llm_calls(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(meeting),
+        FfiConverterTypeLlmCalls_lower(which),
+        FfiConverterBool.lower(whole),
+        FfiConverterUInt32.lower(most),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * One run with all its steps.
+     */
+open func llmRun(meeting: String, run: String)throws  -> LlmRun?  {
+    return try  FfiConverterOptionTypeLlmRun.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_llm_run(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(meeting),
+        FfiConverterString.lower(run),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The runs of the language models, the newest first.
+     */
+open func llmRuns(meeting: String, most: UInt32)throws  -> [LlmRun]  {
+    return try  FfiConverterSequenceTypeLlmRun.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_llm_runs(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(meeting),
+        FfiConverterUInt32.lower(most),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * By name.
+     */
+open func meetingFolders()throws  -> [MeetingFolder]  {
+    return try  FfiConverterSequenceTypeMeetingFolder.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_meeting_folders(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * `None`: the sound is deleted, or it belongs to another app.
+     */
+open func meetingSound(id: String)throws  -> MeetingSound?  {
+    return try  FfiConverterOptionTypeMeetingSound.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_meeting_sound(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * All tags, by name.
+     */
+open func meetingTags()throws  -> [MeetingTag]  {
+    return try  FfiConverterSequenceTypeMeetingTag.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_meeting_tags(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * `None`: to the top.
+     */
+open func moveMeetingFolder(id: String, parent: String?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_move_meeting_folder(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterOptionString.lower(parent),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * All of them or none. `None`: out of their folders.
+     */
+open func moveMeetings(ids: [String], folder: String?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_move_meetings(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceString.lower(ids),
+        FfiConverterOptionString.lower(folder),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * From now on no model writes over the title.
+     */
+open func renameMeeting(id: String, title: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_rename_meeting(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterString.lower(title),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Its color stays as it is.
+     */
+open func renameMeetingFolder(id: String, name: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_rename_meeting_folder(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterString.lower(name),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * What the models should know about the meeting. Empty: nothing.
+     */
+open func setMeetingContext(id: String, text: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_set_meeting_context(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Links the meeting to an event, or to none. The title comes and goes with it, but one that the person
+     * typed stays.
+     */
+open func setMeetingEvent(id: String, event: MeetingEvent?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_set_meeting_event(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterOptionTypeMeetingEvent.lower(event),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The whole list of one meeting. Gives it as it is stored: small letters, and no tag twice.
+     */
+open func setMeetingTags(id: String, tags: [String])throws  -> [String]  {
+    return try  FfiConverterSequenceString.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_set_meeting_tags(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterSequenceString.lower(tags),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The older summaries, the newest first.
+     */
+open func summaryVersions(id: String)throws  -> [SummaryVersion]  {
+    return try  FfiConverterSequenceTypeSummaryVersion.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_summary_versions(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -2675,13 +3049,14 @@ open func meetingDevices(microphone: String?)async throws  -> MeetingDevices?  {
 }
     
     /**
-     * Newest first.
+     * The newest first.
      */
-open func meetings(limit: UInt32, offset: UInt32)throws  -> MeetingPage  {
+open func meetings(within: MeetingsIn, limit: UInt32, offset: UInt32)throws  -> MeetingPage  {
     return try  FfiConverterTypeMeetingPage_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
     uniffi_openstyle_core_fn_method_openstylecore_meetings(
             self.uniffiCloneHandle(),
+        FfiConverterTypeMeetingsIn_lower(within),
         FfiConverterUInt32.lower(limit),
         FfiConverterUInt32.lower(offset),uniffiCallStatus
     )
@@ -3559,6 +3934,30 @@ fileprivate struct FfiConverterOptionTypeLiveSound: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeLlmRun: FfiConverterRustBuffer {
+    typealias SwiftType = LlmRun?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeLlmRun.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeLlmRun.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeMeetingDevices: FfiConverterRustBuffer {
     typealias SwiftType = MeetingDevices?
 
@@ -3583,6 +3982,30 @@ fileprivate struct FfiConverterOptionTypeMeetingDevices: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeMeetingEvent: FfiConverterRustBuffer {
+    typealias SwiftType = MeetingEvent?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMeetingEvent.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMeetingEvent.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeMeetingJob: FfiConverterRustBuffer {
     typealias SwiftType = MeetingJob?
 
@@ -3599,6 +4022,30 @@ fileprivate struct FfiConverterOptionTypeMeetingJob: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeMeetingJob.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeMeetingSound: FfiConverterRustBuffer {
+    typealias SwiftType = MeetingSound?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMeetingSound.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMeetingSound.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -3780,6 +4227,56 @@ fileprivate struct FfiConverterSequenceTypeLanguage: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeLlmCall: FfiConverterRustBuffer {
+    typealias SwiftType = [LlmCall]
+
+    public static func write(_ value: [LlmCall], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLlmCall.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LlmCall] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LlmCall]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLlmCall.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeLlmRun: FfiConverterRustBuffer {
+    typealias SwiftType = [LlmRun]
+
+    public static func write(_ value: [LlmRun], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLlmRun.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LlmRun] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LlmRun]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLlmRun.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeMeetingEvent: FfiConverterRustBuffer {
     typealias SwiftType = [MeetingEvent]
 
@@ -3797,6 +4294,56 @@ fileprivate struct FfiConverterSequenceTypeMeetingEvent: FfiConverterRustBuffer 
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeMeetingEvent.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMeetingFolder: FfiConverterRustBuffer {
+    typealias SwiftType = [MeetingFolder]
+
+    public static func write(_ value: [MeetingFolder], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMeetingFolder.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MeetingFolder] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MeetingFolder]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMeetingFolder.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeMeetingTag: FfiConverterRustBuffer {
+    typealias SwiftType = [MeetingTag]
+
+    public static func write(_ value: [MeetingTag], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeMeetingTag.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [MeetingTag] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [MeetingTag]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeMeetingTag.read(from: &buf))
         }
         return seq
     }
@@ -3847,6 +4394,31 @@ fileprivate struct FfiConverterSequenceTypeOwnServer: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeOwnServer.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSummaryVersion: FfiConverterRustBuffer {
+    typealias SwiftType = [SummaryVersion]
+
+    public static func write(_ value: [SummaryVersion], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSummaryVersion.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SummaryVersion] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SummaryVersion]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSummaryVersion.read(from: &buf))
         }
         return seq
     }
@@ -4000,10 +4572,70 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_meeting_notes() != 31378) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_new_meeting_title() != 60765) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_openstyle_core_checksum_method_openstylecore_resume_meeting() != 7395) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_summarize_meeting() != 14610) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_add_meeting_folder() != 16429) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_color_meeting_folder() != 42405) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_delete_meeting() != 4424) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_delete_meeting_folder() != 44551) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_describe_meeting_folder() != 56743) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_llm_calls() != 43839) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_llm_run() != 18127) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_llm_runs() != 45460) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_meeting_folders() != 18963) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_meeting_sound() != 65423) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_meeting_tags() != 25542) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_move_meeting_folder() != 63539) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_move_meetings() != 48248) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_rename_meeting() != 31508) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_rename_meeting_folder() != 55888) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_set_meeting_context() != 4545) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_set_meeting_event() != 20051) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_set_meeting_tags() != 16735) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_summary_versions() != 63552) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_calendar_access() != 9287) {
@@ -4021,7 +4653,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_meeting_devices() != 42961) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_meetings() != 49415) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_meetings() != 7167) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_start_meeting() != 21979) {

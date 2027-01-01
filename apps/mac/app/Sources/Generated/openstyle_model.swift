@@ -1342,6 +1342,761 @@ public func FfiConverterTypeLanguage_lift(_ buf: RustBuffer) throws -> Language 
 }
 
 
+public struct LlmAttempt: Equatable, Hashable {
+    public var id: Int64
+    public var attempt: Int64
+    public var finish: String?
+    public var errorKind: String?
+    public var latencyMs: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: Int64, attempt: Int64, finish: String?, errorKind: String?, latencyMs: Int64?) {
+        self.id = id
+        self.attempt = attempt
+        self.finish = finish
+        self.errorKind = errorKind
+        self.latencyMs = latencyMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LlmAttempt: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLlmAttempt: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LlmAttempt {
+        return
+            try LlmAttempt(
+                id: FfiConverterInt64.read(from: &buf), 
+                attempt: FfiConverterInt64.read(from: &buf), 
+                finish: FfiConverterOptionString.read(from: &buf), 
+                errorKind: FfiConverterOptionString.read(from: &buf), 
+                latencyMs: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LlmAttempt, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterInt64.write(value.attempt, into: &buf)
+        FfiConverterOptionString.write(value.finish, into: &buf)
+        FfiConverterOptionString.write(value.errorKind, into: &buf)
+        FfiConverterOptionInt64.write(value.latencyMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLlmAttempt_lift(_ buf: RustBuffer) throws -> LlmAttempt {
+    return try FfiConverterTypeLlmAttempt.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLlmAttempt_lower(_ value: LlmAttempt) -> RustBuffer {
+    return FfiConverterTypeLlmAttempt.lower(value)
+}
+
+
+public struct LlmCall: Equatable, Hashable {
+    public var id: Int64
+    public var run: String
+    public var step: String
+    public var node: String
+    public var attempt: Int64
+    /**
+     * Why it was asked again.
+     */
+    public var again: String?
+    public var provider: String?
+    public var requested: String?
+    public var served: String?
+    public var finish: String?
+    public var finishRaw: String?
+    public var inputTokens: Int64?
+    public var outputTokens: Int64?
+    public var reasoningTokens: Int64?
+    public var cachedTokens: Int64?
+    public var queuedMs: Int64?
+    public var latencyMs: Int64?
+    public var errorKind: String?
+    public var error: String?
+    public var startedAt: Int64
+    public var finishedAt: Int64
+    public var links: [LlmLink]
+    /**
+     * Only when the whole call was asked for.
+     */
+    public var text: LlmCallText?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: Int64, run: String, step: String, node: String, attempt: Int64, 
+        /**
+         * Why it was asked again.
+         */again: String?, provider: String?, requested: String?, served: String?, finish: String?, finishRaw: String?, inputTokens: Int64?, outputTokens: Int64?, reasoningTokens: Int64?, cachedTokens: Int64?, queuedMs: Int64?, latencyMs: Int64?, errorKind: String?, error: String?, startedAt: Int64, finishedAt: Int64, links: [LlmLink], 
+        /**
+         * Only when the whole call was asked for.
+         */text: LlmCallText?) {
+        self.id = id
+        self.run = run
+        self.step = step
+        self.node = node
+        self.attempt = attempt
+        self.again = again
+        self.provider = provider
+        self.requested = requested
+        self.served = served
+        self.finish = finish
+        self.finishRaw = finishRaw
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+        self.reasoningTokens = reasoningTokens
+        self.cachedTokens = cachedTokens
+        self.queuedMs = queuedMs
+        self.latencyMs = latencyMs
+        self.errorKind = errorKind
+        self.error = error
+        self.startedAt = startedAt
+        self.finishedAt = finishedAt
+        self.links = links
+        self.text = text
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LlmCall: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLlmCall: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LlmCall {
+        return
+            try LlmCall(
+                id: FfiConverterInt64.read(from: &buf), 
+                run: FfiConverterString.read(from: &buf), 
+                step: FfiConverterString.read(from: &buf), 
+                node: FfiConverterString.read(from: &buf), 
+                attempt: FfiConverterInt64.read(from: &buf), 
+                again: FfiConverterOptionString.read(from: &buf), 
+                provider: FfiConverterOptionString.read(from: &buf), 
+                requested: FfiConverterOptionString.read(from: &buf), 
+                served: FfiConverterOptionString.read(from: &buf), 
+                finish: FfiConverterOptionString.read(from: &buf), 
+                finishRaw: FfiConverterOptionString.read(from: &buf), 
+                inputTokens: FfiConverterOptionInt64.read(from: &buf), 
+                outputTokens: FfiConverterOptionInt64.read(from: &buf), 
+                reasoningTokens: FfiConverterOptionInt64.read(from: &buf), 
+                cachedTokens: FfiConverterOptionInt64.read(from: &buf), 
+                queuedMs: FfiConverterOptionInt64.read(from: &buf), 
+                latencyMs: FfiConverterOptionInt64.read(from: &buf), 
+                errorKind: FfiConverterOptionString.read(from: &buf), 
+                error: FfiConverterOptionString.read(from: &buf), 
+                startedAt: FfiConverterInt64.read(from: &buf), 
+                finishedAt: FfiConverterInt64.read(from: &buf), 
+                links: FfiConverterSequenceTypeLlmLink.read(from: &buf), 
+                text: FfiConverterOptionTypeLlmCallText.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LlmCall, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterString.write(value.run, into: &buf)
+        FfiConverterString.write(value.step, into: &buf)
+        FfiConverterString.write(value.node, into: &buf)
+        FfiConverterInt64.write(value.attempt, into: &buf)
+        FfiConverterOptionString.write(value.again, into: &buf)
+        FfiConverterOptionString.write(value.provider, into: &buf)
+        FfiConverterOptionString.write(value.requested, into: &buf)
+        FfiConverterOptionString.write(value.served, into: &buf)
+        FfiConverterOptionString.write(value.finish, into: &buf)
+        FfiConverterOptionString.write(value.finishRaw, into: &buf)
+        FfiConverterOptionInt64.write(value.inputTokens, into: &buf)
+        FfiConverterOptionInt64.write(value.outputTokens, into: &buf)
+        FfiConverterOptionInt64.write(value.reasoningTokens, into: &buf)
+        FfiConverterOptionInt64.write(value.cachedTokens, into: &buf)
+        FfiConverterOptionInt64.write(value.queuedMs, into: &buf)
+        FfiConverterOptionInt64.write(value.latencyMs, into: &buf)
+        FfiConverterOptionString.write(value.errorKind, into: &buf)
+        FfiConverterOptionString.write(value.error, into: &buf)
+        FfiConverterInt64.write(value.startedAt, into: &buf)
+        FfiConverterInt64.write(value.finishedAt, into: &buf)
+        FfiConverterSequenceTypeLlmLink.write(value.links, into: &buf)
+        FfiConverterOptionTypeLlmCallText.write(value.text, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLlmCall_lift(_ buf: RustBuffer) throws -> LlmCall {
+    return try FfiConverterTypeLlmCall.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLlmCall_lower(_ value: LlmCall) -> RustBuffer {
+    return FfiConverterTypeLlmCall.lower(value)
+}
+
+
+/**
+ * The question and the answer.
+ */
+public struct LlmCallText: Equatable, Hashable {
+    public var messages: [LlmMessage]
+    public var schemaName: String
+    public var schemaVersion: Int64
+    /**
+     * JSON. `None`: it is damaged, for example cut.
+     */
+    public var schema: String?
+    public var params: String?
+    public var raw: String?
+    public var parsed: String?
+    public var reasoningChars: Int64?
+    /**
+     * All tries of the same question.
+     */
+    public var attempts: [LlmAttempt]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(messages: [LlmMessage], schemaName: String, schemaVersion: Int64, 
+        /**
+         * JSON. `None`: it is damaged, for example cut.
+         */schema: String?, params: String?, raw: String?, parsed: String?, reasoningChars: Int64?, 
+        /**
+         * All tries of the same question.
+         */attempts: [LlmAttempt]) {
+        self.messages = messages
+        self.schemaName = schemaName
+        self.schemaVersion = schemaVersion
+        self.schema = schema
+        self.params = params
+        self.raw = raw
+        self.parsed = parsed
+        self.reasoningChars = reasoningChars
+        self.attempts = attempts
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LlmCallText: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLlmCallText: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LlmCallText {
+        return
+            try LlmCallText(
+                messages: FfiConverterSequenceTypeLlmMessage.read(from: &buf), 
+                schemaName: FfiConverterString.read(from: &buf), 
+                schemaVersion: FfiConverterInt64.read(from: &buf), 
+                schema: FfiConverterOptionString.read(from: &buf), 
+                params: FfiConverterOptionString.read(from: &buf), 
+                raw: FfiConverterOptionString.read(from: &buf), 
+                parsed: FfiConverterOptionString.read(from: &buf), 
+                reasoningChars: FfiConverterOptionInt64.read(from: &buf), 
+                attempts: FfiConverterSequenceTypeLlmAttempt.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LlmCallText, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeLlmMessage.write(value.messages, into: &buf)
+        FfiConverterString.write(value.schemaName, into: &buf)
+        FfiConverterInt64.write(value.schemaVersion, into: &buf)
+        FfiConverterOptionString.write(value.schema, into: &buf)
+        FfiConverterOptionString.write(value.params, into: &buf)
+        FfiConverterOptionString.write(value.raw, into: &buf)
+        FfiConverterOptionString.write(value.parsed, into: &buf)
+        FfiConverterOptionInt64.write(value.reasoningChars, into: &buf)
+        FfiConverterSequenceTypeLlmAttempt.write(value.attempts, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLlmCallText_lift(_ buf: RustBuffer) throws -> LlmCallText {
+    return try FfiConverterTypeLlmCallText.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLlmCallText_lower(_ value: LlmCallText) -> RustBuffer {
+    return FfiConverterTypeLlmCallText.lower(value)
+}
+
+
+/**
+ * What came of a call: one text, one voice or the summary.
+ */
+public struct LlmLink: Equatable, Hashable {
+    public var id: Int64
+    /**
+     * `segment`, `speaker` or `summary`.
+     */
+    public var target: String
+    public var targetId: String
+    /**
+     * `None`: this version does not know the word in the database.
+     */
+    public var applied: Bool?
+    public var reason: String?
+    public var text: String?
+    /**
+     * JSON: why a name counts or not.
+     */
+    public var verdict: String?
+    /**
+     * The voices changed since the run.
+     */
+    public var stale: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: Int64, 
+        /**
+         * `segment`, `speaker` or `summary`.
+         */target: String, targetId: String, 
+        /**
+         * `None`: this version does not know the word in the database.
+         */applied: Bool?, reason: String?, text: String?, 
+        /**
+         * JSON: why a name counts or not.
+         */verdict: String?, 
+        /**
+         * The voices changed since the run.
+         */stale: Bool) {
+        self.id = id
+        self.target = target
+        self.targetId = targetId
+        self.applied = applied
+        self.reason = reason
+        self.text = text
+        self.verdict = verdict
+        self.stale = stale
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LlmLink: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLlmLink: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LlmLink {
+        return
+            try LlmLink(
+                id: FfiConverterInt64.read(from: &buf), 
+                target: FfiConverterString.read(from: &buf), 
+                targetId: FfiConverterString.read(from: &buf), 
+                applied: FfiConverterOptionBool.read(from: &buf), 
+                reason: FfiConverterOptionString.read(from: &buf), 
+                text: FfiConverterOptionString.read(from: &buf), 
+                verdict: FfiConverterOptionString.read(from: &buf), 
+                stale: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LlmLink, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterString.write(value.target, into: &buf)
+        FfiConverterString.write(value.targetId, into: &buf)
+        FfiConverterOptionBool.write(value.applied, into: &buf)
+        FfiConverterOptionString.write(value.reason, into: &buf)
+        FfiConverterOptionString.write(value.text, into: &buf)
+        FfiConverterOptionString.write(value.verdict, into: &buf)
+        FfiConverterBool.write(value.stale, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLlmLink_lift(_ buf: RustBuffer) throws -> LlmLink {
+    return try FfiConverterTypeLlmLink.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLlmLink_lower(_ value: LlmLink) -> RustBuffer {
+    return FfiConverterTypeLlmLink.lower(value)
+}
+
+
+public struct LlmMessage: Equatable, Hashable {
+    public var role: String
+    public var content: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(role: String, content: String) {
+        self.role = role
+        self.content = content
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LlmMessage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLlmMessage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LlmMessage {
+        return
+            try LlmMessage(
+                role: FfiConverterString.read(from: &buf), 
+                content: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LlmMessage, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.role, into: &buf)
+        FfiConverterString.write(value.content, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLlmMessage_lift(_ buf: RustBuffer) throws -> LlmMessage {
+    return try FfiConverterTypeLlmMessage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLlmMessage_lower(_ value: LlmMessage) -> RustBuffer {
+    return FfiConverterTypeLlmMessage.lower(value)
+}
+
+
+/**
+ * A run of a language model, for the page that shows the calls.
+ */
+public struct LlmRun: Equatable, Hashable {
+    public var id: String
+    /**
+     * `enhance`, `summarize` or `title`.
+     */
+    public var kind: String
+    /**
+     * The person started it with a button.
+     */
+    public var byButton: Bool
+    /**
+     * As `MeetingRunState`, or `unknown`.
+     */
+    public var state: String
+    public var resumes: Int64
+    public var startedAt: Int64
+    public var finishedAt: Int64?
+    /**
+     * `unknown` for a kind that this version does not know.
+     */
+    public var errorKind: String?
+    public var error: String?
+    public var calls: Int64
+    public var failedCalls: Int64
+    /**
+     * The steps that ask a model, and those of them that failed or failed in parts.
+     */
+    public var modelSteps: Int64
+    public var failedSteps: Int64
+    public var corrected: Int64?
+    public var dropped: Int64?
+    public var suggested: Int64?
+    /**
+     * The parts of earlier meetings that the run read: JSON with `modelId`, `meetingIds` and `chunkIds`.
+     */
+    public var retrieval: String?
+    /**
+     * Calls without a row.
+     */
+    public var lost: Int64
+    public var inputTokens: Int64
+    public var outputTokens: Int64
+    public var reasoningTokens: Int64
+    /**
+     * All steps of one run, and only the open and the bad ones in a list of runs.
+     */
+    public var steps: [LlmStep]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, 
+        /**
+         * `enhance`, `summarize` or `title`.
+         */kind: String, 
+        /**
+         * The person started it with a button.
+         */byButton: Bool, 
+        /**
+         * As `MeetingRunState`, or `unknown`.
+         */state: String, resumes: Int64, startedAt: Int64, finishedAt: Int64?, 
+        /**
+         * `unknown` for a kind that this version does not know.
+         */errorKind: String?, error: String?, calls: Int64, failedCalls: Int64, 
+        /**
+         * The steps that ask a model, and those of them that failed or failed in parts.
+         */modelSteps: Int64, failedSteps: Int64, corrected: Int64?, dropped: Int64?, suggested: Int64?, 
+        /**
+         * The parts of earlier meetings that the run read: JSON with `modelId`, `meetingIds` and `chunkIds`.
+         */retrieval: String?, 
+        /**
+         * Calls without a row.
+         */lost: Int64, inputTokens: Int64, outputTokens: Int64, reasoningTokens: Int64, 
+        /**
+         * All steps of one run, and only the open and the bad ones in a list of runs.
+         */steps: [LlmStep]) {
+        self.id = id
+        self.kind = kind
+        self.byButton = byButton
+        self.state = state
+        self.resumes = resumes
+        self.startedAt = startedAt
+        self.finishedAt = finishedAt
+        self.errorKind = errorKind
+        self.error = error
+        self.calls = calls
+        self.failedCalls = failedCalls
+        self.modelSteps = modelSteps
+        self.failedSteps = failedSteps
+        self.corrected = corrected
+        self.dropped = dropped
+        self.suggested = suggested
+        self.retrieval = retrieval
+        self.lost = lost
+        self.inputTokens = inputTokens
+        self.outputTokens = outputTokens
+        self.reasoningTokens = reasoningTokens
+        self.steps = steps
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LlmRun: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLlmRun: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LlmRun {
+        return
+            try LlmRun(
+                id: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterString.read(from: &buf), 
+                byButton: FfiConverterBool.read(from: &buf), 
+                state: FfiConverterString.read(from: &buf), 
+                resumes: FfiConverterInt64.read(from: &buf), 
+                startedAt: FfiConverterInt64.read(from: &buf), 
+                finishedAt: FfiConverterOptionInt64.read(from: &buf), 
+                errorKind: FfiConverterOptionString.read(from: &buf), 
+                error: FfiConverterOptionString.read(from: &buf), 
+                calls: FfiConverterInt64.read(from: &buf), 
+                failedCalls: FfiConverterInt64.read(from: &buf), 
+                modelSteps: FfiConverterInt64.read(from: &buf), 
+                failedSteps: FfiConverterInt64.read(from: &buf), 
+                corrected: FfiConverterOptionInt64.read(from: &buf), 
+                dropped: FfiConverterOptionInt64.read(from: &buf), 
+                suggested: FfiConverterOptionInt64.read(from: &buf), 
+                retrieval: FfiConverterOptionString.read(from: &buf), 
+                lost: FfiConverterInt64.read(from: &buf), 
+                inputTokens: FfiConverterInt64.read(from: &buf), 
+                outputTokens: FfiConverterInt64.read(from: &buf), 
+                reasoningTokens: FfiConverterInt64.read(from: &buf), 
+                steps: FfiConverterSequenceTypeLlmStep.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LlmRun, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterBool.write(value.byButton, into: &buf)
+        FfiConverterString.write(value.state, into: &buf)
+        FfiConverterInt64.write(value.resumes, into: &buf)
+        FfiConverterInt64.write(value.startedAt, into: &buf)
+        FfiConverterOptionInt64.write(value.finishedAt, into: &buf)
+        FfiConverterOptionString.write(value.errorKind, into: &buf)
+        FfiConverterOptionString.write(value.error, into: &buf)
+        FfiConverterInt64.write(value.calls, into: &buf)
+        FfiConverterInt64.write(value.failedCalls, into: &buf)
+        FfiConverterInt64.write(value.modelSteps, into: &buf)
+        FfiConverterInt64.write(value.failedSteps, into: &buf)
+        FfiConverterOptionInt64.write(value.corrected, into: &buf)
+        FfiConverterOptionInt64.write(value.dropped, into: &buf)
+        FfiConverterOptionInt64.write(value.suggested, into: &buf)
+        FfiConverterOptionString.write(value.retrieval, into: &buf)
+        FfiConverterInt64.write(value.lost, into: &buf)
+        FfiConverterInt64.write(value.inputTokens, into: &buf)
+        FfiConverterInt64.write(value.outputTokens, into: &buf)
+        FfiConverterInt64.write(value.reasoningTokens, into: &buf)
+        FfiConverterSequenceTypeLlmStep.write(value.steps, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLlmRun_lift(_ buf: RustBuffer) throws -> LlmRun {
+    return try FfiConverterTypeLlmRun.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLlmRun_lower(_ value: LlmRun) -> RustBuffer {
+    return FfiConverterTypeLlmRun.lower(value)
+}
+
+
+public struct LlmStep: Equatable, Hashable {
+    /**
+     * `chunk:3`, `decisions` and others.
+     */
+    public var key: String
+    public var node: String
+    public var state: String
+    public var attempts: Int64
+    public var calls: Int64
+    public var errorKind: String?
+    public var error: String?
+    /**
+     * Why it did not run.
+     */
+    public var skipped: String?
+    public var startedAt: Int64?
+    public var finishedAt: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * `chunk:3`, `decisions` and others.
+         */key: String, node: String, state: String, attempts: Int64, calls: Int64, errorKind: String?, error: String?, 
+        /**
+         * Why it did not run.
+         */skipped: String?, startedAt: Int64?, finishedAt: Int64?) {
+        self.key = key
+        self.node = node
+        self.state = state
+        self.attempts = attempts
+        self.calls = calls
+        self.errorKind = errorKind
+        self.error = error
+        self.skipped = skipped
+        self.startedAt = startedAt
+        self.finishedAt = finishedAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension LlmStep: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLlmStep: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LlmStep {
+        return
+            try LlmStep(
+                key: FfiConverterString.read(from: &buf), 
+                node: FfiConverterString.read(from: &buf), 
+                state: FfiConverterString.read(from: &buf), 
+                attempts: FfiConverterInt64.read(from: &buf), 
+                calls: FfiConverterInt64.read(from: &buf), 
+                errorKind: FfiConverterOptionString.read(from: &buf), 
+                error: FfiConverterOptionString.read(from: &buf), 
+                skipped: FfiConverterOptionString.read(from: &buf), 
+                startedAt: FfiConverterOptionInt64.read(from: &buf), 
+                finishedAt: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: LlmStep, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.key, into: &buf)
+        FfiConverterString.write(value.node, into: &buf)
+        FfiConverterString.write(value.state, into: &buf)
+        FfiConverterInt64.write(value.attempts, into: &buf)
+        FfiConverterInt64.write(value.calls, into: &buf)
+        FfiConverterOptionString.write(value.errorKind, into: &buf)
+        FfiConverterOptionString.write(value.error, into: &buf)
+        FfiConverterOptionString.write(value.skipped, into: &buf)
+        FfiConverterOptionInt64.write(value.startedAt, into: &buf)
+        FfiConverterOptionInt64.write(value.finishedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLlmStep_lift(_ buf: RustBuffer) throws -> LlmStep {
+    return try FfiConverterTypeLlmStep.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLlmStep_lower(_ value: LlmStep) -> RustBuffer {
+    return FfiConverterTypeLlmStep.lower(value)
+}
+
+
 public struct Meeting: Equatable, Hashable {
     public var id: String
     public var title: String?
@@ -1359,6 +2114,23 @@ public struct Meeting: Equatable, Hashable {
     public var error: String?
     public var folder: String?
     public var event: MeetingEvent?
+    public var language: String?
+    /**
+     * What the person wrote about it, for the models.
+     */
+    public var context: String?
+    /**
+     * It has corrected texts.
+     */
+    public var enhanced: Bool
+    /**
+     * A part of its summary is missing.
+     */
+    public var partial: Bool
+    /**
+     * By name.
+     */
+    public var tags: [String]
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -1368,7 +2140,19 @@ public struct Meeting: Equatable, Hashable {
          */durationMs: Int64?, state: MeetingState, 
         /**
          * False after the time that the person chose for the sound.
-         */hasAudio: Bool, error: String?, folder: String?, event: MeetingEvent?) {
+         */hasAudio: Bool, error: String?, folder: String?, event: MeetingEvent?, language: String?, 
+        /**
+         * What the person wrote about it, for the models.
+         */context: String?, 
+        /**
+         * It has corrected texts.
+         */enhanced: Bool, 
+        /**
+         * A part of its summary is missing.
+         */partial: Bool, 
+        /**
+         * By name.
+         */tags: [String]) {
         self.id = id
         self.title = title
         self.startedAt = startedAt
@@ -1379,6 +2163,11 @@ public struct Meeting: Equatable, Hashable {
         self.error = error
         self.folder = folder
         self.event = event
+        self.language = language
+        self.context = context
+        self.enhanced = enhanced
+        self.partial = partial
+        self.tags = tags
     }
 
     
@@ -1406,7 +2195,12 @@ public struct FfiConverterTypeMeeting: FfiConverterRustBuffer {
                 hasAudio: FfiConverterBool.read(from: &buf), 
                 error: FfiConverterOptionString.read(from: &buf), 
                 folder: FfiConverterOptionString.read(from: &buf), 
-                event: FfiConverterOptionTypeMeetingEvent.read(from: &buf)
+                event: FfiConverterOptionTypeMeetingEvent.read(from: &buf), 
+                language: FfiConverterOptionString.read(from: &buf), 
+                context: FfiConverterOptionString.read(from: &buf), 
+                enhanced: FfiConverterBool.read(from: &buf), 
+                partial: FfiConverterBool.read(from: &buf), 
+                tags: FfiConverterSequenceString.read(from: &buf)
         )
     }
 
@@ -1421,6 +2215,11 @@ public struct FfiConverterTypeMeeting: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.error, into: &buf)
         FfiConverterOptionString.write(value.folder, into: &buf)
         FfiConverterOptionTypeMeetingEvent.write(value.event, into: &buf)
+        FfiConverterOptionString.write(value.language, into: &buf)
+        FfiConverterOptionString.write(value.context, into: &buf)
+        FfiConverterBool.write(value.enhanced, into: &buf)
+        FfiConverterBool.write(value.partial, into: &buf)
+        FfiConverterSequenceString.write(value.tags, into: &buf)
     }
 }
 
@@ -1611,6 +2410,109 @@ public func FfiConverterTypeMeetingEvent_lift(_ buf: RustBuffer) throws -> Meeti
 #endif
 @Sendable public func FfiConverterTypeMeetingEvent_lower(_ value: MeetingEvent) -> RustBuffer {
     return FfiConverterTypeMeetingEvent.lower(value)
+}
+
+
+/**
+ * The numbers and times count the meetings of its own folders too.
+ */
+public struct MeetingFolder: Equatable, Hashable {
+    public var id: String
+    public var name: String
+    public var description: String?
+    /**
+     * The name in the database. It can be one that the app shows like another color, so write it only after
+     * the person chose one.
+     */
+    public var color: String?
+    /**
+     * `None`: it is at the top. There are only two levels.
+     */
+    public var parent: String?
+    public var folders: Int64
+    public var meetings: Int64
+    public var firstAt: Int64?
+    public var lastAt: Int64?
+    public var durationMs: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, name: String, description: String?, 
+        /**
+         * The name in the database. It can be one that the app shows like another color, so write it only after
+         * the person chose one.
+         */color: String?, 
+        /**
+         * `None`: it is at the top. There are only two levels.
+         */parent: String?, folders: Int64, meetings: Int64, firstAt: Int64?, lastAt: Int64?, durationMs: Int64) {
+        self.id = id
+        self.name = name
+        self.description = description
+        self.color = color
+        self.parent = parent
+        self.folders = folders
+        self.meetings = meetings
+        self.firstAt = firstAt
+        self.lastAt = lastAt
+        self.durationMs = durationMs
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MeetingFolder: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMeetingFolder: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MeetingFolder {
+        return
+            try MeetingFolder(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                description: FfiConverterOptionString.read(from: &buf), 
+                color: FfiConverterOptionString.read(from: &buf), 
+                parent: FfiConverterOptionString.read(from: &buf), 
+                folders: FfiConverterInt64.read(from: &buf), 
+                meetings: FfiConverterInt64.read(from: &buf), 
+                firstAt: FfiConverterOptionInt64.read(from: &buf), 
+                lastAt: FfiConverterOptionInt64.read(from: &buf), 
+                durationMs: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MeetingFolder, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterOptionString.write(value.description, into: &buf)
+        FfiConverterOptionString.write(value.color, into: &buf)
+        FfiConverterOptionString.write(value.parent, into: &buf)
+        FfiConverterInt64.write(value.folders, into: &buf)
+        FfiConverterInt64.write(value.meetings, into: &buf)
+        FfiConverterOptionInt64.write(value.firstAt, into: &buf)
+        FfiConverterOptionInt64.write(value.lastAt, into: &buf)
+        FfiConverterInt64.write(value.durationMs, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMeetingFolder_lift(_ buf: RustBuffer) throws -> MeetingFolder {
+    return try FfiConverterTypeMeetingFolder.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMeetingFolder_lower(_ value: MeetingFolder) -> RustBuffer {
+    return FfiConverterTypeMeetingFolder.lower(value)
 }
 
 
@@ -2075,6 +2977,69 @@ public func FfiConverterTypeMeetingRun_lift(_ buf: RustBuffer) throws -> Meeting
 }
 
 
+/**
+ * The sound files of a meeting, for the player. `None`: this one is not there.
+ */
+public struct MeetingSound: Equatable, Hashable {
+    public var microphone: String?
+    /**
+     * The others, or the whole sound of an import.
+     */
+    public var others: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(microphone: String?, 
+        /**
+         * The others, or the whole sound of an import.
+         */others: String?) {
+        self.microphone = microphone
+        self.others = others
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MeetingSound: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMeetingSound: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MeetingSound {
+        return
+            try MeetingSound(
+                microphone: FfiConverterOptionString.read(from: &buf), 
+                others: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MeetingSound, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.microphone, into: &buf)
+        FfiConverterOptionString.write(value.others, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMeetingSound_lift(_ buf: RustBuffer) throws -> MeetingSound {
+    return try FfiConverterTypeMeetingSound.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMeetingSound_lower(_ value: MeetingSound) -> RustBuffer {
+    return FfiConverterTypeMeetingSound.lower(value)
+}
+
+
 public struct MeetingSpeaker: Equatable, Hashable {
     /**
      * Its number, from "1".
@@ -2232,6 +3197,60 @@ public func FfiConverterTypeMeetingSummary_lift(_ buf: RustBuffer) throws -> Mee
 #endif
 @Sendable public func FfiConverterTypeMeetingSummary_lower(_ value: MeetingSummary) -> RustBuffer {
     return FfiConverterTypeMeetingSummary.lower(value)
+}
+
+
+public struct MeetingTag: Equatable, Hashable {
+    public var name: String
+    public var meetings: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, meetings: Int64) {
+        self.name = name
+        self.meetings = meetings
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MeetingTag: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMeetingTag: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MeetingTag {
+        return
+            try MeetingTag(
+                name: FfiConverterString.read(from: &buf), 
+                meetings: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MeetingTag, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterInt64.write(value.meetings, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMeetingTag_lift(_ buf: RustBuffer) throws -> MeetingTag {
+    return try FfiConverterTypeMeetingTag.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMeetingTag_lower(_ value: MeetingTag) -> RustBuffer {
+    return FfiConverterTypeMeetingTag.lower(value)
 }
 
 
@@ -2897,6 +3916,79 @@ public func FfiConverterTypeServerModel_lift(_ buf: RustBuffer) throws -> Server
 #endif
 @Sendable public func FfiConverterTypeServerModel_lower(_ value: ServerModel) -> RustBuffer {
     return FfiConverterTypeServerModel.lower(value)
+}
+
+
+/**
+ * A summary that a newer one replaced.
+ */
+public struct SummaryVersion: Equatable, Hashable {
+    public var id: Int64
+    public var markdown: String
+    public var model: String?
+    public var createdAt: Int64?
+    public var replacedAt: Int64
+    public var partial: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: Int64, markdown: String, model: String?, createdAt: Int64?, replacedAt: Int64, partial: Bool) {
+        self.id = id
+        self.markdown = markdown
+        self.model = model
+        self.createdAt = createdAt
+        self.replacedAt = replacedAt
+        self.partial = partial
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SummaryVersion: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSummaryVersion: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SummaryVersion {
+        return
+            try SummaryVersion(
+                id: FfiConverterInt64.read(from: &buf), 
+                markdown: FfiConverterString.read(from: &buf), 
+                model: FfiConverterOptionString.read(from: &buf), 
+                createdAt: FfiConverterOptionInt64.read(from: &buf), 
+                replacedAt: FfiConverterInt64.read(from: &buf), 
+                partial: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SummaryVersion, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterString.write(value.markdown, into: &buf)
+        FfiConverterOptionString.write(value.model, into: &buf)
+        FfiConverterOptionInt64.write(value.createdAt, into: &buf)
+        FfiConverterInt64.write(value.replacedAt, into: &buf)
+        FfiConverterBool.write(value.partial, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSummaryVersion_lift(_ buf: RustBuffer) throws -> SummaryVersion {
+    return try FfiConverterTypeSummaryVersion.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSummaryVersion_lower(_ value: SummaryVersion) -> RustBuffer {
+    return FfiConverterTypeSummaryVersion.lower(value)
 }
 
 
@@ -3668,6 +4760,148 @@ public func FfiConverterTypeHeldSound_lift(_ buf: RustBuffer) throws -> HeldSoun
 
 
 
+/**
+ * Which calls of a meeting.
+ */
+
+public enum LlmCalls: Equatable, Hashable {
+    
+    /**
+     * The newest first.
+     */
+    case all
+    case failed
+    case one(id: Int64
+    )
+    case run(run: String
+    )
+    /**
+     * Also the questions that the step was split into.
+     */
+    case step(run: String, key: String
+    )
+    /**
+     * The call that made the corrected text which is there now.
+     */
+    case segment(id: String
+    )
+    /**
+     * The calls of the run that suggested the name which is there now, or of the newest run that tried.
+     */
+    case speaker(label: String
+    )
+    /**
+     * The calls of the run that made the summary which is there now.
+     */
+    case summary
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension LlmCalls: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeLlmCalls: FfiConverterRustBuffer {
+    typealias SwiftType = LlmCalls
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> LlmCalls {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .all
+        
+        case 2: return .failed
+        
+        case 3: return .one(id: try FfiConverterInt64.read(from: &buf)
+        )
+        
+        case 4: return .run(run: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .step(run: try FfiConverterString.read(from: &buf), key: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 6: return .segment(id: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 7: return .speaker(label: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 8: return .summary
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: LlmCalls, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .all:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .failed:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .one(id):
+            writeInt(&buf, Int32(3))
+            FfiConverterInt64.write(id, into: &buf)
+            
+        
+        case let .run(run):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(run, into: &buf)
+            
+        
+        case let .step(run,key):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(run, into: &buf)
+            FfiConverterString.write(key, into: &buf)
+            
+        
+        case let .segment(id):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(id, into: &buf)
+            
+        
+        case let .speaker(label):
+            writeInt(&buf, Int32(7))
+            FfiConverterString.write(label, into: &buf)
+            
+        
+        case .summary:
+            writeInt(&buf, Int32(8))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeLlmCalls_lift(_ buf: RustBuffer) throws -> LlmCalls {
+    return try FfiConverterTypeLlmCalls.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeLlmCalls_lower(_ value: LlmCalls) -> RustBuffer {
+    return FfiConverterTypeLlmCalls.lower(value)
+}
+
+
+
 
 public enum MeetingJobKind: Equatable, Hashable {
     
@@ -3688,6 +4922,11 @@ public enum MeetingJobKind: Equatable, Hashable {
      * Only the summary and a title.
      */
     case summarize
+    /**
+     * A new title that the person asked for.
+     */
+    case title
+    case delete
 
 
 
@@ -3719,6 +4958,10 @@ public struct FfiConverterTypeMeetingJobKind: FfiConverterRustBuffer {
         
         case 5: return .summarize
         
+        case 6: return .title
+        
+        case 7: return .delete
+        
         default: throw UniffiInternalError.unexpectedEnumCase
         }
     }
@@ -3745,6 +4988,14 @@ public struct FfiConverterTypeMeetingJobKind: FfiConverterRustBuffer {
         
         case .summarize:
             writeInt(&buf, Int32(5))
+        
+        
+        case .title:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .delete:
+            writeInt(&buf, Int32(7))
         
         }
     }
@@ -4074,6 +5325,88 @@ public func FfiConverterTypeMeetingStep_lift(_ buf: RustBuffer) throws -> Meetin
 #endif
 @Sendable public func FfiConverterTypeMeetingStep_lower(_ value: MeetingStep) -> RustBuffer {
     return FfiConverterTypeMeetingStep.lower(value)
+}
+
+
+
+/**
+ * Which meetings a list has.
+ */
+
+public enum MeetingsIn: Equatable, Hashable {
+    
+    case all
+    case noFolder
+    /**
+     * Also those of the folders in it.
+     */
+    case folder(id: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension MeetingsIn: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMeetingsIn: FfiConverterRustBuffer {
+    typealias SwiftType = MeetingsIn
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MeetingsIn {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .all
+        
+        case 2: return .noFolder
+        
+        case 3: return .folder(id: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MeetingsIn, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .all:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .noFolder:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .folder(id):
+            writeInt(&buf, Int32(3))
+            FfiConverterString.write(id, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMeetingsIn_lift(_ buf: RustBuffer) throws -> MeetingsIn {
+    return try FfiConverterTypeMeetingsIn.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMeetingsIn_lower(_ value: MeetingsIn) -> RustBuffer {
+    return FfiConverterTypeMeetingsIn.lower(value)
 }
 
 
@@ -4584,6 +5917,30 @@ fileprivate struct FfiConverterOptionInt64: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionBool: FfiConverterRustBuffer {
+    typealias SwiftType = Bool?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterBool.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterBool.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
     typealias SwiftType = String?
 
@@ -4600,6 +5957,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeLlmCallText: FfiConverterRustBuffer {
+    typealias SwiftType = LlmCallText?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeLlmCallText.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeLlmCallText.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -4746,6 +6127,106 @@ fileprivate struct FfiConverterSequenceTypeHistoryEntry: FfiConverterRustBuffer 
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeHistoryEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeLlmAttempt: FfiConverterRustBuffer {
+    typealias SwiftType = [LlmAttempt]
+
+    public static func write(_ value: [LlmAttempt], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLlmAttempt.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LlmAttempt] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LlmAttempt]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLlmAttempt.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeLlmLink: FfiConverterRustBuffer {
+    typealias SwiftType = [LlmLink]
+
+    public static func write(_ value: [LlmLink], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLlmLink.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LlmLink] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LlmLink]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLlmLink.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeLlmMessage: FfiConverterRustBuffer {
+    typealias SwiftType = [LlmMessage]
+
+    public static func write(_ value: [LlmMessage], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLlmMessage.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LlmMessage] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LlmMessage]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLlmMessage.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeLlmStep: FfiConverterRustBuffer {
+    typealias SwiftType = [LlmStep]
+
+    public static func write(_ value: [LlmStep], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeLlmStep.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [LlmStep] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [LlmStep]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeLlmStep.read(from: &buf))
         }
         return seq
     }

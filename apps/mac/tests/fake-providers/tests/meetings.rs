@@ -997,3 +997,57 @@ async fn a_sound_that_stays() {
         "its folder is gone already"
     );
 }
+
+/// After a recording the text comes by itself, when there is a voice model. And the player gets the files.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recording_gets_its_text() {
+    let (case, fake) = (Case::new(), common::Fake::start());
+    let core = case.open();
+    let (recording, _) = start(&core, MeetingOptions::default()).await;
+    ms(300).await;
+    let first = recording.stop().await.unwrap();
+    ms(300).await;
+    assert_eq!(
+        core.meeting(first.id.clone()).unwrap().state,
+        MeetingState::Recorded,
+        "no model"
+    );
+    assert!(core.meeting_job(first.id.clone()).is_none());
+
+    let server = core.add_server(fake.url.clone(), None).unwrap();
+    let model = ModelChoice {
+        provider: "server".into(),
+        id: format!("server/{server}/sizes"),
+        name: "sizes".into(),
+    };
+    core.set_default_model(ModelKind::Voice, model).unwrap();
+    let (recording, heard) = start(&core, MeetingOptions::default()).await;
+    ms(300).await;
+    let second = recording.stop().await.unwrap();
+    assert_eq!(
+        second.state,
+        MeetingState::Recorded,
+        "the listener hears the end of the recording"
+    );
+    assert_eq!(heard.1.lock().unwrap().len(), 1);
+    let began = Instant::now();
+    while core.meeting(second.id.clone()).unwrap().state != MeetingState::Transcribed {
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "{:?}",
+            core.meeting(second.id.clone())
+        );
+        ms(20).await;
+    }
+
+    let sound = || core.meeting_sound(first.id.clone()).unwrap();
+    let both = sound().unwrap();
+    assert_eq!(
+        both.microphone.as_deref().map(Path::new),
+        Some(&*fs::canonicalize(case.sound(&first.id, "mic.wav")).unwrap())
+    );
+    assert!(both.others.is_some());
+    fs::remove_file(case.sound(&first.id, "mic.wav")).unwrap();
+    fs::write(case.sound(&first.id, "system.wav"), "no sound").unwrap();
+    assert_eq!(sound(), None);
+}
