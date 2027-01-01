@@ -711,7 +711,14 @@ import XCTest
 
     /// Counts each call of both models to the core. A start answers only when the test says so.
     private final class CountingCore: OpenstyleCore {
-        var calls: [String] = [], listener: MeetingListener?, answer: CheckedContinuation<MeetingStart, Error>?
+        var listener: MeetingListener?, answer: CheckedContinuation<MeetingStart, Error>?
+        /// The calls that wait for an answer come from some threads at once.
+        var calls: [String] {
+            get { lock.withLock { all } }
+            _modify { lock.lock(); defer { lock.unlock() }; yield &all }
+        }
+        private var all: [String] = []
+        private let lock = NSLock()
         var fails = false
 
         init() { super.init(noHandle: NoHandle()) }
