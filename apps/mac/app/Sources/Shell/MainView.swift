@@ -21,6 +21,15 @@ struct MainView: View {
         .osDialog(removal.title, isPresented: shown(app.models, \.toRemove), message: removal.message, confirm: "Remove", cancel: "Cancel", destructive: true) { [what = app.models.toRemove] in
             if let what { app.models.remove(what) }
         }
+        .osDialog("Delete this meeting?", isPresented: shown(app.meetings, \.toDelete), message: "“\(app.meetings.toDelete?.name ?? "")”: its sound, transcript and summary leave this Mac. You cannot get them back.", confirm: "Delete", cancel: "Cancel", destructive: true) { [meeting = app.meetings.toDelete] in
+            if let meeting { app.meetings.delete(meeting) }
+        }
+        .osDialog("Delete this folder?", isPresented: shown(app.meetings, \.folderToDelete), message: "“\(app.meetings.folderToDelete?.name ?? "")” is empty. No meeting is deleted.", confirm: "Delete", cancel: "Cancel", destructive: true) { [folder = app.meetings.folderToDelete] in
+            if let folder { app.meetings.delete(folder) }
+        }
+        .osModal(isPresented: shown(app.meeting, \.question)) { if let devices = app.meeting.question { DevicesForm(flow: app.meeting, devices: devices) } }
+        .osModal(isPresented: shown(app.meetings, \.moves)) { if let what = app.meetings.moves { MoveForm(model: app.meetings, what: what) } }
+        .osModal(isPresented: shown(app.meetings, \.describes)) { if let folder = app.meetings.describes { DescriptionForm(model: app.meetings, folder: folder) } }
         .osModal(isPresented: shown(app.models, \.picks), size: .wide) { if let kind = app.models.picks { ModelPicker(model: app.models, kind: kind) } }
         .osModal(isPresented: shown(app.models, \.form)) { if let form = app.models.form { ModelForm(model: app.models, form: form) } }
         .osModal(isPresented: shown(app.vocabulary, \.draft)) { VocabularyForm(model: app.vocabulary) }
@@ -41,17 +50,18 @@ struct MainView: View {
                     OSNavItem(page.title, symbol: page.symbol, selected: app.page == page, shortcut: "⌘\(page.rawValue + 1)") { app.page = page }
                 }
             }
-            OSPage {
+            if app.page == .meetings { MeetingsView(app: app, model: app.meetings, flow: app.meeting) } else { OSPage {
                 switch app.page {
                 case .home: HomeView(app: app)
                 case .dictations: DictationsView(app: app, model: app.dictations)
+                case .meetings: EmptyView()
                 case .vocabulary: VocabularyView(model: app.vocabulary)
                 case .tone: ToneView(model: app.tone)
                 case .models: ModelsView(model: app.models)
                 case .settings: SettingsView(app: app, model: app.settings)
                 }
             }
-            .id(app.page) // each page starts at its top
+            .id(app.page) } // each page starts at its top
         }
     }
 

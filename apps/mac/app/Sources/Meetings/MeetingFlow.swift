@@ -24,7 +24,7 @@ import OpenstyleDesignSystem
     /// What the next recording uses. `nil`: macOS gives no list.
     private(set) var devices: MeetingDevices?
     /// Not the devices of the last meeting. The person has to say yes.
-    var question: MeetingDevices?
+    var question: MeetingDevices? { didSet { if question != nil { onQuestion() } } }
     /// `nil`: no panel. It stays until the capsule says that its last motion is over.
     private(set) var capsule: OSMeetingPhase? { didSet { if (capsule == nil) != (oldValue == nil) { onShow(capsule != nil) } } }
 
@@ -33,6 +33,8 @@ import OpenstyleDesignSystem
     @ObservationIgnored var onShow: (Bool) -> Void = { _ in }
     /// The list of the meetings changed: a start, or an end.
     @ObservationIgnored var onChanged: () -> Void = {}
+    /// The window has to show a question.
+    @ObservationIgnored var onQuestion: () -> Void = {}
 
     private let core: OpenstyleCore, mic: () -> Bool?
     @ObservationIgnored private var recording: MeetingRecording?

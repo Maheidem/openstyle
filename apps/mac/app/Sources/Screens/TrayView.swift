@@ -15,7 +15,7 @@ struct TrayView: View {
                 Text(app.hint).osText(.caption, OSColor.Neutral.mutedForeground)
             }
             Spacer(minLength: 0)
-            if flow.recording { OSLiveBadge("Dictating") } else { OSBadge(app.ready ? "Ready" : "Set up", tone: app.ready ? .neutral : .warning) }
+            if flow.recording { OSLiveBadge("Dictating") } else if app.meeting.phase == .recording { OSLiveBadge("Recording") } else { OSBadge(app.ready ? "Ready" : "Set up", tone: app.ready ? .neutral : .warning) }
         }
         if flow.recording {
             HStack(spacing: OSSpace.space3) {
@@ -30,6 +30,7 @@ struct TrayView: View {
         } else {
             OSButton("Finish setup", kind: .primary, size: .lg, wide: true) { close(); app.open(.home) }
         }
+        meeting
         HStack {
             OSEyebrow("Recent dictations")
             Spacer(minLength: 0)
@@ -49,6 +50,30 @@ struct TrayView: View {
             Spacer(minLength: 0)
             OSIconButton("Open Openstyle", symbol: .appWindow) { close(); app.open(app.page) }
             OSIconButton("Quit Openstyle", symbol: .quit) { quit() }
+        }
+    }
+
+    @ViewBuilder private var meeting: some View {
+        let flow = app.meeting
+        switch flow.phase {
+        case .idle, .starting:
+            OSButton("Record a meeting", symbol: .meetings, size: .lg, loading: flow.phase == .starting, wide: true) { close(); flow.start(in: nil) }.disabled(flow.phase == .starting)
+            if let fault = flow.fault { OSNotice(fault, tone: .destructive) }
+        case .recording, .paused:
+            HStack(spacing: OSSpace.space3) {
+                OSEqualizer(paused: flow.phase == .paused)
+                OSTimer(seconds: flow.seconds)
+                Spacer(minLength: 0)
+                if flow.phase == .paused {
+                    OSIconButton("Resume the meeting", symbol: .play) { flow.resume() }.disabled(flow.changes)
+                    OSButton("Stop meeting", symbol: .stop, size: .sm) { flow.stop() }
+                } else {
+                    OSIconButton("Pause the meeting", symbol: .pause) { flow.pause() }.disabled(flow.changes)
+                    OSStopButton("Stop meeting") { flow.stop() }
+                }
+            }
+            if let problem = flow.problem { OSNotice(problem, tone: .warning) }
+        case .saving: HStack(spacing: OSSpace.space2) { OSSpinner(); Text("Saving the meeting").osText(.label, OSColor.Neutral.foreground) }
         }
     }
 }

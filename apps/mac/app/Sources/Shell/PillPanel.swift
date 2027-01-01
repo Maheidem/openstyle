@@ -2,7 +2,7 @@ import AppKit
 import OpenstyleDesignSystem
 import SwiftUI
 
-/// The window of the Voice Pill: transparent, over all apps, and it never takes the keyboard. It stays until the pill says that its last motion is over.
+/// The window of the Voice Pill and of the Meeting Capsule: transparent, over all apps, and it never takes the keyboard. It stays until both say that their last motion is over.
 @MainActor final class PillPanel {
     private final class Panel: NSPanel { override var canBecomeKey: Bool { false } }
     /// The first click does its action, also when another app is in front.
@@ -11,11 +11,17 @@ import SwiftUI
     /// Room for the failure card. Clicks go through the empty part.
     private static let size = NSSize(width: 360, height: 200)
     private(set) var panel: NSPanel?
-    private let flow: DictationFlow
+    private let flow: DictationFlow, meeting: MeetingFlow
 
-    init(_ flow: DictationFlow) {
-        self.flow = flow
-        flow.onShow = { [weak self] in $0 ? self?.show() : self?.hide() }
+    init(_ flow: DictationFlow, _ meeting: MeetingFlow) {
+        (self.flow, self.meeting) = (flow, meeting)
+        flow.onShow = { [weak self] in self?.changed($0) }
+        meeting.onShow = { [weak self] in self?.changed($0) }
+    }
+
+    /// A dictation can come and go while a meeting is recorded.
+    private func changed(_ on: Bool) {
+        if on { show() } else if flow.phase == nil, meeting.capsule == nil { hide() }
     }
 
     /// In the middle of the lower edge of the screen with the pointer.
@@ -25,8 +31,9 @@ import SwiftUI
     }
 
     private func show() {
-        hide()
-        let panel = Panel(contentRect: Self.frame(NSScreen.screens.map { ($0.frame, $0.visibleFrame) }, pointer: NSEvent.mouseLocation), styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        let place = Self.frame(NSScreen.screens.map { ($0.frame, $0.visibleFrame) }, pointer: NSEvent.mouseLocation)
+        if let panel { return panel.setFrame(place, display: true) }
+        let panel = Panel(contentRect: place, styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.isReleasedWhenClosed = false
         panel.isOpaque = false
         panel.hasShadow = false
@@ -34,7 +41,7 @@ import SwiftUI
         panel.hidesOnDeactivate = false
         panel.level = .statusBar
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .stationary, .ignoresCycle]
-        panel.contentView = PillHost(rootView: PillView(flow: flow))
+        panel.contentView = PillHost(rootView: PillView(flow: flow, meeting: meeting))
         self.panel = panel
         panel.orderFrontRegardless()
     }
@@ -47,13 +54,17 @@ import SwiftUI
 }
 
 struct PillView: View {
-    let flow: DictationFlow
+    let flow: DictationFlow, meeting: MeetingFlow
 
     static let texts = OSVoicePill.Texts(listening: "Listening", silent: "No audio from your microphone", transcribing: "Transcribing", delivered: "Dictation delivered", cancel: "Cancel dictation", dismiss: "Dismiss", retry: "Retry")
+    static let meeting = OSMeetingCapsule.Texts(recording: "Recording a meeting", paused: "The meeting is paused", stopping: "Saving the meeting", pause: "Pause", resume: "Resume", stop: "Stop the meeting")
 
     var body: some View {
-        VStack(spacing: 0) {
+        VStack(spacing: OSSpace.space2) {
             Spacer(minLength: 0)
+            if let phase = meeting.capsule {
+                OSMeetingCapsule(phase: phase, seconds: meeting.seconds, problem: meeting.problem, texts: Self.meeting, onPause: { meeting.pause() }, onResume: { meeting.resume() }, onStop: { meeting.stop() }, onEnd: { meeting.hidden() })
+            }
             if let phase = flow.phase {
                 OSVoicePill(phase: phase, levels: flow.levels, silent: flow.silent, seconds: flow.seconds, language: flow.language, status: flow.status, texts: Self.texts, onCancel: { flow.cancel() }, onRetry: flow.canRetry ? { flow.retry() } : nil, onEnd: { flow.ended() })
             }

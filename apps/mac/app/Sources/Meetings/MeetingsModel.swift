@@ -5,19 +5,29 @@ import OpenstyleDesignSystem
 /// The folders and their meetings, what is open, and what the person changes.
 @MainActor @Observable final class MeetingsModel {
     /// What the right side shows.
-    enum Open: Equatable { case nothing, folder(String), meeting(String) }
+    enum Open: Hashable { case nothing, folder(String), meeting(String) }
     /// A name that the person writes in its place.
-    enum Naming: Equatable { case new(parent: String?), rename(String) }
+    enum Naming: Equatable { case new(parent: String?), rename(String), meeting(String) }
     /// The list of one folder. `nil` as its key: the meetings without a folder.
     struct Group { var items: [Meeting] = [], total = 0 }
 
+    /// One row of the list.
+    struct Line: Identifiable {
+        enum What { case folder(MeetingFolder), noFolder, meeting(Meeting), name(String, String), empty(String), more(String?) }
+        let id: String, level: Int, what: What
+    }
+
     static let size = 200
+    /// Before the id, so that a text from another app is no meeting.
+    static let drag = "openstyle-meeting:"
     private(set) var folders: [MeetingFolder] = []
     private(set) var groups: [String?: Group] = [:]
     /// All meetings, also those in folders.
     private(set) var total = 0
     private(set) var jobs: [String: MeetingJob] = [:]
     private(set) var fault: String?
+    /// The open meeting as it is now.
+    private(set) var meeting: Meeting?
     /// The folders that show their meetings. `nil`: the meetings without a folder.
     private(set) var expanded: Set<String?> = [nil]
     private(set) var open = Open.nothing
@@ -26,6 +36,9 @@ import OpenstyleDesignSystem
     private(set) var nameFault: String?
     var toDelete: Meeting?
     var folderToDelete: MeetingFolder?
+    /// What goes to another folder. The person chooses it in a form.
+    enum Moves: Equatable { case folder(MeetingFolder), meeting(Meeting) }
+    var moves: Moves?
     /// The folder whose description the person writes.
     var describes: MeetingFolder?
     /// A meeting goes away now, which can need a moment.
@@ -49,7 +62,8 @@ import OpenstyleDesignSystem
             }
             groups = try Dictionary(uniqueKeysWithValues: shown.map { ($0, try group($0, count(of: $0))) })
             total = Int(try core.meetings(within: .all, limit: 1, offset: 0).total)
-            if case let .meeting(id) = open, (try? core.meeting(id: id)) == nil { open = .nothing }
+            if case let .meeting(id) = open { meeting = try? core.meeting(id: id) } else { meeting = nil }
+            if case .meeting = open, meeting == nil { open = .nothing }
             fault = nil
         } catch { fault = DictationFlow.words(error) }
         look()
@@ -85,6 +99,36 @@ import OpenstyleDesignSystem
     func path(_ id: String?) -> String? {
         guard let own = folder(id) else { return nil }
         return folder(own.parent).map { "\($0.name) / \(own.name)" } ?? own.name
+    }
+
+    /// Meetings without a folder, also while their row is closed.
+    var loose: Int { max(0, total - top.reduce(0) { $0 + Int($1.meetings) }) }
+
+    /// The list from the top to the bottom. A flat list, so that SwiftUI makes only the rows in sight.
+    var lines: [Line] {
+        var all: [Line] = []
+        func name(_ id: String, _ level: Int, _ label: String, _ text: String = "") { all.append(Line(id: "name " + id, level: level, what: .name(label, text))) }
+        func meetings(_ folder: String?, _ level: Int, _ empty: String) {
+            let (own, key) = (own(folder), folder ?? "")
+            for meeting in own {
+                if naming == .meeting(meeting.id) { name(meeting.id, level, "Title of the meeting", meeting.title ?? "") } else { all.append(Line(id: meeting.id, level: level, what: .meeting(meeting))) }
+            }
+            let group = groups[folder] ?? Group()
+            if group.total > group.items.count { all.append(Line(id: "more " + key, level: level, what: .more(folder))) }
+            if own.isEmpty, folder.map({ inside($0).isEmpty && naming != .new(parent: $0) }) ?? true { all.append(Line(id: "empty " + key, level: level, what: .empty(empty))) }
+        }
+        func add(_ folder: MeetingFolder, _ level: Int) {
+            if naming == .rename(folder.id) { name(folder.id, level, "Folder name", folder.name) } else { all.append(Line(id: "folder " + folder.id, level: level, what: .folder(folder))) }
+            guard expanded.contains(folder.id) else { return }
+            if naming == .new(parent: folder.id) { name("new", level + 1, "Folder name") }
+            if level == 0 { inside(folder.id).forEach { add($0, 1) } }
+            meetings(folder.id, level + 1, "No meetings. Drag one here.")
+        }
+        if naming == .new(parent: nil) { name("new", 0, "Folder name") }
+        top.forEach { add($0, 0) }
+        all.append(Line(id: "no folder", level: 0, what: .noFolder))
+        if expanded.contains(nil) { meetings(nil, 1, total == 0 ? "No meetings yet." : "All meetings are in folders.") }
+        return all
     }
 
     // MARK: work in the background
@@ -133,7 +177,7 @@ import OpenstyleDesignSystem
         switch open {
         case .nothing: nil
         case let .folder(id): id
-        case let .meeting(id): (try? core.meeting(id: id))?.folder
+        case .meeting: meeting?.folder
         }
     }
 
@@ -152,6 +196,10 @@ import OpenstyleDesignSystem
             case let .rename(id):
                 // Only the name: the database can have a color that this app shows as another one.
                 try core.renameMeetingFolder(id: id, name: name)
+                self.naming = nil
+                load()
+            case let .meeting(id):
+                try core.renameMeeting(id: id, title: name)
                 self.naming = nil
                 load()
             }
@@ -179,12 +227,38 @@ import OpenstyleDesignSystem
         guard folder.folders == 0 else { return [] }
         return ([nil] + top.filter { $0.id != folder.id }.map(Optional.some)).filter { $0?.id != folder.parent }
     }
+    /// Where the thing in the form can go. `nil`: the top level, or no folder.
+    var destinations: [(value: String?, title: String)] {
+        switch moves {
+        case let .folder(folder): places(for: folder).map { ($0?.id, $0?.name ?? "Top level") }
+        case let .meeting(meeting): (meeting.folder == nil ? [] : [(nil, "No folder")]) + folders.filter { $0.id != meeting.folder }.map { ($0.id, path($0.id) ?? $0.name) }
+        case nil: []
+        }
+    }
+    func move(to folder: String?) {
+        let what = moves
+        moves = nil
+        switch what {
+        case let .folder(own): move(own, to: folder)
+        case let .meeting(meeting): move(meetings: [meeting.id], to: folder)
+        case nil: break
+        }
+    }
     func move(_ folder: MeetingFolder, to parent: String?) {
         if let parent { expanded.insert(parent) }
         change { try core.moveMeetingFolder(id: folder.id, parent: parent) }
     }
     func move(meetings ids: [String], to folder: String?) {
         change { try core.moveMeetings(ids: ids, folder: folder); expand(folder) }
+    }
+
+    /// The person lets a meeting go over a folder. False: it is not one of ours.
+    func drop(_ texts: [String], on folder: String?) -> Bool {
+        let ids = texts.filter { $0.hasPrefix(Self.drag) }.map { String($0.dropFirst(Self.drag.count)) }
+        let moved = ids.compactMap { try? core.meeting(id: $0) }.filter { $0.folder != folder }
+        guard !moved.isEmpty else { return false }
+        move(meetings: moved.map(\.id), to: folder)
+        return true
     }
 
     func delete(_ folder: MeetingFolder) { change { try core.deleteMeetingFolder(id: folder.id) } }
