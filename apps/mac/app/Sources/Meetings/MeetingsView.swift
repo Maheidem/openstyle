@@ -86,6 +86,11 @@ struct MeetingRecorder: View {
     @ViewBuilder private var ready: some View {
         OSButton("Start recording", symbol: .mic, kind: .primary, loading: flow.phase == .starting, wide: true) { flow.start(in: model.target) }
             .disabled(flow.phase == .starting)
+        if model.target != nil || flow.devices != nil { goal }
+    }
+
+    /// Where the recording goes, and what it hears.
+    private var goal: some View {
         VStack(alignment: .leading, spacing: OSSpace.space1) {
             if let folder = model.folder(model.target) {
                 HStack(spacing: OSSpace.space1) {
