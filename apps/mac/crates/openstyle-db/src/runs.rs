@@ -74,7 +74,7 @@ fn masked(value: &Value, levels: usize) -> Value {
         Value::Object(all) => {
             let one = |(key, v): (&String, &Value)| {
                 let own = secret(key).unwrap_or_else(|| below(v));
-                (key.clone(), own)
+                (hide(key), own)
             };
             Value::Object(all.iter().map(one).collect::<Map<_, _>>())
         }
@@ -358,8 +358,8 @@ impl Db {
                 c.node,
                 c.retry_reason,
                 c.provider,
-                c.requested,
-                c.served,
+                c.requested.as_deref().map(hide),
+                c.served.as_deref().map(hide),
                 clean(&c.messages),
                 name,
                 version,
@@ -368,7 +368,7 @@ impl Db {
                 c.raw.as_deref().map(clean_text),
                 json_or_null(c.parsed.as_ref()),
                 c.finish,
-                c.finish_raw,
+                c.finish_raw.as_deref().map(reason),
                 c.usage.input,
                 c.usage.output,
                 c.usage.reasoning,

@@ -514,7 +514,8 @@ fn no_secret_in_a_record() {
         ),
     };
     let params = json!({ "x-api-key": secret, "headers": [{ "X-Goog-Api-Key": secret, "accessToken": secret, "Authorization": secret }],
-        "url": format!("https://a.io?token={secret}"), "max_tokens": 5 });
+        "url": format!("https://a.io?token={secret}"), "max_tokens": 5,
+        "dropped": ["topK", format!("sk-{secret}")], "unknown": { "deep": [format!("sk-{secret}")] }, format!("sk-{secret}"): 1 });
     let call = Call {
         run: "r".into(),
         step: "chunk:0".into(),
@@ -551,6 +552,9 @@ fn no_secret_in_a_record() {
     assert!(db.finished_call("r", "chunk:0").unwrap().is_none());
     let text = Call {
         raw: Some(format!("no JSON, api_key={secret}")),
+        requested: Some(format!("sk-{secret}")),
+        served: Some(format!("sk-{secret}")),
+        finish_raw: Some(format!("sk-{secret}")),
         error: Some(fault.clone()),
         ..call.clone()
     };
