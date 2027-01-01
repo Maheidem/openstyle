@@ -3,10 +3,12 @@
 mod dictation;
 mod helpers;
 mod keys;
+mod meetings;
 mod setup;
 
 pub use dictation::LiveSound;
 pub use helpers::{Helpers, Hotkey, HotkeyListener};
+pub use meetings::{MeetingListener, MeetingRecording, MeetingStart};
 
 use openstyle_db::{Db, Error, Model};
 pub use openstyle_model::*;
@@ -58,6 +60,7 @@ struct Core {
     phases: Mutex<dictation::Phases>,
     /// `None` after the stop: no dictation starts any more.
     running: Mutex<Option<Vec<Weak<Cancel>>>>,
+    meetings: meetings::Meetings,
 }
 
 impl Core {
@@ -130,6 +133,7 @@ fn database(error: Error) -> CoreError {
     let text = error.to_string();
     match error {
         Error::Invalid(_) => CoreError::Invalid { text },
+        Error::Exists(_) => CoreError::Conflict { text },
         _ => CoreError::Database { text },
     }
 }
@@ -165,6 +169,8 @@ impl OpenstyleCore {
         db.purge_history().map_err(database)?;
         let http = http::Http::new(Duration::from_secs(2));
         let cloud = programs.false_cloud.clone();
+        let meetings = meetings::Meetings::new(&dir, &programs);
+        meetings.recover(&db)?;
         let programs = local::Programs {
             mlx: programs.mlx_worker.map(Into::into),
             whisper: programs.whisper_server.map(Into::into),
@@ -185,6 +191,7 @@ impl OpenstyleCore {
             cloud,
             phases: Mutex::default(),
             running: Mutex::new(Some(vec![])),
+            meetings,
         }))))
     }
 
@@ -252,7 +259,7 @@ impl OpenstyleCore {
         self.0.status()
     }
 
-    /// Cancels the dictations and downloads, starts no new dictation, and stops the local models. The app calls it
+    /// Cancels the dictations and downloads, starts no new dictation, saves the recording, and stops the local models. The app calls it
     /// before it ends.
     pub fn stop(&self) {
         let running = self.0.running().take().unwrap_or_default();
@@ -262,7 +269,11 @@ impl OpenstyleCore {
             .for_each(|c| c.cancel());
         self.0.models.stop();
         RT.block_on(async {
-            tokio::join!(self.0.speech.stop(), self.0.cleanup.stop());
+            tokio::join!(
+                self.0.speech.stop(),
+                self.0.cleanup.stop(),
+                self.0.meetings.stop()
+            );
         });
     }
 

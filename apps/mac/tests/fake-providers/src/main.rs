@@ -9,6 +9,7 @@
 //! It stops when its standard input closes, so it never outlives the test that started it.
 //! The name of the model says what goes wrong: see `fault`.
 
+mod capture;
 mod hub;
 
 use axum::{
@@ -496,6 +497,18 @@ async fn main() {
     let name = program.file_name().and_then(|n| n.to_str());
     if name == Some("coreml-asr") {
         coreml();
+    }
+    if name == Some("macos-calendar") {
+        capture::calendar(program.parent().expect("a folder")).await;
+        return;
+    }
+    if name == Some("ffmpeg") {
+        capture::ffmpeg(program.parent().expect("a folder")).await;
+        return;
+    }
+    if name == Some("macos-meeting-capture") {
+        capture::run(program.parent().expect("a folder")).await;
+        return;
     }
     if let Some(name) = name.filter(|n| n.starts_with("macos-")) {
         helper(name, program.parent().expect("a folder"));

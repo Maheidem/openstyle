@@ -11,6 +11,7 @@ publish = false
 [workspace.dependencies]
 openstyle-core = { path = "crates/openstyle-core" }
 openstyle-db = { path = "crates/openstyle-db" }
+openstyle-meetings = { path = "crates/openstyle-meetings" }
 openstyle-model = { path = "crates/openstyle-model" }
 openstyle-providers = { path = "crates/openstyle-providers" }
 openstyle-workers = { path = "crates/openstyle-workers" }

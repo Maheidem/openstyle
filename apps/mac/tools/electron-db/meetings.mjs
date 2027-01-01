@@ -1,6 +1,6 @@
 // Runs the meeting rules of the Electron app. One JSON line `[rule, ...values]` gives one answer.
 import { createInterface } from "node:readline";
-import { server } from "./source.mjs";
+import { main, repo, server } from "./source.mjs";
 
 process.env.OPENSTYLE_DB_PATH = ":memory:";
 const merge = await server("meetings/merge.ts");
@@ -13,6 +13,12 @@ const bias = await server("meetings/bias-terms.ts");
 const vocabulary = await server("vocabulary-bias.ts");
 const speakers = await server("meetings/speaker-names.ts");
 const language = await server("meetings/language.ts");
+globalThis.__dirname = repo; // the build of the app gives it
+const devices = await main("meeting-devices.ts");
+const frames = await main("meeting-capture-protocol.ts");
+const audio = await server("audio/wav.ts");
+const { createResampler } = await server("audio/resample.ts");
+const calendar = await main("calendar.ts");
 const repair = await server("meetings/track-repair.ts");
 
 const rules = {
@@ -27,6 +33,57 @@ const rules = {
   role: labels.isGenericRoleLabel,
   rates: repair.matchRateMismatch,
   repair: repair.planTrackRepair,
+  calendar: async (output, now) => {
+    const run = async () => output;
+    const events = await calendar.listEvents(0, 1, run);
+    const picked = events && calendar.pickCurrentEvent(events, now);
+    return [
+      await calendar.calendarAuthStatus(run),
+      events,
+      picked && calendar.clampEvent(picked),
+    ];
+  },
+  iso: (ms) => new Date(ms).toISOString(),
+  // What one start does with the setting, the list of the helper and the choice of the person.
+  devices: (setting, line, chosenMicName, confirmed) => {
+    const snapshot = devices.parseDeviceSnapshot(line);
+    const memory = devices.parseDeviceMemory(setting);
+    if (!snapshot) return [memory];
+    const seen = devices.rememberDefaultInput(memory, snapshot);
+    const plan = devices.planMeetingDevices({
+      snapshot,
+      chosenMicName,
+      memory: seen,
+    });
+    const asks = devices.needsConfirmation(plan, confirmed);
+    return [memory, seen, plan, asks, devices.rememberMeeting(seen, plan)];
+  },
+  frames: (chunks) => {
+    const all = [];
+    const parser = frames.createFrameParser((channel, pcm) => {
+      all.push([channel === "M" ? "mic" : "system", [...pcm]]);
+    });
+    try {
+      for (const chunk of chunks) parser.push(Buffer.from(chunk));
+    } catch {
+      all.push("broken");
+    }
+    return all;
+  },
+  resample: (pcm, up, down) => {
+    const resampler = createResampler(Int16Array.from(pcm), up, down);
+    const out = new Int16Array(resampler.total);
+    resampler.read(out);
+    return [...out];
+  },
+  wav: (file) => {
+    const sound = audio.readWavPcm16(file);
+    return [sound.sampleRate, [...sound.pcm]];
+  },
+  repair_file: (folder) => {
+    const done = repair.repairSystemTrack(folder);
+    return done && { fromRate: done.fromRate, toRate: done.toRate };
+  },
   context: context.extractContextTerms,
   hints: (owner, calendar_attendees, context) =>
     bias.buildMeetingBiasTerms({ calendar_attendees, context }, owner),
@@ -56,5 +113,7 @@ const rules = {
 
 for await (const line of createInterface({ input: process.stdin })) {
   const [rule, ...values] = JSON.parse(line);
-  process.stdout.write(`${JSON.stringify(rules[rule](...values) ?? null)}\n`);
+  process.stdout.write(
+    `${JSON.stringify((await rules[rule](...values)) ?? null)}\n`,
+  );
 }
