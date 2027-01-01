@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/*", "core-ffi", "tools/bindgen", "tests/fake-providers"]
+members = ["crates/*", "core-ffi", "tools/bindgen", "tools/eval-cli", "tests/fake-providers"]
 
 [workspace.package]
 version = "0.1.0"

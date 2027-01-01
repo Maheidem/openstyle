@@ -818,3 +818,38 @@ async fn a_server_again_without_a_key() {
     assert_ne!(case.core.add_server(url.clone(), None).unwrap(), id);
     assert!(!has_key(), "a new server has no key");
 }
+
+/// The program says it, and not only the environment.
+#[tokio::test]
+async fn a_core_without_network() {
+    let fake = Fake::start();
+    let dir = tempfile::tempdir().unwrap();
+    let text = |path: std::path::PathBuf| path.to_string_lossy().into_owned();
+    let vec0 = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
+    );
+    let programs = Programs {
+        false_cloud: Some(format!("{}/v1", fake.url)),
+        hf_home: Some(text(dir.path().join("hf"))),
+        offline: true,
+        ..Programs::default()
+    };
+    let secrets = Arc::new(Secrets::default());
+    let core = OpenstyleCore::new(
+        text(dir.path().join("data")),
+        vec0.into(),
+        programs,
+        secrets,
+    );
+    let refused = core
+        .unwrap()
+        .download_model("local-mlx".into(), "local-mlx/qwen3-1.7b-8bit".into());
+    assert!(
+        refused
+            .unwrap_err()
+            .to_string()
+            .contains("Downloads are off")
+    );
+    assert!(fake.seen().is_empty());
+}

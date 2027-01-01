@@ -65,6 +65,8 @@
     // reaches these two files.
     "scripts/meeting-v2/eval/lab/live-arm.mts",
     "scripts/meeting-v2/eval/lab/ts-transform-register.mjs",
+    // Run by hand after two evals (skill meeting-eval): native Mac app against the server.
+    "scripts/meeting-v2/eval/native-parity.mjs",
     "apps/electron/src/preload/*.d.ts",
     // Kept on purpose: specs/lean-audit-2026-09.md T0-5 keeps this entry.
     "apps/electron/src/renderer/src/components/ui/card.tsx",

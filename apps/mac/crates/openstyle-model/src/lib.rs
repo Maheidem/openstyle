@@ -46,6 +46,9 @@ pub struct Programs {
     pub voice_models: Option<String>,
     #[uniffi(default)]
     pub ffmpeg: Option<String>,
+    /// No download and no question to models.dev. The variable `HF_HUB_OFFLINE` does the same.
+    #[uniffi(default)]
+    pub offline: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]

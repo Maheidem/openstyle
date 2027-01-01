@@ -94,6 +94,31 @@ The hard fail of `5578edb0` is the gold key `claim:c1` (a must-not-claim hit in 
 
 There is no `Downloading` line. A download line means the cache path is wrong.
 
+## The native Mac app (Rust) against the Electron server
+
+`apps/mac/tools/eval-cli` answers the requests of these tools with the Rust core of the native app. Two variables put it in the place of the server:
+
+- `OPENSTYLE_EVAL_NATIVE_TRANSCRIBE=<eval-cli>`: the transcription. It gets its own ASR hash, so the cache does not mix the two.
+- `OPENSTYLE_EVAL_NATIVE_ENHANCE=<eval-cli>`: Enhance and Summarize.
+
+```bash
+(cd apps/mac && cargo build --release -p eval-cli)
+B=$PWD/apps/mac/target/release/eval-cli; export HF_HUB_OFFLINE=1
+F=(--models gemma-4-e2b-qat-4bit --meetings 5578edb0,ca70f895 --keep --no-download)
+T=(--task-params '{"temperature":0}')
+pnpm meeting:eval "${F[@]}" "${T[@]}" --out /tmp/meeting-eval/native/electron
+OPENSTYLE_EVAL_NATIVE_ENHANCE=$B pnpm meeting:eval "${F[@]}" "${T[@]}" --out /tmp/meeting-eval/native/enhance
+OPENSTYLE_EVAL_NATIVE_TRANSCRIBE=$B OPENSTYLE_EVAL_NATIVE_ENHANCE=$B pnpm meeting:eval "${F[@]}" "${T[@]}" --out /tmp/meeting-eval/native/rust
+node scripts/meeting-v2/eval/native-parity.mjs /tmp/meeting-eval/native/electron /tmp/meeting-eval/native/rust
+rm -rf /tmp/meeting-eval/native   # private text
+```
+
+- Both must be equal. Measured 2027-01-01 with Gemma 4 E2B: two runs of the same server are equal too, with temperature 0 and with the normal settings. When a model is not as steady, compare the scores of several runs.
+- The bridge refuses the folder of the app, each provider that is not on this Mac, stored keys and own servers. So its numbers are only for the local models.
+- `native-parity.mjs` prints numbers only.
+- The metrics that come from `server.log` (times of the diarizer and of the aligner) are empty for Rust.
+- Project memory (`--project-memory`) needs the search, which the native app does not have yet.
+
 ## Blind judgment step
 
 Who judges: Claude subagents that you start. A judge sees only the judge folder. The lead (you) keeps the mapping.
