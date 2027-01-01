@@ -400,8 +400,12 @@ import XCTest
         try core.summarizeMeeting(id: "review")
         model.load()
         await screen.until("its run") { self.inspector.runs.first?.state == "running" }
+        // Nobody loads the page again: as long as the work goes on, the list looks each second.
+        try screen.sql(run("later", "title", "running", at: 4_000_000_000_000, fault: nil))
+        XCTAssertFalse(inspector.runs.contains { $0.id == "later" })
+        await screen.until("the new one") { self.inspector.runs.contains { $0.id == "later" } }
         _ = core.cancelMeetingJob(id: "review")
-        await screen.until("the end") { self.inspector.runs.first?.state == "cancelled" }
+        await screen.until("the end") { self.inspector.runs.contains { $0.state == "cancelled" } }
     }
 
     func testTheImportantCallOfAStep() {
