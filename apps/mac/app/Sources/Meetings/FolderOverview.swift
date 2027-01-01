@@ -220,7 +220,8 @@ struct FolderOverviewView: View {
         var key: String?, besides: [String?] = []
         var body: some View {
             if let fault = model.fault, fault.part == part, key == nil ? !besides.contains(fault.key) || fault.key == nil : key == fault.key {
-                OSNotice(fault.words, tone: .destructive).padding(key == nil ? 0 : OSSpace.space3)
+                // In the list, the notice keeps away from its lines.
+                if key == nil { OSNotice(fault.words, tone: .destructive) } else { OSNotice(fault.words, tone: .destructive).padding(OSSpace.space3) }
             }
         }
     }

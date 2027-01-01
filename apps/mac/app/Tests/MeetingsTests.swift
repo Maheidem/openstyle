@@ -321,6 +321,7 @@ import XCTest
         try sql(["review", "plan"].map(text).joined())
         let work = try XCTUnwrap(model.folders.first { $0.name == "Work" })
         model.show(folder: work.id)
+        await screen.until("the first answer") { self.model.about?.overview != nil }
         says("STILL TO DO")
         says("wait for an AI model")
         try view.picture("folder-work-no-model")
