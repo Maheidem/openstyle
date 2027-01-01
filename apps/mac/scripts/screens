@@ -8,6 +8,7 @@ ONLY=(); for t in "$@"; do ONLY+=("-only-testing:OpenstyleNativeTests/$t"); done
 B=build/results/$(date +%Y%m%d-%H%M%S).xcresult; rc=0
 "${XCODE[@]}" -configuration Debug -resultBundlePath "$B" ${ONLY[@]+"${ONLY[@]}"} -test-timeouts-enabled YES -maximum-test-execution-time-allowance 60 -parallel-testing-enabled YES -parallel-testing-worker-count 4 test > build/screens.log 2>&1 || rc=$?
 [ $rc = 0 ] || errors build/screens.log
+[ $rc != 0 ] || scripts/signature build/dd/Build/Products/Debug/Openstyle.app || rc=1
 xcrun xcresulttool get test-results summary --path "$B" | python3 -I -c '
 import json,sys
 s=json.load(sys.stdin)

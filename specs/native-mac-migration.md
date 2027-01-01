@@ -193,6 +193,7 @@ Three pull requests, in this order (`style-ecosystem-orchestrator`, 2026-12-31):
 ### Phase 2 — Meeting Mode Vertical Slice
 - **Deliverables:** Meeting Capsule + Dual-channel capture (`macos-meeting-capture` / fallback) + Rust Segmenter/VAD/Merge/Retention + FluidAudio diarization + Speaker naming + Audio/Meeting Import (`ffmpeg`) + Meeting Enhance/Summarize workflow with checkpoints & LLM Inspector + EventKit calendar link.
 - **Exit Gate:** `meeting-benchmarks` + `meeting-eval` + 3-judge council parity vs Electron 3.3.0 via `tools/eval-cli`; DS visual approval on all Meeting screens.
+- **Exit Gate, closed with section 19** (`style-ecosystem-orchestrator`, 2027-01-01), in the place of the scores and the council. Both engines gave exactly the same result on nine real meetings: 48,579 words with no difference, and 251 of 251 questions and answers of the language model. With the same output, a council has no difference to judge. The folder with the answers of the owner (`~/.openstyle-eval`) is not there any more, so the scores cannot be made.
 
 ### Phase 3 — Ask, Search, Folders, People, MCP, Updater & Cutover
 - **Deliverables:** Hybrid FTS5 + `vec0` retrieval + Ask engine & floating Ask Bubble + Folders/Open Items/People + standalone Rust `rmcp` MCP server + `latest-mac.yml` updater + Notarized DMG + Production DB cutover runbook.
@@ -722,3 +723,45 @@ The page of a meeting, with `OpenstyleDesignSystem` 1.5.4.
 **Not here:** the page with the model calls, import, calendar and the settings of the meetings (2B-4); Ask, search, the overview of a folder and the persons (phase 3).
 
 **CI:** the Rust build cache comes from `main` (`cache-warm.yml`), and a pull request only restores it.
+
+## 23. Phase 2B-4 Evidence: Import, Calendar, Model Calls, Settings, and the Programs in the App (2027-01-01)
+
+With `OpenstyleDesignSystem` 1.5.5.
+
+| What | File in `app/Sources` |
+|---|---|
+| Import of a file, and the event of the calendar | `Meetings/MeetingImport.swift` |
+| The calls of the models (advanced mode) | `Meetings/InspectorModel.swift`, `Meetings/InspectorView.swift` |
+| The settings of the meetings | `Screens/SettingsModel.swift`, `Screens/SettingsView.swift` |
+| The keyboard of the transcript | `HotPath/TranscriptTable.swift` |
+| Where the programs are in the app | `System/Programs.swift`, `app/project.yml`, `scripts/programs` |
+
+- **The programs are in the app:** `macos-meeting-capture`, `macos-calendar`, `fluidaudio-diarize` with its models, and `ffmpeg` (only the LGPL parts). Each has the signature and the Hardened Runtime of the app. The recorder and the calendar also have their two rights. The release build is 74 MB. `scripts/programs` makes the large ones with the scripts of the Electron app, or takes them from their cache. A release without them, or with an empty model, stops; a debug build works without them and says so. `scripts/signature` looks at the app and each program in it after each build and each run of the tests: the Team `XQV5VD8YW3`, Developer ID and the Hardened Runtime, or ad hoc with `ADHOC=1`, and that each program has exactly the rights that it needs: the microphone for the recorder, the calendar for the calendar, both for the app, and none for all others. `scripts/checks` proves with faults on purpose that these checks find them.
+- **By hand, with artificial voices:** the signed `ffmpeg` read an m4a file, and the signed `fluidaudio-diarize` found both voices in their four turns.
+- **Import:** a button, or a file that falls on the list. One at a time. It goes into the open folder, and its transcription starts. Its page opens only when the person still waits for it: after a change of the page, or with an open form, all stays as it is. Its time is that of the file, or of the event.
+- **A cancel of an import leaves nothing.** Swift cannot cancel a call of Rust, so each import gets a `Cancel` of its own, as a dictation does. It keeps its state, so a cancel before the first step counts too. The core waits for the end of `ffmpeg` or of the copy before it deletes the folder, and a cancel comes before the row in the database or after it, never between. A plain WAV file is copied in parts of 1 MB, so the cancel and the end of the app stop it.
+- **Calendar:** off until the person turns it on and macOS says yes. It only reads. An import asks which event it is; the one with a title like the file comes first, and nothing is chosen for the person. A meeting can get an event later, from its own day and not only from today. Only an `http` or `https` link with a host opens, because others can write into the calendar. A calendar that cannot be read, a missing permission and a day without events are three different answers.
+- **Model calls:** runs, steps and calls, with the question, the answer, the parameters and what became of them. Secrets are hidden when a call is saved (`crates/openstyle-db/tests/runs.rs`).
+- **Settings:** name, calendar, speakers, Enhance by itself, titles, longest recording, and the time that the sound stays. A shorter time asks first.
+- **The keyboard:** the transcript is one stop for Tab. The arrows go from turn to turn and between the name and the time, Home and End to the ends, and Space or Return presses.
+
+**Different from the Electron app**
+- From a corrected turn there is no direct way to its call. The call shows all turns that it changed. The design keeper does not want a symbol in each turn.
+- The settings of the meetings are in Settings, and not in small panels on the page of the meetings.
+
+**Found and corrected:** after the window went from two columns to one and back while a form was open, the next form sometimes came without the cursor (5 of 70 openings). The forms of the app ask for it again now (0 of 105).
+
+**Found in the Electron app, and not corrected there:** `MeetingRecorder.writeJournal()` writes `sync.json` from several places without waiting, so two writes can overlap and damage the file. Then the repair of a track of the Mac has no journal. This was read in the code after one failed test of the CI, and not reproduced. The native recorder does not have it: one owner writes, one write after the other, and a complete new file takes the place of the old one (`tracks::write_journal`). The new file is on the disk before that, and its name after it. A fault of this file goes to the log and never ends a recording: the sound counts more, and the tracks are complete without it.
+
+**At the end of the app:** `AppModel.stop()` closes each model. The settings, the vocabulary and the cleanup save first what the person typed (a name, a term, an own prompt), and then they let the core go. This order is on purpose. After it, no model calls the core (`testTheOtherPagesAfterTheEnd`, `testNoCallToTheCoreAfterTheEnd`).
+
+**Found by the CI on macOS 15, and corrected:** after a person made one folder, the field for the next one had the old name in it. Each field for a name has an identity of its own now. macOS 27 does not show the fault, so only the CI can prove the correction (`testEachNameStartsNew`, `testThePersonCanTypeAtOnce`). That SwiftUI kept the state of the old row is the probable cause, and not a proven one.
+
+**Waits for design system 1.5.6:** `OSNameField` can lose the cursor in the same way, in about the same few cases.
+
+**Tests on a Mac of the development:** run `scripts/screens` from a folder outside `~/Documents`. Inside it, each failed check needed more than a minute, because the test app waited to open files of its own build.
+
+**Not here (phase 3):** earlier meetings of the folder for the summary, the live transcript, Ask, and the settings of these.
+
+**Not proven:** a real recording with its permissions, a real calendar, and a file that a person drags with the mouse. The tests use false programs and call the same functions.
+

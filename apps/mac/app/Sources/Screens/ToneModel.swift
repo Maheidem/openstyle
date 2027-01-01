@@ -27,7 +27,9 @@ import OpenstyleDesignSystem
     /// The form with the open apps.
     var addsApp = false { didSet { if addsApp { apps = devices.openApps() } } }
     private(set) var apps: [OpenApp] = []
-    private let core: OpenstyleCore, devices: Devices
+    /// It is gone after `close`, so nothing can call it any more.
+    @ObservationIgnored private var core: OpenstyleCore?
+    private let devices: Devices
     static let longestPrompt = 20_000
 
     init(_ core: OpenstyleCore, _ devices: Devices) {
@@ -36,9 +38,17 @@ import OpenstyleDesignSystem
         (prompt, savedPrompt) = (text("cleanup_custom_prompt") ?? "", text("cleanup_custom_prompt") ?? "")
     }
 
-    private func text(_ key: String) -> String? { (try? core.setting(key: key)) ?? nil }
+    private func text(_ key: String) -> String? { (try? core?.setting(key: key)) ?? nil }
+
+    /// The app ends: an own prompt is saved first, and then nothing here asks the core.
+    func close() {
+        savePrompt()
+        core = nil
+        addsApp = false
+    }
 
     func load() {
+        guard let core else { return }
         on = text("llm_cleanup") == "true"
         modelName = ((try? core.defaultModel(kind: .llm)) ?? nil)?.name
         hasModel = modelName != nil
@@ -49,19 +59,20 @@ import OpenstyleDesignSystem
         rules = (try? core.toneRules()) ?? []
     }
 
-    private func change(_ work: () throws -> Void) {
-        do { try work(); fault = nil } catch { fault = DictationFlow.words(error) }
+    private func change(_ work: (OpenstyleCore) throws -> Void) {
+        guard let core else { return }
+        do { try work(core); fault = nil } catch { fault = DictationFlow.words(error) }
         load()
     }
 
-    func set(on: Bool) { change { try core.setSetting(key: "llm_cleanup", value: String(on)) } }
+    func set(on: Bool) { change { try $0.setSetting(key: "llm_cleanup", value: String(on)) } }
 
     func choose(_ id: String) {
         // An own prompt starts as the one of the last strength.
         if tab == .cleanup, id == "custom", prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            prompt = core.presetPrompt(intensity: chosen[.cleanup] ?? "medium") ?? ""
+            prompt = core?.presetPrompt(intensity: chosen[.cleanup] ?? "medium") ?? ""
         }
-        change { try core.setSetting(key: tab.key, value: id) }
+        change { try $0.setSetting(key: tab.key, value: id) }
     }
 
     // MARK: the own prompt
@@ -71,7 +82,7 @@ import OpenstyleDesignSystem
 
     func savePrompt() {
         guard promptChanged, promptFault == nil else { return }
-        change { try core.setSetting(key: "cleanup_custom_prompt", value: prompt) }
+        change { try $0.setSetting(key: "cleanup_custom_prompt", value: prompt) }
         if fault == nil { savedPrompt = prompt }
     }
 
@@ -83,10 +94,10 @@ import OpenstyleDesignSystem
     func add(_ app: OpenApp) {
         guard let target = tab.target else { return }
         let rule = ToneRule(pattern: app.name.lowercased(), label: app.name, isSite: false, target: target)
-        change { try core.setToneRules(rules: rules.filter { $0.isSite || $0.pattern != rule.pattern } + [rule]) }
+        change { try $0.setToneRules(rules: rules.filter { $0.isSite || $0.pattern != rule.pattern } + [rule]) }
     }
 
-    func remove(_ rule: ToneRule) { change { try core.setToneRules(rules: rules.filter { $0 != rule }) } }
+    func remove(_ rule: ToneRule) { change { try $0.setToneRules(rules: rules.filter { $0 != rule }) } }
 
     /// The tone that a rule already gives to this app.
     func tone(of app: OpenApp) -> Tab? {

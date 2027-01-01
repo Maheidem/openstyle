@@ -308,7 +308,9 @@ const FLUIDAUDIO_CACHE_DIARIZATION_DIR = join(
 function diarizationModelsPresent(dir) {
   if (!existsSync(join(dir, "plda-parameters.json"))) return false;
   return DIARIZATION_MLMODELC_NAMES.every((name) =>
-    existsSync(join(dir, `${name}.mlmodelc`, "coremldata.bin")),
+    MLMODELC_RELATIVE_FILES.every((rel) =>
+      existsSync(join(dir, `${name}.mlmodelc`, rel)),
+    ),
   );
 }
 

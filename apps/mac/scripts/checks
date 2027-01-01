@@ -1,0 +1,55 @@
+#!/bin/bash
+# Puts faults into copies, and sees that scripts/programs and scripts/signature find them. Run scripts/screens or scripts/build first.
+set -euo pipefail; cd "$(dirname "$0")/.."
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT; BAD=0; N=0
+# finds <name> <text in the output> <command…>: the command fails and says why
+finds() {
+  local name=$1 text=$2 out; shift 2; N=$((N + 1))
+  if out=$("$@" 2>&1); then echo "NOT FOUND: $name"; BAD=1; elif ! grep -qF -- "$text" <<<"$out"; then echo "WRONG WORDS: $name: $out"; BAD=1; fi
+}
+
+# The programs and the models: each file away, and each file empty.
+A="$T/Contents"; M="$A/Resources/models"; mkdir -p "$A/Helpers"
+for p in fluidaudio-diarize ffmpeg; do echo x > "$A/Helpers/$p"; chmod +x "$A/Helpers/$p"; done
+for m in speaker-diarization/{Segmentation,FBank,Embedding,PldaRho} silero-vad/silero-vad-unified-256ms-v6.2.1; do
+  mkdir -p "$M/$m.mlmodelc"/{weights,analytics}
+  for f in metadata.json model.mil coremldata.bin weights/weight.bin analytics/coremldata.bin; do echo x > "$M/$m.mlmodelc/$f"; done
+done
+echo x > "$M/speaker-diarization/plda-parameters.json"
+scripts/programs check "$A" || { echo "The complete folder is refused."; exit 1; }
+while read -r f; do
+  name=${f#"$A/Helpers/"}; name=${name#"$M/"}
+  mv "$f" "$T/away"; finds "without $name" "$name" scripts/programs check "$A"
+  : > "$f"; finds "empty $name" "$name" scripts/programs check "$A"
+  mv -f "$T/away" "$f"
+done < <(find "$A" -type f)
+chmod -x "$A/Helpers/ffmpeg"; finds "ffmpeg that cannot run" ffmpeg scripts/programs check "$A"
+
+# The signature: a copy of the app of the tests, signed again in a wrong way.
+APP=build/dd/Build/Products/Debug/Openstyle.app; E=app/Entitlements
+scripts/signature "$APP" > /dev/null
+S=-; H=(); INFO=$(codesign -dvv "$APP" 2>&1)
+if grep -q "^Authority=Developer ID Application" <<<"$INFO"; then S="Developer ID Application"; H=(--options runtime); fi
+sign() { # <program> <entitlements or nothing>
+  rm -rf "$T/app"; mkdir "$T/app"; cp -R "$APP" "$T/app/"
+  codesign --force --sign "$S" ${H[@]+"${H[@]}"} --timestamp=none ${2:+--entitlements "$2"} "$T/app/Openstyle.app/Contents/Helpers/$1" 2>/dev/null
+}
+both=$E/Openstyle.entitlements; wrong="has the rights"
+sign macos-meeting-capture "$both"; finds "the recorder can read the calendar" "macos-meeting-capture $wrong" scripts/signature "$T/app/Openstyle.app"
+sign macos-calendar "$both"; finds "the calendar can use the microphone" "macos-calendar $wrong" scripts/signature "$T/app/Openstyle.app"
+sign macos-calendar ""; finds "the calendar has no right" "macos-calendar $wrong" scripts/signature "$T/app/Openstyle.app"
+sign macos-fast-paste $E/Recorder.entitlements; finds "a program with a right too many" "macos-fast-paste $wrong" scripts/signature "$T/app/Openstyle.app"
+# The app itself. In a folder with the name Release, it may have nothing of a debug build.
+app() { rm -rf "$T/$1"; mkdir "$T/$1"; cp -R "$APP" "$T/$1/"; codesign --force --sign "$S" ${H[@]+"${H[@]}"} --timestamp=none --entitlements "$2" "$T/$1/Openstyle.app" 2>/dev/null; }
+app app $E/Recorder.entitlements; finds "the app cannot read the calendar" "does not have the right personal-information.calendars" scripts/signature "$T/app/Openstyle.app"
+app Release "$both"; scripts/signature "$T/Release/Openstyle.app" > /dev/null || { echo "A good release is refused."; BAD=1; }
+sed 's#<dict>#<dict><key>com.apple.security.get-task-allow</key><true/>#' "$both" > "$T/debug.entitlements"
+app Release "$T/debug.entitlements"; finds "a debugger can attach to a release" "Openstyle.app $wrong" scripts/signature "$T/Release/Openstyle.app"
+# Nobody can read the rights: that is not "none".
+mkdir "$T/bin"
+for how in 'exit 1' 'echo "<plist>broken"; exit 0'; do
+  printf '#!/bin/bash\ncase " $* " in *" --entitlements "*) %s ;; esac\nexec /usr/bin/codesign "$@"\n' "$how" > "$T/bin/codesign"; chmod +x "$T/bin/codesign"
+  finds "rights that cannot be read ($how)" "its rights cannot be read" env PATH="$T/bin:$PATH" scripts/signature "$APP"
+done
+[ $BAD = 0 ] && echo "checks: $N faults, all found"
+exit $BAD

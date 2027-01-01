@@ -32,6 +32,10 @@ struct MainView: View {
         }
         .modifier(MeetingForms(page: app.meetings.page))
         .osModal(isPresented: shown(app.meeting, \.question)) { if let devices = app.meeting.question { DevicesForm(flow: app.meeting, devices: devices) } }
+        .osModal(isPresented: shown(app.meetings, \.picker)) { if let picker = app.meetings.picker { EventForm(model: picker) { app.meetings.picker = nil }.id(ObjectIdentifier(picker)) } }
+        .osDialog("Delete the sound after \(app.settings.shorterSound ?? 0) days?", isPresented: shown(app.settings, \.shorterSound), message: "The sound of older meetings leaves this Mac at the next start of Openstyle or after the next recording. You cannot get it back. The transcripts and the summaries stay.", confirm: "Delete after \(app.settings.shorterSound ?? 0) days", cancel: "Cancel", destructive: true) { [days = app.settings.shorterSound] in
+            if let days { app.settings.store(sound: days) }
+        }
         .osModal(isPresented: shown(app.meetings, \.moves)) { if let what = app.meetings.moves { MoveForm(model: app.meetings, what: what) } }
         .osModal(isPresented: shown(app.meetings, \.describes)) { if let folder = app.meetings.describes { DescriptionForm(model: app.meetings, folder: folder) } }
         .osModal(isPresented: shown(app.models, \.picks), size: .wide) { if let kind = app.models.picks { ModelPicker(model: app.models, kind: kind) } }
@@ -120,5 +124,18 @@ struct Pager: View {
                 OSIconButton("Next page", symbol: .chevronRight) { turn(1) }.disabled(page + 1 >= pages)
             }
         }
+    }
+}
+
+extension View {
+    /// The field of a form has the cursor when the form comes. After the window changed between one and two columns, SwiftUI sometimes forgets the first wish, so it asks again.
+    func takesFocus(_ focus: FocusState<Bool>.Binding) -> some View {
+        onAppear { focus.wrappedValue = true }
+            .task {
+                for _ in 0 ..< 5 {
+                    guard (try? await Task.sleep(for: .milliseconds(80))) != nil, !focus.wrappedValue else { return }
+                    focus.wrappedValue = true
+                }
+            }
     }
 }

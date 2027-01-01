@@ -14,12 +14,12 @@ struct MeetingsView: View {
         GeometryReader { box in
             if box.size.width >= Self.narrow {
                 HStack(spacing: 0) {
-                    list.frame(width: Self.column)
+                    list(alone: false).frame(width: Self.column)
                     Rectangle().fill(OSColor.Neutral.border).frame(width: OSSize.hairline)
                     side(back: false)
                 }
             } else if model.open == .nothing || model.naming != nil { // the field for a name is in the list
-                list
+                list(alone: true)
             } else {
                 side(back: true)
             }
@@ -27,7 +27,8 @@ struct MeetingsView: View {
         .onAppear { model.load(); flow.look() }
     }
 
-    private var list: some View { MeetingList(app: app, model: model, flow: flow) }
+    /// `alone`: there is no other column.
+    private func list(alone: Bool) -> some View { MeetingList(app: app, model: model, flow: flow, alone: alone) }
 
     @ViewBuilder private func side(back: Bool) -> some View {
         if case .meeting = model.open, let page = model.page {
@@ -43,13 +44,13 @@ struct MeetingsView: View {
             switch model.open {
             case .nothing:
                 if model.total == 0 {
-                    OSEmptyState("No meetings yet", note: "Start a recording here or from the menu bar. Your meetings show in this list.", symbol: .meetings)
+                    OSDropZone("No meetings yet", note: "Start a recording, or drop a sound or video file here: \(MeetingImport.kinds).", extensions: MeetingImport.endings, busy: model.imports.file != nil, onDrop: { $0.first.map { model.imports.take($0, in: model.target) } }, onRefuse: { model.imports.refuse() }) { ImportButton(app: app, model: model) }
                 } else {
                     OSEmptyState("No meeting is open", note: "Choose a meeting or a folder in the list.", symbol: .meetings)
                 }
             case let .folder(id): if let folder = model.folder(id) {
                 // In one column, the list with these is not there.
-                if back { BatchNews(model: model) }
+                if back { ImportNews(model: model); BatchNews(model: model) }
                 FolderPage(model: model, flow: flow, folder: folder)
             }
             case .meeting: EmptyView()
@@ -63,6 +64,7 @@ private struct MeetingList: View {
     @Environment(\.isEnabled) private var enabled
     let app: AppModel
     let model: MeetingsModel, flow: MeetingFlow
+    let alone: Bool
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -70,6 +72,7 @@ private struct MeetingList: View {
                 VStack(alignment: .leading, spacing: OSSpace.space4) {
                     Text("Meetings").osText(.sectionTitle, OSColor.Neutral.foreground).accessibilityAddTraits(.isHeader)
                     MeetingRecorder(app: app, model: model, flow: flow)
+                    ImportCard(app: app, model: model, button: alone || model.total > 0 || model.open != .nothing)
                     BatchNews(model: model)
                     MeetingFolders(model: model, flow: flow)
                 }
@@ -79,9 +82,46 @@ private struct MeetingList: View {
                 .disabled(!enabled)
             }
             .environment(\.isEnabled, true)
+            .osFileDrop(extensions: MeetingImport.endings, enabled: enabled && model.imports.file == nil, onDrop: { $0.first.map { model.imports.take($0, in: model.target) } }, onRefuse: { model.imports.refuse() })
             .task(id: model.namingLine) { if let line = model.namingLine { scroll.scrollTo(line, anchor: .center) } }
         }
         .background { OSPaneBackground(.window) }
+    }
+}
+
+/// For the person who does not drag a file.
+private struct ImportButton: View {
+    let app: AppModel, model: MeetingsModel
+
+    var body: some View {
+        OSButton("Import a file…", symbol: .importFile, size: .sm) {
+            Task { if let file = await app.devices.chooseFile("Choose the recording of a meeting.", MeetingImport.endings) { model.imports.take(file, in: model.target) } }
+        }
+        .disabled(model.imports.file != nil)
+    }
+}
+
+/// The import in the list, below the recorder. A file can also fall on the list.
+private struct ImportCard: View {
+    let app: AppModel, model: MeetingsModel
+    /// Not next to the page that has the same button.
+    let button: Bool
+
+    var body: some View {
+        if model.imports.file == nil, button { ImportButton(app: app, model: model) }
+        ImportNews(model: model)
+    }
+}
+
+/// The import that runs, or why it did not work. In one column it is also above what is open.
+struct ImportNews: View {
+    let model: MeetingsModel
+
+    var body: some View {
+        if let file = model.imports.file {
+            OSJobCard(model.imports.cancelled ? "Cancelling" : "Importing \(file)", progress: nil, cancel: "Cancel", canCancel: !model.imports.cancelled) { model.imports.cancel() }
+        }
+        if let fault = model.imports.fault { OSNotice(fault, tone: .destructive) }
     }
 }
 
@@ -543,7 +583,7 @@ struct DescriptionForm: View {
                 OSButton("Save", kind: .primary) { model.describes = nil; model.describe(folder, text) }
             }
         }
-        .onAppear { focused = true }
+        .takesFocus($focused)
     }
 }
 

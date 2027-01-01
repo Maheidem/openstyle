@@ -38,18 +38,23 @@ import Observation
     var toDelete: HistoryEntry?
     /// The entries that show the text of the speech model.
     var original: Set<Int64> = []
-    private let core: OpenstyleCore
+    /// It is gone after `close`, so nothing can call it any more.
+    @ObservationIgnored private var core: OpenstyleCore?
 
     var pages: Int { max(1, (total + Self.size - 1) / Self.size) }
     var filtered: Bool { !search.trimmingCharacters(in: .whitespaces).isEmpty || period != .all }
 
     init(_ core: OpenstyleCore) { self.core = core; load() }
 
+    /// The app ends: from now on nothing here asks the core.
+    func close() { core = nil; toDelete = nil }
+
     private func first() { page = 0; load() }
     func turn(_ by: Int) { page = min(max(page + by, 0), pages - 1); load() }
     func clear() { (search, period) = ("", .all) }
 
     func load() {
+        guard let core else { return }
         do {
             let since = period.start().map(Self.utc.string)
             let found = try core.history(search: search, since: since, limit: UInt32(Self.size), offset: UInt32(page * Self.size))
@@ -63,6 +68,7 @@ import Observation
     }
 
     func delete(_ entry: HistoryEntry) {
+        guard let core else { return }
         do { _ = try core.removeHistory(id: entry.id); load() } catch { fault = DictationFlow.words(error) }
     }
 

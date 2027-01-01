@@ -596,7 +596,7 @@ uint64_t uniffi_openstyle_core_fn_method_openstylecore_calendar_events(uint64_t 
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_IMPORT_MEETING
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_IMPORT_MEETING
-uint64_t uniffi_openstyle_core_fn_method_openstylecore_import_meeting(uint64_t ptr, RustBuffer file, RustBuffer options
+uint64_t uniffi_openstyle_core_fn_method_openstylecore_import_meeting(uint64_t ptr, RustBuffer file, RustBuffer options, uint64_t cancel
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_MEETING

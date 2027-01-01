@@ -2,7 +2,7 @@ name: OpenstyleNative
 options: { bundleIdPrefix: com.openstyle.app, deploymentTarget: { macOS: "15.0" }, createIntermediateGroups: true }
 packages:
   # The only place with the version: scripts/design takes the checker from the same download.
-  OpenstyleDesignSystem: { url: https://github.com/Maheidem/openstyle-design-system, exactVersion: 1.5.4 }
+  OpenstyleDesignSystem: { url: https://github.com/Maheidem/openstyle-design-system, exactVersion: 1.5.5 }
 settings:
   base:
     ARCHS: arm64
@@ -29,15 +29,56 @@ targets:
     postBuildScripts:
       # The helpers of the Electron app, from the same source and with the same command. Rust starts them as processes of their own. Xcode does not compile their top-level code.
       - name: Helpers
-        inputFiles: ["$(SRCROOT)/../../electron/native/macos-key-listener.swift", "$(SRCROOT)/../../electron/native/macos-fast-paste.swift", "$(SRCROOT)/../../electron/native/macos-output-volume.swift", "$(SRCROOT)/../../electron/native/macos-media-control.swift"]
-        outputFiles: ["$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-key-listener", "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-fast-paste", "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-output-volume", "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-media-control"]
+        inputFiles:
+          - "$(SRCROOT)/../../electron/native/macos-key-listener.swift"
+          - "$(SRCROOT)/../../electron/native/macos-fast-paste.swift"
+          - "$(SRCROOT)/../../electron/native/macos-output-volume.swift"
+          - "$(SRCROOT)/../../electron/native/macos-media-control.swift"
+          - "$(SRCROOT)/../../electron/native/macos-meeting-capture.swift"
+          - "$(SRCROOT)/../../electron/native/macos-calendar.swift"
+          # The last two make no program.
+          - "$(SRCROOT)/Entitlements/Recorder.entitlements"
+          - "$(SRCROOT)/Entitlements/Calendar.entitlements"
+        outputFiles:
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-key-listener"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-fast-paste"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-output-volume"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-media-control"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-meeting-capture"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-calendar"
+        # Without the first line, a program that does not compile would not stop the build.
         script: |
-          for i in $(seq 0 $((SCRIPT_INPUT_FILE_COUNT - 1))); do
+          set -euo pipefail
+          for i in $(seq 0 $((SCRIPT_OUTPUT_FILE_COUNT - 1))); do
             IN=SCRIPT_INPUT_FILE_$i; OUT=SCRIPT_OUTPUT_FILE_$i
             mkdir -p "$(dirname "${!OUT}")"
             xcrun swiftc -O -target "arm64-apple-macos$MACOSX_DEPLOYMENT_TARGET" "${!IN}" -o "${!OUT}"
             [ "$ENABLE_HARDENED_RUNTIME" = YES ] && RUNTIME="--options runtime" || RUNTIME=""
-            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" $RUNTIME --timestamp=none "${!OUT}"
+            # macOS asks for the app, but the program that opens the microphone or the calendar needs that one right too.
+            case "${!OUT}" in
+              */macos-meeting-capture) RIGHTS="--entitlements $SRCROOT/Entitlements/Recorder.entitlements" ;;
+              */macos-calendar) RIGHTS="--entitlements $SRCROOT/Entitlements/Calendar.entitlements" ;;
+              *) RIGHTS="" ;;
+            esac
+            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" $RUNTIME $RIGHTS --timestamp=none "${!OUT}"
+          done
+      # Too large to build here: the program that finds the voices with its models, and ffmpeg for the import. The Electron app builds and caches them: scripts/programs.
+      - name: Programs
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          FROM="$SRCROOT/../../electron/resources"; APP="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH"
+          MISSING=$("$SRCROOT/../scripts/programs" check) || {
+            # A build for the tests works without them. A build for a person does not.
+            [ "$CONFIGURATION" = Debug ] && { echo "warning: $MISSING. Run scripts/programs."; exit 0; }
+            echo "error: $MISSING. Run scripts/programs."; exit 1
+          }
+          mkdir -p "$APP/Helpers" "$APP/Resources/models"
+          rsync -a --delete "$FROM/models/" "$APP/Resources/models/"
+          [ "$ENABLE_HARDENED_RUNTIME" = YES ] && RUNTIME="--options runtime" || RUNTIME=""
+          for p in fluidaudio-diarize ffmpeg; do
+            rm -f "$APP/Helpers/$p"; cp "$FROM/bin/darwin-arm64/$p" "$APP/Helpers/$p"
+            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" $RUNTIME --timestamp=none "$APP/Helpers/$p"
           done
       # The tests run in the Debug app. Without this, macOS brings it to the front when it starts. main.swift makes it a normal app again when it is not a test.
       # The input makes Xcode write Info.plist first. Without it, Xcode can write the file later and the change is lost.
@@ -45,6 +86,7 @@ targets:
         basedOnDependencyAnalysis: false
         inputFiles: ["$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)"]
         script: |
+          set -euo pipefail
           [ "$CONFIGURATION" = Debug ] || exit 0; P="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
           /usr/libexec/PlistBuddy -c "Set :LSUIElement true" "$P" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" "$P"
     info:
@@ -56,6 +98,8 @@ targets:
         LSApplicationCategoryType: public.app-category.productivity
         NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
         NSMicrophoneUsageDescription: "Openstyle records your voice when you dictate or record a meeting."
+        NSAudioCaptureUsageDescription: "Openstyle records the sound of this Mac during the meetings that you choose to record."
+        NSCalendarsFullAccessUsageDescription: "Openstyle reads your calendar events to link meetings to them. It never writes to your calendar."
     settings:
       base:
         PRODUCT_NAME: Openstyle
@@ -78,11 +122,11 @@ targets:
       - name: False server
         basedOnDependencyAnalysis: false
         # A new file each time: with an overwritten one, macOS sometimes killed the server (Code Signature Invalid).
-        script: cd "$TARGET_BUILD_DIR" && mkdir -p "$UNLOCALIZED_RESOURCES_FOLDER_PATH" && rm -f "$UNLOCALIZED_RESOURCES_FOLDER_PATH/fake-providers" && cp "$SRCROOT/../target/debug/fake-providers" "$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
+        script: set -euo pipefail; cd "$TARGET_BUILD_DIR" && mkdir -p "$UNLOCALIZED_RESOURCES_FOLDER_PATH" && rm -f "$UNLOCALIZED_RESOURCES_FOLDER_PATH/fake-providers" && cp "$SRCROOT/../target/debug/fake-providers" "$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
       # The library as npm gives it, with a foreign signature: the test proves that macOS refuses it.
       - name: Foreign library
         basedOnDependencyAnalysis: false
-        script: cp "$SRCROOT/../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/foreign-vec0.dylib"
+        script: set -euo pipefail; cp "$SRCROOT/../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/foreign-vec0.dylib"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.openstyle.app.native-dev.tests

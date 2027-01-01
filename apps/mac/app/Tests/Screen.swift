@@ -73,10 +73,13 @@ final class Fake {
             cue: { self.done.append("cue \($0)") },
             appInFront: { self.app },
             openApps: { self.apps },
-            openFolder: { self.done.append("open \($0.lastPathComponent)") }
+            open: { self.done.append("open \($0.lastPathComponent)") },
+            chooseFile: { _, _ in self.done.append("choose"); return self.file }
         )
     }
     var microphoneError: Error?
+    /// What the person chooses in the panel of macOS.
+    var file: URL?
     var apps = [OpenApp(name: "Finder", url: URL(fileURLWithPath: "/System/Library/CoreServices/Finder.app")), OpenApp(name: "Linear", url: nil)]
     /// How long the helpers for the paste and for the end of a hold need.
     var pasteTakes = Duration.zero, releaseTakes = Duration.zero
@@ -112,6 +115,21 @@ extension Screen {
         let server = try app.core.addServer(address: fake.url.absoluteString, key: nil)
         try app.core.setDefaultModel(kind: kind, model: ModelChoice(provider: "server", id: "server/\(server)/\(name)", name: name))
         model.refresh()
+    }
+
+    /// Changes the database next to the app.
+    func sql(_ text: String) throws {
+        let p = Process(), input = Pipe(), faults = Pipe()
+        p.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+        p.standardError = faults
+        p.arguments = [dir.appending(path: "openstyle-native.sqlite").path]
+        p.standardInput = input
+        try p.run()
+        input.fileHandleForWriting.write(Data((".timeout 2000\nPRAGMA trusted_schema = ON;\n" + text + ";").utf8))
+        try input.fileHandleForWriting.close()
+        let fault = String(decoding: faults.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        XCTAssertEqual(p.terminationStatus, 0, fault)
     }
 
     /// Waits until the app is in a state. The test fails after the limit.

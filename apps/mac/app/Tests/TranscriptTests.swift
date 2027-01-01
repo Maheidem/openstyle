@@ -157,38 +157,140 @@ import XCTest
         XCTAssertEqual(names.count + times.count, before + 1, "the space bar")
     }
 
-    /// The Tab key comes in from the field before the table, goes to each name and time, also below the window, and out to the field after it.
-    func testTheTabKeyGoesThroughTheTable() throws {
-        Voice.turn(on: false)
-        let all = turns(30)
-        let table = TranscriptTable(turns: all, plays: true, onName: { _ in }, onTime: { _ in }, head: { Text("Head") }, bar: { Text("Bar") })
-        let host = NSHostingView(rootView: VStack { TextField("before", text: .constant("before")); table; TextField("after", text: .constant("after")) }.frame(width: 720, height: 560)), w = open(host)
-        defer { w.close() }
-        // "Keyboard navigation" of macOS, only in this process.
-        UserDefaults.standard.setVolatileDomain(["AppleKeyboardUIMode": 2], forName: UserDefaults.argumentDomain)
-        defer { UserDefaults.standard.removeVolatileDomain(forName: UserDefaults.argumentDomain) }
-        func tab(back: Bool = false) -> String {
-            let key = back ? "\u{19}" : "\t"
-            // A key goes only to the app in front, so the window gets it directly. Then the last click of another test must not be the current event.
-            NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: true)
-            _ = NSApp.nextEvent(matching: .applicationDefined, until: nil, inMode: .default, dequeue: true)
-            w.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: back ? .shift : [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: key, charactersIgnoringModifiers: key, isARepeat: false, keyCode: 48)!)
-            host.settle()
-            guard let button = w.firstResponder as? RowButton else { return (w.firstResponder as? NSTextView)?.string ?? "nothing" }
-            XCTAssertTrue(button.focused, "it draws the ring")
-            XCTAssertTrue(button.visibleRect.height > button.bounds.height / 2, "it is in sight: \(button.accessibilityLabel() ?? "")")
-            return button.accessibilityLabel() ?? ""
+    private enum Key {
+        case tab, back, up, down, left, right, home, end, enter
+        var text: String {
+            switch self {
+            case .tab: "\t"
+            case .back: "\u{19}"
+            case .enter: "\r"
+            case .up: String(UnicodeScalar(NSUpArrowFunctionKey)!)
+            case .down: String(UnicodeScalar(NSDownArrowFunctionKey)!)
+            case .left: String(UnicodeScalar(NSLeftArrowFunctionKey)!)
+            case .right: String(UnicodeScalar(NSRightArrowFunctionKey)!)
+            case .home: String(UnicodeScalar(NSHomeFunctionKey)!)
+            case .end: String(UnicodeScalar(NSEndFunctionKey)!)
+            }
         }
+        var code: UInt16 { [.tab: 48, .back: 48, .up: 126, .down: 125, .left: 123, .right: 124, .home: 115, .end: 119, .enter: 36][self]! }
+    }
+    /// What has the focus after the key.
+    private func press(_ key: Key, in w: NSWindow) -> String {
+        // A key goes only to the app in front, so the window gets it directly. Then the last click of another test must not be the current event.
+        NSApp.postEvent(NSEvent.otherEvent(with: .applicationDefined, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, subtype: 0, data1: 0, data2: 0)!, atStart: true)
+        _ = NSApp.nextEvent(matching: .applicationDefined, until: nil, inMode: .default, dequeue: true)
+        w.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: key == .back ? .shift : [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: w.windowNumber, context: nil, characters: key.text, charactersIgnoringModifiers: key.text, isARepeat: false, keyCode: key.code)!)
+        w.contentView!.settle()
+        guard let button = w.firstResponder as? RowButton else { return (w.firstResponder as? NSTextView)?.string ?? "nothing" }
+        XCTAssertTrue(button.focused, "it draws the ring")
+        var parent = button.superview
+        while let view = parent, !(view is TranscriptHost) { parent = view.superview }
+        if let host = parent as? TranscriptHost {
+            let place = host.convert(button.bounds, from: button)
+            XCTAssertTrue(place.minY >= host.engine.bar.frame.maxY - 1 && place.maxY <= host.bounds.maxY + 1, "in sight, and not below the bar: \(place) \(button.accessibilityLabel() ?? "")")
+        }
+        return button.accessibilityLabel() ?? ""
+    }
+    private func fields(_ table: some View) -> NSHostingView<some View> {
+        NSHostingView(rootView: VStack { TextField("before", text: .constant("before")); table; TextField("after", text: .constant("after")) }.frame(width: 720, height: 560))
+    }
+    private func begin(in w: NSWindow) { XCTAssertTrue(w.makeFirstResponder(Self.all(NSTextField.self, in: w.contentView!).first { $0.stringValue == "before" })) }
+
+    /// One stop for the Tab key, and the arrows inside.
+    func testTheKeyboard() throws {
+        Voice.turn(on: false)
+        var names: [String] = []
+        let table = TranscriptTable(turns: turns(60), plays: true, onName: { names.append($0) }, onTime: { _ in }, head: { Text("Head") }, bar: { Text("Bar") })
+        let host = fields(table), w = open(host)
+        defer { w.close() }
         inFront {
-            let stops = all.flatMap { [$0.nameAction, "Play from \(Duration.seconds($0.startMs / 1_000).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)))"] }.filter { !$0.isEmpty }
-            XCTAssertTrue(w.makeFirstResponder(Self.all(NSTextField.self, in: host).first { $0.stringValue == "before" }))
-            for stop in stops { XCTAssertEqual(tab(), stop) }
-            XCTAssertEqual(tab(), "after")
-            // And the way back inside the table.
-            XCTAssertEqual(tab(), "before")
-            _ = tab()
-            let two = [tab(), tab()]
-            XCTAssertEqual(tab(back: true), two[0])
+            begin(in: w)
+            // The first turn is of the person: it has no name to correct.
+            XCTAssertEqual(press(.tab, in: w), "Play from 0 seconds")
+            XCTAssertEqual(press(.left, in: w), "Play from 0 seconds", "there is no name")
+            XCTAssertEqual(press(.down, in: w), "Correct Søren", "back in the column of the names")
+            XCTAssertEqual(press(.right, in: w), "Play from 3 seconds")
+            XCTAssertEqual(press(.right, in: w), "Play from 3 seconds")
+            XCTAssertEqual(press(.down, in: w), "Play from 7 seconds")
+            XCTAssertEqual(press(.left, in: w), "Correct Bartholomew Featherstonehaugh")
+            for (key, wanted) in [(Key.down, "Correct Them 3"), (.down, "Correct Ana"), (.down, "Correct Unidentified"), (.down, "Play from 21 seconds"), (.down, "Correct Søren"), (.up, "Play from 21 seconds"), (.up, "Correct Unidentified")] { XCTAssertEqual(press(key, in: w), wanted) }
+            _ = press(.enter, in: w)
+            XCTAssertEqual(names, ["t5"])
+            XCTAssertEqual(press(.end, in: w), "Correct Unidentified")
+            XCTAssertEqual(press(.down, in: w), "Correct Unidentified", "the end")
+            for _ in 0 ..< 30 { _ = press(.up, in: w) } // each one stays below the bar
+            XCTAssertEqual(press(.home, in: w), "Play from 0 seconds")
+            XCTAssertEqual(press(.up, in: w), "Play from 0 seconds")
+
+            // Out and in again, on both sides.
+            XCTAssertEqual(press(.down, in: w), "Correct Søren")
+            XCTAssertEqual(press(.tab, in: w), "after")
+            XCTAssertEqual(press(.back, in: w), "Correct Søren", "the last used one, because it is in sight")
+            XCTAssertEqual(press(.back, in: w), "before")
+            XCTAssertEqual(press(.tab, in: w), "Correct Søren")
+            _ = press(.tab, in: w)
+            let scroll = Self.find(host)!, list = scroll.documentView as! NSTableView
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: list.rect(ofRow: at(30)).minY))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            host.settle()
+            let place = scroll.contentView.bounds.minY
+            _ = press(.back, in: w)
+            XCTAssertEqual(scroll.contentView.bounds.minY, place, accuracy: 60, "not far away from what the person reads")
+            XCTAssertNotEqual(press(.right, in: w), "Play from 3 seconds", "another turn")
+        }
+    }
+
+    /// A click into a text, for example to select words, and then the Tab key: to the one stop of the table, and on from there.
+    func testTheTabKeyAfterAClickIntoAText() throws {
+        Voice.turn(on: false)
+        let host = fields(TranscriptTable(turns: turns(12), plays: true, onName: { _ in }, onTime: { _ in }, head: { Text("Head") }, bar: { Text("Bar") })), w = open(host)
+        defer { w.close() }
+        try inFront {
+            let text = try XCTUnwrap(Self.all(NSTextView.self, in: host).first { !$0.isEditable && !$0.string.isEmpty })
+            click(w.contentView!, in: w) // the first one only brings the window to the front
+            for (key, next) in [(Key.tab, "after"), (.back, "before")] {
+                click(text, in: w)
+                XCTAssertTrue(w.firstResponder === text, "a click into the text: \(String(describing: w.firstResponder))")
+                XCTAssertEqual([press(key, in: w), press(key, in: w)], ["Play from 0 seconds", next])
+            }
+        }
+    }
+
+    /// Without the sound, a turn without a name has nothing for the keyboard.
+    func testTheKeyboardWithoutTheSound() throws {
+        Voice.turn(on: false)
+        let host = fields(TranscriptTable(turns: turns(12), plays: false, onName: { _ in }, onTime: { _ in }, head: { Text("Head") }, bar: { Text("Bar") })), w = open(host)
+        defer { w.close() }
+        inFront {
+            begin(in: w)
+            XCTAssertEqual(press(.tab, in: w), "Correct Søren")
+            XCTAssertEqual(press(.right, in: w), "Correct Søren")
+            for wanted in ["Correct Bartholomew Featherstonehaugh", "Correct Them 3", "Correct Ana", "Correct Unidentified", "Correct Søren"] { XCTAssertEqual(press(.down, in: w), wanted) }
+        }
+        let none = fields(TranscriptTable(turns: [turns(1)[0]], plays: false, onName: { _ in }, onTime: { _ in }, head: { Text("Head") }, bar: { Text("Bar") })), other = open(none)
+        defer { other.close() }
+        inFront {
+            begin(in: other)
+            XCTAssertEqual(press(.tab, in: other), "after", "nothing to stop at")
+        }
+    }
+
+    /// The row with the focus goes out of sight with the wheel. The ring does not go to another turn.
+    func testTheFocusStaysWithItsTurn() throws {
+        Voice.turn(on: false)
+        let host = fields(TranscriptTable(turns: turns(300), plays: true, onName: { _ in }, onTime: { _ in }, head: { Text("Head") }, bar: { Text("Bar") })), w = open(host)
+        defer { w.close() }
+        inFront {
+            begin(in: w)
+            _ = press(.tab, in: w)
+            XCTAssertEqual(press(.right, in: w), "Play from 0 seconds")
+            let scroll = Self.find(host)!, list = scroll.documentView as! NSTableView
+            for row in stride(from: 10, to: 290, by: 7) {
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: list.rect(ofRow: at(row)).minY))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                host.layoutSubtreeIfNeeded()
+                if let button = w.firstResponder as? RowButton { XCTAssertEqual(button.accessibilityLabel(), "Play from 0 seconds", "row \(row)") }
+            }
         }
     }
 

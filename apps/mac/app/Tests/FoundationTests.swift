@@ -38,6 +38,54 @@ import XCTest
         XCTAssertTrue(cause.contains("code signature") && cause.contains("different Team IDs"), cause)
     }
 
+    private func run(_ program: String, _ arguments: [String]) throws -> (code: Int32, text: String) {
+        let p = Process(), output = Pipe()
+        p.executableURL = Bundle.main.bundleURL.appending(path: "Contents/Helpers/\(program)")
+        (p.arguments, p.standardOutput, p.standardError) = (arguments, output, output)
+        // Without the libraries that Xcode puts into a test. An ad-hoc program would load them, and they write into its output.
+        p.environment = ProcessInfo.processInfo.environment.filter { ["HOME", "PATH", "TMPDIR", "USER"].contains($0.key) }
+        try p.run()
+        let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+        p.waitUntilExit()
+        return (p.terminationStatus, text)
+    }
+
+    /// Each program of the meetings starts with the signature that it has in the app. Nothing here opens a device or asks a person.
+    func testTheProgramsOfTheMeetings() throws {
+        let app = try signature(Bundle.main.bundlePath)
+        let recorder = try run("macos-meeting-capture", ["--self-test"])
+        XCTAssertEqual(recorder.code, 0, recorder.text)
+        // It only reads what macOS decided before.
+        let calendar = try run("macos-calendar", ["status"])
+        XCTAssertEqual(calendar.code, 0, calendar.text)
+        XCTAssertTrue(calendar.text.contains("\"status\""), calendar.text)
+        for key in ["NSMicrophoneUsageDescription", "NSAudioCaptureUsageDescription", "NSCalendarsFullAccessUsageDescription"] {
+            XCTAssertFalse((Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "").isEmpty, "without \(key), macOS ends the app when it asks")
+        }
+        var all = ["macos-meeting-capture", "macos-calendar"]
+        let programs = Programs.inTheApp
+        if let ffmpeg = programs.ffmpeg {
+            all.append("ffmpeg")
+            XCTAssertTrue(ffmpeg.hasSuffix("Contents/Helpers/ffmpeg"))
+            let version = try run("ffmpeg", ["-version"])
+            XCTAssertEqual(version.code, 0)
+            XCTAssertTrue(version.text.contains("--disable-gpl"), "only the LGPL parts")
+        }
+        if let models = programs.voiceModels {
+            all.append("fluidaudio-diarize")
+            XCTAssertTrue(models.hasPrefix(Bundle.main.bundlePath))
+            let probe = try run("fluidaudio-diarize", ["--probe", "--models-dir", models])
+            XCTAssertEqual(probe.text.trimmingCharacters(in: .whitespacesAndNewlines), "READY")
+            let none = try run("fluidaudio-diarize", ["--probe", "--models-dir", screen.dir.path])
+            XCTAssertTrue(none.text.contains("NOT_READY"), "it looks only in this folder: \(none.text)")
+        }
+        for name in all {
+            let one = try signature(Bundle.main.bundleURL.appending(path: "Contents/Helpers/\(name)").path)
+            XCTAssertEqual([one.team, "\(one.flags & 0x10000)"], [app.team, "\(app.flags & 0x10000)"], "\(name) is signed as the app")
+        }
+        try XCTSkipIf(all.count < 4, "Without the large programs: run scripts/programs.")
+    }
+
     private func signature(_ path: String) throws -> (team: String?, flags: UInt32) {
         var code: SecStaticCode?, info: CFDictionary?
         XCTAssertEqual(SecStaticCodeCreateWithPath(URL(fileURLWithPath: path) as CFURL, [], &code), errSecSuccess)
@@ -47,7 +95,7 @@ import XCTest
     }
 
     func testTheDesignSystemAndItsFontsAreInTheApp() throws {
-        XCTAssertEqual(openstyleDesignSystemVersion, "1.5.4")
+        XCTAssertEqual(openstyleDesignSystemVersion, "1.5.5")
         let fonts = Bundle.main.url(forResource: "OpenstyleDesignSystem_OpenstyleDesignSystem", withExtension: "bundle")
         XCTAssertNotNil(fonts, "the package looks for its fonts in the app")
         XCTAssertTrue(OSFonts.register())

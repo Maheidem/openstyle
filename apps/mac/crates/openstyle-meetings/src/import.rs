@@ -5,7 +5,16 @@ use crate::{
     tracks::{self, SYSTEM},
     works::Works,
 };
-use std::{fs, io, path::Path, time::Duration};
+use std::{
+    fs::{self, File},
+    io::{self, Read, Write},
+    path::Path,
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering::SeqCst},
+    },
+    time::Duration,
+};
 use tokio::process::Command;
 
 const ENDINGS: [&str; 9] = [
@@ -60,9 +69,7 @@ pub async fn import(
     }
     let to = folder.join(SYSTEM);
     if tracks::open(file).is_ok_and(|f| f.plain) {
-        let (from, to) = (file.to_owned(), to.clone());
-        let copy = tokio::task::spawn_blocking(move || fs::copy(from, to));
-        copy.await.map_err(io::Error::other)??;
+        copy(works, File::open(file)?, File::create_new(&to)?).await?;
     } else {
         decode(works, ffmpeg.ok_or(Error::NoProgram)?, file, &to).await?;
     }
@@ -71,6 +78,35 @@ pub async fn import(
         true => Ok(sound.ms()),
         false => Err(Error::Sound),
     }
+}
+
+/// In parts, so that a cancel and the end of the app stop it. `Works::ended` waits for it.
+async fn copy(works: &Works, mut from: impl Read + Send + 'static, mut to: File) -> io::Result<()> {
+    /// The caller does not wait any more.
+    struct Left(Arc<AtomicBool>);
+    impl Drop for Left {
+        fn drop(&mut self) {
+            self.0.store(true, SeqCst);
+        }
+    }
+    let ends = || io::Error::other("the app ends");
+    let hold = works.hold().ok_or_else(ends)?;
+    let (left, works) = (Left(Arc::default()), works.clone());
+    let gone = left.0.clone();
+    let copy = tokio::task::spawn_blocking(move || {
+        let _hold = hold;
+        let mut part = vec![0; 1 << 20];
+        loop {
+            if gone.load(SeqCst) || works.stopped() {
+                return Err(ends());
+            }
+            match from.read(&mut part)? {
+                0 => return Ok(()),
+                n => to.write_all(&part[..n])?,
+            }
+        }
+    });
+    copy.await.map_err(io::Error::other)?
 }
 
 async fn decode(works: &Works, ffmpeg: &Path, file: &Path, to: &Path) -> Result<(), Error> {
@@ -114,5 +150,55 @@ async fn decode(works: &Works, ffmpeg: &Path, file: &Path, to: &Path) -> Result<
         _ if too_long() => Err(Error::Long),
         true => Ok(()),
         false => Err(Error::Sound),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc;
+
+    /// A file that gives one part each time that the test says so.
+    struct Slow {
+        reads: tokio::sync::mpsc::UnboundedSender<()>,
+        go: mpsc::Receiver<()>,
+    }
+    impl Read for Slow {
+        fn read(&mut self, part: &mut [u8]) -> io::Result<usize> {
+            let _ = self.reads.send(());
+            self.go.recv().map_err(io::Error::other)?;
+            part.fill(7);
+            Ok(part.len())
+        }
+    }
+
+    /// The copy is in the middle of a part. `ended` waits for it, and it reads no other part.
+    #[tokio::test]
+    async fn a_copy_stops_after_its_part() {
+        for stop in [false, true] {
+            let folder = tempfile::tempdir().unwrap();
+            let file = folder.path().join("copy");
+            let (reads, mut read) = tokio::sync::mpsc::unbounded_channel();
+            let (next, go) = mpsc::channel();
+            let works = Works::default();
+            let (own, to) = (works.clone(), File::create(&file).unwrap());
+            let work = tokio::spawn(async move { copy(&own, Slow { reads, go }, to).await });
+            for _ in 0..3 {
+                read.recv().await.unwrap();
+                next.send(()).unwrap();
+            }
+            read.recv().await.unwrap(); // it waits in the fourth part
+            match stop {
+                true => works.stop(),
+                false => work.abort(),
+            }
+            let wait = Duration::from_millis(100);
+            assert!(tokio::time::timeout(wait, works.ended()).await.is_err());
+            next.send(()).unwrap();
+            works.ended().await;
+            assert!(read.recv().await.is_none(), "no fifth part");
+            assert_eq!(fs::metadata(&file).unwrap().len(), 4 << 20);
+            assert!(!matches!(work.await, Ok(Ok(()))));
+        }
     }
 }

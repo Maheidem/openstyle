@@ -6,7 +6,9 @@ if CommandLine.arguments.contains("--check"), let dir = AppDelegate.value("--dat
     do {
         let status = try OpenstyleCore(dataDir: URL(fileURLWithPath: dir).path, vec0: AppDelegate.vec0, programs: Programs(), secrets: MemorySecrets()).foundationStatus()
         guard OSFonts.register() else { throw CocoaError(.fileNoSuchFile) }
+        let programs = Programs.inTheApp
         print("SQLite \(status.sqliteVersion), schema \(status.schemaVersion), sqlite-vec \(status.vecVersion), design system \(openstyleDesignSystemVersion)")
+        print("voices \(programs.voiceModels == nil ? "missing" : "there"), ffmpeg \(programs.ffmpeg == nil ? "missing" : "there")")
         exit(0)
     } catch {
         FileHandle.standardError.write(Data("\(error)\n".utf8))

@@ -1,7 +1,8 @@
 import AppKit
 import AVFoundation
+import OpenstyleDesignSystem
 
-enum Permission: String { case microphone = "Privacy_Microphone", accessibility = "Privacy_Accessibility" }
+enum Permission: String { case microphone = "Privacy_Microphone", accessibility = "Privacy_Accessibility", calendar = "Privacy_Calendars" }
 
 struct OpenApp: Hashable { let name: String, url: URL? }
 
@@ -28,7 +29,10 @@ struct OpenApp: Hashable { let name: String, url: URL? }
     var appInFront: () -> String?
     /// The apps with a window, without this one.
     var openApps: () -> [OpenApp]
-    var openFolder: (URL) -> Void
+    /// A folder, or a page of the web.
+    var open: (URL) -> Void
+    /// The file that the person chose: the words above the files, and the endings. `nil` after a cancel.
+    var chooseFile: (String, [String]) async -> URL?
 
     static func mac() -> Devices {
         let helpers = Helpers(folder: Bundle.main.bundleURL.appending(path: "Contents/Helpers").path)
@@ -64,7 +68,8 @@ struct OpenApp: Hashable { let name: String, url: URL? }
                 let all = NSWorkspace.shared.runningApplications.filter { $0.activationPolicy == .regular && $0 != .current }
                 return all.compactMap { app in app.localizedName.map { OpenApp(name: $0, url: app.bundleURL) } }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
             },
-            openFolder: { NSWorkspace.shared.open($0) }
+            open: { NSWorkspace.shared.open($0) },
+            chooseFile: { try? await OSFilePanel.open(message: $0, extensions: $1).first }
         )
     }
 }

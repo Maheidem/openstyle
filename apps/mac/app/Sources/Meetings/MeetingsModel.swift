@@ -33,7 +33,9 @@ import OpenstyleDesignSystem
     /// The folders that show their meetings. `nil`: the meetings without a folder.
     private(set) var expanded: Set<String?> = [nil]
     private(set) var open = Open.nothing
-    var naming: Naming? { didSet { nameFault = nil; if naming != oldValue { reveal() } } }
+    var naming: Naming? { didSet { nameFault = nil; if naming != oldValue { namings += 1; reveal() } } }
+    /// Each field for a name is a new one. With the same identity, macOS 15 gave the next field the text of the last one.
+    private var namings = 0
     /// Why the name does not work.
     private(set) var nameFault: String?
     var toDelete: Meeting?
@@ -56,8 +58,15 @@ import OpenstyleDesignSystem
     var chooses = false { didSet { if !chooses { (chosen, lastChosen) = ([], nil) } } }
     private(set) var chosen: Set<String> = []
     private var lastChosen: String?
+    /// The question which event of the calendar a meeting is.
+    var picker: EventPicker?
+    let imports: MeetingImport
     /// A meeting goes away now, which can need a moment.
     private(set) var deletes: Set<String> = []
+    /// The page of the meetings is in sight.
+    @ObservationIgnored var inSight: () -> Bool = { true }
+    /// What was open when the import began.
+    @ObservationIgnored private var importedFrom = Open.nothing
 
     /// It is gone after `close`, so nothing can call it any more.
     @ObservationIgnored private var core: OpenstyleCore?
@@ -66,7 +75,33 @@ import OpenstyleDesignSystem
 
     @ObservationIgnored private let player: @MainActor () -> SoundPlayer
 
-    init(_ core: OpenstyleCore, player: @escaping @MainActor () -> SoundPlayer = { MacPlayer() }) { (self.core, self.player) = (core, player); load() }
+    init(_ core: OpenstyleCore, player: @escaping @MainActor () -> SoundPlayer = { MacPlayer() }) {
+        (self.core, self.player, imports) = (core, player, MeetingImport(core))
+        imports.ask = { [weak self] in self?.picker = $0 }
+        imports.onStart = { [weak self] in if let self { importedFrom = open } }
+        imports.onImported = { [weak self] in self?.imported($0) }
+        load()
+    }
+
+    /// Its transcription starts. Its page opens only when the person still waits for it: an import can take minutes, and what the person writes in the meantime stays.
+    private func imported(_ id: String) {
+        if inSight(), open == importedFrom, !isBusy { show(meeting: id) }
+        // A fault shows where the person looks.
+        if let page, page.id == id { page.transcribe() } else { change { try $0.transcribeMeeting(id: id) } }
+    }
+
+    /// A form, a question, an editor or the calls of the models are open.
+    private var isBusy: Bool {
+        if naming != nil || moves != nil || describes != nil || toDelete != nil || folderToDelete != nil || wish != nil || picker != nil || chooses { return true }
+        guard let page else { return false }
+        return page.form != nil || page.question != nil || page.editing != nil || page.editsTags || page.inspector != nil
+    }
+
+    /// The person chooses the event of this meeting, first from its day.
+    func pickEvent(for page: MeetingPageModel) {
+        guard let core else { return }
+        picker = EventPicker(core, at: page.meeting.startedAt.map(Date.init(ms:)) ?? .now, title: "Link a calendar event", note: "The meeting gets the people of the event, and its title when you typed none.", confirm: "Link") { [weak page] in page?.set(event: $0) }
+    }
 
     // MARK: reading
 
@@ -142,7 +177,7 @@ import OpenstyleDesignSystem
     /// The list from the top to the bottom. A flat list, so that SwiftUI makes only the rows in sight.
     var lines: [Line] {
         var all: [Line] = []
-        func name(_ id: String, _ level: Int, _ label: String, _ text: String = "") { all.append(Line(id: "name " + id, level: level, what: .name(label, text))) }
+        func name(_ id: String, _ level: Int, _ label: String, _ text: String = "") { all.append(Line(id: "name \(namings) " + id, level: level, what: .name(label, text))) }
         func meetings(_ folder: String?, _ level: Int, _ empty: String) {
             let (own, key) = (own(folder), folder ?? "")
             for meeting in own {
@@ -179,6 +214,7 @@ import OpenstyleDesignSystem
         if batch != many { batch = many }
         watch?.cancel()
         watch = nil
+        if let page, now[page.id] != nil { page.inspector?.load() }
         // An end changes the state of its meeting.
         if !done.isEmpty { return load() }
         guard !now.isEmpty || batch?.active == true else { return }
@@ -191,6 +227,10 @@ import OpenstyleDesignSystem
     /// The app ends: from now on nothing here asks the core.
     func close() {
         core = nil
+        imports.close()
+        picker?.close()
+        (picker, naming, nameFault, toDelete, folderToDelete, moves, describes, wish) = (nil, nil, nil, nil, nil, nil, nil, nil)
+        (chooses, batch, left, jobs, deletes) = (false, nil, [], [:], [])
         page?.close()
         (page, meeting, open) = (nil, nil, .nothing)
         watch?.cancel()
@@ -261,8 +301,8 @@ import OpenstyleDesignSystem
     /// The row of the field for a name. The list scrolls to it.
     var namingLine: String? {
         switch naming {
-        case .new: "name new"
-        case let .rename(id), let .meeting(id): "name " + id
+        case .new: "name \(namings) new"
+        case let .rename(id), let .meeting(id): "name \(namings) " + id
         case nil: nil
         }
     }

@@ -5,18 +5,21 @@ struct SettingsView: View {
     let app: AppModel
     let model: SettingsModel
     @State private var choosesLanguage = false
+    @FocusState private var writesName: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: OSSpace.space5) {
-            OSPageHeader("Settings")
+            OSPageHeader("Settings").task { await model.lookAtCalendar() }
             if let fault = model.fault { OSNotice(fault, tone: .destructive) }
             OSSection("Dictation") { OSList(framed: false) { dictation } }
             OSSection("Languages") { OSList(framed: false) { languages } }
+            OSSection("Meetings") { OSList(framed: false) { meetings } }
             OSSection("Permissions") { OSList(framed: false) { permissions } }
             OSSection("History") { OSList(framed: false) { history } }
             OSSection("General") {
                 OSList(framed: false) {
                     OSSettingRow("First steps", note: "Go through them again. Nothing changes by itself.") { OSButton("Show again", size: .sm) { app.setup = .welcome } }
+                    OSSettingRow("Advanced mode", note: "Shows the calls of the AI models in each meeting.") { OSToggle("Advanced mode", isOn: Binding { model.advanced } set: { model.set(advanced: $0) }, labelHidden: true) }
                     OSSettingRow("Theme", note: "Light, dark, or the look of your Mac.") {
                         OSSegments("Theme", selection: Binding { model.theme } set: { model.set(theme: $0) }, options: [(.system, "System"), (.light, "Light"), (.dark, "Dark")])
                     }
@@ -66,6 +69,35 @@ struct SettingsView: View {
                     OSHotkeyRecorder("Shortcut for \(model.name(code))", hotkey: Binding { model.languageHotkeys[code] } set: { model.set(hotkey: $0, for: code) }, texts: texts(model.languageHotkeys[code]), canClear: true, isTaken: { model.isTaken($0, except: code) }, onRecording: { app.records($0, for: code) })
                 }
             }
+        }
+    }
+
+    @ViewBuilder private var meetings: some View {
+        OSSettingRow("Your name", note: "Openstyle writes it correctly in the transcript. If you use an online model, its provider gets the name too.") {
+            OSTextField("Your name", text: Binding { model.owner } set: { model.owner = $0 }, prompt: "For example: Ana Silva").frame(width: 220)
+                .focused($writesName)
+                .onSubmit { model.saveOwner() }
+                .onChange(of: writesName) { if !writesName { model.saveOwner() } }
+                .onDisappear { model.saveOwner() }
+        }
+        OSSettingRow("Use my calendar", note: "Links a recording to the event that runs. Openstyle only reads your calendar. macOS asks you first.", stacked: model.calendarFault != nil) {
+            VStack(alignment: .leading, spacing: OSSpace.space2) {
+                OSToggle("Use my calendar", isOn: Binding { model.usesCalendar } set: { on in Task { await model.set(usesCalendar: on) } }, labelHidden: true).disabled(model.asksCalendar)
+                if let fault = model.calendarFault {
+                    OSNotice(fault.text, tone: .warning) { if fault.settings { OSButton("Open System Settings", size: .xs) { app.devices.openSettings(.calendar) } } }
+                }
+            }
+        }
+        OSSettingRow("Find the speakers", note: "Says who spoke in the sound of the Mac, after the transcription.") { OSToggle("Find the speakers", isOn: Binding { model.findsSpeakers } set: { model.set(findsSpeakers: $0) }, labelHidden: true) }
+        OSSettingRow("Enhance by itself", note: model.hasLanguageModel ? "Each new transcript gets corrections, names and a summary at once." : "First choose an AI model in Models.") {
+            OSToggle("Enhance by itself", isOn: Binding { model.enhances } set: { model.set(enhances: $0) }, labelHidden: true).disabled(!model.hasLanguageModel && !model.enhances)
+        }
+        OSSettingRow("Write titles", note: "After a summary, a meeting without a title gets one. A title that you typed stays.") { OSToggle("Write titles", isOn: Binding { model.writesTitles } set: { model.set(writesTitles: $0) }, labelHidden: true) }
+        OSSettingRow("Longest recording", note: "Then it stops by itself and is saved.") {
+            OSSelect("Longest recording", selection: Binding { model.longestHours } set: { model.set(longestHours: $0) }, options: model.longestTimes.map { ($0, $0 == 1 ? "1 hour" : "\($0) hours") })
+        }
+        OSSettingRow("Delete the sound of meetings", note: "The transcripts and the summaries stay.") {
+            OSSelect("Delete the sound of meetings", selection: Binding { model.soundDays } set: { model.set(soundDays: $0) }, options: model.soundTimes.map { ($0, $0 == 0 ? "Never" : $0 == 1 ? "After 1 day" : "After \($0) days") })
         }
     }
 

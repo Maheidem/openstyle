@@ -157,6 +157,15 @@ impl Event {
     }
 }
 
+/// Why there are no events.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Fault {
+    /// macOS does not allow it.
+    Refused,
+    /// The helper does not work, or does not answer in time.
+    Silent,
+}
+
 async fn ask(
     works: &Works,
     helper: &Path,
@@ -179,18 +188,23 @@ pub async fn access(works: &Works, helper: &Path, question: bool) -> Option<Acce
     Some(answer?.0)
 }
 
-/// The events between two times, by their start. `None`: no permission, or the helper does not work.
-pub async fn events(works: &Works, helper: &Path, from: i64, to: i64) -> Option<Vec<Event>> {
+/// The events between two times, by their start.
+pub async fn events(works: &Works, helper: &Path, from: i64, to: i64) -> Result<Vec<Event>, Fault> {
     let args = ["events", "--from", &iso(from), "--to", &iso(to)];
-    let mut events = ask(works, helper, &args, LIMIT).await?.1?;
+    let answer = ask(works, helper, &args, LIMIT).await;
+    let (access, events) = answer.ok_or(Fault::Silent)?;
+    let mut events = events.ok_or(match access {
+        Access::FullAccess => Fault::Silent,
+        _ => Fault::Refused,
+    })?;
     events.retain(|e| !e.is_all_day);
     events.sort_by_key(|e| e.start);
-    Some(events)
+    Ok(events)
 }
 
 /// The event for a recording that starts now.
 pub async fn now(works: &Works, helper: &Path, now: i64) -> Option<Event> {
     // The helper gives each event that touches this time.
-    let events = events(works, helper, now, now + SOON).await?;
+    let events = events(works, helper, now, now + SOON).await.ok()?;
     current(&events, now).cloned().map(Event::clamp)
 }

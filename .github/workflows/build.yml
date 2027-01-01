@@ -124,7 +124,7 @@ jobs:
             esac
 
             case "$file" in
-              apps/mac/*|.github/workflows/build.yml|.github/workflows/cache-warm.yml|apps/server/src/lib/schema.ts|apps/server/src/lib/db.ts|apps/server/src/lib/search/*|apps/server/src/lib/dictation/*|apps/server/src/lib/editor/*|apps/server/src/lib/streaming/*|apps/server/src/lib/meetings/*|apps/server/src/lib/audio/*|apps/server/src/lib/language.ts|apps/server/src/lib/vocabulary*.ts|apps/server/src/lib/post-process.ts|apps/server/src/lib/fixes.ts|apps/server/src/lib/cloud-models.ts|apps/server/src/lib/llm/registry.ts|apps/server/src/lib/llm/task-profiles.ts|apps/server/src/lib/llm/profile-links.ts|apps/server/src/lib/server-models.ts|apps/server/src/lib/setting-validators.ts|apps/server/src/lib/llm/token-budget.ts|apps/server/src/lib/*/constants.ts|packages/stt/*|packages/validations/src/*|apps/electron/native/macos-*.swift|apps/server/src/routes/meetings*.ts|apps/electron/src/main/meeting-*.ts|apps/electron/src/main/calendar.ts|apps/electron/src/main/key-listener.ts|apps/electron/src/main/hotkey-utils.ts)
+              apps/mac/*|.github/workflows/build.yml|.github/workflows/cache-warm.yml|apps/server/src/lib/schema.ts|apps/server/src/lib/db.ts|apps/server/src/lib/search/*|apps/server/src/lib/dictation/*|apps/server/src/lib/editor/*|apps/server/src/lib/streaming/*|apps/server/src/lib/meetings/*|apps/server/src/lib/audio/*|apps/server/src/lib/language.ts|apps/server/src/lib/vocabulary*.ts|apps/server/src/lib/post-process.ts|apps/server/src/lib/fixes.ts|apps/server/src/lib/cloud-models.ts|apps/server/src/lib/llm/registry.ts|apps/server/src/lib/llm/task-profiles.ts|apps/server/src/lib/llm/profile-links.ts|apps/server/src/lib/server-models.ts|apps/server/src/lib/setting-validators.ts|apps/server/src/lib/llm/token-budget.ts|apps/server/src/lib/*/constants.ts|packages/stt/*|packages/validations/src/*|apps/electron/native/macos-*.swift|apps/electron/native/fluidaudio-diarize/*|apps/electron/scripts/compile-native.js|apps/electron/scripts/download-ffmpeg.mjs|apps/server/src/routes/meetings*.ts|apps/electron/src/main/meeting-*.ts|apps/electron/src/main/calendar.ts|apps/electron/src/main/key-listener.ts|apps/electron/src/main/hotkey-utils.ts)
                 native=true ;;
             esac
 
@@ -247,7 +247,7 @@ jobs:
           path: |
             apps/electron/resources/bin/darwin-arm64
             apps/electron/resources/models
-          key: ${{ runner.os }}-${{ runner.arch }}-native-${{ hashFiles('apps/electron/native/**', 'apps/electron/scripts/compile-native.js') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-native-${{ hashFiles('apps/electron/native/**', 'apps/electron/scripts/compile-native.js', 'apps/electron/scripts/download-ffmpeg.mjs') }}
 
       # native/fluidaudio-diarize needs Swift tools 6.0; macos-14 (the old image) defaulted to
       # Xcode 15.4 (Swift 5.10). See the package job for the full note.
@@ -330,6 +330,8 @@ jobs:
     env:
       # As scripts/core. With another value, cargo compiles SQLite and what uses it again, also with a cache.
       MACOSX_DEPLOYMENT_TARGET: "15.0"
+      # Said, and not found out: a certificate on the machine must not change what this job proves.
+      ADHOC: "1"
     steps:
       - uses: actions/checkout@v4
 
@@ -351,6 +353,24 @@ jobs:
             apps/mac/target
           key: ${{ runner.os }}-${{ runner.arch }}-native-mac-${{ hashFiles('apps/mac/Cargo.lock', 'apps/mac/rust-toolchain.toml') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-native-mac-
+
+      # Only restore, as above. The keys are those of "Cache native helpers" and "Cache built ffmpeg". scripts/programs builds what is missing.
+      - name: Restore native helpers
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            apps/electron/resources/bin/darwin-arm64
+            apps/electron/resources/models
+          key: ${{ runner.os }}-${{ runner.arch }}-native-${{ hashFiles('apps/electron/native/**', 'apps/electron/scripts/compile-native.js', 'apps/electron/scripts/download-ffmpeg.mjs') }}
+
+      - name: Restore ffmpeg
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/freestyle/ffmpeg
+          key: ${{ runner.os }}-${{ runner.arch }}-ffmpeg-${{ hashFiles('apps/electron/scripts/download-ffmpeg.mjs') }}
+
+      - name: Programs for the meetings
+        run: scripts/programs
 
       - name: Check Rust format
         run: cargo fmt --check
@@ -375,6 +395,9 @@ jobs:
       - name: Swift tests in the app
         timeout-minutes: 15
         run: scripts/screens
+
+      - name: The checks of the programs and the signature find faults
+        run: scripts/checks
 
       - name: Upload Swift test results
         if: failure()

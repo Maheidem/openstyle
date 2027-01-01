@@ -1,0 +1,26 @@
+#!/bin/bash
+# The large programs for the meetings, which the app copies and signs: the one that finds the voices, its models, and ffmpeg.
+# The scripts of the Electron app build them, or take them from their cache.
+#   scripts/programs                   makes what is missing
+#   scripts/programs check [<folder>]  only says what is missing, and fails. The folder is `resources` of the Electron app, or the contents of our app.
+set -euo pipefail; cd "$(dirname "$0")/../../electron"
+missing() { # an empty folder or an empty file is missing too
+  local bin=$1 models=$2 m f
+  for f in fluidaudio-diarize ffmpeg; do [ -s "$bin/$f" ] && [ -x "$bin/$f" ] || echo "$f"; done
+  [ -s "$models/speaker-diarization/plda-parameters.json" ] || echo speaker-diarization/plda-parameters.json
+  for m in speaker-diarization/{Segmentation,FBank,Embedding,PldaRho} silero-vad/silero-vad-unified-256ms-v6.2.1; do
+    for f in metadata.json model.mil coremldata.bin weights/weight.bin analytics/coremldata.bin; do # as in compile-native.js
+      [ -s "$models/$m.mlmodelc/$f" ] || echo "$m.mlmodelc/$f"; done
+  done
+}
+if [ "${1:-}" = check ]; then
+  if [ -n "${2:-}" ]; then M=$(missing "$2/Helpers" "$2/Resources/models"); else M=$(missing resources/bin/darwin-arm64 resources/models); fi
+  [ -z "$M" ] || { echo "missing:" $M; exit 1; }
+  exit 0
+fi
+M=$(missing resources/bin/darwin-arm64 resources/models)
+if grep -qv '^ffmpeg$' <<<"$M" && [ -n "$M" ]; then node scripts/compile-native.js; fi
+# Always: it looks at the version, so an older ffmpeg of a cache goes away.
+node scripts/download-ffmpeg.mjs
+M=$(missing resources/bin/darwin-arm64 resources/models)
+[ -z "$M" ] || { echo "missing:" $M; exit 1; }

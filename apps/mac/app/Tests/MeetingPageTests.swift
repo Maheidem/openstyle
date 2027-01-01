@@ -19,17 +19,7 @@ import XCTest
     }
     override func tearDown() async throws { screen.close() }
 
-    private func sql(_ text: String) throws {
-        let p = Process(), input = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
-        p.arguments = [screen.dir.appending(path: "openstyle-native.sqlite").path]
-        p.standardInput = input
-        try p.run()
-        input.fileHandleForWriting.write(Data((".timeout 2000\nPRAGMA trusted_schema = ON;\n" + text + ";").utf8))
-        try input.fileHandleForWriting.close()
-        p.waitUntilExit()
-        XCTAssertEqual(p.terminationStatus, 0)
-    }
+    private func sql(_ text: String) throws { try screen.sql(text) }
 
     private static let sentences = [
         "We move the launch to Friday, because the numbers for March are still missing.",
@@ -236,6 +226,33 @@ import XCTest
         mac.close()
         let none = await MacPlayer().open([folder.appending(path: "nothing.wav")])
         XCTAssertNil(none)
+    }
+
+    /// The keyboard opened the editor, so the focus is at the same name again after it.
+    func testTheFocusAfterTheEditor() async throws {
+        try meeting()
+        await open()
+        let window = screen.app.window!
+        window.setContentSize(NSSize(width: 1_080, height: 560))
+        Voice.turn(on: false)
+        view.settle()
+        func all(_ view: NSView) -> [RowButton] { [view as? RowButton].compactMap { $0 } + view.subviews.flatMap(all) }
+        func find() -> RowButton? { all(view).first { $0.accessibilityLabel() == "Correct the name of Them 3" } }
+        // The screen of the CI is small, and the table makes only the rows in sight.
+        let row = try XCTUnwrap(page.turns.firstIndex { $0.name == "Them 3" }), list = try XCTUnwrap(table)
+        await screen.until("the name in sight") { list.scrollRowToVisible(row + TranscriptEngine.before); return find() != nil }
+        let name = try XCTUnwrap(find())
+        for end in ["escape", "save"] {
+            XCTAssertTrue(window.makeFirstResponder(name))
+            name.press()
+            await screen.until("the editor") { NSApp.windows.contains { $0.isVisible && $0.firstResponder is NSTextView && $0 !== window } }
+            XCTAssertNotNil(page.editingAt)
+            if end == "save" { page.save(name: "Ana Souza", for: "3") } else { page.stopEditing() }
+            await screen.until("closed") { !NSApp.windows.contains { $0.isVisible && $0.firstResponder is NSTextView && $0 !== window } }
+            view.settle()
+            XCTAssertTrue(window.firstResponder === name, "\(end): \(String(describing: window.firstResponder))")
+        }
+        XCTAssertEqual(name.accessibilityLabel(), "Correct the name of Ana Souza")
     }
 
     func testTheNameOfASpeaker() async throws {
