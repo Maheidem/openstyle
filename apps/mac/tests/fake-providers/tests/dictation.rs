@@ -2,7 +2,7 @@
 
 mod common;
 
-use common::{Fake, PROGRAM};
+use common::Fake;
 use openstyle_core::{
     Cancel, CoreError, Dictation, DictationOptions, DictationPhase, ModelChoice, ModelKind,
     OpenstyleCore, Programs, SecretStore,
@@ -35,10 +35,12 @@ struct Case {
     fake: Fake,
     core: Arc<OpenstyleCore>,
     server: String,
+    worker: std::path::PathBuf,
 }
 
 impl Case {
     fn new() -> Self {
+        let worker = common::worker();
         let dir = tempfile::tempdir().unwrap();
         let fake = Fake::start();
         let vec0 = concat!(
@@ -47,7 +49,7 @@ impl Case {
         );
         let programs = Programs {
             false_cloud: Some(format!("{}/v1", fake.url)),
-            mlx_worker: Some(PROGRAM.into()),
+            mlx_worker: Some(worker.to_string_lossy().into()),
             hf_home: Some(
                 common::hf_home(&[common::ASR[1], common::ASR[3], common::LLM])
                     .keep()
@@ -64,6 +66,7 @@ impl Case {
             fake,
             core,
             server,
+            worker,
         };
         case.model(ModelKind::Voice, "speech");
         case.model(ModelKind::Llm, "chat");
@@ -384,12 +387,16 @@ async fn two_local_models_and_a_clean_end() {
     assert_eq!(done.text, "Send the report tomorrow at 9 AM.");
     let row = &case.core.history(String::new(), None, 1, 0).unwrap().items[0];
     assert_eq!(row.language.as_deref(), Some("en"), "the engine found it");
-    assert_eq!(common::models(), 2);
+    assert_eq!(common::models(&case.worker), 2);
     let core = case.core.clone();
     tokio::task::spawn_blocking(move || core.stop())
         .await
         .unwrap();
-    assert_eq!(common::models(), 0, "no model stays in the memory");
+    assert_eq!(
+        common::models(&case.worker),
+        0,
+        "no model stays in the memory"
+    );
 }
 
 /// The app says it only while a model really starts, and not for each slow answer.
@@ -594,6 +601,13 @@ async fn too_much_waiting_sound_becomes_a_file() {
     let ended = || case.paths().iter().any(|p| p == "live");
     for _ in 0..500 {
         live.send(vec![0; 3_200]);
+    }
+    // On a busy Mac the connection can take longer.
+    for _ in 0..1_000 {
+        if case.paths().iter().any(|p| p.starts_with('/')) {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(5)).await;
     }
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert!(!ended(), "500 chunks can wait");

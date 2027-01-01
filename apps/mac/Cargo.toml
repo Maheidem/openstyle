@@ -31,6 +31,7 @@ tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-uti
 tokio-tungstenite = { version = "0.28", features = ["rustls-tls-webpki-roots"] }
 unicode-normalization = "0.1"
 url = "2"
+whatlang = "0.18"
 # The bindgen tool and the library need the same exact version.
 uniffi = { version = "=0.33.0", features = ["tokio"] }
 

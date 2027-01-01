@@ -4,11 +4,13 @@
 
 mod meetings;
 mod store;
+mod transcript;
 
 pub use meetings::{Event, Meeting, NewMeeting, Source, State};
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, backup::Backup};
 use std::{path::Path, time::Duration};
 pub use store::{History, Model, NewHistory, Page, Server, Vocabulary};
+pub use transcript::{Label, Segment, Speaker, SpeakerRow};
 
 /// Not `freestyle.db`: that file belongs to the Electron app until the cutover.
 pub const FILE: &str = "openstyle-native.sqlite";

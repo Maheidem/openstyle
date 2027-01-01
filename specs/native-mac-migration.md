@@ -466,3 +466,42 @@ The core can record a meeting, import a file, read the calendar, and clean up af
 **Not there yet:** "Record when it starts", the deletion of a meeting, the live transcript, folders and tags. The helpers and `ffmpeg` are not in the app bundle, and the app has no text for the questions of macOS about the sound of the Mac and the calendar. All that comes with 2B.
 
 **Not proven yet:** a real recording with the real helper and its permission, a real calendar, and a Bluetooth headset. The list of devices of the real helper was read by hand. It opens no device.
+
+## 15. Phase 2A-3 Evidence: Transcription of a Meeting (2026-12-31)
+
+The core makes a transcript of a recorded or imported meeting, finds the voices, and keeps their names. No screen uses it yet: that is phase 2B.
+
+**The main proof.** `tests/fake-providers/tests/transcripts.rs` gives six made meetings to the real job of the Electron server (`tools/electron-db/meeting-rows.mjs`) and to Rust, with the same voices, the same speech detection, and a false speech model whose text tells the length of its sound. The rows of `meeting_segments`, `meeting_diarizer_turns`, `meeting_speakers` and `meetings` are equal, and so are the `transcript.md` files. The times of the rows are left out, and one difference is intended: see the language below. The meetings have good, failed, empty and filtered pieces, a drift between the channels, a second run with other voices, and names that are kept or lost.
+
+| Part | Where (`crates/`) | Proof |
+|---|---|---|
+| Voice of each text | `openstyle-meetings/src/diarize.rs` | 8,000 cases equal to `diarize.ts` |
+| Output of the speech detection | `diarize.rs` | 4,000 cases equal to `vad.ts`, also with parts of a millisecond and broken output |
+| Names after a new run | `carry.rs` | 6,000 cases equal to `speaker-carry.ts` |
+| Pieces to the speech model | `transcribe.rs` | The main proof, and tests for the faults |
+| Rows | `openstyle-db/src/transcript.rs` | The main proof |
+| The job and its API | `openstyle-core/src/transcripts.rs` | Cancel, retry, the end of the app, a dictation in the middle, names, language |
+
+**Language: `whatlang` in the place of `tinyld`** (decided 2026-12-31 by the orchestrator). It is a Rust library under the MIT license, and it chooses only between the languages of the person. A test asks both with 50 short made sentences in Portuguese, English, Spanish, French and German, in 250 combinations: `whatlang` is right in 250, `tinyld` in 248. The set is small. When the text does not tell, the first language counts.
+
+**One meeting has one job.** A transcription, a new try and a search for the voices share the same place, so two of them never work on one meeting. A dictation comes first: a meeting that needs a local program waits until 15 seconds have passed without a dictation. A cancel lets the piece on its way end, sends nothing more, and keeps what is done. It ends the search for the voices at once, also when the person started only that. The end of the app stops all of it and waits until each program is gone.
+
+**Different from the Electron app, on purpose:**
+
+- When the speech model does not answer the question for the language, nothing is stored, and the next run asks again. The Electron app stores the first language, and it stays until the person changes it.
+- A wrong key or a missing model (HTTP 401, 403 or 404) ends the run at the first piece. The Electron app tries each piece three times.
+- **A model that cannot find a language**, which is only the Core ML model `cohere-2-nano-coreml`: each request to it must name one. So the app does not ask it for the language, takes the first language of the person for this run, and stores nothing. The Electron app asks it with the first language, and stores for ever what comes back.
+- A search for the voices can be cancelled.
+- When a new search for the voices fails, the old voices and names stay. The Electron app deletes the names also then.
+- A meeting whose sound is not in its own folder `<data>/meetings/<id>` is not transcribed, because the work writes into that folder.
+- When the voices cannot be saved, the texts stay without them, as in the Electron app. A new search then changes nothing, and the call says so (`false`): the new numbers and the end of the old names are one step in the database, so a name never goes to another person. After a fault that ends the run, `transcript.md` stays as it was.
+- The hidden setting `meeting_asr_context` does nothing here. It is off in the Electron app and has no screen.
+
+**ECC review of `6981f0bc`.** It found seven faults: the folder of another meeting, the language of the nano model, a piece after a cancel, a search for voices that outlived the app, a database fault that ended the run, a good `transcript.md` that an error replaced, and useless tries for a missing model. All are corrected, each with a test. A test that counted the processes of other tests now counts only its own.
+
+**Not there yet:**
+
+- **The word aligner.** With Qwen3-ForcedAligner, or with the word times of Cohere Transcribe 2, the Electron app hears a piece with two voices as a whole and splits its text later. The rules for the split are in `align.rs`. Until the aligner comes, Rust always cuts the sound where the voice changes, as the Electron app does without the aligner.
+- Voices that the app knows from other meetings (`speaker-auto-id.ts`), the queue for several meetings, the live transcript, and the start of a transcription by itself after a recording.
+
+**Real helper (2026-12-31, by hand).** The real `fluidaudio-diarize` with its models found the two voices in a sound that macOS made from text. **Not proven yet:** a real meeting, and a real speech model with a long meeting. That comes with the eval tool in 2A-4.

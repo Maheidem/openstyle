@@ -57,11 +57,20 @@ impl Drop for Fake {
     }
 }
 
-/// The local models that this test runs.
-pub fn models() -> usize {
+/// The false worker under an own name, so that `models` counts only those of this test. With
+/// `cargo test`, all tests of a file run in one process.
+pub fn worker() -> std::path::PathBuf {
+    let path = tempfile::tempdir().unwrap().keep().join("worker");
+    std::os::unix::fs::symlink(PROGRAM, &path).unwrap();
+    path
+}
+
+/// The local models that run from this program.
+pub fn models(worker: &std::path::Path) -> usize {
     let me = std::process::id().to_string();
+    let pattern = format!("{}.*model", worker.display());
     let out = Command::new("/usr/bin/pgrep")
-        .args(["-P", &me, "-f", "model"])
+        .args(["-P", &me, "-f", &pattern])
         .output();
     let text = String::from_utf8(out.unwrap().stdout).unwrap();
     text.lines().count()

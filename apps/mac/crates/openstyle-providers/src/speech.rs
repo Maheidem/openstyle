@@ -414,6 +414,14 @@ pub fn coreml_there(model: &CoreMlModel, folder: &std::path::Path) -> bool {
         }
 }
 
+/// The model can tell the language of a sound. Else each request must name one, and the answer proves
+/// nothing.
+pub fn finds_language(provider: &str, model: &str) -> bool {
+    let id = model.split_once('/').map_or(model, |(_, id)| id);
+    let known = DATA.coreml_models.iter().find(|m| m.id == id);
+    provider != "local-coreml" || known.is_none_or(|m| m.auto_language)
+}
+
 /// A model that cannot find the language gets the first one of the person, or English.
 pub fn coreml_language(
     model: &CoreMlModel,

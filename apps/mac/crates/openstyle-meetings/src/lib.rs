@@ -3,10 +3,13 @@
 
 pub mod align;
 pub mod calendar;
+pub mod carry;
 pub mod devices;
+pub mod diarize;
 pub mod folders;
 pub mod frames;
 pub mod import;
+pub mod language;
 pub mod merge;
 pub mod names;
 pub mod recorder;
@@ -15,4 +18,5 @@ pub mod repeats;
 pub mod segmenter;
 pub mod terms;
 pub mod tracks;
+pub mod transcribe;
 pub mod works;

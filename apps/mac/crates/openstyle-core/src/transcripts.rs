@@ -1,0 +1,913 @@
+//! From the sound of a meeting to its transcript, and the names of the voices.
+
+use crate::{Core, OpenstyleCore, RT, database, dictation::keep, meetings::run};
+use openstyle_db::{Label, Model, Segment, SpeakerRow};
+use openstyle_meetings::{
+    carry::{self, Said},
+    diarize::{self, Heard},
+    language,
+    merge::{self, Channel, Merged, Speaker},
+    names::{self, Known},
+    segmenter::{self, Chunk, Span, Turn},
+    terms, tracks,
+    transcribe::{Done, Ear, Fault, Lane, State, Work},
+    works::Hold,
+};
+use openstyle_model::*;
+use openstyle_providers::{
+    bias::{self, Hint},
+    http::{Endpoint, Error},
+    js,
+    language::stored_languages,
+    local::Keep,
+    speech,
+};
+use std::{
+    collections::HashMap,
+    fs,
+    path::{Path, PathBuf},
+    sync::{Arc, Mutex, MutexGuard},
+    time::{Duration, Instant},
+};
+use tokio::sync::watch;
+
+const CANCELLED: &str = "Cancelled by user";
+
+/// The work on the meetings. One meeting has at most one job.
+pub struct Jobs {
+    running: Mutex<HashMap<String, Arc<Job>>>,
+    /// The last dictation that the jobs saw.
+    dictated: Mutex<Option<Instant>>,
+    /// A meeting goes on after so much time without a dictation.
+    idle: Duration,
+    /// Before a second try of the same piece.
+    again: Duration,
+}
+
+struct Job {
+    now: Mutex<MeetingJob>,
+    cancel: watch::Sender<bool>,
+    work: Mutex<Option<tokio::task::AbortHandle>>,
+}
+
+impl Job {
+    fn now(&self) -> MutexGuard<'_, MeetingJob> {
+        self.now.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn cancelled(&self) -> bool {
+        *self.cancel.borrow()
+    }
+
+    fn cancel(&self) {
+        self.cancel.send_replace(true);
+        self.now().cancelled = true;
+    }
+
+    /// `None`: somebody cancels. Then this work ends at once, and its program with it.
+    async fn unless_cancelled<T>(&self, work: impl Future<Output = T>) -> Option<T> {
+        let mut cancel = self.cancel.subscribe();
+        tokio::select! {
+            biased;
+            _ = cancel.wait_for(|c| *c) => None,
+            done = work => Some(done),
+        }
+    }
+}
+
+/// The place of a job. It is free again when this value goes, also after a panic.
+struct Slot {
+    core: Arc<Core>,
+    id: String,
+    job: Arc<Job>,
+    /// The end of the app waits for it.
+    _hold: Hold,
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.core.jobs.running().remove(&self.id);
+    }
+}
+
+impl Jobs {
+    /// `quick`: in a test nobody waits so long.
+    pub fn new(quick: bool) -> Self {
+        Self {
+            running: Mutex::default(),
+            dictated: Mutex::default(),
+            idle: Duration::from_millis(if quick { 600 } else { 15_000 }),
+            again: Duration::from_millis(if quick { 20 } else { 1_000 }),
+        }
+    }
+
+    fn running(&self) -> MutexGuard<'_, HashMap<String, Arc<Job>>> {
+        self.running.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The app ends. A transcript that is not complete looks like a crash at the next start.
+    pub fn stop(&self) {
+        for job in self.running().values() {
+            job.cancel();
+            if let Some(work) = &*job.work.lock().unwrap_or_else(|e| e.into_inner()) {
+                work.abort();
+            }
+        }
+    }
+}
+
+fn invalid(text: &str) -> CoreError {
+    CoreError::Invalid { text: text.into() }
+}
+
+fn failed(error: impl ToString) -> CoreError {
+    let detail = error.to_string();
+    CoreError::Transcription {
+        text: "The transcription did not work.".into(),
+        detail,
+    }
+}
+
+/// The speech model with all that it needs for one meeting.
+#[derive(Clone)]
+struct Voice {
+    core: Arc<Core>,
+    job: Arc<Job>,
+    model: Model,
+    endpoint: Option<Endpoint>,
+    /// `None`: the model finds it.
+    language: Option<String>,
+    primary: Option<String>,
+    hint: Option<Hint>,
+    mode: String,
+    keep: Keep,
+    /// A dictation needs the same program, so it comes first.
+    yields: bool,
+    /// The names of the meeting and the vocabulary.
+    words: Vec<String>,
+}
+
+impl Ear for Voice {
+    async fn hear(&self, sound: Vec<u8>, hint: bool) -> Result<String, Fault> {
+        let request = speech::Request {
+            provider: &self.model.provider,
+            model: &self.model.id,
+            endpoint: self.endpoint.clone(),
+            audio: &sound,
+            language: self.language.as_deref(),
+            primary: self.primary.as_deref(),
+            hint: self.hint.as_ref().filter(|_| hint),
+            context: None,
+            mode: &self.mode,
+            keep: self.keep,
+        };
+        let heard = self.core.speech.transcribe(&request).await;
+        heard.map(|h| h.text).map_err(|e| match e {
+            // The same answer for each piece.
+            Error::Setup(_) | Error::Missing(_) | Error::Refused(_, 401 | 403 | 404, _) => {
+                Fault::Stop(e.words())
+            }
+            _ => Fault::Again,
+        })
+    }
+
+    async fn turn(&self) {
+        if self.yields {
+            self.core.wait_for_dictation(&self.job).await;
+        }
+    }
+}
+
+fn channel(source: &str) -> Channel {
+    match source {
+        "mic" => Channel::Mic,
+        _ => Channel::System,
+    }
+}
+
+fn source(channel: Channel) -> &'static str {
+    match channel {
+        Channel::Mic => "mic",
+        Channel::System => "system",
+    }
+}
+
+fn segment(meeting: &str, done: Done) -> Segment {
+    let source = source(done.channel);
+    let status = match done.state {
+        State::Ok => "ok",
+        State::Failed => "failed",
+        State::Empty => "empty",
+        State::Filtered => "filtered",
+    };
+    Segment {
+        id: format!("{meeting}:{source}:{}", done.index),
+        source: source.into(),
+        start_ms: done.start_ms,
+        end_ms: done.end_ms,
+        text: done.text,
+        status: status.into(),
+        label: None,
+        enhanced: None,
+    }
+}
+
+/// The texts of the Mac with their voices.
+fn said(segments: &[Segment]) -> Vec<Said> {
+    let own = segments.iter().filter(|s| s.source == "system");
+    let said = own.filter_map(|s| {
+        Some(Said {
+            start_ms: s.start_ms,
+            end_ms: s.end_ms,
+            label: s.label.clone()?,
+        })
+    });
+    said.collect()
+}
+
+fn carried(r: &SpeakerRow) -> carry::Row {
+    let r = r.clone();
+    carry::Row {
+        speaker_label: r.label,
+        display_name: r.name,
+        suggested_name: r.suggested_name,
+        suggested_evidence: r.suggested_evidence,
+        suggested_kind: r.suggested_kind,
+        merged_into: r.merged_into,
+        confirmed_at: r.confirmed_at,
+        updated_at: r.updated_at,
+    }
+}
+
+fn kept(r: carry::Row) -> SpeakerRow {
+    SpeakerRow {
+        label: r.speaker_label,
+        name: r.display_name,
+        suggested_name: r.suggested_name,
+        suggested_evidence: r.suggested_evidence,
+        suggested_kind: r.suggested_kind,
+        merged_into: r.merged_into,
+        confirmed_at: r.confirmed_at,
+        updated_at: r.updated_at,
+    }
+}
+
+/// The pieces of one track. `None`: there is no such file.
+async fn pieces(track: PathBuf, turns: Vec<Turn>) -> Result<Option<Vec<Chunk>>, CoreError> {
+    let work = move || {
+        let sound = tracks::read(&track)?;
+        Ok(segmenter::segment(&sound.pcm, sound.rate, &turns))
+    };
+    match tokio::task::spawn_blocking(work).await.map_err(failed)? {
+        Ok(chunks) => Ok(Some(chunks)),
+        Err(e) if std::io::Error::kind(&e) == std::io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(failed(e)),
+    }
+}
+
+impl Core {
+    fn slot(self: &Arc<Self>, id: &str, kind: MeetingJobKind) -> Result<Slot, CoreError> {
+        let mut running = self.jobs.running();
+        if let Some(job) = running.get(id) {
+            return Err(invalid(match job.now().kind {
+                MeetingJobKind::Transcribe => "This meeting is transcribed now.",
+                MeetingJobKind::Retry => "Openstyle tries the failed parts again now.",
+                MeetingJobKind::Speakers => "Openstyle looks for the speakers now.",
+            }));
+        }
+        let job = Arc::new(Job {
+            now: Mutex::new(MeetingJob {
+                kind,
+                finds_speakers: false,
+                done: 0,
+                total: 0,
+                failed: 0,
+                cancelled: false,
+            }),
+            cancel: watch::Sender::new(false),
+            work: Mutex::default(),
+        });
+        // `Jobs::stop` waits for this lock, so it sees each job that has its place.
+        let hold = self.meetings.hold()?;
+        running.insert(id.into(), job.clone());
+        Ok(Slot {
+            _hold: hold,
+            core: self.clone(),
+            id: id.into(),
+            job,
+        })
+    }
+
+    /// The folder of a meeting that can be transcribed. Only a folder of this app: the work writes there.
+    fn sound_of(&self, id: &str) -> Result<PathBuf, CoreError> {
+        let row = self.db().meeting(id).map_err(database)?;
+        let row = row.ok_or_else(|| invalid("This meeting is not there any more."))?;
+        if row.state == openstyle_db::State::Recording {
+            return Err(invalid("This meeting is still recorded."));
+        }
+        let folder = row
+            .audio_dir
+            .ok_or_else(|| invalid("The sound of this meeting is deleted."))?;
+        let own = self.meetings.own(id, &folder);
+        own.ok_or_else(|| invalid("The sound of this meeting belongs to another app."))
+    }
+
+    async fn wait_for_dictation(&self, job: &Job) {
+        let last = || self.jobs.dictated.lock().unwrap_or_else(|e| e.into_inner());
+        while !job.cancelled() {
+            if self.dictates() {
+                *last() = Some(Instant::now());
+            } else if last().is_none_or(|l| l.elapsed() >= self.jobs.idle) {
+                return;
+            }
+            tokio::time::sleep(self.jobs.idle.min(Duration::from_millis(500)) / 4).await;
+        }
+    }
+
+    /// `old`: the model of the last run, for the pieces that failed in it.
+    fn voice(
+        self: &Arc<Self>,
+        id: &str,
+        job: &Arc<Job>,
+        old: Option<(String, String)>,
+    ) -> Result<Voice, CoreError> {
+        let (settings, vocabulary, dictation, (guests, context)) = {
+            let db = self.db();
+            let read = || {
+                Ok::<_, openstyle_db::Error>((
+                    db.settings()?,
+                    db.vocabulary_terms()?,
+                    db.default_model("voice")?,
+                    db.meeting_words(id)?,
+                ))
+            };
+            read().map_err(database)?
+        };
+        let setting = |key: &str| settings.get(key).map(String::as_str);
+        let own = setting("meeting_stt_model").and_then(|s| {
+            let own: serde_json::Value = serde_json::from_str(s).ok()?;
+            let text = |key: &str| {
+                own[key]
+                    .as_str()
+                    .filter(|t| !t.is_empty())
+                    .map(str::to_owned)
+            };
+            Some((text("provider")?, text("model_id")?))
+        });
+        let own = old.or(own).map(|(provider, id)| Model {
+            name: id.clone(),
+            provider,
+            id,
+        });
+        let differs = |m: &Model| {
+            let same = dictation
+                .as_ref()
+                .is_some_and(|d| d.provider == m.provider && d.id == m.id);
+            !same
+        };
+        let model = own.or(dictation.clone()).ok_or_else(|| CoreError::Setup {
+            text: "No voice model is set up yet.".into(),
+        })?;
+        let names = terms::of_meeting(setting("owner_name"), guests.as_deref(), context.as_deref());
+        let terms: Vec<String> = vocabulary.iter().map(|(term, _)| term.clone()).collect();
+        let words = terms::with_vocabulary(&names, &terms);
+        let notes = bias::notes(&vocabulary);
+        let languages = stored_languages(setting("languages"), setting("language"));
+        Ok(Voice {
+            endpoint: self.voice_endpoint(&model)?,
+            language: languages.first().cloned(),
+            primary: languages.first().cloned(),
+            hint: bias::hint(&model.provider, &model.id, &words, false, notes.as_deref()),
+            mode: match setting("asr_transcript_mode") {
+                Some("verbatim") => "verbatim".into(),
+                _ => "clean".into(),
+            },
+            keep: keep(&model.provider, setting),
+            yields: match &*model.provider {
+                "local-whisper" => true,
+                "local-mlx" | "local-coreml" => differs(&model),
+                _ => false,
+            },
+            core: self.clone(),
+            job: job.clone(),
+            model,
+            words,
+        })
+    }
+
+    /// The language of the whole meeting. The first run finds it, and it stays until the person changes it.
+    async fn language(
+        &self,
+        id: &str,
+        folder: &Path,
+        voice: &Voice,
+        mic: &[Chunk],
+        system: &[Chunk],
+    ) -> Result<Option<String>, CoreError> {
+        let (known, declared) = {
+            let db = self.db();
+            let setting = |key| db.setting(key).map_err(database);
+            let declared = stored_languages(
+                setting("languages")?.as_deref(),
+                setting("language")?.as_deref(),
+            );
+            (db.meeting_language(id).map_err(database)?, declared)
+        };
+        if known.is_some() || declared.is_empty() {
+            return Ok(known);
+        }
+        let mut found = Some(declared[0].clone());
+        // Its answer would be in the language that it got. The person can still choose another one.
+        if declared.len() > 1 && !speech::finds_language(&voice.model.provider, &voice.model.id) {
+            return Ok(found);
+        }
+        if declared.len() > 1
+            && let Some((channel, span)) = segmenter::language_probe(mic, system)
+        {
+            let track = folder.join(if channel == Channel::Mic {
+                tracks::MIC
+            } else {
+                tracks::SYSTEM
+            });
+            let sound = tracks::open(&track).and_then(|mut t| t.cut(span.start_ms, span.end_ms));
+            let probe = Voice {
+                language: None,
+                ..voice.clone()
+            };
+            probe.turn().await;
+            if voice.job.cancelled() {
+                return Ok(found);
+            }
+            match probe.hear(sound.map_err(failed)?, false).await {
+                Ok(text) => found = language::detect(&text, &declared).or(found),
+                Err(Fault::Stop(text)) => return Err(CoreError::Setup { text }),
+                // The provider did not answer: this run takes the first one, and the next one asks again.
+                Err(Fault::Again) => return Ok(found),
+            }
+        }
+        let db = self.db();
+        db.set_meeting_language(id, found.as_deref())
+            .map_err(database)?;
+        Ok(found)
+    }
+
+    /// Gives the texts of the Mac their voices.
+    fn label(&self, id: &str, voices: &[Heard], forget: bool) -> Result<(), CoreError> {
+        let mut db = self.db();
+        let mut texts = db.segments(id).map_err(database)?;
+        texts.retain(|s| s.source == "system");
+        let winner = |s: &Segment| {
+            let span = Span {
+                start_ms: s.start_ms,
+                end_ms: s.end_ms,
+            };
+            diarize::winner(span, voices)
+        };
+        let winners: Vec<_> = texts.iter().map(winner).collect();
+        let labels = texts.into_iter().zip(diarize::labels(&winners));
+        let labels: Vec<_> = labels.map(|(s, label)| Label { id: s.id, label }).collect();
+        let ms = |seconds: f64| js::round(seconds * 1000.0) as i64;
+        let turns = diarize::long(voices).into_iter();
+        let turns = turns.map(|t| {
+            (
+                t.speaker_id,
+                ms(t.start_time_seconds),
+                ms(t.end_time_seconds),
+            )
+        });
+        db.label_segments(id, &labels, &turns.collect::<Vec<_>>(), forget)
+            .map_err(database)
+    }
+
+    fn merged(&self, id: &str, folder: Option<&Path>) -> Result<Vec<Merged>, CoreError> {
+        let db = self.db();
+        let texts = db.segments(id).map_err(database)?;
+        let vocabulary = db.vocabulary_terms().map_err(database)?;
+        let vocabulary: Vec<String> = vocabulary.into_iter().map(|(term, _)| term).collect();
+        let known = db.speaker_rows(id).map_err(database)?;
+        drop(db);
+        let some = |text: Option<String>| text.filter(|t| !t.is_empty());
+        let of = |channel: Channel| {
+            let own = texts
+                .iter()
+                .filter(move |s| s.source == source(channel) && s.status == "ok");
+            let own = own.filter_map(|s| {
+                Some(merge::Segment {
+                    start_ms: s.start_ms,
+                    end_ms: s.end_ms,
+                    text: some(s.text.clone())?,
+                    speaker_label: some(s.label.clone()),
+                    id: Some(s.id.clone()),
+                    enhanced_text: some(s.enhanced.clone()),
+                })
+            });
+            own.collect::<Vec<_>>()
+        };
+        let sync = folder.and_then(tracks::sync);
+        let mut all = merge::merge(
+            of(Channel::Mic),
+            of(Channel::System),
+            sync.as_ref(),
+            &vocabulary,
+        );
+        let known = known.into_iter().map(|r| Known {
+            speaker_label: r.label,
+            display_name: r.name,
+            merged_into: r.merged_into,
+        });
+        names::resolve(&mut all, &known.collect::<Vec<_>>());
+        Ok(all)
+    }
+
+    /// `transcript.md` next to the sound, so that the folder is complete without the app. It is only a
+    /// copy: when it fails, the transcript is still good.
+    fn write_markdown(&self, id: &str, folder: &Path) {
+        let Ok(all) = self.merged(id, Some(folder)) else {
+            return;
+        };
+        let _ = fs::write(folder.join("transcript.md"), merge::markdown(&all, false));
+        if all.iter().any(|m| m.segment.enhanced_text.is_some()) {
+            let _ = fs::write(
+                folder.join("transcript-enhanced.md"),
+                merge::markdown(&all, true),
+            );
+        }
+    }
+
+    fn progress(&self, job: &Job, done: &Done) {
+        let mut now = job.now();
+        now.done += 1;
+        now.failed += u32::from(done.state == State::Failed);
+    }
+
+    async fn transcribe(
+        self: &Arc<Self>,
+        slot: &Slot,
+        folder: &Path,
+        old: (Vec<Said>, Vec<SpeakerRow>),
+    ) -> Result<Option<String>, CoreError> {
+        let (id, job) = (&*slot.id, &slot.job);
+        // First what the person must correct, before a long work.
+        let mut voice = self.voice(id, job, None)?;
+        self.db()
+            .set_meeting_model(id, &voice.model.provider, &voice.model.id)
+            .map_err(database)?;
+        let own = folder.to_owned();
+        // A track that cannot be repaired stays as it is, and `sync.json` says why.
+        let _ = tokio::task::spawn_blocking(move || tracks::repair_system(&own)).await;
+        let (mic_file, system_file) = (folder.join(tracks::MIC), folder.join(tracks::SYSTEM));
+
+        let on = self
+            .db()
+            .setting("meeting_diarization_enabled")
+            .map_err(database)?;
+        let mut voices = None;
+        if let Some(diarizer) = &self.meetings.diarizer
+            && on.as_deref() != Some("false")
+            && system_file.exists()
+        {
+            job.now().finds_speakers = true;
+            voice.turn().await;
+            let ms = tracks::open(&system_file).map_or(0, |t| t.ms());
+            let found = job.unless_cancelled(diarizer.voices(&system_file, ms));
+            voices = found.await.flatten();
+            job.now().finds_speakers = false;
+        }
+        if job.cancelled() {
+            return Ok(Some(CANCELLED.into()));
+        }
+        let turns = voices.as_deref().map(diarize::long).unwrap_or_default();
+        let mic = pieces(mic_file.clone(), vec![]).await?;
+        let system = pieces(system_file.clone(), vec![]).await?;
+        if mic.is_none() && system.is_none() {
+            return Err(invalid("The sound of this meeting is not there any more."));
+        }
+        let (mut mic, mut system) = (mic.unwrap_or_default(), system.unwrap_or_default());
+        voice.language = self.language(id, folder, &voice, &mic, &system).await?;
+        if !turns.is_empty() {
+            system = pieces(system_file.clone(), turns)
+                .await?
+                .unwrap_or_default();
+        }
+        if let Some(diarizer) = &self.meetings.diarizer {
+            for (chunks, file) in [(&mut mic, &mic_file), (&mut system, &system_file)] {
+                if !chunks.is_empty() {
+                    let ms = tracks::open(file).map_or(0, |t| t.ms());
+                    let speech = job.unless_cancelled(diarizer.speech(file, ms)).await;
+                    segmenter::attach_speech(chunks, speech.flatten().as_deref());
+                }
+            }
+        }
+        let total = mic.len() + system.len();
+        job.now().total = total as u32;
+        self.hear(&voice, folder, mic, system, |done| {
+            self.progress(job, &done);
+            let index = done.index;
+            // A row that cannot be written is a piece that is not there: the error comes at the end.
+            let _ = self.db().add_segment(id, index, &segment(id, done));
+        })
+        .await?;
+        if job.cancelled() {
+            return Ok(Some(CANCELLED.into()));
+        }
+        if self.db().segments(id).map_err(database)?.len() != total {
+            return Err(failed("some rows are not written"));
+        }
+        // The texts count more than who says them. Without the names, the page shows which ones are lost.
+        let who = || -> Result<(), CoreError> {
+            if let Some(voices) = &voices {
+                self.label(id, voices, false)?;
+            }
+            if old.1.is_empty() {
+                return Ok(());
+            }
+            let new = said(&self.db().segments(id).map_err(database)?);
+            let rows: Vec<carry::Row> = old.1.iter().map(carried).collect();
+            let (rows, lost) = carry::carry(&rows, &carry::same(&old.0, &new));
+            let rows: Vec<SpeakerRow> = rows.into_iter().map(kept).collect();
+            self.db().keep_speakers(id, &rows, lost).map_err(database)
+        };
+        if let Err(e) = who() {
+            eprintln!("The speakers of a meeting were not saved: {e}");
+        }
+        let failed = job.now().failed;
+        let error = (failed > 0).then(|| format!("{failed} of {total} chunks failed"));
+        self.db()
+            .end_transcript(id, true, error.as_deref())
+            .map_err(database)?;
+        Ok(None)
+    }
+
+    async fn hear(
+        &self,
+        voice: &Voice,
+        folder: &Path,
+        mic: Vec<Chunk>,
+        system: Vec<Chunk>,
+        done: impl Fn(Done) + Sync,
+    ) -> Result<(), CoreError> {
+        let mut lanes = vec![];
+        for (channel, name, chunks) in [
+            (Channel::Mic, tracks::MIC, mic),
+            (Channel::System, tracks::SYSTEM, system),
+        ] {
+            if !chunks.is_empty() {
+                let track = tracks::open(&folder.join(name)).map_err(failed)?;
+                lanes.push(Lane {
+                    channel,
+                    track,
+                    chunks,
+                });
+            }
+        }
+        let work = Work {
+            ear: voice,
+            vocabulary: &voice.words,
+            cancelled: &|| voice.job.cancelled(),
+            wait: self.jobs.again,
+            done: &done,
+        };
+        // One Whisper server hears one piece after the other.
+        let together = voice.model.provider != "local-whisper";
+        let end = work.run(&mut lanes, together).await;
+        end.map_err(|text| CoreError::Setup { text })
+    }
+
+    fn start_transcription(self: &Arc<Self>, id: &str) -> Result<(), CoreError> {
+        let folder = self.sound_of(id)?;
+        let slot = self.slot(id, MeetingJobKind::Transcribe)?;
+        let old = {
+            let mut db = self.db();
+            let texts = said(&db.segments(id).map_err(database)?);
+            (texts, db.begin_transcript(id).map_err(database)?)
+        };
+        let (core, job) = (self.clone(), slot.job.clone());
+        let work = RT.spawn(async move {
+            let end = core.transcribe(&slot, &folder, old).await;
+            // After a fault, the file with the last good transcript stays. After a cancel it gets the
+            // texts that are there.
+            let write = end.is_ok();
+            let error = end.unwrap_or_else(|e| Some(e.to_string()));
+            if let Some(error) = error {
+                let _ = core.db().end_transcript(&slot.id, false, Some(&error));
+            }
+            if write {
+                core.write_markdown(&slot.id, &folder);
+            }
+        });
+        *job.work.lock().unwrap_or_else(|e| e.into_inner()) = Some(work.abort_handle());
+        Ok(())
+    }
+
+    fn start_retry(self: &Arc<Self>, id: &str) -> Result<u32, CoreError> {
+        let folder = self.sound_of(id)?;
+        let slot = self.slot(id, MeetingJobKind::Retry)?;
+        let mut texts = self.db().segments(id).map_err(database)?;
+        texts.retain(|s| s.status == "failed");
+        if texts.is_empty() {
+            return Ok(0);
+        }
+        let count = texts.len() as u32;
+        slot.job.now().total = count;
+        let old = self.db().meeting_model(id).map_err(database)?;
+        let mut voice = self.voice(id, &slot.job, old)?;
+        if let Some(language) = self.db().meeting_language(id).map_err(database)? {
+            voice.language = Some(language);
+        }
+        let (core, job) = (self.clone(), slot.job.clone());
+        let work = RT.spawn(async move {
+            let id = &*slot.id;
+            let of = |wanted| {
+                let own = texts.iter().filter(|s| channel(&s.source) == wanted);
+                let chunk = own.map(|s| Chunk {
+                    start_ms: s.start_ms,
+                    end_ms: s.end_ms,
+                    speaker: None,
+                    voiced_ms: None,
+                    speech_spans: None,
+                });
+                chunk.collect()
+            };
+            let end = core.hear(
+                &voice,
+                &folder,
+                of(Channel::Mic),
+                of(Channel::System),
+                |done| {
+                    core.progress(&slot.job, &done);
+                    let _ = core.db().retry_segment(id, &segment(id, done));
+                },
+            );
+            let end = end.await;
+            let write = end.is_ok();
+            let error = match end {
+                Err(e) => Some(e.to_string()),
+                Ok(()) => {
+                    let left = core.db().segments(id).unwrap_or_default();
+                    let left = left.iter().filter(|s| s.status == "failed").count();
+                    (left > 0).then(|| format!("{left} chunks failed"))
+                }
+            };
+            if !slot.job.cancelled() {
+                let _ = core.db().set_meeting_error(id, error.as_deref());
+            }
+            if write {
+                core.write_markdown(id, &folder);
+            }
+        });
+        *job.work.lock().unwrap_or_else(|e| e.into_inner()) = Some(work.abort_handle());
+        Ok(count)
+    }
+
+    async fn find_speakers(self: Arc<Self>, id: String) -> Result<bool, CoreError> {
+        let folder = self.sound_of(&id)?;
+        let state = self.row(&id)?.state;
+        if ![MeetingState::Transcribed, MeetingState::Summarized].contains(&state) {
+            return Err(invalid("This meeting has no transcript yet."));
+        }
+        let track = folder.join(tracks::SYSTEM);
+        let sound =
+            tracks::open(&track).map_err(|_| invalid("The sound of the others is not there."))?;
+        let slot = self.slot(&id, MeetingJobKind::Speakers)?;
+        let none = || CoreError::Setup {
+            text: "This build of Openstyle cannot tell the speakers apart.".into(),
+        };
+        let diarizer = self.meetings.diarizer.as_ref().ok_or_else(none)?;
+        // On a fault or a cancel, the old voices and their names stay.
+        let find = async {
+            self.wait_for_dictation(&slot.job).await;
+            if !diarizer.is_ready().await {
+                return Err(none());
+            }
+            let voices = diarizer.voices(&track, sound.ms()).await;
+            voices.ok_or_else(|| failed("the diarizer found no voice"))
+        };
+        let voices = slot.job.unless_cancelled(find).await;
+        let voices = voices.ok_or(CoreError::Cancelled)??;
+        if let Err(e) = self.label(&id, &voices, true) {
+            eprintln!("The speakers of a meeting were not saved: {e}");
+            return Ok(false);
+        }
+        self.write_markdown(&id, &folder);
+        Ok(true)
+    }
+
+    /// After a change of a name: the copy next to the sound.
+    fn renamed(&self, id: &str) -> Result<(), CoreError> {
+        let row = self.db().meeting(id).map_err(database)?;
+        let folder = row.and_then(|r| r.audio_dir);
+        if let Some(folder) = folder.and_then(|f| self.meetings.own(id, &f)) {
+            self.write_markdown(id, &folder);
+        }
+        Ok(())
+    }
+}
+
+#[uniffi::export]
+impl OpenstyleCore {
+    /// Starts the transcription, also again. It returns at once: ask `meeting_job` for its progress. A new
+    /// run replaces the old transcript, and keeps the names of the voices that are clearly the same.
+    pub fn transcribe_meeting(&self, id: String) -> Result<(), CoreError> {
+        self.0.start_transcription(&id)
+    }
+
+    /// Tries the pieces again that failed, with the model of that run. Gives their number.
+    pub fn retry_failed(&self, id: String) -> Result<u32, CoreError> {
+        self.0.start_retry(&id)
+    }
+
+    /// Asks the running work to end. The pieces that are done stay. False when there is nothing to cancel.
+    pub fn cancel_meeting_job(&self, id: String) -> bool {
+        let running = self.0.jobs.running();
+        running.get(&id).inspect(|j| j.cancel()).is_some()
+    }
+
+    /// `None`: nothing works on this meeting.
+    pub fn meeting_job(&self, id: String) -> Option<MeetingJob> {
+        self.0.jobs.running().get(&id).map(|j| *j.now())
+    }
+
+    /// Looks for the voices again. The names of the voices go away, because the numbers are new. False: the
+    /// new voices could not be saved, and the old ones stay with their names.
+    pub async fn identify_speakers(&self, id: String) -> Result<bool, CoreError> {
+        run(self.0.clone().find_speakers(id)).await
+    }
+
+    pub fn transcript(&self, id: String) -> Result<Transcript, CoreError> {
+        let core = &self.0;
+        let row = core.db().meeting(&id).map_err(database)?;
+        let row = row.ok_or_else(|| invalid("This meeting is not there any more."))?;
+        let folder = row.audio_dir.and_then(|f| core.meetings.own(&id, &f));
+        let lines = core
+            .merged(&id, folder.as_deref())?
+            .into_iter()
+            .map(|m| TranscriptLine {
+                id: m.segment.id.unwrap_or_default(),
+                is_me: m.speaker == Speaker::Me,
+                speaker: m.segment.speaker_label,
+                name: m.speaker_name,
+                start_ms: m.segment.start_ms,
+                end_ms: m.segment.end_ms,
+                text: m.segment.text,
+                enhanced: m.segment.enhanced_text,
+            });
+        let db = core.db();
+        let failed = db.segments(&id).map_err(database)?;
+        let speakers = db.speakers(&id).map_err(database)?.into_iter();
+        Ok(Transcript {
+            lines: lines.collect(),
+            speakers: speakers
+                .map(|s| MeetingSpeaker {
+                    label: s.label,
+                    texts: s.texts as u32,
+                    quote: s.quote,
+                    name: s.name,
+                    merged_into: s.merged_into,
+                })
+                .collect(),
+            failed: failed.iter().filter(|s| s.status == "failed").count() as u32,
+            language: db.meeting_language(&id).map_err(database)?,
+            lost_names: db.lost_names(&id).map_err(database)?,
+        })
+    }
+
+    /// `None` takes the name away.
+    pub fn name_speaker(
+        &self,
+        id: String,
+        label: String,
+        name: Option<String>,
+    ) -> Result<(), CoreError> {
+        let named = self.0.db().name_speaker(&id, &label, name.as_deref());
+        named.map_err(database)?;
+        self.0.renamed(&id)
+    }
+
+    /// This voice is the same person as `into`. `None`: it is not.
+    pub fn merge_speaker(
+        &self,
+        id: String,
+        label: String,
+        into: Option<String>,
+    ) -> Result<(), CoreError> {
+        let merged = self.0.db().merge_speaker(&id, &label, into.as_deref());
+        merged.map_err(database)?;
+        self.0.renamed(&id)
+    }
+
+    /// For the next run. `None`: it finds the language.
+    pub fn set_meeting_language(
+        &self,
+        id: String,
+        language: Option<String>,
+    ) -> Result<(), CoreError> {
+        let language = language.as_deref().map(str::trim);
+        if language.is_some_and(|l| !(2..=8).contains(&l.len())) {
+            return Err(invalid("This is not a language."));
+        }
+        self.0
+            .db()
+            .set_meeting_language(&id, language)
+            .map_err(database)
+    }
+}

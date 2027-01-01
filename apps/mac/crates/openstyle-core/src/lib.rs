@@ -5,6 +5,7 @@ mod helpers;
 mod keys;
 mod meetings;
 mod setup;
+mod transcripts;
 
 pub use dictation::LiveSound;
 pub use helpers::{Helpers, Hotkey, HotkeyListener};
@@ -61,6 +62,7 @@ struct Core {
     /// `None` after the stop: no dictation starts any more.
     running: Mutex<Option<Vec<Weak<Cancel>>>>,
     meetings: meetings::Meetings,
+    jobs: transcripts::Jobs,
 }
 
 impl Core {
@@ -169,6 +171,7 @@ impl OpenstyleCore {
         db.purge_history().map_err(database)?;
         let http = http::Http::new(Duration::from_secs(2));
         let cloud = programs.false_cloud.clone();
+        let quick = cloud.is_some();
         let meetings = meetings::Meetings::new(&dir, &programs);
         meetings.recover(&db)?;
         let programs = local::Programs {
@@ -192,6 +195,7 @@ impl OpenstyleCore {
             phases: Mutex::default(),
             running: Mutex::new(Some(vec![])),
             meetings,
+            jobs: transcripts::Jobs::new(quick),
         }))))
     }
 
@@ -259,21 +263,25 @@ impl OpenstyleCore {
         self.0.status()
     }
 
-    /// Cancels the dictations and downloads, starts no new dictation, saves the recording, and stops the local models. The app calls it
-    /// before it ends.
+    /// Cancels the dictations, the downloads and the work on the meetings, starts nothing new, saves the
+    /// recording, and stops the local models. The app calls it before it ends.
     pub fn stop(&self) {
         let running = self.0.running().take().unwrap_or_default();
         running
             .iter()
             .filter_map(Weak::upgrade)
             .for_each(|c| c.cancel());
+        // In this order, so that no job can start unseen.
+        self.0.meetings.refuse();
+        self.0.jobs.stop();
         self.0.models.stop();
         RT.block_on(async {
-            tokio::join!(
-                self.0.speech.stop(),
-                self.0.cleanup.stop(),
-                self.0.meetings.stop()
-            );
+            let meetings = async {
+                self.0.meetings.stop().await;
+                // No job can start a model again.
+                self.0.speech.stop().await;
+            };
+            tokio::join!(meetings, self.0.cleanup.stop());
         });
     }
 

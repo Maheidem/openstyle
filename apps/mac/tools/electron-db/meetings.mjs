@@ -1,4 +1,5 @@
-// Runs the meeting rules of the Electron app. One JSON line `[rule, ...values]` gives one answer.
+// Runs the meeting rules of the Electron app. One JSON line `[rule, ...values]` gives one answer. It
+// starts with U+001E, because the server also writes its log to the output.
 import { createInterface } from "node:readline";
 import { main, repo, server } from "./source.mjs";
 
@@ -19,6 +20,10 @@ const frames = await main("meeting-capture-protocol.ts");
 const audio = await server("audio/wav.ts");
 const { createResampler } = await server("audio/resample.ts");
 const calendar = await main("calendar.ts");
+const diarize = await server("meetings/diarize.ts");
+const carry = await server("meetings/speaker-carry.ts");
+const { createRequire } = await import("node:module");
+const tinyld = createRequire(`${repo}/apps/server/package.json`)("tinyld");
 const repair = await server("meetings/track-repair.ts");
 
 const rules = {
@@ -33,6 +38,21 @@ const rules = {
   role: labels.isGenericRoleLabel,
   rates: repair.matchRateMismatch,
   repair: repair.planTrackRepair,
+  diarizer: (output) => diarize.parseDiarizerStdout(output)?.segments,
+  long: diarize.longTurns,
+  winners: (spans, turns) => {
+    const winners = spans.map((s) => diarize.speakerWinnerFor(s, turns));
+    const rows = spans.map((s, id) => ({ ...s, id: String(id) }));
+    const labels = diarize.assignSpeakerLabels(rows, turns);
+    return [winners, labels.map((l) => l.speakerLabel)];
+  },
+  carry: (oldSpans, newSpans, rows) => {
+    const map = carry.matchSpeakerLabels(oldSpans, newSpans);
+    const kept = carry.carrySpeakerRows(rows, map);
+    return [Object.fromEntries(map), kept.rows, kept.lost];
+  },
+  tinyld: (text, declared) =>
+    language.pickDeclaredLanguage(text, declared, tinyld.detectAll),
   calendar: async (output, now) => {
     const run = async () => output;
     const events = await calendar.listEvents(0, 1, run);
@@ -100,6 +120,12 @@ const rules = {
   },
   segment: (file, turns) => segmenter.segmentWavFile(file, turns),
   speech: vad.attachSpeechSpans,
+  vad: (stdout) =>
+    vad.detectSpeechSpans(import.meta.filename, 0, {
+      resolveBinaryPath: () => "helper",
+      resolveModelsDirPath: () => "models",
+      execFile: async () => ({ stdout, stderr: "" }),
+    }),
   mixed: segmenter.isMixedChunk,
   round: Math.round,
   align: (start, words, turns, source) =>
@@ -114,6 +140,6 @@ const rules = {
 for await (const line of createInterface({ input: process.stdin })) {
   const [rule, ...values] = JSON.parse(line);
   process.stdout.write(
-    `${JSON.stringify((await rules[rule](...values)) ?? null)}\n`,
+    `\u001e${JSON.stringify((await rules[rule](...values)) ?? null)}\n`,
   );
 }

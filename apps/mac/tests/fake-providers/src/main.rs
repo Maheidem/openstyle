@@ -45,6 +45,7 @@ async fn fault(model: &str, seen: &Seen) -> Option<Response> {
         "broken" => refuse(StatusCode::INTERNAL_SERVER_ERROR, "it broke"),
         "busy-twice" if count(seen) < 3 => refuse(StatusCode::TOO_MANY_REQUESTS, "slow down"),
         "refused" => refuse(StatusCode::UNAUTHORIZED, "bad key"),
+        "missing" => refuse(StatusCode::NOT_FOUND, "no such model"),
         "tells-key" => refuse(
             StatusCode::UNAUTHORIZED,
             "wrong\n\tkey: sk-proj-abcdef123456 Bearer k",
@@ -108,6 +109,9 @@ async fn speech(State(seen): State<Seen>, headers: HeaderMap, mut form: Multipar
     if let Some(answer) = fault(&model, &seen).await {
         return answer;
     }
+    if let Some(wait) = model.strip_prefix("sizes") {
+        return sizes(body["file"]["bytes"].as_u64().unwrap_or(0), wait).await;
+    }
     let text = match model.as_str() {
         // Writes the vocabulary hint back and hears nothing.
         "echo" => body["prompt"].as_str().unwrap_or_default(),
@@ -116,6 +120,22 @@ async fn speech(State(seen): State<Seen>, headers: HeaderMap, mut form: Multipar
         _ => SPEECH,
     };
     Json(json!({ "text": text, "language": "english" })).into_response()
+}
+
+/// The model `sizes`: its text tells how long the sound is, so each other cut gives another text. Some
+/// lengths fail, are silence, or give only the vocabulary. The tool `meeting-rows.mjs` has the same rule.
+/// `sizes-<ms>` waits first.
+async fn sizes(bytes: u64, wait: &str) -> Response {
+    if let Some(ms) = wait.strip_prefix('-').and_then(|w| w.parse().ok()) {
+        tokio::time::sleep(Duration::from_millis(ms)).await;
+    }
+    let text = match bytes / 2 {
+        n if n % 7 == 0 => return (StatusCode::BAD_GATEWAY, "no").into_response(),
+        n if n % 5 == 0 => String::new(),
+        n if n % 11 == 0 => "Openstyle Friday".into(),
+        n => format!("Part {n} of the talk about the garden."),
+    };
+    Json(json!({ "text": text })).into_response()
 }
 
 /// The target of the redirect. Nobody may come here with a key.
@@ -500,6 +520,10 @@ async fn main() {
     }
     if name == Some("macos-calendar") {
         capture::calendar(program.parent().expect("a folder")).await;
+        return;
+    }
+    if name == Some("fluidaudio-diarize") {
+        capture::diarize(program.parent().expect("a folder")).await;
         return;
     }
     if name == Some("ffmpeg") {

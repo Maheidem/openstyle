@@ -36,9 +36,12 @@ pub struct Programs {
     /// The Hugging Face folder. A development build gives its own one here.
     #[uniffi(default)]
     pub hf_home: Option<String>,
-    /// The folder with `macos-meeting-capture` and `macos-calendar`.
+    /// The folder with `macos-meeting-capture`, `macos-calendar` and `fluidaudio-diarize`.
     #[uniffi(default)]
     pub helpers: Option<String>,
+    /// The folder with the models of `fluidaudio-diarize`.
+    #[uniffi(default)]
+    pub voice_models: Option<String>,
     #[uniffi(default)]
     pub ffmpeg: Option<String>,
 }
@@ -426,4 +429,67 @@ pub enum CalendarAccess {
     /// The person or the administrator refused, or macOS lets the app only write.
     Refused,
     Allowed,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum MeetingJobKind {
+    Transcribe,
+    /// Only the pieces that failed.
+    Retry,
+    /// Only who speaks.
+    Speakers,
+}
+
+/// The work on one meeting that runs now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MeetingJob {
+    pub kind: MeetingJobKind,
+    /// It looks for the voices, before the first piece.
+    pub finds_speakers: bool,
+    /// Pieces of the sound.
+    pub done: u32,
+    pub total: u32,
+    pub failed: u32,
+    /// The person cancelled, and the last piece comes to its end.
+    pub cancelled: bool,
+}
+
+/// One text of a meeting, by its time.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct TranscriptLine {
+    pub id: String,
+    /// The person at this Mac. Else somebody in the sound of the Mac.
+    pub is_me: bool,
+    /// The number of the voice. `None`: nobody knows it.
+    pub speaker: Option<String>,
+    /// The name that the person confirmed.
+    pub name: Option<String>,
+    pub start_ms: i64,
+    pub end_ms: i64,
+    pub text: String,
+    /// The text after Enhance, when it changed something.
+    pub enhanced: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MeetingSpeaker {
+    /// Its number, from "1".
+    pub label: String,
+    pub texts: u32,
+    /// The start of its longest text.
+    pub quote: Option<String>,
+    pub name: Option<String>,
+    /// The person said that this voice is the same as another one.
+    pub merged_into: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Transcript {
+    pub lines: Vec<TranscriptLine>,
+    pub speakers: Vec<MeetingSpeaker>,
+    /// Pieces that a new try can still hear.
+    pub failed: u32,
+    pub language: Option<String>,
+    /// Names that the person gave, and that the last run could not keep.
+    pub lost_names: Vec<String>,
 }

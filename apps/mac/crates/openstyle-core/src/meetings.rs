@@ -5,6 +5,7 @@ use openstyle_db::{self as db, Db, NewMeeting, State};
 use openstyle_meetings::{
     calendar::{self, Access, Guest},
     devices::{Memory, Plan, Snapshot, plan},
+    diarize::Diarizer,
     folders::{Folders, Place},
     import,
     recorder::{self, Mic, Recorder, Setup, Tracks},
@@ -42,6 +43,8 @@ pub struct Meetings {
     capture: Option<PathBuf>,
     calendar: Option<PathBuf>,
     ffmpeg: Option<PathBuf>,
+    /// Who speaks, and where somebody speaks.
+    pub diarizer: Option<Diarizer>,
     /// A recording starts or runs. There is only one.
     busy: Arc<AtomicBool>,
     now: Mutex<Option<Arc<Live>>>,
@@ -72,7 +75,7 @@ impl<T> Drop for Abort<T> {
     }
 }
 
-async fn run<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) -> T {
+pub async fn run<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) -> T {
     let mut work = Abort(RT.spawn(work));
     match (&mut work.0).await {
         Ok(done) => done,
@@ -83,14 +86,30 @@ async fn run<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) 
 impl Meetings {
     pub fn new(data: &Path, programs: &Programs) -> Self {
         let helper = |name| programs.helpers.as_ref().map(|h| Path::new(h).join(name));
+        let works = Works::default();
         Self {
             folders: Folders::new(data),
             capture: helper("macos-meeting-capture"),
             calendar: helper("macos-calendar"),
             ffmpeg: programs.ffmpeg.as_ref().map(Into::into),
+            diarizer: helper("fluidaudio-diarize")
+                .zip(programs.voice_models.as_ref())
+                .map(|(program, models)| Diarizer {
+                    works: works.clone(),
+                    program,
+                    models: models.into(),
+                }),
             busy: Arc::default(),
             now: Mutex::default(),
-            works: Works::default(),
+            works,
+        }
+    }
+
+    /// The folder of this meeting, when it is really its own and there.
+    pub fn own(&self, id: &str, folder: &str) -> Option<PathBuf> {
+        match self.folders.find(id, folder) {
+            Place::Own(own) => Some(own),
+            Place::Gone | Place::Foreign => None,
         }
     }
 
@@ -135,9 +154,14 @@ impl Meetings {
         self.now.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// Nothing new starts from now on.
+    pub fn refuse(&self) {
+        self.works.stop();
+    }
+
     /// Before the app ends: saves the recording, cancels all else, and waits for each program.
     pub async fn stop(&self) {
-        self.works.stop();
+        self.refuse();
         if let Some(live) = self.live() {
             live.stop().await;
         }
@@ -145,7 +169,7 @@ impl Meetings {
     }
 
     /// A place for new work, or the error when the app ends.
-    fn hold(&self) -> Result<Hold, CoreError> {
+    pub fn hold(&self) -> Result<Hold, CoreError> {
         self.works.hold().ok_or(CoreError::Cancelled)
     }
 }
@@ -334,7 +358,7 @@ impl Core {
         helper.filter(|_| on.as_deref() == Some("true"))
     }
 
-    fn row(&self, id: &str) -> Result<Meeting, CoreError> {
+    pub fn row(&self, id: &str) -> Result<Meeting, CoreError> {
         let row = self.db().meeting(id).map_err(database)?;
         row.map(meeting).ok_or_else(|| CoreError::Invalid {
             text: "This meeting is not there any more.".into(),

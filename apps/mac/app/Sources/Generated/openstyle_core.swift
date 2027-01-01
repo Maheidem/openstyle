@@ -2035,8 +2035,8 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func setting(key: String) throws  -> String?
     
     /**
-     * Cancels the dictations and downloads, starts no new dictation, saves the recording, and stops the local models. The app calls it
-     * before it ends.
+     * Cancels the dictations, the downloads and the work on the meetings, starts nothing new, saves the
+     * recording, and stops the local models. The app calls it before it ends.
      */
     func stop() 
     
@@ -2188,6 +2188,50 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
      * The apps and sites with their own tone. The last rule that fits counts.
      */
     func toneRules() throws  -> [ToneRule]
+    
+    /**
+     * Asks the running work to end. The pieces that are done stay. False when there is nothing to cancel.
+     */
+    func cancelMeetingJob(id: String)  -> Bool
+    
+    /**
+     * Looks for the voices again. The names of the voices go away, because the numbers are new. False: the
+     * new voices could not be saved, and the old ones stay with their names.
+     */
+    func identifySpeakers(id: String) async throws  -> Bool
+    
+    /**
+     * `None`: nothing works on this meeting.
+     */
+    func meetingJob(id: String)  -> MeetingJob?
+    
+    /**
+     * This voice is the same person as `into`. `None`: it is not.
+     */
+    func mergeSpeaker(id: String, label: String, into: String?) throws 
+    
+    /**
+     * `None` takes the name away.
+     */
+    func nameSpeaker(id: String, label: String, name: String?) throws 
+    
+    /**
+     * Tries the pieces again that failed, with the model of that run. Gives their number.
+     */
+    func retryFailed(id: String) throws  -> UInt32
+    
+    /**
+     * For the next run. `None`: it finds the language.
+     */
+    func setMeetingLanguage(id: String, language: String?) throws 
+    
+    /**
+     * Starts the transcription, also again. It returns at once: ask `meeting_job` for its progress. A new
+     * run replaces the old transcript, and keeps the names of the voices that are clearly the same.
+     */
+    func transcribeMeeting(id: String) throws 
+    
+    func transcript(id: String) throws  -> Transcript
     
 }
 open class OpenstyleCore: OpenstyleCoreProtocol, @unchecked Sendable {
@@ -2449,8 +2493,8 @@ open func setting(key: String)throws  -> String?  {
 }
     
     /**
-     * Cancels the dictations and downloads, starts no new dictation, saves the recording, and stops the local models. The app calls it
-     * before it ends.
+     * Cancels the dictations, the downloads and the work on the meetings, starts nothing new, saves the
+     * recording, and stops the local models. The app calls it before it ends.
      */
 open func stop()  {try! rustCall() {
         uniffiCallStatus in
@@ -2885,6 +2929,129 @@ open func toneRules()throws  -> [ToneRule]  {
         uniffiCallStatus in
     uniffi_openstyle_core_fn_method_openstylecore_tone_rules(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Asks the running work to end. The pieces that are done stay. False when there is nothing to cancel.
+     */
+open func cancelMeetingJob(id: String) -> Bool  {
+    return try!  FfiConverterBool.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_cancel_meeting_job(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Looks for the voices again. The names of the voices go away, because the numbers are new. False: the
+     * new voices could not be saved, and the old ones stay with their names.
+     */
+open func identifySpeakers(id: String)async throws  -> Bool  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_identify_speakers(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(id)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_i8,
+            completeFunc: ffi_openstyle_core_rust_future_complete_i8,
+            freeFunc: ffi_openstyle_core_rust_future_free_i8,
+            liftFunc: FfiConverterBool.lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
+     * `None`: nothing works on this meeting.
+     */
+open func meetingJob(id: String) -> MeetingJob?  {
+    return try!  FfiConverterOptionTypeMeetingJob.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_meeting_job(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * This voice is the same person as `into`. `None`: it is not.
+     */
+open func mergeSpeaker(id: String, label: String, into: String?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_merge_speaker(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterString.lower(label),
+        FfiConverterOptionString.lower(into),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * `None` takes the name away.
+     */
+open func nameSpeaker(id: String, label: String, name: String?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_name_speaker(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterString.lower(label),
+        FfiConverterOptionString.lower(name),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Tries the pieces again that failed, with the model of that run. Gives their number.
+     */
+open func retryFailed(id: String)throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_retry_failed(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * For the next run. `None`: it finds the language.
+     */
+open func setMeetingLanguage(id: String, language: String?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_set_meeting_language(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterOptionString.lower(language),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Starts the transcription, also again. It returns at once: ask `meeting_job` for its progress. A new
+     * run replaces the old transcript, and keeps the names of the voices that are clearly the same.
+     */
+open func transcribeMeeting(id: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_transcribe_meeting(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+}
+}
+    
+open func transcript(id: String)throws  -> Transcript  {
+    return try  FfiConverterTypeTranscript_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_transcript(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
     )
 })
 }
@@ -3351,6 +3518,30 @@ fileprivate struct FfiConverterOptionTypeMeetingDevices: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeMeetingJob: FfiConverterRustBuffer {
+    typealias SwiftType = MeetingJob?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMeetingJob.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMeetingJob.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeModelChoice: FfiConverterRustBuffer {
     typealias SwiftType = ModelChoice?
 
@@ -3732,7 +3923,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_setting() != 65298) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_stop() != 32225) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_stop() != 28428) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_vocabulary() != 59968) {
@@ -3820,6 +4011,33 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_tone_rules() != 31169) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_meeting_job() != 20063) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_identify_speakers() != 20597) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_meeting_job() != 41545) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_merge_speaker() != 8220) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_name_speaker() != 48543) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_retry_failed() != 45091) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_set_meeting_language() != 13884) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_transcribe_meeting() != 11809) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_transcript() != 33519) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_secretstore_get() != 1890) {

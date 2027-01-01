@@ -2,6 +2,7 @@
 
 use crate::{
     folders::is_linked,
+    merge::{Channel, Epoch, Marker, Sync},
     repair::{self, Mismatch},
 };
 use openstyle_providers::js::round;
@@ -155,6 +156,7 @@ pub struct Sound {
 /// A WAV file, with its place at the first sample.
 pub struct Open {
     file: File,
+    start: u64,
     pub rate: u32,
     /// Of the sound, and never more than the file has.
     pub bytes: u64,
@@ -197,6 +199,7 @@ pub fn open(path: &Path) -> io::Result<Open> {
                 let there = file.metadata()?.len().saturating_sub(at);
                 return Ok(Open {
                     file,
+                    start: at,
                     rate,
                     bytes: there.min(size.into()),
                     plain: rate == RATE && at == HEADER as u64 && there == u64::from(size),
@@ -208,6 +211,20 @@ pub fn open(path: &Path) -> io::Result<Open> {
 }
 
 impl Open {
+    /// A WAV file with the sound between two times, as far as the track has it (`sliceWav`).
+    pub fn cut(&mut self, start_ms: i64, end_ms: i64) -> io::Result<Vec<u8>> {
+        let at = |ms: i64| {
+            ((ms.max(0) as f64 / 1000.0 * f64::from(self.rate)) as u64 * 2).min(self.bytes / 2 * 2)
+        };
+        let (from, to) = (at(start_ms), at(end_ms));
+        let size = to.saturating_sub(from);
+        let mut out = header(self.rate, size as u32).to_vec();
+        out.resize(HEADER + size as usize, 0);
+        self.file
+            .read_exact_at(&mut out[HEADER..], self.start + from)?;
+        Ok(out)
+    }
+
     pub fn ms(&self) -> i64 {
         round(self.bytes as f64 / 2.0 / f64::from(self.rate) * 1000.0) as i64
     }
@@ -362,6 +379,40 @@ fn slower(
     });
     journal.insert("repair".into(), done);
     write_journal(folder, journal)
+}
+
+/// The clock of both channels for `merge`. `None`: the folder has none, for example after an import.
+pub fn sync(folder: &Path) -> Option<Sync> {
+    let journal: Value = serde_json::from_slice(&fs::read(folder.join(SYNC)).ok()?).ok()?;
+    let first = |key: &str, channel| {
+        let t0_wallclock_ms = journal[key].as_f64()?;
+        Some(Epoch {
+            channel,
+            t0_wallclock_ms,
+        })
+    };
+    let marker = |m: &Value| {
+        Some(Marker {
+            channel: Channel::System,
+            wallclock_ms: m["wallclockMs"].as_f64()?,
+            total_samples: m["totalSamples"].as_f64()?,
+        })
+    };
+    // With one clock for both, the channels cannot drift.
+    let markers = journal["syncMarkers"]
+        .as_array()
+        .filter(|_| journal["sharedClock"] != true);
+    Some(Sync {
+        sample_rate: journal["sampleRate"].as_f64()?,
+        epochs: [
+            first("micT0", Channel::Mic),
+            first("systemT0", Channel::System),
+        ]
+        .into_iter()
+        .flatten()
+        .collect(),
+        sync_markers: markers.into_iter().flatten().filter_map(marker).collect(),
+    })
 }
 
 /// Never half a file: a new one takes the place of the old one.
