@@ -328,12 +328,18 @@ fn meetings_as_a_list() {
         duration_ms: Some(10),
     };
     let all: Vec<NewMeeting> = (0..3).map(|n| new(n, "f1")).collect();
-    all.iter().for_each(|m| db.add_meeting(m).unwrap());
+    for (n, m) in all.iter().enumerate() {
+        db.add_meeting(m).unwrap();
+        let sql = "UPDATE meetings SET created_at = ?2 WHERE id = ?1";
+        db.conn.execute(sql, (&m.id, n as i64)).unwrap();
+    }
     assert!(matches!(
         db.add_meeting(&new(9, "gone")),
         Err(Error::Invalid(_))
     ));
-    let page = db.meetings(2, 0).unwrap();
+    let page = db
+        .meetings(openstyle_db::library::Within::All, 2, 0)
+        .unwrap();
     let titles: Vec<_> = page
         .items
         .iter()
@@ -431,4 +437,18 @@ fn old_sound_goes_and_the_text_stays() {
             .unwrap();
         assert_eq!(db.longest_meeting_hours().unwrap(), hours);
     }
+}
+
+/// A transcript never starts for a meeting that is gone, and nothing is written for it.
+#[test]
+fn no_transcript_without_its_meeting() {
+    let case = Case::new();
+    let mut db = case.open("one");
+    db.conn
+        .execute_batch("INSERT INTO meetings (id, status) VALUES ('a', 'recorded')")
+        .unwrap();
+    assert!(db.begin_transcript("b").unwrap().is_none());
+    assert_eq!(db.meeting("a").unwrap().unwrap().state, State::Recorded);
+    assert!(db.begin_transcript("a").unwrap().is_some());
+    assert_eq!(db.meeting("a").unwrap().unwrap().state, State::Transcribing);
 }

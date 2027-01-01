@@ -257,14 +257,28 @@ pub struct Read<'t> {
     pub name: Option<&'t str>,
 }
 
-/// Another transcript gives another fingerprint. Then an interrupted run does not go on. `enhance`: the
-/// run makes its own corrections, so the older ones do not count.
-pub fn fingerprint(texts: &[Read], enhance: bool) -> String {
-    let one = |t: &Read| match enhance {
-        true => json!([t.id, t.text, t.label, t.name]),
-        false => json!([t.id, t.text, t.label, t.enhanced, t.name]),
+/// What a run reads of the transcript.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Reads {
+    /// Enhance with its summary. It makes its own corrections, so the older ones do not count.
+    Chain,
+    Summarize,
+    /// Enhance alone, as older versions of the Electron app did it.
+    Enhance,
+}
+
+/// Another transcript gives another fingerprint. Then an interrupted run does not go on.
+pub fn fingerprint(texts: &[Read], reads: Reads) -> String {
+    let one = |t: &Read| match reads {
+        Reads::Chain => json!([t.id, t.text, t.label, t.name]),
+        Reads::Summarize => json!([t.id, t.text, t.label, t.enhanced, t.name]),
+        Reads::Enhance => json!([t.id, t.text, t.label]),
     };
-    let variant = if enhance { "chain" } else { "summarize" };
+    let variant = match reads {
+        Reads::Chain => "chain",
+        Reads::Summarize => "summarize",
+        Reads::Enhance => "enhance",
+    };
     let texts: Vec<Value> = texts.iter().map(one).collect();
     let digest = Sha256::digest(json!([variant, texts]).to_string());
     digest.iter().fold(String::new(), |mut out, byte| {

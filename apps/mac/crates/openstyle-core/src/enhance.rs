@@ -1218,6 +1218,19 @@ impl Flow {
         if overview.is_empty() {
             return;
         }
+        let own = summary.map_or("", |s| js::trim(&s.overview));
+        self.title(target, &facts, own, false).await;
+    }
+
+    /// `force`: the person asked for it, so it goes over each title.
+    async fn title(
+        &self,
+        target: &Target,
+        facts: &openstyle_db::enhance::Facts,
+        overview: &str,
+        force: bool,
+    ) -> (Status, Option<Failure>) {
+        let core = &self.core;
         self.show(MeetingStep::Title);
         let work = async {
             let (profile, format) = (
@@ -1225,8 +1238,10 @@ impl Flow {
                 formats::title(formats::has_limits(&target.profile)),
             );
             let system = prompts::title(facts.language.as_deref(), topics::WORDS_OF_A_TITLE);
-            let own = summary.map_or("", |s| js::trim(&s.overview));
-            let turns = [Turn::user(prompts::title_of(own, facts.title.as_deref()))];
+            let turns = [Turn::user(prompts::title_of(
+                overview,
+                facts.title.as_deref(),
+            ))];
             let question = Question {
                 key: "title",
                 node: "suggestTitle",
@@ -1261,14 +1276,19 @@ impl Flow {
             if title.is_empty() {
                 return fault("empty_input", "Error: The model wrote an empty title.");
             }
-            match core.db().suggest_title(&self.meeting, &title) {
-                Ok(_) => (Status::Ok, None),
+            let db = core.db();
+            let done = match force {
+                true => db.set_ai_title(&self.meeting, &title),
+                false => db.suggest_title(&self.meeting, &title).map(|_| ()),
+            };
+            match done {
+                Ok(()) => (Status::Ok, None),
                 Err(e) => fault("internal", &e.to_string()),
             }
         };
         let end =
             |(status, failure): &(Status, Option<Failure>)| row(*status, failure.as_ref(), None);
-        self.step("title", "suggestTitle", work, end).await;
+        self.step("title", "suggestTitle", work, end).await
     }
 
     /// Writes how the run ended, and removes its save point.
@@ -1315,6 +1335,20 @@ fn corrections(state: &State) -> HashMap<&str, &str> {
     fixes.map(|f| (&*f.id, &*f.text)).collect()
 }
 
+impl Flow {
+    fn new(core: &Arc<Core>, slot: &Slot, run: String) -> Self {
+        Self {
+            core: core.clone(),
+            job: slot.job.clone(),
+            id: run,
+            meeting: slot.meeting().into(),
+            halt: watch::Sender::new(Halt::No),
+            stopped: Mutex::default(),
+            lost: Mutex::default(),
+        }
+    }
+}
+
 /// Who and what, for the summary: the texts of this run, else those of an older one.
 fn for_summary(state: &State, p: &Prepared) -> Vec<(String, String)> {
     let units = state.pieces.values().flat_map(|p| &p.units);
@@ -1340,7 +1374,21 @@ fn for_summary(state: &State, p: &Prepared) -> Vec<(String, String)> {
         .collect()
 }
 
+/// Those of a run that looked for names.
+pub fn fingerprints(input: &[openstyle_db::enhance::Input]) -> Vec<String> {
+    let all = [state::Reads::Chain, state::Reads::Enhance];
+    all.map(|reads| fingerprint_of(input, reads)).into()
+}
+
 fn fingerprint(input: &[openstyle_db::enhance::Input], enhance: bool) -> String {
+    let reads = match enhance {
+        true => state::Reads::Chain,
+        false => state::Reads::Summarize,
+    };
+    fingerprint_of(input, reads)
+}
+
+fn fingerprint_of(input: &[openstyle_db::enhance::Input], reads: state::Reads) -> String {
     let read = |i: &'_ openstyle_db::enhance::Input| (i.clone(),);
     let own: Vec<_> = input.iter().map(read).collect();
     let texts: Vec<Read> = own
@@ -1353,7 +1401,7 @@ fn fingerprint(input: &[openstyle_db::enhance::Input], enhance: bool) -> String 
             name: i.name.as_deref(),
         })
         .collect();
-    state::fingerprint(&texts, enhance)
+    state::fingerprint(&texts, reads)
 }
 
 /// A question that got no answer: how it ended, and why.
@@ -1644,15 +1692,7 @@ impl Core {
     fn carry_out(self: &Arc<Self>, slot: Slot, run: String, mut state: State) {
         let job = slot.job.clone();
         job.now().step = Some(MeetingStep::Preparing);
-        let flow = Flow {
-            core: self.clone(),
-            job: job.clone(),
-            id: run,
-            meeting: slot.meeting().into(),
-            halt: watch::Sender::new(Halt::No),
-            stopped: Mutex::default(),
-            lost: Mutex::default(),
-        };
+        let flow = Flow::new(self, &slot, run);
         let work = move || async move {
             let _slot = slot;
             let cancel = async {
@@ -1688,6 +1728,103 @@ impl Core {
         {
             eprintln!("Enhance did not start: {e}");
         }
+    }
+
+    /// Writes a new title from the summary, over the title that is there. Gives it back. When nobody waits for
+    /// it any more, it ends.
+    async fn new_title(self: Arc<Self>, id: String) -> Result<String, CoreError> {
+        let (facts, overview, model) = {
+            let db = self.db();
+            let facts = db.enhance_facts(&id).map_err(database)?;
+            let (json, markdown) = db.summary_texts(&id).map_err(database)?;
+            let overview = topics::overview_of(json.as_deref(), markdown.as_deref());
+            (facts, overview, db.default_model("llm").map_err(database)?)
+        };
+        let facts = facts.ok_or_else(|| invalid("This meeting is not there any more."))?;
+        if overview.is_empty() {
+            return Err(invalid("The meeting has no summary yet."));
+        }
+        if model.is_none() {
+            let text = "No AI model is set up yet. Choose one under Models.".into();
+            return Err(CoreError::Setup { text });
+        }
+        let slot = self.slot(&id, MeetingJobKind::Title)?;
+        let run = NewRun {
+            id: self.db().new_meeting_id().map_err(database)?,
+            scope: "meeting".into(),
+            scope_id: id.clone(),
+            kind: "title".into(),
+            started_by: "button".into(),
+            graph_version: state::VERSION.into(),
+            started_at: now(),
+        };
+        if !self.db().start_run(&run).map_err(database)? {
+            return Err(invalid("This meeting is not there any more."));
+        }
+        let (tell, done) = tokio::sync::oneshot::channel();
+        let flow = Flow::new(&self, &slot, run.id);
+        let work = move || async move {
+            let _slot = slot;
+            let mut tell = tell;
+            let write = async {
+                let settings = flow.core.db().settings().unwrap_or_default();
+                let models = flow.models(&settings).await?;
+                let target = flow.target(&models.summarize)?;
+                Ok::<_, Stop>(flow.title(&target, &facts, &overview, true).await)
+            };
+            let cancel = async {
+                tokio::select! {
+                    () = flow.job.cancel_comes() => {}
+                    () = tell.closed() => {}
+                    () = flow.core.meetings.stops() => {}
+                }
+                flow.halt.send_replace(Halt::Cancelled);
+                std::future::pending::<()>().await;
+            };
+            let end = tokio::select! {
+                end = write => end,
+                () = cancel => unreachable!("it waits for ever"),
+            };
+            let fault = match end {
+                Err(stop) => Some((Status::Failed, stop.kind.to_owned(), stop.text)),
+                Ok((Status::Ok, _)) => None,
+                Ok((status, failure)) => {
+                    let text = |f: Failure| (f.kind, f.message);
+                    let (kind, text) = failure.map_or(("cancelled".into(), String::new()), text);
+                    Some((status, kind, text))
+                }
+            };
+            let error = fault.as_ref().filter(|f| f.0 != Status::Cancelled);
+            let error = error.map(|(_, kind, text)| Error {
+                kind: kind.clone(),
+                detail: text.clone(),
+            });
+            let end = RunEnd {
+                status: fault.as_ref().map_or(Status::Ok, |f| f.0).stored().into(),
+                result: fault.is_none().then(|| json!({ "written": true })),
+                lost: *lock(&flow.lost),
+                at: now(),
+                error,
+            };
+            let open = end.error.clone().unwrap_or_default();
+            if let Err(e) = flow.core.db().close_run(&flow.id, &end, &open, None) {
+                eprintln!("The end of a run was not saved: {e}");
+            }
+            let title = || {
+                flow.core
+                    .row(&flow.meeting)
+                    .map(|m| m.title.unwrap_or_default())
+            };
+            let _ = tell.send(match fault {
+                None => title(),
+                Some((Status::Cancelled, ..)) => Err(CoreError::Cancelled),
+                Some((_, _, text)) => Err(invalid(&format!(
+                    "The AI model could not write a title. {text}"
+                ))),
+            });
+        };
+        RT.spawn_blocking(move || RT.block_on(work()));
+        done.await.unwrap_or(Err(CoreError::Cancelled))
     }
 
     /// A run that cannot go on. The person starts a new one.
@@ -1824,6 +1961,11 @@ impl OpenstyleCore {
         let run = self.0.db().interrupted_run(&id).map_err(database)?;
         let run = run.ok_or_else(|| invalid("There is nothing to go on with."))?;
         self.0.resume(&run)
+    }
+
+    /// Writes a new title from the summary, over the one that is there. `cancel_meeting_job` ends it too.
+    pub async fn new_meeting_title(&self, id: String) -> Result<String, CoreError> {
+        self.0.clone().new_title(id).await
     }
 
     pub fn meeting_notes(&self, id: String) -> Result<MeetingNotes, CoreError> {

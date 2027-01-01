@@ -209,7 +209,7 @@ async fn a_recording_from_the_start_to_the_list() {
             .any(|s| s.microphone == 0.25 && s.speaker == 0.5),
         "{states:?}"
     );
-    let page = core.meetings(10, 0).unwrap();
+    let page = core.meetings(MeetingsIn::All, 10, 0).unwrap();
     assert_eq!((page.items, page.total), (vec![meeting.clone()], 1));
     for name in ["mic.wav", "system.wav"] {
         let sound = tracks::read(&case.sound(&meeting.id, name)).unwrap();
@@ -269,7 +269,11 @@ async fn other_devices_need_a_yes() {
         ),
         (Some(MAC), Some("Mac speaker"))
     );
-    assert_eq!(core.meetings(9, 0).unwrap().total, 1, "nothing records");
+    assert_eq!(
+        core.meetings(MeetingsIn::All, 9, 0).unwrap().total,
+        1,
+        "nothing records"
+    );
     // They change again before the answer: the old yes does not count.
     let yes = |key: &str| MeetingOptions {
         confirmed: Some(key.into()),
@@ -327,7 +331,10 @@ async fn a_start_that_fails_leaves_nothing() {
     };
     assert!(matches!(fails(gone).await, CoreError::Invalid { .. }));
     assert_eq!(
-        (core.meetings(9, 0).unwrap().total, case.folders().len()),
+        (
+            core.meetings(MeetingsIn::All, 9, 0).unwrap().total,
+            case.folders().len()
+        ),
         (0, 0)
     );
     start(&core, MeetingOptions::default())
@@ -563,7 +570,10 @@ async fn an_import() {
     ms(300).await;
     assert_eq!(case.alive(), 0, "the program ends too");
     assert_eq!(
-        (case.folders().len(), core.meetings(99, 0).unwrap().total),
+        (
+            case.folders().len(),
+            core.meetings(MeetingsIn::All, 99, 0).unwrap().total
+        ),
         (count, 5)
     );
 }
@@ -757,7 +767,7 @@ async fn the_end_of_the_app_waits_for_all() {
         );
         let there = usize::from(what == "again");
         assert_eq!(heard.1.lock().unwrap().len(), there, "{what}");
-        let rows = core.meetings(9, 0).unwrap().total as usize;
+        let rows = core.meetings(MeetingsIn::All, 9, 0).unwrap().total as usize;
         assert_eq!((rows, case.folders().len()), (there, there), "{what}");
 
         // Nothing new starts, and no program runs.
@@ -771,7 +781,10 @@ async fn the_end_of_the_app_waits_for_all() {
         assert_eq!(core.meeting_devices(None).await.unwrap(), None);
         assert!(core.calendar_events(0, 9).await.is_empty());
         assert_eq!(case.calls("pids").len(), count, "{what}");
-        assert_eq!(core.meetings(9, 0).unwrap().total as usize, rows);
+        assert_eq!(
+            core.meetings(MeetingsIn::All, 9, 0).unwrap().total as usize,
+            rows
+        );
     }
 }
 
@@ -792,7 +805,11 @@ async fn the_row_comes_before_the_microphone() {
         assert!(began.elapsed() < Duration::from_secs(4));
         ms(5).await;
     }
-    let row = core.meetings(9, 0).unwrap().items.remove(0);
+    let row = core
+        .meetings(MeetingsIn::All, 9, 0)
+        .unwrap()
+        .items
+        .remove(0);
     assert_eq!((row.state, row.has_audio), (MeetingState::Recording, true));
     let folder = case.data().join("meetings").join(&row.id);
     assert!(tracks::is_live(&folder));
@@ -979,4 +996,58 @@ async fn a_sound_that_stays() {
         !core.meeting("none".into()).unwrap().has_audio,
         "its folder is gone already"
     );
+}
+
+/// After a recording the text comes by itself, when there is a voice model. And the player gets the files.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_recording_gets_its_text() {
+    let (case, fake) = (Case::new(), common::Fake::start());
+    let core = case.open();
+    let (recording, _) = start(&core, MeetingOptions::default()).await;
+    ms(300).await;
+    let first = recording.stop().await.unwrap();
+    ms(300).await;
+    assert_eq!(
+        core.meeting(first.id.clone()).unwrap().state,
+        MeetingState::Recorded,
+        "no model"
+    );
+    assert!(core.meeting_job(first.id.clone()).is_none());
+
+    let server = core.add_server(fake.url.clone(), None).unwrap();
+    let model = ModelChoice {
+        provider: "server".into(),
+        id: format!("server/{server}/sizes"),
+        name: "sizes".into(),
+    };
+    core.set_default_model(ModelKind::Voice, model).unwrap();
+    let (recording, heard) = start(&core, MeetingOptions::default()).await;
+    ms(300).await;
+    let second = recording.stop().await.unwrap();
+    assert_eq!(
+        second.state,
+        MeetingState::Recorded,
+        "the listener hears the end of the recording"
+    );
+    assert_eq!(heard.1.lock().unwrap().len(), 1);
+    let began = Instant::now();
+    while core.meeting(second.id.clone()).unwrap().state != MeetingState::Transcribed {
+        assert!(
+            began.elapsed() < Duration::from_secs(20),
+            "{:?}",
+            core.meeting(second.id.clone())
+        );
+        ms(20).await;
+    }
+
+    let sound = || core.meeting_sound(first.id.clone()).unwrap();
+    let both = sound().unwrap();
+    assert_eq!(
+        both.microphone.as_deref().map(Path::new),
+        Some(&*fs::canonicalize(case.sound(&first.id, "mic.wav")).unwrap())
+    );
+    assert!(both.others.is_some());
+    fs::remove_file(case.sound(&first.id, "mic.wav")).unwrap();
+    fs::write(case.sound(&first.id, "system.wav"), "no sound").unwrap();
+    assert_eq!(sound(), None);
 }

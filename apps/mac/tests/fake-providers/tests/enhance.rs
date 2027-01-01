@@ -15,6 +15,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+/// The request for a new title. It answers after its end.
+const TITLE: &str = "title/generate";
+
 const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 struct NoSecrets;
@@ -169,7 +172,9 @@ fn theirs(data: &Path, runs: &[(String, &str)]) {
         .collect();
     assert_eq!(answers.len(), runs.len() * 2, "{out}");
     for (answer, (id, kind)) in answers.iter().step_by(2).zip(runs) {
-        assert_eq!(answer[0], 202, "{id} {kind} {answer}");
+        let good = if *kind == TITLE { [200, 502] } else { [202; 2] };
+        let status = answer[0].as_u64().unwrap();
+        assert!(good.contains(&status), "{id} {kind} {answer}");
     }
 }
 
@@ -196,6 +201,12 @@ fn state(data: &Path) -> Vec<(&'static str, Vec<Value>)> {
             if let Some(json) = json.and_then(|t| serde_json::from_str::<Value>(t).ok()) {
                 *value = json;
             }
+        }
+        // JavaScript puts its word in front of the text of this run.
+        if all.get("kind").is_some_and(|k| k == "title")
+            && let Some(Value::String(text)) = all.get_mut("error_detail")
+        {
+            *text = text.trim_start_matches("Error: ").into();
         }
         if all.get("target_type").is_some_and(|t| t == "summary") {
             all["applied_text"] = json!("a time");
@@ -296,13 +307,29 @@ async fn the_same_runs_as_the_electron_app() {
             runs.push((id.clone(), "summarize"));
         }
     }
+    let has_summary = |id: &str| {
+        let sql = format!("SELECT 1 FROM meeting_summaries WHERE meeting_id = '{id}'");
+        !case.sql(&sql).is_empty()
+    };
+    runs.extend(ids.iter().step_by(3).map(|id| (id.clone(), TITLE)));
+    let mut done = vec![];
     for (id, kind) in &runs {
+        if *kind == TITLE && !has_summary(id) {
+            continue;
+        }
+        done.push((id.clone(), *kind));
         match *kind {
+            TITLE => {
+                let title = case.core.new_meeting_title(id.clone()).await;
+                let now = case.core.meeting(id.clone()).unwrap().title;
+                assert!(title.is_err() || title.ok() == now);
+            }
             "enhance" => case.core.enhance_meeting(id.clone()).unwrap(),
             _ => case.core.summarize_meeting(id.clone()).unwrap(),
         }
         case.wait(id).await;
     }
+    let runs = done;
     theirs(&data, &runs);
     let (own, other) = (state(&case.data()), state(&data));
     let mut differ = 0;
@@ -849,4 +876,377 @@ async fn no_secret_in_a_save_point() {
     ]);
     assert!(all[0].to_string().contains("[key]") && all[1].to_string().contains("[key]"));
     assert!(!all.to_string().contains("sk-hidden"));
+}
+
+/// The person asks for a title: it goes over their own one, and it can be cancelled.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_new_title() {
+    let case = Case::new();
+    case.meeting("a", &short(&talk(5, 30)));
+    let text = |e: CoreError| e.to_string();
+    let title = |id: &str| case.core.new_meeting_title(id.into());
+    assert_eq!(
+        text(title("gone").await.unwrap_err()),
+        "This meeting is not there any more."
+    );
+    assert_eq!(
+        text(title("a").await.unwrap_err()),
+        "The meeting has no summary yet."
+    );
+    case.core.enhance_meeting("a".into()).unwrap();
+    case.wait("a").await;
+    let before = case.run("a");
+    case.core.rename_meeting("a".into(), "Mine".into()).unwrap();
+    case.model("notes-5000");
+    // Somebody cancels, and somebody goes away.
+    let (cancelled, ()) = tokio::join!(title("a"), async {
+        case.until("it runs", || {
+            case.core
+                .meeting_job("a".into())
+                .is_some_and(|j| j.step == Some(MeetingStep::Title))
+        })
+        .await;
+        assert_eq!(
+            case.core.meeting_job("a".into()).unwrap().kind,
+            MeetingJobKind::Title
+        );
+        assert!(case.core.cancel_meeting_job("a".into()));
+    });
+    assert!(matches!(cancelled, Err(CoreError::Cancelled)));
+    assert!(
+        tokio::time::timeout(Duration::from_millis(300), title("a"))
+            .await
+            .is_err()
+    );
+    case.until("it ends", || case.core.meeting_job("a".into()).is_none())
+        .await;
+    assert_eq!(
+        case.core.meeting("a".into()).unwrap().title.as_deref(),
+        Some("Mine")
+    );
+    case.model("refused");
+    assert!(text(title("a").await.unwrap_err()).contains("could not write a title"));
+    case.model("notes");
+    let new = title("a").await.unwrap();
+    assert!(new.starts_with("The plan"), "{new}");
+    assert_eq!(case.core.meeting("a".into()).unwrap().title, Some(new));
+    let states = case.sql("SELECT status FROM llm_runs WHERE kind = 'title' ORDER BY rowid");
+    let states: Vec<&str> = states
+        .iter()
+        .map(|r| r["status"].as_str().unwrap())
+        .collect();
+    assert_eq!(states, ["cancelled", "cancelled", "failed", "succeeded"]);
+    assert_eq!(
+        case.run("a"),
+        before,
+        "the page still shows the run of Enhance"
+    );
+    case.sql("DELETE FROM model_configs");
+    assert!(matches!(title("a").await, Err(CoreError::Setup { .. })));
+}
+
+/// The record through the API, and the mark of a name from older voices.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_record_of_a_run() {
+    let case = Case::new();
+    case.meeting("a", &short(&talk(5, 30)));
+    case.core.enhance_meeting("a".into()).unwrap();
+    case.wait("a").await;
+    let runs = case.core.llm_runs("a".into(), 9).unwrap();
+    assert_eq!(
+        (runs.len(), &*runs[0].kind, runs[0].by_button),
+        (1, "enhance", true)
+    );
+    let run = case
+        .core
+        .llm_run("a".into(), runs[0].id.clone())
+        .unwrap()
+        .unwrap();
+    assert!(run.steps.len() > runs[0].steps.len() && run.calls as usize == case.asked());
+    let calls = |which: LlmCalls| case.core.llm_calls("a".into(), which, true, 50).unwrap();
+    let all = calls(LlmCalls::Run {
+        run: run.id.clone(),
+    });
+    assert_eq!(all.len(), case.asked());
+    let text = all[0].text.as_ref().unwrap();
+    assert!(text.messages.len() >= 2 && text.params.is_some());
+    assert!(!calls(LlmCalls::Summary).is_empty());
+    let names = all
+        .iter()
+        .flat_map(|c| &c.links)
+        .filter(|l| l.target == "speaker")
+        .count();
+    assert!(names > 0);
+    let stale = || {
+        calls(LlmCalls::All)
+            .iter()
+            .flat_map(|c| &c.links)
+            .filter(|l| l.stale)
+            .count()
+    };
+    assert_eq!(stale(), 0);
+    case.sql("UPDATE meeting_segments SET speaker_label = '9' WHERE id = 'a-3'");
+    assert_eq!(stale(), names);
+}
+
+/// With the work on it, its sound and all its rows. Nothing is left that nobody sees.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_meeting_goes_away() {
+    use std::os::unix::fs::PermissionsExt;
+    let case = Case::new();
+    let folder = |id: &str| case.data().join("meetings").join(id);
+    let delete = |id: &str| case.core.delete_meeting(id.into());
+    for id in ["a", "b", "c", "d"] {
+        case.meeting(id, &short(&talk(5, 60)));
+        fs::write(folder(id).join("mic.wav"), "sound").unwrap();
+    }
+    case.model("notes-5000");
+    case.core.enhance_meeting("a".into()).unwrap();
+    case.until("it asks", || case.asked() > 0).await;
+    let began = Instant::now();
+    delete("a").await.unwrap();
+    assert!(
+        began.elapsed() < Duration::from_secs(3),
+        "{:?}",
+        began.elapsed()
+    );
+    assert!(!folder("a").exists() && case.core.meeting("a".into()).is_err());
+    assert!(case.core.meeting_job("a".into()).is_none());
+    for table in ["llm_runs", "llm_checkpoints", "llm_calls"] {
+        assert_eq!(case.count(table), 0, "{table}");
+    }
+    assert!(
+        case.sql("SELECT 1 FROM meeting_segments WHERE meeting_id = 'a'")
+            .is_empty()
+    );
+    delete("a").await.unwrap(); // it is gone already
+
+    // While it is recorded, nothing is deleted.
+    case.sql("UPDATE meetings SET status = 'recording' WHERE id = 'b'");
+    assert!(
+        delete("b")
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("recorded now")
+    );
+    assert!(folder("b").join("mic.wav").exists() && case.core.meeting("b".into()).is_ok());
+
+    // The sound cannot go: the meeting stays in the list, and the next try works.
+    let locked = |mode| fs::set_permissions(folder("c"), fs::Permissions::from_mode(mode)).unwrap();
+    locked(0o500);
+    assert!(
+        delete("c")
+            .await
+            .unwrap_err()
+            .to_string()
+            .contains("could not be deleted")
+    );
+    assert!(case.core.meeting("c".into()).is_ok() && folder("c").join("mic.wav").exists());
+    locked(0o700);
+    delete("c").await.unwrap();
+    assert!(!folder("c").exists());
+
+    // A copied database names the folder of another app. Only the row goes.
+    let other = case.dir.path().join("other/d");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("mic.wav"), "precious").unwrap();
+    case.sql(&format!(
+        "UPDATE meetings SET audio_dir = '{}' WHERE id = 'd'",
+        other.display()
+    ));
+    delete("d").await.unwrap();
+    assert!(other.join("mic.wav").exists() && case.core.meeting("d".into()).is_err());
+}
+
+/// A link at the place of the meeting: its own sound can be next to it, so the meeting stays in the list.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_stops_the_delete() {
+    use std::os::unix::fs::symlink;
+    let case = Case::new();
+    let folder = |id: &str| case.data().join("meetings").join(id);
+    let delete = |id: &str| case.core.delete_meeting(id.into());
+    let outside = case.dir.path().join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("system.wav"), "precious").unwrap();
+    for id in ["file", "all", "text", "gone"] {
+        case.meeting(id, &short(&talk(5, 60)));
+        fs::write(folder(id).join("mic.wav"), "sound").unwrap();
+    }
+    symlink(
+        outside.join("system.wav"),
+        folder("file").join("system.wav"),
+    )
+    .unwrap();
+    fs::remove_dir_all(folder("all")).unwrap();
+    symlink(&outside, folder("all")).unwrap();
+    for id in ["file", "all"] {
+        let error = delete(id).await.unwrap_err().to_string();
+        assert!(error.contains("is or holds a link"), "{error}");
+        assert!(case.core.meeting(id.into()).is_ok(), "{id}");
+        assert!(case.core.meeting_job(id.into()).is_none(), "{id}");
+    }
+    assert!(folder("file").join("mic.wav").exists());
+
+    // Without the link, the next try deletes all of it, and nothing of the other folder.
+    fs::remove_file(folder("file").join("system.wav")).unwrap();
+    fs::remove_file(folder("all")).unwrap();
+    for id in ["file", "all"] {
+        delete(id).await.unwrap();
+        assert!(!folder(id).exists() && case.core.meeting(id.into()).is_err());
+    }
+    assert!(outside.join("system.wav").exists());
+
+    // The sound is gone after some weeks, but the text of the transcript is still in the folder.
+    fs::write(folder("text").join("transcript.md"), "words").unwrap();
+    case.sql("UPDATE meetings SET audio_dir = NULL WHERE id = 'text'");
+    fs::remove_dir_all(folder("gone")).unwrap();
+    for id in ["text", "gone"] {
+        delete(id).await.unwrap();
+        assert!(!folder(id).exists() && case.core.meeting(id.into()).is_err());
+    }
+}
+
+/// The folder of all meetings is a link, or nobody can read it, and the row has another name for the place.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_name_of_the_folder_hides_the_sound() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let case = Case::new();
+    let meetings = case.data().join("meetings");
+    case.meeting("a", &short(&talk(5, 60)));
+    fs::write(meetings.join("a/mic.wav"), "sound").unwrap();
+    fs::create_dir(meetings.join("x")).unwrap();
+    let names = ["a", "x/../a", "missing/../a", "./a", "a/.", "../meetings/a"];
+    let stays = async |how: &str| {
+        for name in names {
+            let text = format!("{}/{name}", meetings.display());
+            case.sql(&format!(
+                "UPDATE meetings SET audio_dir = '{text}' WHERE id = 'a'"
+            ));
+            let error = case.core.delete_meeting("a".into()).await;
+            let error = error.expect_err(name).to_string();
+            assert!(
+                error.contains("could not be deleted"),
+                "{how} {name}: {error}"
+            );
+            assert!(case.core.meeting("a".into()).is_ok(), "{how} {name}");
+        }
+    };
+    let moved = case.dir.path().join("moved");
+    fs::rename(&meetings, &moved).unwrap();
+    symlink(&moved, &meetings).unwrap();
+    stays("a link").await;
+    assert!(moved.join("a/mic.wav").exists());
+
+    fs::remove_file(&meetings).unwrap();
+    fs::rename(&moved, &meetings).unwrap();
+    let mode = |mode| fs::set_permissions(&meetings, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o000);
+    stays("unreadable").await;
+    mode(0o700);
+    assert!(meetings.join("a/mic.wav").exists());
+
+    // All is well again. The last name that the row got still means this folder.
+    case.core.delete_meeting("a".into()).await.unwrap();
+    assert!(!meetings.join("a").exists() && case.core.meeting("a".into()).is_err());
+}
+
+/// Folders, tags and the fields of a meeting as Swift gets them.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_meeting_in_its_folder() {
+    let case = Case::new();
+    let core = &case.core;
+    for id in ["a", "b"] {
+        case.meeting(id, &[("", "hi")]);
+    }
+    let work = core
+        .add_meeting_folder("Work".into(), Some("All".into()), Some("teal".into()), None)
+        .unwrap();
+    let garden = core
+        .add_meeting_folder("Garden".into(), None, None, Some(work.clone()))
+        .unwrap();
+    let twice = core.add_meeting_folder("WORK".into(), None, None, None);
+    assert!(matches!(twice, Err(CoreError::Conflict { .. })));
+    core.move_meetings(vec!["a".into()], Some(garden.clone()))
+        .unwrap();
+    core.rename_meeting_folder(work.clone(), "Office".into())
+        .unwrap();
+    let all = core.meeting_folders().unwrap();
+    let office = all.iter().find(|f| f.id == work).unwrap();
+    assert_eq!(
+        (
+            &*office.name,
+            office.color.as_deref(),
+            office.folders,
+            office.meetings
+        ),
+        ("Office", Some("teal"), 1, 1)
+    );
+    let ids = |within| {
+        core.meetings(within, 9, 0)
+            .unwrap()
+            .items
+            .into_iter()
+            .map(|m| m.id)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(MeetingsIn::Folder { id: work.clone() }), ["a"]);
+    assert_eq!(ids(MeetingsIn::NoFolder), ["b"]);
+    assert!(core.delete_meeting_folder(garden.clone()).is_err());
+    core.move_meetings(vec!["a".into()], None).unwrap();
+    core.move_meeting_folder(garden.clone(), None).unwrap();
+    core.color_meeting_folder(garden.clone(), Some("pink".into()))
+        .unwrap();
+    core.describe_meeting_folder(garden.clone(), Some("Trees".into()))
+        .unwrap();
+    core.delete_meeting_folder(work).unwrap();
+    let left = core.meeting_folders().unwrap();
+    assert_eq!(
+        (
+            left.len(),
+            left[0].color.as_deref(),
+            left[0].description.as_deref()
+        ),
+        (1, Some("pink"), Some("Trees"))
+    );
+
+    assert_eq!(
+        core.set_meeting_tags(
+            "a".into(),
+            vec![" Web ".into(), "plan".into(), "web".into()]
+        )
+        .unwrap(),
+        ["plan", "web"]
+    );
+    assert_eq!(core.meeting_tags().unwrap().len(), 2);
+    core.set_meeting_context("a".into(), " About trees ".into())
+        .unwrap();
+    let event = MeetingEvent {
+        id: "e".into(),
+        title: "Weekly".into(),
+        start: 1,
+        end: 2,
+        url: None,
+        guests: vec![],
+    };
+    core.set_meeting_event("a".into(), Some(event.clone()))
+        .unwrap();
+    let meeting = core.meeting("a".into()).unwrap();
+    assert_eq!(
+        (
+            meeting.title.as_deref(),
+            meeting.context.as_deref(),
+            meeting.event,
+            meeting.tags.len()
+        ),
+        (Some("Weekly"), Some("About trees"), Some(event), 2)
+    );
+    core.rename_meeting("a".into(), "Mine".into()).unwrap();
+    core.set_meeting_event("a".into(), None).unwrap();
+    let meeting = core.meeting("a".into()).unwrap();
+    assert_eq!(
+        (meeting.title.as_deref(), meeting.event),
+        (Some("Mine"), None)
+    );
+    assert!(core.summary_versions("a".into()).unwrap().is_empty());
 }

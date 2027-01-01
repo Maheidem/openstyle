@@ -303,6 +303,7 @@ const rules = {
   tags: tagging.suggestedTagNames,
   title: titles.cleanTitle,
   overview: (overview) => titles.overviewOf(JSON.stringify({ overview }), null),
+  overview_of: titles.overviewOf,
   may_title: titles.aiMayWriteTitle,
   prompt: (name, ...args) => prompts[name](...args),
   read_stage: readStage,

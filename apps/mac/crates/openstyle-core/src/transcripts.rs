@@ -146,6 +146,17 @@ impl Jobs {
         self.idle
     }
 
+    pub fn is_free(&self, meeting: &str) -> bool {
+        !self.running().contains_key(meeting)
+    }
+
+    pub fn cancel(&self, meeting: &str) -> bool {
+        self.running()
+            .get(meeting)
+            .inspect(|j| j.cancel())
+            .is_some()
+    }
+
     /// The app ends. A transcript that is not complete looks like a crash at the next start.
     pub fn stop(&self) {
         for job in self.running().values() {
@@ -159,6 +170,10 @@ impl Jobs {
             }
         }
     }
+}
+
+fn no_meeting() -> CoreError {
+    invalid("This meeting is not there any more.")
 }
 
 pub(crate) fn invalid(text: &str) -> CoreError {
@@ -348,6 +363,8 @@ impl Core {
                 MeetingJobKind::Speakers => "Openstyle looks for the speakers now.",
                 MeetingJobKind::Enhance => "Openstyle enhances this meeting now.",
                 MeetingJobKind::Summarize => "Openstyle summarizes this meeting now.",
+                MeetingJobKind::Title => "Openstyle writes a title for this meeting now.",
+                MeetingJobKind::Delete => "This meeting is deleted now.",
             }));
         }
         let job = Arc::new(Job {
@@ -367,9 +384,10 @@ impl Core {
     }
 
     /// The folder of a meeting that can be transcribed. Only a folder of this app: the work writes there.
+    /// Ask with the slot in hand. Before it, a delete can take the meeting away after the answer.
     fn sound_of(&self, id: &str) -> Result<PathBuf, CoreError> {
         let row = self.db().meeting(id).map_err(database)?;
-        let row = row.ok_or_else(|| invalid("This meeting is not there any more."))?;
+        let row = row.ok_or_else(no_meeting)?;
         if row.state == openstyle_db::State::Recording {
             return Err(invalid("This meeting is still recorded."));
         }
@@ -914,13 +932,27 @@ impl Core {
         end.map_err(|text| CoreError::Setup { text })
     }
 
-    fn start_transcription(self: &Arc<Self>, id: &str) -> Result<(), CoreError> {
-        let folder = self.sound_of(id)?;
+    /// After a recording. Without a voice model the meeting stays as it is, and the person can start it later.
+    pub(crate) fn transcribe_alone(self: &Arc<Self>, id: &str) {
+        let ready = {
+            let db = self.db();
+            let own = db.setting("meeting_stt_model").ok().flatten();
+            own.is_some_and(|s| !s.is_empty())
+                || db.default_model("voice").is_ok_and(|m| m.is_some())
+        };
+        if ready && let Err(e) = self.start_transcription(id) {
+            eprintln!("The transcription did not start: {e}");
+        }
+    }
+
+    pub(crate) fn start_transcription(self: &Arc<Self>, id: &str) -> Result<(), CoreError> {
         let slot = self.slot(id, MeetingJobKind::Transcribe)?;
+        let folder = self.sound_of(id)?;
         let old = {
             let mut db = self.db();
             let texts = said(&db.segments(id).map_err(database)?);
-            (texts, db.begin_transcript(id).map_err(database)?)
+            let voices = db.begin_transcript(id).map_err(database)?;
+            (texts, voices.ok_or_else(no_meeting)?)
         };
         let (core, job) = (self.clone(), slot.job.clone());
         let work = RT.spawn(async move {
@@ -944,9 +976,9 @@ impl Core {
         Ok(())
     }
 
-    fn start_retry(self: &Arc<Self>, id: &str) -> Result<u32, CoreError> {
-        let folder = self.sound_of(id)?;
+    pub(crate) fn start_retry(self: &Arc<Self>, id: &str) -> Result<u32, CoreError> {
         let slot = self.slot(id, MeetingJobKind::Retry)?;
+        let folder = self.sound_of(id)?;
         let mut texts = self.db().segments(id).map_err(database)?;
         texts.retain(|s| s.status == "failed");
         if texts.is_empty() {
@@ -1004,7 +1036,8 @@ impl Core {
         Ok(count)
     }
 
-    async fn find_speakers(self: Arc<Self>, id: String) -> Result<bool, CoreError> {
+    pub(crate) async fn find_speakers(self: Arc<Self>, id: String) -> Result<bool, CoreError> {
+        let slot = self.slot(&id, MeetingJobKind::Speakers)?;
         let folder = self.sound_of(&id)?;
         let state = self.row(&id)?.state;
         if ![MeetingState::Transcribed, MeetingState::Summarized].contains(&state) {
@@ -1013,7 +1046,6 @@ impl Core {
         let track = folder.join(tracks::SYSTEM);
         let sound =
             tracks::open(&track).map_err(|_| invalid("The sound of the others is not there."))?;
-        let slot = self.slot(&id, MeetingJobKind::Speakers)?;
         let none = || CoreError::Setup {
             text: "This build of Openstyle cannot tell the speakers apart.".into(),
         };
@@ -1063,8 +1095,7 @@ impl OpenstyleCore {
 
     /// Asks the running work to end. The pieces that are done stay. False when there is nothing to cancel.
     pub fn cancel_meeting_job(&self, id: String) -> bool {
-        let running = self.0.jobs.running();
-        running.get(&id).inspect(|j| j.cancel()).is_some()
+        self.0.jobs.cancel(&id)
     }
 
     /// `None`: nothing works on this meeting.

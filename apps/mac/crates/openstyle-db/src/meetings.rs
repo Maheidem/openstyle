@@ -1,7 +1,7 @@
 //! The rows of `meetings` while a meeting is recorded or imported. The SQL is that of the routes of the
 //! Electron app.
 
-use crate::{Db, Error, Page};
+use crate::{Db, Error, Page, library::Within};
 use rusqlite::{OptionalExtension, Row, params};
 
 /// The text in `meetings.status`.
@@ -89,10 +89,24 @@ pub struct Meeting {
     pub error: Option<String>,
     pub folder: Option<String>,
     pub event: Option<Event>,
+    pub language: Option<String>,
+    /// What the person wrote about it.
+    pub context: Option<String>,
+    /// It has corrected texts.
+    pub enhanced: bool,
+    /// A part of its summary is missing.
+    pub partial: bool,
+    /// By name.
+    pub tags: Vec<String>,
 }
 
 const COLUMNS: &str = "id, title, started_at, ended_at, duration_ms, status, audio_dir, error, folder_id,
-    calendar_event_id, calendar_title, calendar_start, calendar_end, calendar_url, calendar_attendees";
+    calendar_event_id, calendar_title, calendar_start, calendar_end, calendar_url, calendar_attendees,
+    language, context,
+    EXISTS (SELECT 1 FROM meeting_segments s WHERE s.meeting_id = meetings.id AND s.enhanced_text <> ''),
+    EXISTS (SELECT 1 FROM meeting_summaries s WHERE s.meeting_id = meetings.id AND s.partial = 1),
+    (SELECT json_group_array(t.name ORDER BY t.name) FROM meeting_tags mt JOIN tags t ON t.id = mt.tag_id
+       WHERE mt.meeting_id = meetings.id)";
 
 fn meeting(r: &Row) -> rusqlite::Result<Meeting> {
     let event: Option<String> = r.get(9)?;
@@ -117,6 +131,11 @@ fn meeting(r: &Row) -> rusqlite::Result<Meeting> {
         error: r.get(7)?,
         folder: r.get(8)?,
         event: event.transpose()?,
+        language: r.get(15)?,
+        context: r.get(16)?,
+        enhanced: r.get(17)?,
+        partial: r.get(18)?,
+        tags: serde_json::from_str(&r.get::<_, String>(19)?).unwrap_or_default(),
     })
 }
 
@@ -272,17 +291,23 @@ impl Db {
         Ok(())
     }
 
-    /// Newest first.
-    pub fn meetings(&self, limit: u32, offset: u32) -> Result<Page<Meeting>, Error> {
+    /// The newest first, by the time when they came into the app.
+    pub fn meetings(
+        &self,
+        within: Within,
+        limit: u32,
+        offset: u32,
+    ) -> Result<Page<Meeting>, Error> {
+        let (within, folder) = within.sql();
         let sql = format!(
-            "SELECT {COLUMNS} FROM meetings ORDER BY COALESCE(started_at, created_at) DESC, id LIMIT ?1 OFFSET ?2"
+            "SELECT {COLUMNS} FROM meetings WHERE {within} ORDER BY created_at DESC, id DESC LIMIT ?2 OFFSET ?3"
         );
         let mut query = self.conn.prepare_cached(&sql)?;
         let items = query
-            .query_map([limit, offset], meeting)?
+            .query_map(params![folder, limit, offset], meeting)?
             .collect::<Result<_, _>>()?;
-        let sql = "SELECT count(*) FROM meetings";
-        let total = self.conn.query_row(sql, [], |r| r.get(0))?;
+        let sql = format!("SELECT count(*) FROM meetings WHERE {within}");
+        let total = self.conn.query_row(&sql, [folder], |r| r.get(0))?;
         Ok(Page { items, total })
     }
 

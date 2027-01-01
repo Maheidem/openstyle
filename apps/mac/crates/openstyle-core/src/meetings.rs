@@ -1,7 +1,7 @@
 //! The recording and the import of meetings for Swift.
 
 use crate::{Core, OpenstyleCore, RT, database};
-use openstyle_db::{self as db, Db, NewMeeting, State};
+use openstyle_db::{self as db, Db, NewMeeting, State, library::Within};
 use openstyle_meetings::{
     calendar::{self, Access, Guest},
     devices::{Memory, Plan, Snapshot, plan},
@@ -109,7 +109,25 @@ impl Meetings {
     pub fn own(&self, id: &str, folder: &str) -> Option<PathBuf> {
         match self.folders.find(id, folder) {
             Place::Own(own) => Some(own),
-            Place::Gone | Place::Foreign => None,
+            Place::Gone | Place::Linked | Place::Foreign => None,
+        }
+    }
+
+    /// The folder to delete with this meeting. `None`: there is nothing of it. An error: something of it can
+    /// be there that the app may not touch. `folder`: what the row says, and nothing after the sound is gone.
+    /// Then the text of the transcript can still be in the folder.
+    pub fn to_delete(&self, id: &str, folder: Option<&str>) -> Result<Option<PathBuf>, CoreError> {
+        let place = self.folders.path(id);
+        match self
+            .folders
+            .find(id, folder.unwrap_or(&place.to_string_lossy()))
+        {
+            Place::Own(own) => Ok(Some(own)),
+            Place::Gone | Place::Foreign => Ok(None),
+            Place::Linked => Err(crate::transcripts::invalid(&format!(
+                "The sound of this meeting could not be deleted, because its folder is or holds a link, or cannot be read. Correct the folder, then try again: {}",
+                place.display()
+            ))),
         }
     }
 
@@ -122,7 +140,7 @@ impl Meetings {
         db.recover_meetings(|id, folder| match self.folders.find(id, folder) {
             Place::Own(own) if tracks::is_live(&own) => None,
             Place::Own(own) => Some(tracks::repair_headers(&own).ok().flatten()),
-            Place::Gone | Place::Foreign => Some(None),
+            Place::Gone | Place::Linked | Place::Foreign => Some(None),
         })
         .map_err(database)?;
         self.purge(db)
@@ -144,7 +162,7 @@ impl Meetings {
             match self.folders.find(id, folder) {
                 Place::Own(own) => files.map(|name| gone(own.join(name))) == [true; 4],
                 Place::Gone => true,
-                Place::Foreign => false,
+                Place::Linked | Place::Foreign => false,
             }
         })
         .map_err(database)
@@ -244,7 +262,7 @@ fn own_event(event: calendar::Event) -> MeetingEvent {
 }
 
 /// In the limits of the database.
-fn row_event(event: MeetingEvent) -> db::Event {
+pub fn row_event(event: MeetingEvent) -> db::Event {
     let guest = |g: MeetingGuest| Guest {
         name: g.name,
         email: g.email,
@@ -307,6 +325,11 @@ fn meeting(row: db::Meeting) -> Meeting {
         error: row.error,
         folder: row.folder,
         event: row.event.map(event),
+        language: row.language,
+        context: row.context,
+        enhanced: row.enhanced,
+        partial: row.partial,
+        tags: row.tags,
     }
 }
 
@@ -524,12 +547,22 @@ impl Core {
             error: Some(e.to_string()),
             folder: None,
             event: None,
+            language: None,
+            context: None,
+            enhanced: false,
+            partial: false,
+            tags: vec![],
         });
+        let recorded = meeting.state == MeetingState::Recorded;
+        let id = meeting.id.clone();
         *self.meetings.now.lock().unwrap_or_else(|e| e.into_inner()) = None;
         drop(busy);
         // First the listener, and then those who wait for the end.
         listener.ended(meeting.clone());
         tell.send_replace(Some(meeting));
+        if recorded {
+            self.transcribe_alone(&id);
+        }
     }
 
     async fn import_meeting(
@@ -662,9 +695,20 @@ impl OpenstyleCore {
         run(self.0.clone().import_meeting(file.into(), options)).await
     }
 
-    /// Newest first.
-    pub fn meetings(&self, limit: u32, offset: u32) -> Result<MeetingPage, CoreError> {
-        let page = self.0.db().meetings(limit, offset).map_err(database)?;
+    /// The newest first.
+    pub fn meetings(
+        &self,
+        within: MeetingsIn,
+        limit: u32,
+        offset: u32,
+    ) -> Result<MeetingPage, CoreError> {
+        let within = match &within {
+            MeetingsIn::All => Within::All,
+            MeetingsIn::NoFolder => Within::NoFolder,
+            MeetingsIn::Folder { id } => Within::Folder(id),
+        };
+        let page = self.0.db().meetings(within, limit, offset);
+        let page = page.map_err(database)?;
         Ok(MeetingPage {
             items: page.items.into_iter().map(meeting).collect(),
             total: page.total,

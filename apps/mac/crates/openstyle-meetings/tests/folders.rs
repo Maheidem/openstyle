@@ -1,7 +1,7 @@
 //! Which folder belongs to a meeting.
 
 use openstyle_meetings::folders::{Folders, Place};
-use std::{fs, io::ErrorKind, os::unix::fs::symlink};
+use std::{fs, io::ErrorKind, os::unix::fs::symlink, path::Path};
 
 #[test]
 fn the_folder_of_a_meeting() {
@@ -48,10 +48,86 @@ fn the_folder_of_a_meeting() {
     symlink(&other, data.join("meetings/link")).unwrap();
     assert_eq!(
         find("link", &folders.path("link").to_string_lossy()),
-        Place::Foreign
+        Place::Linked
     );
     symlink(base.join("nothing"), data.join("meetings/a/sync.json")).unwrap();
-    assert_eq!(find("a", &own), Place::Foreign, "a file is a link");
+    assert_eq!(find("a", &own), Place::Linked, "a file is a link");
+
+    // The folder of all meetings is a link.
+    fs::rename(data.join("meetings"), base.join("moved")).unwrap();
+    symlink(base.join("moved"), data.join("meetings")).unwrap();
+    assert_eq!(find("a", &own), Place::Linked);
+    assert_eq!(find("a", &other), Place::Foreign);
+}
+
+/// Each name that leads to the folder of the meeting, with a good root, a linked one and an unreadable one.
+#[test]
+fn the_names_of_a_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let base = fs::canonicalize(dir.path()).unwrap();
+    let (data, other) = (base.join("data"), base.join("other"));
+    fs::create_dir_all(data.join("meetings/a")).unwrap();
+    fs::create_dir_all(data.join("meetings/x/y")).unwrap();
+    fs::create_dir_all(other.join("a")).unwrap();
+    symlink(&data, base.join("alias")).unwrap();
+    symlink(other.join("a"), data.join("meetings/away")).unwrap();
+    let (folders, meetings) = (Folders::new(&data), data.join("meetings"));
+    let find = |folder: &str| folders.find("a", folder);
+    let names = [
+        "data/meetings/a",
+        "data/meetings/x/../a",
+        "data/meetings/x/y/../../a",
+        "data/meetings/missing/../a",
+        "data/./meetings//a/",
+        "data/../data/meetings/a",
+        "alias/meetings/a",
+        "alias/meetings/missing/../a",
+    ];
+    let all = |what: &str, place: &Place| {
+        for name in names {
+            assert_eq!(
+                find(&format!("{}/{name}", base.display())),
+                *place,
+                "{what}: {name}"
+            );
+        }
+        // `away` is a link, so the disk goes to another place than the words say.
+        for name in ["other/a", "other/missing/../a", "other/b/../a"] {
+            let name = format!("{}/{name}", base.display());
+            assert_eq!(find(&name), Place::Foreign, "{what}: {name}");
+        }
+    };
+    let mode = |path: &Path, mode| {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    all("good", &Place::Own(meetings.join("a")));
+    let away = format!("{}/away/../a", meetings.display());
+    assert_eq!(find(&away), Place::Foreign);
+    // The same folder, but not with the id at its end.
+    let inside = format!("{}/a/x/..", meetings.display());
+    fs::create_dir(meetings.join("a/x")).unwrap();
+    assert_eq!(find(&inside), Place::Linked);
+
+    // A folder on the way is closed, so nobody knows where it leads.
+    mode(&meetings.join("x"), 0o000);
+    let closed = format!("{}/x/../a", meetings.display());
+    assert_eq!(find(&closed), Place::Linked);
+    fs::rename(meetings.join("a"), base.join("kept")).unwrap();
+    assert_eq!(find(&closed), Place::Foreign, "there is nothing of it here");
+    fs::rename(base.join("kept"), meetings.join("a")).unwrap();
+    mode(&meetings.join("x"), 0o700);
+
+    mode(&meetings, 0o000);
+    all("unreadable", &Place::Linked);
+    assert_eq!(find(&inside), Place::Linked);
+    mode(&meetings, 0o700);
+    fs::rename(&meetings, base.join("moved")).unwrap();
+    symlink(base.join("moved"), &meetings).unwrap();
+    all("a link", &Place::Linked);
+    fs::remove_file(&meetings).unwrap();
+    let own = meetings.join("a").to_string_lossy().into_owned();
+    assert_eq!(find(&own), Place::Gone, "no meetings at all");
 }
 
 #[test]

@@ -34,6 +34,7 @@ const { __setMeetingsTestOverrides } = await import(
   `${repo}/apps/server/src/routes/meetings.ts`
 );
 const imports = await route("meetings-import");
+const records = await route("meetings-runs");
 
 function sound() {
   const wav = Buffer.alloc(44 + 32_000);
@@ -130,8 +131,12 @@ function fakes({ voices, vad, model, language, provider, aligner }) {
   });
 }
 
+/** The ids of the answers: `$3$` in a request is the id in the answer to request 3. */
+const ids = [];
+
 for await (const line of createInterface({ input: process.stdin })) {
-  const [method, path, body] = JSON.parse(line);
+  const known = line.replace(/\$(\d+)\$/g, (_, n) => ids[n] ?? "none");
+  const [method, path, body] = JSON.parse(known);
   let answer;
   if (path === "fakes") {
     fakes(body);
@@ -153,6 +158,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       body: form,
     });
     answer = await imports.request(request);
+  } else if (/\/llm-(runs|calls)/.test(path)) {
+    answer = await records.request(path);
   } else {
     answer = await meetings.request(path, {
       method,
@@ -162,6 +169,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
   const text = await answer.text();
   const json = text.startsWith("{") ? JSON.parse(text) : text;
+  ids.push(json.id);
   process.stdout.write(`${JSON.stringify([answer.status, json])}\n`);
 }
 process.exit();

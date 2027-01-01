@@ -992,6 +992,43 @@ fn tags_and_titles() {
         Some("ai"),
         Some(""),
     ];
+    let mut stored = vec![];
+    let jsons = [
+        None,
+        Some("{broken"),
+        Some("null"),
+        Some(r#"{"overview":5}"#),
+        Some(r#"{"overview":" \n "}"#),
+        Some(r#"{"overview":"We  ship\nit."}"#),
+    ];
+    let lines = [
+        "# Title",
+        "## *Bold*",
+        "- item",
+        "* x",
+        "+ y",
+        "1. one",
+        "2) two",
+        "3.no",
+        "  - deep",
+        "-no",
+        "`code` __a__",
+        "",
+        " ",
+        "\u{feff}# x",
+        "text",
+    ];
+    for json in jsons {
+        for _ in 0..60 {
+            let count = random.below(6);
+            let text: Vec<&str> = (0..count).map(|_| *random.pick(&lines)).collect();
+            let text =
+                (random.below(8) > 0).then(|| text.join(random.pick(&["\n", "\r\n", "\n\n"])));
+            let own = topics::overview_of(json, text.as_deref());
+            stored.push((vec![json!(json), json!(text)], json!(own)));
+        }
+    }
+    compare("overview_of", stored);
     let sources = sources.map(|s| (vec![json!(s)], json!(topics::may_title(s))));
     compare("sample", samples);
     compare("tags", tags);
