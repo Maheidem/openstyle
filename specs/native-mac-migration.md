@@ -653,4 +653,7 @@ Phase 2B has four parts: **2B-1** the functions that the screens need and the co
 
 **Before, the list had another order** than in the Electron app: by the start of the meeting. Now it is the time when the meeting came into the app, so an import of an old sound is at the top.
 
-**Not here:** the work on many meetings at once (`/meetings/batch`), and the changes that only other programs ask for (`PUT` of a summary, of guests and of corrected texts). They belong to the MCP server of phase 3.
+**Not here:**
+
+- The work on many meetings at once (`/meetings/batch`, for example to transcribe all of a folder). The Electron app has it in the page of a folder. It is open in which part it comes.
+- The changes that only other programs ask for: `PUT` of a summary, of guests and of corrected texts. They come with the MCP server of phase 3.
