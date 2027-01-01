@@ -523,22 +523,60 @@ fn no_secret_in_a_record() {
         provider: None,
         requested: None,
         served: None,
-        messages: json!([]),
-        schema: ("name".into(), 1, json!({})),
+        messages: json!([{ "role": "user", "content": format!("Hi. Authorization: Bearer {secret}"), "x": [[[[[[[[[[[[[[{ "api_key": secret }]]]]]]]]]]]]]] }]),
+        schema: (
+            "name".into(),
+            1,
+            json!({ "type": "object", "default": { "token": secret } }),
+        ),
         params,
-        raw: None,
-        parsed: None,
+        raw: Some(format!(
+            r#"{{"text": "use Bearer {secret}", "deep": {{"api_key": "{secret}"}}}}"#
+        )),
+        parsed: Some(
+            json!({ "text": format!("use Bearer {secret}"), "deep": [{ "password": secret }] }),
+        ),
         reasoning_chars: None,
         finish: None,
-        finish_raw: None,
+        finish_raw: Some("stop".into()),
         usage: Usage::default(),
         queued_ms: None,
         latency_ms: None,
-        error: Some(fault.clone()),
+        error: None,
         started_at: 1,
         finished_at: 2,
     };
     db.add_call(&call).unwrap().unwrap();
+    // A run that goes on asks this question again. It does not write the mark into the transcript.
+    assert!(db.finished_call("r", "chunk:0").unwrap().is_none());
+    let text = Call {
+        raw: Some(format!("no JSON, api_key={secret}")),
+        error: Some(fault.clone()),
+        ..call.clone()
+    };
+    db.add_call(&text).unwrap().unwrap();
+    let plain = Call {
+        raw: Some("{ \"text\":  \"all good\" }".into()),
+        parsed: Some(json!({ "text": "all good" })),
+        ..call
+    };
+    db.add_call(&plain).unwrap().unwrap();
+    let done = db.finished_call("r", "chunk:0").unwrap().unwrap();
+    assert_eq!(done.parsed, json!({ "text": "all good" }));
+    let sql = "SELECT raw_text, messages_json, schema_json, parsed_json, params_json FROM llm_calls ORDER BY id";
+    let mut all = db.conn.prepare(sql).unwrap();
+    let texts = all.query_map([], |r| {
+        (0..5).map(|i| r.get(i)).collect::<Result<Vec<String>, _>>()
+    });
+    let texts: Vec<Vec<String>> = texts.unwrap().map(Result::unwrap).collect();
+    assert_eq!(
+        texts[2][0], "{ \"text\":  \"all good\" }",
+        "letter by letter"
+    );
+    for json in texts[0].iter().chain(&texts[1][1..]).chain(&texts[2]) {
+        serde_json::from_str::<Value>(json).expect("it is still JSON");
+    }
+    drop(all);
     db.finish_step("r", "chunk:0", "failed", Some(&fault))
         .unwrap();
     db.start_step("r", "summary", "summarize").unwrap();
@@ -546,7 +584,9 @@ fn no_secret_in_a_record() {
     let end = End {
         status: "failed".into(),
         error: Some(fault),
-        result: None,
+        result: Some(
+            json!({ "note": format!("token={secret}"), "x": { "Authorization": secret } }),
+        ),
         lost: 0,
         at: 3,
     };

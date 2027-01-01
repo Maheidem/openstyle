@@ -3,35 +3,59 @@
 use regress::Regex;
 use std::sync::LazyLock;
 
-/// Each one can have a first group, and that part stays.
-static SECRETS: LazyLock<Vec<Regex>> = LazyLock::new(|| {
-    // The name of a field or of a part of an address.
-    let name = r"[\w.-]*(?:token|api[_-]?key|secret|password|passwd|signature|credentials?|authorization|cookie)";
-    [
+/// What a text must hold before a pattern can match, in small letters. The look at it is fast, and the patterns
+/// are not: most texts are long and hold no secret.
+type Secret = (&'static [&'static str], Regex);
+
+/// The first group of a pattern stays.
+static SECRETS: LazyLock<Vec<Secret>> = LazyLock::new(|| {
+    const NAMES: &[&str] = &[
+        "token",
+        "api",
+        "secret",
+        "passw",
+        "signature",
+        "credential",
+        "authorization",
+        "cookie",
+    ];
+    // The name of a field or of a part of an address. Its limit keeps a huge text fast.
+    let name = r"[\w.-]{0,40}(?:token|api[_-]?key|secret|password|passwd|signature|credentials?|authorization|cookie)";
+    let all: [(&[&str], String); 11] = [
         // JSON, and JSON inside of a JSON text.
-        format!(r#"("{name}"\s*:\s*")(?:[^"\\]|\\.)*"#),
-        format!(r#"(\\+"{name}\\+"\s*:\s*\\+")[^"\\]*"#),
-        format!(r"('{name}'\s*:\s*')[^']*"),
+        (NAMES, format!(r#"("{name}"\s*:\s*")(?:[^"\\]|\\.)*"#)),
+        (NAMES, format!(r#"(\\+"{name}\\+"\s*:\s*\\+")[^"\\]*"#)),
+        (NAMES, format!(r"('{name}'\s*:\s*')[^']*")),
         // A header. Its value can have its kind in front.
-        r#"(\b(?:[\w-]*authorization|[\w-]*api[_-]?key|(?:set-)?cookie)\s*[:=]\s*)(?:(?:Bearer|Basic|Digest|Token|ApiKey)\s+)?[^\s"',;&<>}]+"#.into(),
-        r"\bBearer\s+\S+".into(),
+        (
+            &["api", "authorization", "cookie"],
+            r#"(\b(?:[\w-]{0,40}authorization|[\w-]{0,40}api[_-]?key|(?:set-)?cookie)\s*[:=]\s*)(?:(?:Bearer|Basic|Digest|Token|ApiKey)\s+)?[^\s"',;&<>}]+"#.into(),
+        ),
+        (&["bearer"], r#"\bBearer\s+[^\s"'\\<>]+"#.into()),
         // An address: `?token=…` and `https://name:password@…`.
-        format!(r#"(\b(?:{name}|key|sig|auth)=)[^&\s"'<>]+"#),
-        r"(:\/\/)[^\/\s@]+(?=@)".into(),
+        (NAMES, format!(r#"(\b{name}=)[^&\s"'<>]+"#)),
+        (&["key=", "sig=", "auth="], r#"(\b(?:key|sig|auth)=)[^&\s"'<>]+"#.into()),
+        (&["://"], r"(:\/\/)[^\/\s@]+(?=@)".into()),
         // The forms of the keys themselves.
-        r"\b(?:sk|gsk|key|xai|pk)[-_][\w*.-]{6,}".into(),
-        r"\bAIza[\w-]{20,}".into(),
-        r"\beyJ[\w-]+\.[\w-]+\.[\w-]*".into(),
-    ]
-    .iter()
-    .map(|p| Regex::with_flags(p, "i").unwrap_or_else(|e| panic!("{p}: {e}")))
-    .collect()
+        (
+            &["sk-", "sk_", "key-", "key_", "xai-", "xai_", "pk-", "pk_"],
+            r"\b(?:sk|gsk|key|xai|pk)[-_][\w*.-]{6,}".into(),
+        ),
+        (&["aiza"], r"\bAIza[\w-]{20,}".into()),
+        (&["eyj"], r"\beyJ[\w-]+\.[\w-]+\.[\w-]*".into()),
+    ];
+    let make = |p: &str| Regex::with_flags(p, "i").unwrap_or_else(|e| panic!("{p}: {e}"));
+    all.iter().map(|(words, p)| (*words, make(p))).collect()
 });
 
 /// Puts `[key]` in the place of all that looks like a secret.
 pub fn hide(text: &str) -> String {
     let mut text = text.to_owned();
-    for secret in SECRETS.iter() {
+    let small = text.to_ascii_lowercase();
+    for (words, secret) in SECRETS.iter() {
+        if !words.iter().any(|w| small.contains(w)) {
+            continue;
+        }
         let (mut out, mut last) = (String::new(), 0);
         for m in secret.find_iter(&text) {
             let stays = m.group(1).map_or("", |r| &text[r]);
@@ -113,6 +137,18 @@ mod tests {
         let google = format!("AIza{}", "a1".repeat(18));
         assert_eq!(hide(&format!("bad {google}.")), "bad [key].");
         assert_eq!(hide("eyJhbGciOi.eyJzdWIi.c2ln now"), "[key] now");
+    }
+
+    #[test]
+    fn a_huge_text_is_fast() {
+        let began = std::time::Instant::now();
+        let talk = "We talk about the plan: who waters the garden? ".repeat(20_000);
+        assert_eq!(hide(&talk), talk);
+        assert!(began.elapsed().as_secs() < 2, "{:?}", began.elapsed());
+        for part in ["x", "a-", "\"a", "token", "://", "eyJ", "Bearer ", "key="] {
+            hide(&part.repeat(200_000 / part.len()));
+        }
+        assert!(began.elapsed().as_secs() < 20, "{:?}", began.elapsed());
     }
 
     #[test]

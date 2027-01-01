@@ -1,6 +1,6 @@
 //! One place for each server that answers (`llm/lane.ts`): a server of the person does one thing after the
 //! other. A dictation is always the next, and a meeting waits until the person is quiet. Where more than one
-//! call can run, a meeting never takes a place from a dictation, and it starts nothing beside one.
+//! call can run, a meeting starts nothing beside a dictation.
 
 use std::{
     collections::HashMap,
@@ -105,12 +105,7 @@ impl Lanes {
         let mut now = lane.now();
         let all = now.meetings + now.dictations;
         if urgent {
-            // A server with one place has to finish its answer. All others take the dictation at once.
-            let free = if most == 1 {
-                all == 0
-            } else {
-                now.dictations < most
-            };
+            let free = all < most; // the next free place, but never more calls than the server takes
             now.dictations += usize::from(free);
             return free;
         }
@@ -172,24 +167,28 @@ mod tests {
         assert!(tokio::time::timeout(soon, &mut third).await.is_ok());
     }
 
-    /// Meetings fill a cloud. No dictation waits for them, and no meeting starts beside a dictation.
+    /// A cloud with two places never gets three calls. The next free place is for a dictation, and no meeting
+    /// starts beside one.
     #[tokio::test]
-    async fn a_dictation_never_waits_for_the_meetings_of_a_cloud() {
+    async fn meetings_and_dictations_share_a_cloud() {
         let lanes = Lanes::default();
         let soon = Duration::from_millis(30);
-        let meeting = || lanes.patient("c", 2, async || ());
-        let first = meeting().await;
-        let second = meeting().await;
-        let dictation = tokio::time::timeout(soon, lanes.urgent("c", 2)).await;
-        let dictation = dictation.expect("at once");
-        drop((first, second));
-        let next = meeting();
+        let meeting = lanes.patient("c", 2, async || ()).await;
+        let first = tokio::time::timeout(soon, lanes.urgent("c", 2)).await;
+        let first = first.expect("one place is free");
+        let second = lanes.urgent("c", 2);
+        let mut second = std::pin::pin!(second);
+        assert!(tokio::time::timeout(soon, &mut second).await.is_err());
+        let next = lanes.patient("c", 2, async || ());
         let mut next = std::pin::pin!(next);
-        // Two places are free, but the person dictates.
         assert!(tokio::time::timeout(soon, &mut next).await.is_err());
-        let other = tokio::time::timeout(soon, lanes.urgent("c", 2)).await;
-        drop(other.expect("a second dictation"));
-        drop(dictation);
+        drop(meeting);
+        let second = tokio::time::timeout(soon, &mut second).await;
+        let second = second.expect("before the meeting");
+        drop(first);
+        // A place is free, but the person still dictates.
+        assert!(tokio::time::timeout(soon, &mut next).await.is_err());
+        drop(second);
         assert!(tokio::time::timeout(soon, &mut next).await.is_ok());
     }
 }

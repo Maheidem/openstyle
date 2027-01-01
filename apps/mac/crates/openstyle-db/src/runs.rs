@@ -37,14 +37,31 @@ fn cut(text: &str) -> String {
 }
 
 fn json_or_null(value: Option<&Value>) -> Option<String> {
-    value.filter(|v| !v.is_null()).map(|v| cut(&v.to_string()))
+    value.filter(|v| !v.is_null()).map(clean)
 }
 
-/// Without keys: nobody may find one in the database.
-fn masked(value: &Value, depth: usize) -> Value {
-    if depth > 12 {
-        return json!("[max depth]");
+/// JSON without secrets. It stays JSON.
+fn clean(value: &Value) -> String {
+    cut(&masked(value, usize::MAX).to_string())
+}
+
+/// The same for an answer, which can be any text. Without a secret it stays letter by letter.
+fn clean_text(text: &str) -> String {
+    let Ok(value) = serde_json::from_str::<Value>(text) else {
+        return reason(text);
+    };
+    match masked(&value, usize::MAX) {
+        same if same == value => cut(text),
+        other => cut(&other.to_string()),
     }
+}
+
+/// Without keys: nobody may find one in the database. It looks at `levels` levels below this one.
+fn masked(value: &Value, levels: usize) -> Value {
+    let below = |v: &Value| match levels {
+        0 => json!("[max depth]"),
+        _ => masked(v, levels - 1),
+    };
     let secret = |key: &str| {
         // These two are the texts of the Electron app.
         match key.eq_ignore_ascii_case("authorization") {
@@ -53,10 +70,10 @@ fn masked(value: &Value, depth: usize) -> Value {
         }
     };
     match value {
-        Value::Array(all) => all.iter().map(|v| masked(v, depth + 1)).collect(),
+        Value::Array(all) => all.iter().map(below).collect(),
         Value::Object(all) => {
             let one = |(key, v): (&String, &Value)| {
-                let own = secret(key).unwrap_or_else(|| masked(v, depth + 1));
+                let own = secret(key).unwrap_or_else(|| below(v));
                 (key.clone(), own)
             };
             Value::Object(all.iter().map(one).collect::<Map<_, _>>())
@@ -319,7 +336,7 @@ impl Db {
 
     /// The id of the row, and which try of its step it is. `None`: the run is gone.
     pub fn add_call(&self, c: &Call) -> Result<Option<(i64, i64)>, Error> {
-        let mut params = masked(&c.params, 0);
+        let mut params = masked(&c.params, 12);
         if let (Some(count), Some(all)) = (c.usage.cache_write, params.as_object_mut()) {
             all.insert("cache_write_tokens".into(), count.into());
         }
@@ -343,12 +360,12 @@ impl Db {
                 c.provider,
                 c.requested,
                 c.served,
-                cut(&c.messages.to_string()),
+                clean(&c.messages),
                 name,
                 version,
-                cut(&schema.to_string()),
+                clean(schema),
                 cut(&params.to_string()),
-                c.raw.as_deref().map(cut),
+                c.raw.as_deref().map(clean_text),
                 json_or_null(c.parsed.as_ref()),
                 c.finish,
                 c.finish_raw,
@@ -374,7 +391,8 @@ impl Db {
         Ok(Some((id, attempt)))
     }
 
-    /// The newest good call of a unit. An answer that was cut does not count.
+    /// The newest good call of a unit. An answer that was cut does not count, and neither does one that lost a
+    /// part which looked like a secret: that mark must not get into a transcript.
     pub fn finished_call(&self, run: &str, key: &str) -> Result<Option<Done>, Error> {
         let sql = "SELECT id, attempt, parsed_json, finish_raw, input_tokens, output_tokens, reasoning_tokens,
                cached_tokens, requested_model, served_model, params_json
@@ -402,6 +420,7 @@ impl Db {
         let read = |text: &str| serde_json::from_str::<Value>(text).ok();
         Ok((|| {
             read(&params)?;
+            let parsed = parsed.filter(|p| !p.contains("[key]"));
             Some(Done {
                 id,
                 attempt,
