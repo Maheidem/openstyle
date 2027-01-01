@@ -117,6 +117,9 @@ import XCTest
         view.settle()
         says("Order the yellow samples")
         try picture("folder-overview-done")
+        screen.app.window!.setContentSize(NSSize(width: 1_080, height: 1_900))
+        try await shown()
+        says("Hide done") // also after the small window
         try press("Order the yellow samples")
         await screen.until("it is open again") { self.about.overview?.tasks.first { $0.key == task.key }?.done == false }
 
