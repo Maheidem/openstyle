@@ -75,8 +75,12 @@ import SwiftUI
         let number = asked
         let answer: Result<FolderOverview, Error>
         do { answer = .success(try await core.folderOverview(id: id)) } catch { answer = .failure(error) }
-        // A newer answer is there already.
-        guard self.core != nil, number > answered else { return }
+        take(answer, number)
+    }
+
+    /// Two answers can come in the other order. An older one never takes the place of a newer one.
+    func take(_ answer: Result<FolderOverview, Error>, _ number: Int) {
+        guard core != nil, number > answered else { return }
         answered = number
         switch answer {
         case let .success(now):

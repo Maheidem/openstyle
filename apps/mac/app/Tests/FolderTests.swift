@@ -364,6 +364,22 @@ import XCTest
         gone.close()
     }
 
+    func testAnOlderAnswerComesLater() async throws {
+        try fill()
+        let old = try await core.folderOverview(id: "empty"), now = try await core.folderOverview(id: "work")
+        let new = FolderModel(core, "work")
+        new.take(.success(now), 2)
+        new.take(.success(old), 1)
+        XCTAssertEqual(new.overview, now)
+        new.take(.failure(CoreError.Cancelled), 1)
+        XCTAssertNil(new.readFault)
+        new.take(.success(old), 3)
+        XCTAssertEqual(new.overview, old)
+        new.close()
+        new.take(.success(now), 4)
+        XCTAssertEqual(new.overview, old, "nothing changes after the end")
+    }
+
     /// After the end nothing works on, and no step gets lost before it.
     func testTheEndOfTheModel() async throws {
         try fill()
