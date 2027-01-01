@@ -64,13 +64,13 @@ const PEOPLE: [&str; 7] = [
 ];
 const FOLDERS: [&str; 4] = ["work", "inner", "home", "empty"];
 
-fn open(dir: &Path) -> Arc<OpenstyleCore> {
+fn open(dir: &Path, programs: Programs) -> Arc<OpenstyleCore> {
     let vec0 = concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
     );
     let data = dir.to_string_lossy().into_owned();
-    OpenstyleCore::new(data, vec0.into(), Programs::default(), Arc::new(NoSecrets)).unwrap()
+    OpenstyleCore::new(data, vec0.into(), programs, Arc::new(NoSecrets)).unwrap()
 }
 
 fn pipe(mut command: Command, input: &str) -> String {
@@ -220,7 +220,7 @@ struct Case {
 impl Case {
     fn new(seed: u64) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let core = open(&dir.path().join("data"));
+        let core = open(&dir.path().join("data"), Programs::default());
         let (file, copy) = (
             dir.path().join("data/openstyle-native.sqlite"),
             dir.path().join("copy.db"),
@@ -370,7 +370,12 @@ struct Model {
 impl Model {
     fn new(seed: u64) -> Self {
         let (dir, fake) = (tempfile::tempdir().unwrap(), Fake::start());
-        let core = open(&dir.path().join("data"));
+        // With a false cloud, nothing waits as long as for a person.
+        let programs = Programs {
+            false_cloud: Some(format!("{}/v1", fake.url)),
+            ..Programs::default()
+        };
+        let core = open(&dir.path().join("data"), programs);
         let server = core.add_server(fake.url.clone(), None).unwrap();
         let file = dir.path().join("data/openstyle-native.sqlite");
         sql(&file, &fill(&mut Random(seed)));
