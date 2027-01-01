@@ -271,7 +271,7 @@ struct SpeakerEditor: View {
                 OSButton("Save", kind: .primary, size: .sm) { page.save(name: text, for: label) }
             }
         }
-        .onAppear { focused = true }
+        .takesFocus($focused)
     }
 }
 
@@ -327,7 +327,7 @@ struct ContextForm: View {
                 OSButton("Save", kind: .primary) { page.form = nil; page.set(context: text.trimmingCharacters(in: .whitespacesAndNewlines)) }
             }
         }
-        .onAppear { focused = true }
+        .takesFocus($focused)
     }
 }
 

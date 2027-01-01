@@ -430,7 +430,7 @@ import XCTest
     func testThePersonCanTypeAtOnce() async throws {
         try fill()
         Voice.turn(on: false)
-        // Real time, and not `settle`: in an async test it blocks the main queue, and then SwiftUI sometimes loses the cursor. That never happens in the app.
+        // Real time, and not `settle`, which blocks the main queue in an async test.
         func cursor(_ name: String) async throws -> NSTextView {
             await screen.until("the cursor: \(name)") { self.screen.app.window?.firstResponder is NSTextView }
             return try XCTUnwrap(screen.app.window?.firstResponder as? NSTextView, name)
@@ -474,6 +474,28 @@ import XCTest
         view.settle()
         XCTAssertTrue(model.folders.contains { $0.name == "Typed" })
         XCTAssertNil(model.naming)
+    }
+
+    /// The person made the window small and large again while a form was open. Before the second try of `takesFocus`, the next form came without the cursor in about 1 of 14 cases, so this test finds that fault only sometimes.
+    func testTheCursorAfterAChangeOfTheWindow() async throws {
+        try fill()
+        Voice.turn(on: false)
+        let work = try XCTUnwrap(model.folders.first { $0.name == "Work" }), talk = try core.meeting(id: "talk"), window = screen.app.window!
+        for round in 0 ..< 10 {
+            model.moves = .meeting(talk)
+            await screen.until("the first form") { window.firstResponder is NSTextView }
+            window.setContentSize(NSSize(width: 760, height: 480))
+            try await Task.sleep(for: .milliseconds(200))
+            window.setContentSize(NSSize(width: 1_080, height: 720))
+            try await Task.sleep(for: .milliseconds(100))
+            model.moves = nil
+            await screen.until("its end") { !(window.firstResponder is NSTextView) }
+            try await Task.sleep(for: .milliseconds(300))
+            model.describes = work
+            await screen.until("the cursor in round \(round)", .seconds(3)) { window.firstResponder is NSTextView }
+            model.describes = nil
+            try await Task.sleep(for: .milliseconds(400))
+        }
     }
 
     /// In a small window there is one column. The field is in the list, so the list comes, and then what was open.

@@ -167,7 +167,7 @@ struct ModelForm: View {
                     .disabled(needed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || model.checking)
             }
         }
-        .onAppear { focused = true }
+        .takesFocus($focused)
     }
 
     private var needed: String { form == .server ? model.address : model.secret }

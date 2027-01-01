@@ -747,6 +747,12 @@ With `OpenstyleDesignSystem` 1.5.5.
 - From a corrected turn there is no direct way to its call. The call shows all turns that it changed. The design keeper does not want a symbol in each turn.
 - The settings of the meetings are in Settings, and not in small panels on the page of the meetings.
 
+**Found and corrected:** after the window went from two columns to one and back while a form was open, the next form sometimes came without the cursor (5 of 70 openings). The forms of the app ask for it again now (0 of 105).
+
+**Found in the Electron app, and not corrected there:** `MeetingRecorder.writeJournal()` writes `sync.json` from several places without waiting, so two writes can overlap and damage the file. Then the repair of a track of the Mac has no journal. This was read in the code after one failed test of the CI, and not reproduced. The native recorder does not have it: one owner writes, one write after the other, and a complete new file takes the place of the old one (`tracks::write_journal`).
+
+**Tests on a Mac of the development:** run `scripts/screens` from a folder outside `~/Documents`. Inside it, each failed check needed more than a minute, because the test app waited to open files of its own build.
+
 **Not here (phase 3):** earlier meetings of the folder for the summary, the live transcript, Ask, and the settings of these.
 
 **Not proven:** a real recording with its permissions, a real calendar, and a file that a person drags with the mouse. The tests use false programs and call the same functions.

@@ -126,3 +126,16 @@ struct Pager: View {
         }
     }
 }
+
+extension View {
+    /// The field of a form has the cursor when the form comes. After the window changed between one and two columns, SwiftUI sometimes forgets the first wish, so it asks again.
+    func takesFocus(_ focus: FocusState<Bool>.Binding) -> some View {
+        onAppear { focus.wrappedValue = true }
+            .task {
+                for _ in 0 ..< 5 {
+                    guard (try? await Task.sleep(for: .milliseconds(80))) != nil, !focus.wrappedValue else { return }
+                    focus.wrappedValue = true
+                }
+            }
+    }
+}

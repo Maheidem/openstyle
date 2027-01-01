@@ -573,7 +573,7 @@ struct DescriptionForm: View {
                 OSButton("Save", kind: .primary) { model.describes = nil; model.describe(folder, text) }
             }
         }
-        .onAppear { focused = true }
+        .takesFocus($focused)
     }
 }
 
