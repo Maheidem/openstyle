@@ -528,3 +528,34 @@ A piece of sound can have two voices. The speech model hears it as a whole, so i
 **ECC review of `44455fd3`.** It found the time limit of five minutes for one piece, a cancel that waited for it, the download that stayed after a cancel, the missing offline switch, and the two ways to the model folder. All are corrected, each with a test.
 
 **Real aligner (2026-12-31, by hand).** The shipped worker with a copy of the real model gave all 13 words of a synthetic English sentence their times in order, in 1.5 seconds with the start (`tests/real.rs`, `real_aligner`). **Not proven yet:** the real word times of Cohere, Portuguese, and a real meeting. That comes with the eval tool in 2A-4.
+
+## 17. Phase 2A-4a Evidence: Rules, Prompts and Calls of Enhance and Summarize (2026-12-31)
+
+2A-4 has three parts: **2A-4a** the rules, the prompts and the calls to the language models, **2A-4b** the workflow with its save points, **2A-4c** the eval tool. This is the first one. The app does not start it yet.
+
+| Part | File |
+|---|---|
+| Which corrections, names, decisions, tasks, tags and titles count, and all prompts | `openstyle-meetings/src/enhance/` |
+| The formats of the answers, with the same fault texts as zod | `openstyle-providers/src/format.rs`, `enhance/formats.rs` |
+| The limits of a model, its thinking, and how it is told the format | `openstyle-providers/src/profile.rs` |
+| The request for each provider, and what its answer is worth | `openstyle-providers/src/structured.rs` |
+| The sending: order, time limit, cancel, second try, record | `openstyle-providers/src/{gateway,lanes,pool}.rs` |
+| A question or an answer that does not fit | `enhance/route.rs` |
+| `llm_runs`, `llm_run_steps`, `llm_calls`, `llm_call_links` | `openstyle-db/src/runs.rs` |
+
+**The main proof.** `the_same_calls_as_the_electron_app` runs the real gateway of the Electron app with a false network (`tools/electron-db/calls.mjs`): 37 models of 9 providers, all formats, and random settings, limits and answers. The profile, the request, the record and the result are equal in 60,000 calls of four seeds. CI runs 6,000. The rules run on the same made texts in both apps, for example 31,500 prompts letter by letter, 12,000 questions that do not fit, and 1,500 writes of records with all rows compared. Faults that were put in by hand were found.
+
+**What is different on purpose:**
+
+- **Mistral Large 4.** The Electron app asks for the effort `low`, its SDK takes only `high` and `none`, and so no request goes out: Enhance and Summarize never work with this model. The request here has the word `low`. No real call was made.
+- **Claude Opus 5.5 and Sonnet 5.5 after a refused format.** The Electron app then sends the format in the other way, but waits for the end of a tool, so no answer counts. Here it counts.
+- **The record of a call to Groq** has the whole request, and not three values.
+- **After a cancel, a local model stops at once** and starts again for the next use. The worker does not see that nobody waits, and it writes its answer to the end. With a real model the next question waited 38.7 seconds, and now 2.9 with the start. A dictation would have waited too.
+
+**The order of the calls.** One server of the person and one local model answer one question after the other, and a cloud two at once. A dictation is always the next. A meeting also waits until no dictation runs. The dictation now uses the same place, so both share one local model.
+
+**Several local models.** They stay as long as the memory has room, by the same numbers as in the Electron app. The one that nobody used for the longest time goes first. The model of the dictation is never taken away. Before, the native app had one place, and a second model would have pushed out the one of the dictation.
+
+**Network.** With a cloud model, the app reads the limits of the models from `models.dev`, as the Electron app does: at most once in six hours, with no key and without the name of the model. With local models it asks nobody.
+
+**Real model (2026-12-31, by hand).** The shipped worker with SenseNova Loop 9B from the catalog, without network and with a made meeting of three lines, put "Kubernetes" for "cooper netties" and changed nothing else, found the decision with its quote and the task with owner and date, and wrote a title (`tests/real.rs`, `real_questions`). **Not proven yet:** a real cloud, a real llama.cpp, the quality with a real meeting. The last one comes with the eval tool in 2A-4c.
