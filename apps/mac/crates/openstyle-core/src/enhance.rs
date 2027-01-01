@@ -1637,6 +1637,15 @@ fn run_state(state: &str) -> MeetingRunState {
     }
 }
 
+/// A run with its job: a later run of the same meeting is another one.
+pub(crate) struct Started {
+    pub run: String,
+    pub job: Arc<Job>,
+}
+
+/// The title, or why there is none. When nobody waits for it, the run is cancelled.
+pub(crate) type Title = tokio::sync::oneshot::Receiver<Result<String, CoreError>>;
+
 impl Core {
     /// `slot`: the place that the work before this one had.
     pub(crate) fn start_run(
@@ -1645,7 +1654,7 @@ impl Core {
         enhance: bool,
         by: &str,
         slot: Option<Slot>,
-    ) -> Result<(), CoreError> {
+    ) -> Result<Started, CoreError> {
         let row = self.db().meeting(id).map_err(database)?;
         let row = row.ok_or_else(|| invalid("This meeting is not there any more."))?;
         use openstyle_db::State::{Summarized, Transcribed};
@@ -1687,8 +1696,12 @@ impl Core {
             enhance,
             ..State::default()
         };
+        let started = Started {
+            run: run.id.clone(),
+            job: slot.job.clone(),
+        };
         self.carry_out(slot, run.id, state);
-        Ok(())
+        Ok(started)
     }
 
     /// The run itself, in the background.
@@ -1735,12 +1748,17 @@ impl Core {
 
     /// Writes a new title from the summary, over the title that is there. Gives it back. When nobody waits for
     /// it any more, it ends.
+    pub(crate) async fn new_title(self: Arc<Self>, id: String) -> Result<String, CoreError> {
+        let (_, title) = self.start_title(id, true)?;
+        title.await.unwrap_or(Err(CoreError::Cancelled))
+    }
+
     /// `force`: also over a title that somebody gave.
-    pub(crate) async fn new_title(
+    pub(crate) fn start_title(
         self: Arc<Self>,
         id: String,
         force: bool,
-    ) -> Result<String, CoreError> {
+    ) -> Result<(Started, Title), CoreError> {
         let (facts, overview, model) = {
             let db = self.db();
             let facts = db.enhance_facts(&id).map_err(database)?;
@@ -1769,6 +1787,10 @@ impl Core {
         if !self.db().start_run(&run).map_err(database)? {
             return Err(invalid("This meeting is not there any more."));
         }
+        let started = Started {
+            run: run.id.clone(),
+            job: slot.job.clone(),
+        };
         let (tell, done) = tokio::sync::oneshot::channel();
         let flow = Flow::new(&self, &slot, run.id);
         let work = move || async move {
@@ -1832,7 +1854,7 @@ impl Core {
             });
         };
         RT.spawn_blocking(move || RT.block_on(work()));
-        done.await.unwrap_or(Err(CoreError::Cancelled))
+        Ok((started, done))
     }
 
     /// A run that cannot go on. The person starts a new one.
@@ -1956,12 +1978,12 @@ impl OpenstyleCore {
     /// Corrects words, looks for the names of the voices, and writes a summary, tags and a title. It returns
     /// at once: ask `meeting_job` for its progress.
     pub fn enhance_meeting(&self, id: String) -> Result<(), CoreError> {
-        self.0.start_run(&id, true, "button", None)
+        self.0.start_run(&id, true, "button", None).map(|_| ())
     }
 
     /// Only a new summary, and a title when nobody gave one.
     pub fn summarize_meeting(&self, id: String) -> Result<(), CoreError> {
-        self.0.start_run(&id, false, "button", None)
+        self.0.start_run(&id, false, "button", None).map(|_| ())
     }
 
     /// Goes on with the newest run that the end of the app interrupted, also when a newer one is complete.
@@ -1973,7 +1995,7 @@ impl OpenstyleCore {
 
     /// Writes a new title from the summary, over the one that is there. `cancel_meeting_job` ends it too.
     pub async fn new_meeting_title(&self, id: String) -> Result<String, CoreError> {
-        self.0.clone().new_title(id, true).await
+        self.0.clone().new_title(id).await
     }
 
     pub fn meeting_notes(&self, id: String) -> Result<MeetingNotes, CoreError> {

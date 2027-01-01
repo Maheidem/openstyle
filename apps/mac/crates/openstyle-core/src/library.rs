@@ -181,10 +181,12 @@ impl OpenstyleCore {
 
     /// The older summaries, the newest first.
     pub fn summary_versions(&self, id: String) -> Result<Vec<SummaryVersion>, CoreError> {
+        self.0.row(&id)?; // a meeting that is gone is no meeting without versions
         let all = self.0.db().summary_versions(&id).map_err(database)?;
         let one = |v: openstyle_db::library::Version| SummaryVersion {
             id: v.id,
             markdown: v.markdown.unwrap_or_default(),
+            provider: v.provider,
             model: v.model,
             created_at: v.created_at,
             replaced_at: v.replaced_at,
@@ -258,7 +260,7 @@ mod tests {
 
     type Start = fn(&Arc<Core>) -> Result<(), CoreError>;
     const STARTS: [(&str, Start); 3] = [
-        ("transcription", |c| c.start_transcription("a")),
+        ("transcription", |c| c.start_transcription("a").map(|_| ())),
         ("retry", |c| c.start_retry("a").map(|_| ())),
         ("speakers", |c| {
             RT.block_on(c.clone().find_speakers("a".into())).map(|_| ())

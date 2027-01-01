@@ -4250,6 +4250,7 @@ public func FfiConverterTypeServerModel_lift(_ buf: RustBuffer) throws -> Server
 public struct SummaryVersion: Equatable, Hashable {
     public var id: Int64
     public var markdown: String
+    public var provider: String?
     public var model: String?
     public var createdAt: Int64?
     public var replacedAt: Int64
@@ -4257,9 +4258,10 @@ public struct SummaryVersion: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: Int64, markdown: String, model: String?, createdAt: Int64?, replacedAt: Int64, partial: Bool) {
+    public init(id: Int64, markdown: String, provider: String?, model: String?, createdAt: Int64?, replacedAt: Int64, partial: Bool) {
         self.id = id
         self.markdown = markdown
+        self.provider = provider
         self.model = model
         self.createdAt = createdAt
         self.replacedAt = replacedAt
@@ -4284,6 +4286,7 @@ public struct FfiConverterTypeSummaryVersion: FfiConverterRustBuffer {
             try SummaryVersion(
                 id: FfiConverterInt64.read(from: &buf), 
                 markdown: FfiConverterString.read(from: &buf), 
+                provider: FfiConverterOptionString.read(from: &buf), 
                 model: FfiConverterOptionString.read(from: &buf), 
                 createdAt: FfiConverterOptionInt64.read(from: &buf), 
                 replacedAt: FfiConverterInt64.read(from: &buf), 
@@ -4294,6 +4297,7 @@ public struct FfiConverterTypeSummaryVersion: FfiConverterRustBuffer {
     public static func write(_ value: SummaryVersion, into buf: inout [UInt8]) {
         FfiConverterInt64.write(value.id, into: &buf)
         FfiConverterString.write(value.markdown, into: &buf)
+        FfiConverterOptionString.write(value.provider, into: &buf)
         FfiConverterOptionString.write(value.model, into: &buf)
         FfiConverterOptionInt64.write(value.createdAt, into: &buf)
         FfiConverterInt64.write(value.replacedAt, into: &buf)

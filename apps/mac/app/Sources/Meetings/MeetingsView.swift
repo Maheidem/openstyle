@@ -47,7 +47,11 @@ struct MeetingsView: View {
                 } else {
                     OSEmptyState("No meeting is open", note: "Choose a meeting or a folder in the list.", symbol: .meetings)
                 }
-            case let .folder(id): if let folder = model.folder(id) { FolderPage(model: model, flow: flow, folder: folder) }
+            case let .folder(id): if let folder = model.folder(id) {
+                // In one column, the list with these is not there.
+                if back { BatchNews(model: model) }
+                FolderPage(model: model, flow: flow, folder: folder)
+            }
             case .meeting: EmptyView()
             }
         }
@@ -66,8 +70,7 @@ private struct MeetingList: View {
                 VStack(alignment: .leading, spacing: OSSpace.space4) {
                     Text("Meetings").osText(.sectionTitle, OSColor.Neutral.foreground).accessibilityAddTraits(.isHeader)
                     MeetingRecorder(app: app, model: model, flow: flow)
-                    if let batch = model.shownBatch { BatchCard(model: model, batch: batch) }
-                    if let fault = model.fault { OSNotice(fault, tone: .destructive) }
+                    BatchNews(model: model)
                     MeetingFolders(model: model, flow: flow)
                 }
                 .padding(OSSpace.space4)
@@ -333,7 +336,7 @@ struct FolderPage: View {
 
     private func row(_ left: FolderWork) -> some View {
         let needs = left.ready == 0 ? nil : left.ready == 1 ? "1 meeting needs it" : "\(left.ready) meetings need it"
-        let blocked = left.blocked == 0 ? nil : left.work == .transcribe ? "\(left.blocked) without sound" : "\(left.blocked) wait for an AI model"
+        let blocked = left.blocked == 0 ? nil : left.work == .transcribe ? "\(left.blocked) without sound" : left.blocked == 1 ? "1 waits for an AI model" : "\(left.blocked) wait for an AI model"
         return OSRow(left.work.title, note: [needs, blocked].compactMap { $0 }.joined(separator: " · ")) { EmptyView() } trailing: {
             OSButton("Start", size: .sm) { model.wish = .init(work: left.work, of: .folder(id: folder.id), count: Int(left.ready)) }
                 .accessibilityLabel("Start: \(left.work.title)")
@@ -377,6 +380,16 @@ private struct ChoiceBar: View {
     @ViewBuilder private var start: some View {
         OSSelect("What to do", selection: $work, options: MeetingWork.all.map { (value: $0, title: $0.title) }).fixedSize()
         OSButton("Start", kind: .primary, size: .sm) { model.wish = .init(work: work, of: .meetings(ids: all.filter(model.chosen.contains)), count: model.chosen.count) }.disabled(model.chosen.isEmpty)
+    }
+}
+
+/// The work on many meetings, and what did not work in the list.
+private struct BatchNews: View {
+    let model: MeetingsModel
+
+    var body: some View {
+        if let batch = model.shownBatch { BatchCard(model: model, batch: batch) }
+        if let fault = model.fault { OSNotice(fault, tone: .destructive) }
     }
 }
 

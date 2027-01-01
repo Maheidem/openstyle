@@ -707,6 +707,11 @@ The page of a meeting, with `OpenstyleDesignSystem` 1.5.4.
 - **Speakers:** the editor at a name has the focus at once and closes when the row goes out of sight. While it is open, no turn is marked. "The same person as" can be undone.
 - **What takes something away asks first:** a new transcript, and a new search for the speakers when there are names.
 - **Many meetings:** one after the other, in Rust, so it goes on without the page. It is only in memory. A folder leaves out what is done; what the person chose runs again. The rule of what is left is that of the Electron app: equal for 400 random meetings (`what_is_left_to_do_as_in_the_electron_app`).
+- **The batch holds what it started:** the exact job and run. A later run of the same meeting does not count for it, and a cancel does not reach it. A batch of transcriptions ends with the transcriptions: Enhance, which can follow by itself, goes on and is not cancelled.
+- **Titles for many meetings** are only for a meeting without one, also when the person chose it. A model that refuses is a failure with its reason.
+- **The keyboard:** Tab goes in, through each name and time, and out again. AppKit alone stays in the first row. A click takes no focus. Behind a modal nothing takes the focus.
+- **The place of the text:** each scroll stays, also one of VoiceOver. Only the layout of AppKit before the first scroll goes back to the start.
+- **The sound** pauses when the person leaves Meetings and when a recording starts.
 - **A queued job** says so: none of its questions runs, and one stands in line for the model.
 - **A summary from an older version** is only a text, without the fields. It shows too.
 

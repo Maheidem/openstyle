@@ -192,6 +192,7 @@ import OpenstyleDesignSystem
     func close() {
         core = nil
         page?.close()
+        (page, meeting, open) = (nil, nil, .nothing)
         watch?.cancel()
         watch = nil
     }

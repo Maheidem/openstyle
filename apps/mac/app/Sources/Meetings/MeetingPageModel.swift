@@ -55,6 +55,8 @@ import OpenstyleDesignSystem
     @ObservationIgnored private let player: SoundPlayer
     @ObservationIgnored private var opening: Task<Void, Never>?
     @ObservationIgnored private var files: [String] = []
+    /// Waits for an answer of the core.
+    @ObservationIgnored private var asks: [Task<Void, Never>] = []
 
     init(_ core: OpenstyleCore, _ meeting: Meeting, _ player: SoundPlayer) {
         (self.core, self.meeting, id, self.player) = (core, meeting, meeting.id, player)
@@ -64,9 +66,14 @@ import OpenstyleDesignSystem
 
     func close() {
         core = nil
-        opening?.cancel()
+        onChanged = {}
+        ([opening].compactMap { $0 } + asks).forEach { $0.cancel() }
+        asks = []
         player.close()
-        plays = false
+        (plays, opens, length, heard) = (false, false, nil, nil)
+        (transcript, notes, versions) = (nil, nil, [])
+        (question, form, editsTags) = (nil, nil, false)
+        stopEditing()
     }
 
     func load(_ meeting: Meeting) {
@@ -152,6 +159,8 @@ import OpenstyleDesignSystem
         if heard != now { heard = now }
     }
 
+    /// The person leaves the page, or a recording starts.
+    func quiet() { if plays { player.pause() } }
     func toggleSound() { if plays { player.pause() } else if length != nil { player.play(rate: rate) } }
     func seek(to seconds: Double) { player.seek(to: seconds) }
     /// The time of a turn: it plays from there, and a click on the one that plays stops.
@@ -184,28 +193,26 @@ import OpenstyleDesignSystem
     /// The numbers of the voices are new then, so the names go away.
     func askToFindSpeakers() { if speakers.contains(where: { $0.name != nil || $0.mergedInto != nil }) { question = .speakers } else { findSpeakers() } }
     func findSpeakers() {
-        guard core != nil else { return }
         stopEditing()
-        (fault, news) = (nil, nil)
-        Task {
-            do {
-                guard let saved = try await core?.identifySpeakers(id: id) else { return }
-                let count = (try? core?.transcript(id: id))?.speakers.count ?? 0
-                news = saved ? count == 1 ? "One other speaker was found." : "\(count) other speakers were found." : nil
-                if !saved { fault = "The new speakers could not be saved. The old ones stay." }
-            } catch CoreError.Cancelled {} catch { fault = DictationFlow.words(error) }
-            onChanged()
+        ask { core in
+            let saved = try await core.identifySpeakers(id: self.id)
+            guard self.core != nil else { return }
+            let count = (try? core.transcript(id: self.id))?.speakers.count ?? 0
+            if saved { self.news = count == 1 ? "One other speaker was found." : "\(count) other speakers were found." } else { self.fault = "The new speakers could not be saved. The old ones stay." }
         }
-        onChanged() // the job is there at once
     }
-    func newTitle() {
-        guard core != nil else { return }
+    func newTitle() { ask { _ = try await $0.newMeetingTitle(id: self.id) } }
+
+    /// The answer comes later. After `close` it changes nothing.
+    private func ask(_ work: @escaping @MainActor (OpenstyleCore) async throws -> Void) {
+        guard let core else { return }
         (fault, news) = (nil, nil)
-        Task {
-            do { _ = try await core?.newMeetingTitle(id: id) } catch CoreError.Cancelled {} catch { fault = DictationFlow.words(error) }
-            onChanged()
-        }
-        onChanged()
+        asks.append(Task {
+            guard !Task.isCancelled else { return }
+            do { try await work(core) } catch CoreError.Cancelled {} catch { if self.core != nil { fault = DictationFlow.words(error) } }
+            if self.core != nil { onChanged() }
+        })
+        onChanged() // the job is there at once
     }
     func set(context: String) { run { try $0.setMeetingContext(id: id, text: context) } }
     func set(language: String?) { run { try $0.setMeetingLanguage(id: id, language: language) } }

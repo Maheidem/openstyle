@@ -355,6 +355,17 @@ import XCTest
         eachControlHasAName("choice")
         try view.picture("folder-choice")
         try small("folder-choice")
+        // The same, scrolled down to the bar of the choice.
+        let window = screen.app.window!, size = window.contentView!.frame.size
+        window.setContentSize(NSSize(width: 760, height: 480))
+        view.settle()
+        func scrolls(_ view: NSView) -> [NSScrollView] { [view as? NSScrollView].compactMap { $0 } + view.subviews.flatMap(scrolls) }
+        let scroll = try XCTUnwrap(scrolls(view).max { $0.frame.width < $1.frame.width })
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 330))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try view.picture("folder-choice-scrolled-small")
+        window.setContentSize(size)
+        view.settle()
         view.press("All")
         XCTAssertEqual(model.chosen.count, 4)
         view.press("Start")
@@ -366,6 +377,11 @@ import XCTest
         eachControlHasAName("batch")
         try view.picture("folder-batch")
         try small("folder-batch")
+        window.setContentSize(NSSize(width: 760, height: 480))
+        says("Summarizing · 0 of 4") // also in one column, where the list is not there
+        XCTAssertEqual(view.voices.filter { $0.label == "Cancel" && $0.isControl }.count, 1)
+        window.setContentSize(size)
+        XCTAssertEqual(view.voices.filter { $0.label == "Cancel" && $0.isControl }.count, 1, "only in the list")
         model.cancelBatch()
         await screen.until("the end") { self.model.batch?.active == false }
         says("0 of 4 done")
@@ -380,6 +396,11 @@ import XCTest
         says("1 failed: the key was refused")
         says("2 left out: no transcript")
         try view.picture("folder-batch-result")
+        try small("folder-batch-result")
+        window.setContentSize(NSSize(width: 760, height: 480))
+        says("1 failed: the key was refused")
+        window.setContentSize(size)
+        view.settle()
         model.show(meeting: "talk")
         XCTAssertNotNil(model.shownBatch, "the result stays on other pages")
 
@@ -777,9 +798,16 @@ import XCTest
             }
             XCTAssertEqual(flow.phase, before)
 
+            let page = try XCTUnwrap(model.page)
+            page.findSpeakers()
+            page.newTitle()
             model.close()
             flow.close()
             (core.calls, changes) = ([], 0)
+            XCTAssertNil(model.page)
+            XCTAssertNil(model.meeting)
+            XCTAssertEqual(model.open, .nothing)
+            XCTAssertEqual([page.transcript == nil, page.notes == nil, page.versions.isEmpty, !page.opens, !page.plays, page.length == nil, page.form == nil], Array(repeating: true, count: 7))
             // At once, and without an `ended`.
             func isOver(_ when: String) {
                 XCTAssertEqual(flow.phase, .idle, "\(late) \(when)")
@@ -802,6 +830,16 @@ import XCTest
             core.listener?.ended(meeting: Meeting(id: "a", title: nil, startedAt: 1, endedAt: 2, durationMs: 1, state: .failed, hasAudio: true, error: "late", folder: nil, event: nil, language: nil, context: nil, enhanced: false, partial: false, tags: []))
             try await everything(model, flow)
             model.load()
+            page.load(CountingCore.one)
+            for step in [page.transcribe, page.retry, page.enhance, page.summarize, page.goOn, page.cancel, page.findSpeakers, page.newTitle, page.openTags, page.toggleSound] { step() }
+            page.save(name: "Ana", for: "1")
+            page.merge("1", into: "2")
+            page.set(context: "x")
+            page.set(language: "en")
+            page.add(tag: "x")
+            XCTAssertNil(page.transcript, "nothing comes back")
+            XCTAssertNil(page.news)
+            XCTAssertNil(page.fault)
             flow.look()
             flow.start(in: nil)
             try await Task.sleep(for: .milliseconds(1_200)) // longer than one look at a job

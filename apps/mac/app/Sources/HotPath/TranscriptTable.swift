@@ -38,6 +38,7 @@ struct TranscriptTable<Head: View, Bar: View>: NSViewRepresentable {
     func updateNSView(_ view: TranscriptHost, context: Context) {
         let table = view.engine
         (table.onName, table.onTime, table.onAnchor) = (onName, onTime, onAnchor)
+        table.enable(context.environment.isEnabled)
         table.put(head: AnyView(head), bar: AnyView(bar))
         table.show(turns, plays: plays)
         table.follow(anchor)
@@ -51,7 +52,7 @@ extension TranscriptEngine {
 }
 
 @MainActor final class TranscriptEngine: NSObject, NSTableViewDataSource, NSTableViewDelegate {
-    let scroll = NSScrollView(), table = NSTableView()
+    let scroll = NSScrollView(), table: NSTableView = ArrangedTable()
     var onName: (String) -> Void = { _ in }, onTime: (String) -> Void = { _ in }, onAnchor: (CGRect?) -> Void = { _ in }
     private let head = NSHostingView(rootView: AnyView(EmptyView()))
     let bar = NSHostingView(rootView: AnyView(EmptyView()))
@@ -76,6 +77,8 @@ extension TranscriptEngine {
         table.intercellSpacing = NSSize(width: 0, height: OSTranscript.rowGap)
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
         table.refusesFirstResponder = true
+        table.setAccessibilityLabel("Transcript")
+        (table as? ArrangedTable)?.arranges = { [weak self] in self?.arrange($0) }
         [head, bar].forEach { $0.sizingOptions = [] }
         (table.dataSource, table.delegate) = (self, self)
         scroll.documentView = table
@@ -104,17 +107,27 @@ extension TranscriptEngine {
         tops[at] = height
         // Not in the layout that told it. Who is at the top stays there.
         DispatchQueue.main.async { [self] in
-            let atTop = !moved
-            NSAnimationContext.runAnimationGroup { $0.duration = 0; table.noteHeightOfRows(withIndexesChanged: [at]) }
-            scroll.layoutSubtreeIfNeeded() // else it moves the text later
+            // Also after a way back: AppKit would keep the turns in their place and push the head out.
+            let atTop = !moved || scroll.contentView.bounds.minY <= 0
+            arrange {
+                NSAnimationContext.runAnimationGroup { $0.duration = 0; table.noteHeightOfRows(withIndexesChanged: [at]) }
+                scroll.layoutSubtreeIfNeeded() // else it moves the text later
+            }
             if atTop { start() }
             placeBar()
             tell()
         }
     }
 
-    /// The person scrolled, or a turn was shown.
+    /// Somebody scrolled: the person, VoiceOver, or the app to show a turn.
     private var moved = false
+    /// More than 0 while AppKit gives the rows their places. A move of the text is then not a scroll.
+    private var arranging = 0
+    private func arrange(_ work: () -> Void) {
+        arranging += 1
+        defer { arranging -= 1 }
+        work()
+    }
     private func start() {
         scroll.contentView.scroll(to: .zero)
         scroll.reflectScrolledClipView(scroll.contentView)
@@ -133,9 +146,10 @@ extension TranscriptEngine {
         if turn != nil { DispatchQueue.main.async { [self] in tell() } }
     }
     @objc private func scrolled() {
-        // While the head gets its height, AppKit moves the text by some points. Only the person leaves the start.
+        // While the head gets its height, AppKit moves the text by some points. All other moves are a wish.
         if !moved, scroll.contentView.bounds.minY != 0 {
-            if [.scrollWheel, .leftMouseDown, .leftMouseDragged, .keyDown].contains(NSApp.currentEvent?.type) { moved = true } else { return start() }
+            if arranging > 0 { return start() }
+            moved = true
         }
         placeBar()
         tell()
@@ -167,7 +181,7 @@ extension TranscriptEngine {
             return
         }
         measure()
-        table.reloadData()
+        arrange { table.reloadData() }
     }
 
     func go(to id: String) {
@@ -178,8 +192,47 @@ extension TranscriptEngine {
         scroll.reflectScrolledClipView(scroll.contentView)
     }
 
+    /// The name or the time after this one, or before it, for the Tab key. AppKit alone does not leave a row. Its row comes into sight.
+    private func step(from turn: String, time: Bool, by way: Int) -> NSView? {
+        guard let row = turns.firstIndex(where: { $0.id == turn }) else { return nil }
+        // Each row has two places: the name, then the time.
+        var place = 2 * row + (time ? 1 : 0) + way
+        while turns.indices.contains(place < 0 ? -1 : place / 2) {
+            let one = turns[place / 2], isTime = place % 2 == 1
+            if isTime ? plays : !one.nameAction.isEmpty {
+                let row = place / 2 + Self.before
+                table.scrollRowToVisible(row)
+                // The bar covers the top of the view.
+                let top = table.rect(ofRow: row).minY - bar.frame.height
+                if top < scroll.contentView.bounds.minY { scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, top))); scroll.reflectScrolledClipView(scroll.contentView) }
+                return (table.view(atColumn: 0, row: row, makeIfNecessary: true) as? TurnView)?.button(time: isTime)
+            }
+            place += way
+        }
+        return nil
+    }
+
+    /// The first or the last control in sight.
+    func edge(last: Bool) -> RowButton? {
+        guard enabled else { return nil }
+        let rows = table.rows(in: table.visibleRect)
+        let all = (rows.lowerBound ..< rows.upperBound).compactMap { table.view(atColumn: 0, row: $0, makeIfNecessary: false) as? TurnView }.filter { $0.nameBottom(in: table) > scroll.contentView.bounds.minY + bar.frame.maxY }
+        let buttons = all.flatMap { [$0.button(time: false), $0.button(time: true)] }.filter(\.acceptsFirstResponder)
+        return last ? buttons.last : buttons.first
+    }
+
+    /// Behind a modal, nothing here takes the focus or a click.
+    private var enabled = true
+    func enable(_ on: Bool) {
+        guard on != enabled else { return }
+        enabled = on
+        table.enumerateAvailableRowViews { row, _ in (row.view(atColumn: 0) as? TurnView)?.enable(on) }
+        if !on, let window = scroll.window, let focus = window.firstResponder as? NSView, focus.isDescendant(of: scroll) { window.makeFirstResponder(nil) }
+    }
+
     /// The turn at the top stays there, also when all heights change.
-    @objc private func resized() {
+    @objc private func resized() { arrange(fit) }
+    private func fit() {
         let room = scroll.contentView.bounds
         // SwiftUI gives the view its size in steps, and in between AppKit scrolls to the end.
         defer { if !moved, room.height > 0, width > 0 { DispatchQueue.main.async { [self] in if !moved { start() } } } }
@@ -214,9 +267,18 @@ extension TranscriptEngine {
         view.identifier = kind
         view.onName = { [weak self] in self?.onName($0) }
         view.onTime = { [weak self] in self?.onTime($0) }
+        view.onStep = { [weak self] in self?.step(from: $0, time: $1, by: $2) }
         view.show(turns[row - Self.before], plays: plays)
+        view.enable(enabled)
         return view
     }
+}
+
+/// Tells when it gives the rows their places.
+@MainActor private final class ArrangedTable: NSTableView {
+    var arranges: (() -> Void) -> Void = { $0() }
+    override func layout() { arranges { super.layout() } }
+    override func tile() { arranges { super.tile() } }
 }
 
 /// The table, and the bar over it. The bar goes up with the text, and stops at the top.
@@ -235,6 +297,15 @@ extension TranscriptEngine {
         engine.scroll.frame = bounds
         engine.placeBar()
     }
+    /// SwiftUI gives the Tab key only to a view that takes the focus itself. It goes on to the first name in sight, or with Shift to the last one.
+    override var acceptsFirstResponder: Bool { engine.edge(last: false) != nil && NSApp.currentEvent?.type != .leftMouseDown }
+    override func becomeFirstResponder() -> Bool {
+        let back = NSApp.currentEvent.map { $0.type == .keyDown && $0.modifierFlags.contains(.shift) } ?? false
+        DispatchQueue.main.async { [self] in if window?.firstResponder === self { window?.makeFirstResponder(engine.edge(last: back)) } }
+        return super.becomeFirstResponder()
+    }
+    /// The wheel over the bar moves the text too.
+    override func scrollWheel(with event: NSEvent) { engine.scroll.scrollWheel(with: event) }
 }
 
 /// How high a text is. One TextKit 1 stack for all rows.
@@ -269,8 +340,12 @@ extension TranscriptEngine {
     /// The margin of the page at both sides.
     static let side = OSSpace.space5
     var onName: (String) -> Void = { _ in }, onTime: (String) -> Void = { _ in }
+    /// The turn, whether it is its time, and the way: 1 or -1.
+    var onStep: (String, Bool, Int) -> NSView? = { _, _, _ in nil }
+    func button(time isTime: Bool) -> RowButton { isTime ? time : name }
     var nameBox: NSRect { name.frame }
-    private let name = NameButton(), time = TimeButton(), text: NSTextView
+    func nameBottom(in view: NSView) -> CGFloat { view.convert(name.frame, from: self).maxY }
+    private let name = NameButton(), time = TimeButton(), text: TurnText
     private var turn: TranscriptTurn?
 
     override var isFlipped: Bool { true }
@@ -287,18 +362,29 @@ extension TranscriptEngine {
         container.widthTracksTextView = true
         layout.addTextContainer(container)
         storage.addLayoutManager(layout)
-        text = NSTextView(frame: .zero, textContainer: container)
+        text = TurnText(frame: .zero, textContainer: container)
         super.init(frame: .zero)
         (text.isEditable, text.isSelectable, text.drawsBackground) = (false, true, false)
         text.textContainerInset = .zero
         text.isVerticallyResizable = false
         name.press = { [weak self] in if let self, let turn { onName(turn.id) } }
         time.press = { [weak self] in if let self, let turn { onTime(turn.id) } }
+        name.step = { [weak self] way in self?.turn.flatMap { self?.onStep($0.id, false, way) } }
+        time.step = { [weak self] way in self?.turn.flatMap { self?.onStep($0.id, true, way) } }
         [name, text, time].forEach(addSubview)
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
     }
     @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    /// The row shows another turn now.
+    override func prepareForReuse() {
+        super.prepareForReuse()
+        [name, time].forEach { $0.leave() }
+    }
+    func enable(_ on: Bool) {
+        (name.blocked, time.blocked, text.isSelectable) = (!on, !on, on)
+    }
 
     func show(_ new: TranscriptTurn, plays: Bool) {
         if new.text != turn?.text || new.state.ink != turn?.state.ink {
@@ -326,6 +412,8 @@ extension TranscriptEngine {
         let size = min(name.wanted, OSTranscript.speakerColumn)
         name.frame = NSRect(x: Self.side + OSTranscript.speakerColumn - size, y: OSTranscript.sideInset, width: size, height: OSSize.controlXs)
         let inside = textBox.insetBy(dx: OSTranscript.textInset.width, dy: OSTranscript.textInset.height)
+        text.lays = true
+        defer { text.lays = false }
         text.frame = NSRect(x: inside.minX, y: inside.minY - Self.slack / 2, width: inside.width, height: inside.height + Self.slack)
         time.frame = NSRect(x: bounds.width - Self.side - OSTranscript.timeColumn, y: OSTranscript.sideInset, width: OSTranscript.timeColumn, height: OSSize.controlXs)
     }
@@ -346,15 +434,29 @@ extension TranscriptEngine {
     }
 }
 
+/// The mouse selects it, and the Tab key goes past it.
+@MainActor private final class TurnText: NSTextView {
+    override var canBecomeKeyView: Bool { false }
+    /// A new size makes AppKit scroll to the cursor, and the whole transcript would jump.
+    var lays = false
+    override func scrollToVisible(_ rect: NSRect) -> Bool { lays ? false : super.scrollToVisible(rect) }
+}
+
 /// A control of a row that draws itself: hover, focus and a click with the mouse, the space bar or VoiceOver.
 @MainActor class RowButton: NSView {
     var isEnabled = true
+    /// A modal is over it.
+    var blocked = false { didSet { if blocked { hover = false } } }
+    private var works: Bool { isEnabled && !blocked }
     var press: () -> Void = {}
     private(set) var hover = false { didSet { if hover != oldValue { needsDisplay = true } } }
 
     override var isFlipped: Bool { true }
-    override var acceptsFirstResponder: Bool { isEnabled }
-    override var canBecomeKeyView: Bool { isEnabled && super.canBecomeKeyView }
+    /// As each button of macOS: a click with the mouse does not take the focus.
+    override var acceptsFirstResponder: Bool { works && NSApp.currentEvent?.type != .leftMouseDown }
+    override var canBecomeKeyView: Bool { works && super.canBecomeKeyView }
+    /// The control for the Tab key after this one, or before it. `nil`: the table ends here.
+    var step: (Int) -> NSView? = { _ in nil }
     override func becomeFirstResponder() -> Bool { needsDisplay = true; return super.becomeFirstResponder() }
     override func resignFirstResponder() -> Bool { needsDisplay = true; return super.resignFirstResponder() }
     var focused: Bool { window?.firstResponder === self && window?.isKeyWindow == true }
@@ -363,15 +465,27 @@ extension TranscriptEngine {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: bounds, options: [.mouseEnteredAndExited, .activeInKeyWindow], owner: self))
+        // The text moved under the pointer, and then no event comes.
+        if hover, let window, !bounds.contains(convert(window.mouseLocationOutsideOfEventStream, from: nil)) { hover = false }
     }
-    override func mouseEntered(with event: NSEvent) { hover = isEnabled }
+    func leave() { hover = false }
+    override func mouseEntered(with event: NSEvent) { hover = works }
     override func mouseExited(with event: NSEvent) { hover = false }
-    override func mouseDown(with event: NSEvent) { if !isEnabled { super.mouseDown(with: event) } }
-    override func mouseUp(with event: NSEvent) { if isEnabled, bounds.contains(convert(event.locationInWindow, from: nil)) { press() } }
-    override func keyDown(with event: NSEvent) { if isEnabled, event.charactersIgnoringModifiers == " " { press() } else { super.keyDown(with: event) } }
+    override func mouseDown(with event: NSEvent) { if !works { super.mouseDown(with: event) } }
+    override func mouseUp(with event: NSEvent) { if works, bounds.contains(convert(event.locationInWindow, from: nil)) { press() } }
+    override func keyDown(with event: NSEvent) {
+        if works, event.charactersIgnoringModifiers == " " { return press() }
+        guard event.keyCode == 48, let window else { return super.keyDown(with: event) } // 48: Tab
+        let back = event.modifierFlags.contains(.shift)
+        if let next = step(back ? -1 : 1) { window.makeFirstResponder(next); return }
+        // The table ends here. What comes next belongs to SwiftUI.
+        var host = superview
+        while let view = host, !(view is TranscriptHost) { host = view.superview }
+        if let host { back ? window.selectKeyView(preceding: host) : window.selectKeyView(following: host) }
+    }
     override func isAccessibilityElement() -> Bool { true }
     override func accessibilityRole() -> NSAccessibility.Role? { isEnabled ? .button : .staticText }
-    override func accessibilityPerformPress() -> Bool { if isEnabled { press() }; return isEnabled }
+    override func accessibilityPerformPress() -> Bool { if works { press() }; return works }
 
     /// The blue line of the one control with the focus.
     func drawFocus(_ path: NSBezierPath) {

@@ -3,6 +3,7 @@ import SwiftUI
 
 /// One meeting. The head goes away with the text, the bar with the tabs stays at the top, and the player stays at the bottom.
 struct MeetingScreen: View {
+    @Environment(\.isEnabled) private var enabled
     let app: AppModel
     let list: MeetingsModel, flow: MeetingFlow
     @Bindable var page: MeetingPageModel
@@ -13,7 +14,7 @@ struct MeetingScreen: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            Group { if page.tab == .transcript, !page.lines.isEmpty { transcript } else { text } }
+            Group { if page.tab == .transcript, !page.lines.isEmpty { transcript } else { text.id(page.tab) } } // each tab starts at its top
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             if page.opens || page.length != nil { PlayerBar(page: page) }
         }
@@ -49,7 +50,10 @@ struct MeetingScreen: View {
                     .padding(.bottom, OSSpace.space8)
                 } header: { pinned }
             }
+            .disabled(!enabled)
         }
+        // As in OSPage: without its bar, the text would jump when a modal opens.
+        .environment(\.isEnabled, true)
     }
 
     // MARK: the head
@@ -90,7 +94,7 @@ struct MeetingScreen: View {
         if let names = page.transcript?.lostNames, !names.isEmpty, !busy {
             OSNotice("The new transcript could not keep these names: \(names.formatted()).", tone: .neutral) { OSButton("Speakers", size: .xs) { page.form = .speakers } }
         }
-        if !page.hasModel, page.hasTranscript { OSNotice("Enhance and Summarize need an AI model.", tone: .neutral) { OSButton("Choose a model", size: .xs) { app.page = .models } } }
+        if !page.hasModel, page.hasTranscript, !page.lines.isEmpty { OSNotice("Enhance and Summarize need an AI model.", tone: .neutral) { OSButton("Choose a model", size: .xs) { app.page = .models } } }
     }
 
     private struct Step {
@@ -109,13 +113,14 @@ struct MeetingScreen: View {
         if page.meeting.state == .recording || page.id == flow.id { return nil }
         if (page.transcript?.failed ?? 0) > 0 { return retry }
         if !page.hasTranscript { return page.meeting.hasAudio ? transcribe : nil }
+        if page.lines.isEmpty { return nil } // nobody spoke
         if !page.meeting.enhanced { return enhance }
         return page.notes?.summary == nil ? summarize : nil
     }
 
     @ViewBuilder private var items: some View {
         if page.meeting.hasAudio, next?.title != transcribe.title { item(transcribe) }
-        if page.hasTranscript {
+        if page.hasTranscript, !page.lines.isEmpty {
             if next?.title != enhance.title { item(enhance) }
             if next?.title != summarize.title { item(summarize) }
             if page.meeting.hasAudio { OSMenuItem("Find speakers", symbol: .people) { page.askToFindSpeakers() }.disabled(busy) }

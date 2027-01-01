@@ -184,6 +184,7 @@ impl Within<'_> {
 impl Db {
     /// The meetings of a folder, and of the folders in it, that need this stage. The oldest first.
     pub fn needing(&self, folder: &str, stage: Stage) -> Result<Vec<String>, Error> {
+        self.parent(folder)?.ok_or(GONE)?;
         let (within, id) = Within::Folder(folder).sql();
         let need = stage.needed();
         let sql = format!(
@@ -229,18 +230,13 @@ impl Db {
         }))
     }
 
-    /// How the newest run of this kind ended: its state, and the kind of its first fault.
-    pub fn newest_run(
-        &self,
-        meeting: &str,
-        kind: &str,
-    ) -> Result<Option<(String, Option<String>)>, Error> {
+    /// How this run ended: its state, and the kind of its first fault. `None`: no such run.
+    pub fn run_end(&self, run: &str) -> Result<Option<(String, Option<String>)>, Error> {
         let sql = "SELECT r.status, COALESCE((SELECT s.error_kind FROM llm_run_steps s WHERE s.run_id = r.id
                AND s.status = 'failed' AND s.error_kind IS NOT NULL ORDER BY s.seq LIMIT 1), r.error_kind)
-             FROM llm_runs r WHERE r.scope = 'meeting' AND r.scope_id = ?1 AND r.kind = ?2
-             ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1";
+             FROM llm_runs r WHERE r.id = ?1";
         let mut query = self.conn.prepare_cached(sql)?;
-        let row = query.query_row([meeting, kind], |r| Ok((r.get(0)?, r.get(1)?)));
+        let row = query.query_row([run], |r| Ok((r.get(0)?, r.get(1)?)));
         Ok(row.optional()?)
     }
 

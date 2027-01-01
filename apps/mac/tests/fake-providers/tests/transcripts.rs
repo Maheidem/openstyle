@@ -1722,6 +1722,44 @@ async fn enhance_starts_by_itself() {
     assert!(case.core.meeting_notes("d".into()).unwrap().run.is_none());
 }
 
+/// Enhance after a transcription is not work of the batch: the next meeting does not wait for it, and a cancel
+/// of the batch leaves it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_batch_does_not_wait_for_enhance() {
+    let case = Case::new();
+    let core = &case.core;
+    core.set_setting("meeting_enhance_auto_run".into(), Some("true".into()))
+        .unwrap();
+    let model = ModelChoice {
+        provider: "server".into(),
+        id: case.model_id("silent"),
+        name: "silent".into(),
+    };
+    core.set_default_model(ModelKind::Llm, model).unwrap();
+    for id in ["a", "b"] {
+        case.meeting(id, &talk(&[(4_000, 900); 3], 5), &[]);
+    }
+    let of = BatchOf::Meetings {
+        ids: vec!["a".into(), "b".into()],
+    };
+    core.start_meeting_batch(MeetingWork::Transcribe, of)
+        .unwrap();
+    case.until("the end", || !core.meeting_batch().active).await;
+    let end = core.meeting_batch();
+    assert_eq!((end.done, end.cancelled), (2, 0), "{end:?}");
+    let enhances = |id: &str| {
+        core.meeting_job(id.into())
+            .is_some_and(|j| j.kind == MeetingJobKind::Enhance && !j.cancelled)
+    };
+    case.until("both", || enhances("a") && enhances("b")).await;
+    core.cancel_meeting_batch();
+    assert!(enhances("a") && enhances("b"));
+    for id in ["a", "b"] {
+        assert!(core.cancel_meeting_job(id.into()));
+        case.wait(id).await;
+    }
+}
+
 /// From the transcription to Enhance, the meeting always has its place. So a cancel never goes nowhere.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_cancel_between_transcription_and_enhance() {

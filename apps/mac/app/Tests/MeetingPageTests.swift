@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import OpenstyleDesignSystem
 import XCTest
 @testable import Openstyle
@@ -160,6 +161,66 @@ import XCTest
         XCTAssertNil(list.page)
     }
 
+    /// The sound belongs to its page, and a recording must not hear it.
+    func testTheSoundStopsWithItsPage() async throws {
+        try meeting(turns: 20)
+        await open()
+        page.toggleSound()
+        XCTAssertTrue(page.plays)
+        screen.model.page = .settings
+        XCTAssertFalse(page.plays)
+        XCTAssertEqual(player.calls.last, "pause")
+        screen.model.page = .meetings
+        XCTAssertNotNil(list.page, "the meeting is still open")
+        page.toggleSound()
+        XCTAssertTrue(page.plays)
+        screen.model.meeting.start(in: nil)
+        XCTAssertFalse(page.plays)
+        await screen.until("the end of the start") { self.screen.model.meeting.phase == .idle }
+    }
+
+    /// It is closed while the files open: no spinner stays.
+    func testACloseWhileTheSoundOpens() async throws {
+        try meeting(turns: 5)
+        list.show(meeting: "review")
+        let page = page
+        XCTAssertTrue(page.opens)
+        page.close()
+        XCTAssertFalse(page.opens)
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNil(page.length)
+    }
+
+    /// The observers of the last files go away. The sound is silence, and it does not play.
+    func testThePlayerOpensAgainAndAgain() async throws {
+        let folder = URL(fileURLWithPath: try sound("x")), mac = MacPlayer(), file = folder.appending(path: "mic.wav")
+        var calls = 0
+        mac.onChange = { _, _ in calls += 1 }
+        func jumps() async throws -> Int {
+            calls = 0
+            mac.seek(to: 0.5)
+            try await Task.sleep(for: .milliseconds(400))
+            return calls
+        }
+        _ = await mac.open([file])
+        let one = try await jumps(), first = try XCTUnwrap(mac.player.currentItem)
+        XCTAssertGreaterThan(one, 0)
+        for _ in 0 ..< 5 { _ = await mac.open([file]) }
+        try await Task.sleep(for: .milliseconds(300))
+        let many = try await jumps()
+        XCTAssertLessThanOrEqual(many, one, "one observer")
+        calls = 0
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: first)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertEqual(calls, 0, "the end of an old file")
+        NotificationCenter.default.post(name: AVPlayerItem.didPlayToEndTimeNotification, object: mac.player.currentItem)
+        try await Task.sleep(for: .milliseconds(100))
+        XCTAssertGreaterThan(calls, 0)
+        mac.close()
+        mac.close()
+        XCTAssertNil(mac.player.currentItem)
+    }
+
     /// The real player reads both files. It does not play here.
     func testThePlayerOfTheMac() async throws {
         let folder = URL(fileURLWithPath: try sound("x")), mac = MacPlayer()
@@ -315,6 +376,7 @@ import XCTest
         try meeting("empty", state: "transcribed", turns: 0)
         await open("empty")
         says("No speech was found")
+        XCTAssertFalse(labels().contains { $0 == "Enhance" || $0.contains("need an AI model") }, "there is nothing to enhance")
         try view.picture("meeting-no-speech")
         try meeting("failed", state: "transcribed", turns: 12, extra: "UPDATE meeting_segments SET status = 'failed', text = NULL WHERE id IN ('failed-3', 'failed-4'); UPDATE meetings SET error = '2 chunks failed' WHERE id = 'failed'")
         await open("failed")

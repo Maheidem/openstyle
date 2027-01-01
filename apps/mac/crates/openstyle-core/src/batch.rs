@@ -1,6 +1,6 @@
 //! The same work on many meetings, one after the other (`batch-queue.ts`). It is only in memory.
 
-use crate::{Core, OpenstyleCore, RT, database};
+use crate::{Core, OpenstyleCore, RT, database, enhance::Title, transcripts::Job};
 use openstyle_db::{State, library::Stage};
 use openstyle_model::*;
 use std::{
@@ -19,6 +19,22 @@ struct Item {
     if_needed: bool,
 }
 
+struct Current {
+    id: String,
+    work: MeetingWork,
+    /// What the batch started. `None`: nothing yet. Another job of the same meeting is not ours.
+    job: Option<Arc<Job>>,
+}
+
+/// The work on one meeting that the batch started.
+struct Started {
+    job: Arc<Job>,
+    /// `None`: a transcription has no run.
+    run: Option<String>,
+    /// The title is cancelled when nobody holds this.
+    _title: Option<Title>,
+}
+
 #[derive(Default)]
 pub struct Batch {
     number: u32,
@@ -28,7 +44,7 @@ pub struct Batch {
     skipped: Vec<BatchSkipped>,
     failed: Vec<BatchFailed>,
     waiting: VecDeque<Item>,
-    current: Option<(String, MeetingWork)>,
+    current: Option<Current>,
     /// The person cancelled while the current one waited or ran.
     stop: bool,
     runs: bool,
@@ -53,7 +69,7 @@ impl Batch {
         let mut seen = HashSet::new();
         for id in ids {
             let now = self.current.as_ref();
-            let there = now.is_some_and(|c| c.0 == id && c.1 == work)
+            let there = now.is_some_and(|c| c.id == id && c.work == work)
                 || self.waiting.iter().any(|i| i.id == id && i.work == work);
             if seen.insert(id.clone()) && !there {
                 self.total += 1;
@@ -63,6 +79,29 @@ impl Batch {
                     if_needed,
                 });
             }
+        }
+    }
+
+    /// The person cancels. Only the work that the batch started ends.
+    fn cancel(&mut self) {
+        self.leave();
+        let current = self.current.as_ref();
+        if let Some((job, work)) = current.and_then(|c| Some((c.job.as_ref()?, c.work))) {
+            match work {
+                // Enhance after it is not work of the batch.
+                MeetingWork::Transcribe => job.cancel_transcription(),
+                _ => job.cancel(),
+            }
+        }
+    }
+
+    /// The work on the current meeting began. A cancel can have come just before.
+    fn began(&mut self, job: &Arc<Job>) {
+        if let Some(current) = &mut self.current {
+            current.job = Some(job.clone());
+        }
+        if self.stop {
+            self.cancel();
         }
     }
 
@@ -92,7 +131,8 @@ impl Batch {
     }
 
     fn shown(&self) -> MeetingBatch {
-        let (current, work) = self.current.clone().unzip();
+        let current = self.current.as_ref().map(|c| (c.id.clone(), c.work));
+        let (current, work) = current.unzip();
         MeetingBatch {
             number: self.number,
             active: self.current.is_some() || !self.waiting.is_empty(),
@@ -168,56 +208,68 @@ impl Core {
             return Ok(End::Cancelled);
         }
         if item.if_needed && !self.db().needs(id, stage(work)).map_err(database)? {
-            return Ok(End::Skipped(BatchSkip::NotNeeded));
+            // "Not needed" would say that it has a title.
+            let none =
+                work == MeetingWork::Title && self.blocks(id, work)? == Some(BatchSkip::NoSummary);
+            return Ok(End::Skipped(match none {
+                true => BatchSkip::NoSummary,
+                false => BatchSkip::NotNeeded,
+            }));
         }
         if let Some(reason) = self.blocks(id, work)? {
             return Ok(End::Skipped(reason));
         }
         let started = match work {
-            MeetingWork::Transcribe => self.start_transcription(id),
-            MeetingWork::Enhance => self.start_run(id, true, "button", None),
-            MeetingWork::Summarize => self.start_run(id, false, "button", None),
-            MeetingWork::Title => {
-                let title = self.clone().new_title(id.into(), false).await;
-                title.map(|_| ()).or_else(|e| match e {
-                    CoreError::Invalid { .. } | CoreError::Setup { .. } => Err(e),
-                    _ => Ok(()), // the run says why
-                })
-            }
+            MeetingWork::Transcribe => self.start_transcription(id).map(|job| (job, None, None)),
+            MeetingWork::Title => self
+                .clone()
+                .start_title(id.into(), false)
+                .map(|(s, title)| (s.job, Some(s.run), Some(title))),
+            _ => self
+                .start_run(id, work == MeetingWork::Enhance, "button", None)
+                .map(|s| (s.job, Some(s.run), None)),
         };
-        if started.is_err() {
+        let Ok((job, run, _title)) = started else {
             return Ok(End::Skipped(BatchSkip::Refused));
+        };
+        let started = Started { job, run, _title };
+        self.batch().began(&started.job);
+        // A transcription ends before its job when Enhance goes on in it.
+        while started.job.heard().is_none() && self.jobs.runs(id, &started.job) {
+            tokio::time::sleep(LOOK).await;
         }
-        self.free(id).await;
-        self.how_it_ended(id, work)
+        self.how_it_ended(id, work, &started)
     }
 
     /// The end of a job is not the end of the work: a run can fail and still leave its place.
-    fn how_it_ended(&self, id: &str, work: MeetingWork) -> Result<End, CoreError> {
-        if self.batch().stop {
-            return Ok(End::Cancelled);
-        }
+    fn how_it_ended(
+        &self,
+        id: &str,
+        work: MeetingWork,
+        started: &Started,
+    ) -> Result<End, CoreError> {
+        let job = &started.job;
         let db = self.db();
         let failed = |kind: Option<String>, text: &str| End::Failed(kind.unwrap_or(text.into()));
-        let kind = match work {
-            MeetingWork::Transcribe => {
-                if !db.needs(id, Stage::Transcribe).map_err(database)? {
-                    return Ok(End::Done);
-                }
-                let row = db.meeting(id).map_err(database)?;
-                let states = [State::Transcribed, State::Summarized];
-                let partly = row.is_some_and(|r| states.contains(&r.state));
-                return Ok(failed(
-                    None,
-                    if partly { "partly_done" } else { "run_failed" },
-                ));
+        let Some(run) = &started.run else {
+            // The app ends, or a fault took the job away before its end.
+            if job.heard().unwrap_or(job.cancelled()) {
+                return Ok(End::Cancelled);
             }
-            MeetingWork::Enhance => "enhance",
-            MeetingWork::Summarize => "summarize",
-            MeetingWork::Title => "title",
+            if !db.needs(id, stage(work)).map_err(database)? {
+                return Ok(End::Done);
+            }
+            let row = db.meeting(id).map_err(database)?;
+            let states = [State::Transcribed, State::Summarized];
+            let partly = row.is_some_and(|r| states.contains(&r.state));
+            return Ok(failed(
+                None,
+                if partly { "partly_done" } else { "run_failed" },
+            ));
         };
-        let run = db.newest_run(id, kind).map_err(database)?;
-        let (status, fault) = run.unwrap_or_default();
+        let Some((status, fault)) = db.run_end(run).map_err(database)? else {
+            return Ok(End::Cancelled); // the meeting is deleted, and its runs with it
+        };
         Ok(match &*status {
             "succeeded" => End::Done,
             "cancelled" => End::Cancelled,
@@ -236,7 +288,8 @@ impl Core {
                 let db = self.db();
                 (db.needing(&id, stage(work)).map_err(database)?, true)
             }
-            BatchOf::Meetings { ids } => (ids, false),
+            // A title is only for a meeting without one, also when the person chose it.
+            BatchOf::Meetings { ids } => (ids, work == MeetingWork::Title),
         };
         // The end of the app waits for it. Without a place, the app ends.
         let hold = self.meetings.hold()?;
@@ -256,7 +309,11 @@ impl Core {
                             batch.runs = false;
                             return;
                         };
-                        batch.current = Some((item.id.clone(), item.work));
+                        batch.current = Some(Current {
+                            id: item.id.clone(),
+                            work: item.work,
+                            job: None,
+                        });
                         item
                     };
                     let end = core.one(&item).await.unwrap_or_else(|e| {
@@ -312,18 +369,58 @@ impl OpenstyleCore {
 
     /// Those that wait stay as they are, and the work on the current one is cancelled.
     pub fn cancel_meeting_batch(&self) -> MeetingBatch {
-        let current = {
-            let mut batch = self.0.batch();
-            batch.leave();
-            batch.current.clone()
-        };
-        if let Some((id, _)) = current {
-            self.0.jobs.cancel(&id);
-        }
-        self.0.batch().shown()
+        let mut batch = self.0.batch();
+        batch.cancel();
+        batch.shown()
     }
 
     pub fn meeting_batch(&self) -> MeetingBatch {
         self.0.batch().shown()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn at_work(work: MeetingWork, job: Option<&Arc<Job>>) -> Batch {
+        Batch {
+            current: Some(Current {
+                id: "a".into(),
+                work,
+                job: job.cloned(),
+            }),
+            ..Batch::default()
+        }
+    }
+
+    /// The job of the batch is over, and the person started a new one on the same meeting.
+    #[test]
+    fn a_cancel_ends_only_the_job_of_the_batch() {
+        let (own, later) = (
+            Job::new(MeetingJobKind::Summarize),
+            Job::new(MeetingJobKind::Summarize),
+        );
+        at_work(MeetingWork::Summarize, Some(&own)).cancel();
+        assert_eq!((own.cancelled(), later.cancelled()), (true, false));
+        // Before the batch started its own, there is nothing to cancel, also when another job runs.
+        let mut batch = at_work(MeetingWork::Summarize, None);
+        batch.cancel();
+        assert!(!later.cancelled());
+        // The start comes just after the cancel.
+        batch.began(&later);
+        assert!(later.cancelled());
+    }
+
+    /// Enhance goes on in the job of the transcription.
+    #[test]
+    fn a_cancel_after_a_transcription_leaves_enhance() {
+        let job = Job::new(MeetingJobKind::Transcribe);
+        assert!(!job.ends_transcription());
+        at_work(MeetingWork::Transcribe, Some(&job)).cancel();
+        assert!(!job.cancelled());
+        let job = Job::new(MeetingJobKind::Transcribe);
+        at_work(MeetingWork::Transcribe, Some(&job)).cancel();
+        assert!(job.cancelled() && job.ends_transcription());
     }
 }

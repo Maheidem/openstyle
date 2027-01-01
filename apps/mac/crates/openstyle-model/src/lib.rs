@@ -420,6 +420,7 @@ pub struct MeetingTag {
 pub struct SummaryVersion {
     pub id: i64,
     pub markdown: String,
+    pub provider: Option<String>,
     pub model: Option<String>,
     pub created_at: Option<i64>,
     pub replaced_at: i64,

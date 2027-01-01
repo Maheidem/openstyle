@@ -15,7 +15,7 @@ import AVFoundation
 
 @MainActor final class MacPlayer: SoundPlayer {
     var onChange: (Double, Bool) -> Void = { _, _ in }
-    private let player = AVPlayer()
+    let player = AVPlayer()
     private var ticks: Any?, end: (any NSObjectProtocol)?
 
     func open(_ files: [URL]) async -> Double? {
@@ -28,12 +28,18 @@ import AVFoundation
         guard both.duration > .zero, !Task.isCancelled else { return nil }
         let item = AVPlayerItem(asset: both)
         item.audioTimePitchAlgorithm = .timeDomain // a faster voice is not higher
+        release() // those of the last files
         player.replaceCurrentItem(with: item)
         ticks = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 5), queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.tell() } }
         end = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.pause(); self?.seek(to: 0) } }
         return both.duration.seconds
     }
 
+    private func release() {
+        ticks.map(player.removeTimeObserver)
+        end.map(NotificationCenter.default.removeObserver)
+        (ticks, end) = (nil, nil)
+    }
     private func tell() { onChange(max(0, player.currentTime().seconds), player.rate > 0) }
     func play(rate: Double) { player.rate = Float(rate); tell() }
     func pause() { player.pause(); tell() }
@@ -42,9 +48,8 @@ import AVFoundation
     }
     func close() {
         player.pause()
-        ticks.map(player.removeTimeObserver)
-        end.map(NotificationCenter.default.removeObserver)
-        (ticks, end, onChange) = (nil, nil, { _, _ in })
+        release()
+        onChange = { _, _ in }
         player.replaceCurrentItem(with: nil)
     }
 }
