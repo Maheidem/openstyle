@@ -3,6 +3,7 @@
 //! `profile-links.ts`). A test runs both on the same random settings.
 
 use crate::{data::DATA, http};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 type Object = Map<String, Value>;
@@ -23,7 +24,7 @@ pub struct Stored {
 }
 
 /// What a call is for. Each one can have its own values and its own model.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Task {
     Cleanup,
     Enhance,

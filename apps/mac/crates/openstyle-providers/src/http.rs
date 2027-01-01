@@ -79,11 +79,7 @@ impl Error {
     pub fn overflow(&self) -> bool {
         match self {
             Self::Refused(_, 413, _) => true,
-            Self::Refused(_, 400, body) => re!(
-                r"prefill_memory_exceeded|context_length_exceeded|maximum context length",
-                "i"
-            )
-            .test(body),
+            Self::Refused(_, 400, body) => says_too_long(body),
             _ => false,
         }
     }
@@ -193,20 +189,45 @@ pub fn speech_fields(
     out
 }
 
-/// OpenAI models that think take other fields, also behind a server of the person.
-fn thinks(model: &str) -> bool {
-    if re!(r"^o\d+(?:-|$)", "").test(model) {
-        return true;
+pub(crate) fn says_too_long(body: &str) -> bool {
+    re!(
+        r"prefill_memory_exceeded|context_length_exceeded|maximum context length",
+        "i"
+    )
+    .test(body)
+}
+
+/// An OpenAI model that thinks. It takes other fields, also behind a server of the person.
+pub(crate) struct Gpt {
+    /// Without its thoughts it takes the sampling values.
+    pub plain: bool,
+    /// It knows only some words for its effort.
+    few: bool,
+}
+
+impl Gpt {
+    pub fn takes(&self, effort: &str) -> bool {
+        const KNOWN: [&str; 6] = ["none", "low", "medium", "high", "xhigh", "max"];
+        !self.few || KNOWN.contains(&effort)
     }
-    let Some(m) = re!(r"^gpt-(\d+)(\.\d+)?(?:-(.+))?$", "").find(model) else {
-        return false;
-    };
+}
+
+/// `None`: an older model, or one that does not think.
+pub(crate) fn gpt(model: &str) -> Option<Gpt> {
+    if re!(r"^o\d+(?:-|$)", "").test(model) {
+        let (plain, few) = (false, false);
+        return Some(Gpt { plain, few });
+    }
+    let m = re!(r"^gpt-(\d+)(?:\.(\d+))?(?:-(.+))?$", "").find(model)?;
     let part = |i| m.group(i).map(|r| &model[r]);
+    let number = |i| part(i).and_then(|v| v.parse::<u32>().ok());
     let chat = part(2).is_none() && part(3).is_some_and(|v| v.starts_with("chat"));
-    part(1)
-        .and_then(|v| v.parse().ok())
-        .is_some_and(|v: u32| v >= 5)
-        && !chat
+    let few = matches!(model, "gpt-6-sol" | "gpt-6-luna");
+    let major = number(1).filter(|v| *v >= 5 && !chat)?;
+    Some(Gpt {
+        plain: few || major == 5 && number(2).unwrap_or(0) >= 1,
+        few,
+    })
 }
 
 /// The family with built-in sampling values, when the name of a model of the person clearly tells it.
@@ -278,10 +299,30 @@ pub fn chat_path(provider: &str, model: &str) -> String {
     }
 }
 
-/// The largest answer of a model at Anthropic when it is known, and whether it takes a temperature.
-/// The newer ones refuse it.
-fn claude(model: &str) -> (Option<u32>, bool) {
+/// What a model at Anthropic takes.
+#[derive(Default)]
+pub(crate) struct Claude {
+    /// Its largest answer, when it is known.
+    pub most: Option<u32>,
+    /// It takes a temperature. The newer ones refuse it.
+    pub samples: bool,
+    /// Nobody can switch its thoughts off.
+    pub always_thinks: bool,
+    /// It can think only between the calls of tools.
+    pub between_tools: bool,
+    /// It decides itself how long it thinks, and takes no number.
+    pub no_budget: bool,
+    /// Nobody can force it to call a tool.
+    pub no_forced_tool: bool,
+}
+
+pub(crate) fn claude(model: &str) -> Claude {
     let has = |names: &[&str]| names.iter().any(|n| model.contains(n));
+    let old = |most| Claude {
+        most: Some(most),
+        samples: true,
+        ..Claude::default()
+    };
     let new = [
         "haiku-5-5",
         "opus-5",
@@ -291,21 +332,38 @@ fn claude(model: &str) -> (Option<u32>, bool) {
         "opus-4-7",
     ];
     if new.iter().any(|n| model.contains(&format!("claude-{n}"))) {
-        (Some(128_000), false)
+        let (sonnet, opus) = (has(&["claude-sonnet-5-5"]), has(&["claude-opus-5-5"]));
+        let fable = has(&["claude-fable-5"]);
+        Claude {
+            most: Some(128_000),
+            samples: false,
+            always_thinks: sonnet || opus || fable,
+            between_tools: sonnet,
+            no_budget: sonnet || opus || fable || has(&["claude-haiku-5-5"]),
+            no_forced_tool: sonnet || opus || has(&["claude-fable-5-1"]),
+        }
     } else if has(&["claude-sonnet-4-6", "claude-opus-4-6"]) {
-        (Some(128_000), true)
+        old(128_000)
     } else if has(&["claude-sonnet-4-5", "claude-opus-4-5", "claude-haiku-4-5"]) {
-        (Some(64_000), true)
+        old(64_000)
     } else if has(&["claude-opus-4-1"]) || re!(r"claude-opus-4(?:-|@)", "").test(model) {
-        (Some(32_000), true)
+        old(32_000)
     } else if re!(r"claude-sonnet-4(?:-|@)", "").test(model) {
-        (Some(64_000), true)
+        old(64_000)
     } else if has(&["claude-3-haiku"]) {
-        (Some(4_096), true)
+        old(4_096)
     } else {
-        let old = re!(r"claude-(?:instant(?:-|$)|v?2(?=$|[-.:])|3(?=$|[-.]))", "");
-        (None, old.test(model) || !has(&["claude-"]))
+        let before = re!(r"claude-(?:instant(?:-|$)|v?2(?=$|[-.:])|3(?=$|[-.]))", "");
+        Claude {
+            samples: before.test(model) || !has(&["claude-"]),
+            ..Claude::default()
+        }
     }
+}
+
+/// The newer ones refuse the sampling values.
+pub(crate) fn google_samples(model: &str) -> bool {
+    !re!(r"^gemini-(?:3\.(?:[5-9]|\d{2,})\b|[4-9])", "").test(model)
 }
 
 /// The body of one cleanup call. `model` is the name on the wire, and `id` the name in the app.
@@ -324,7 +382,7 @@ pub fn chat_body(
     }
     let mut body = Map::new();
     body.insert("model".into(), json!(model));
-    let think = matches!(provider, "openai" | "server") && thinks(model);
+    let think = matches!(provider, "openai" | "server") && gpt(model).is_some();
     if think {
         body.insert("max_completion_tokens".into(), budget);
     } else {
@@ -367,7 +425,7 @@ pub fn chat_body(
 }
 
 fn anthropic_body(model: &str, prompt: &Prompt, budget: Value, sampling: &Sampling) -> Value {
-    let (most, takes) = claude(model);
+    let Claude { most, samples, .. } = claude(model);
     let most = most.filter(|m| budget.as_f64() > Some((*m).into()));
     let mut body = json!({
         "model": model,
@@ -375,7 +433,7 @@ fn anthropic_body(model: &str, prompt: &Prompt, budget: Value, sampling: &Sampli
         "system": [{ "type": "text", "text": prompt.system }],
         "messages": [{ "role": "user", "content": [{ "type": "text", "text": prompt.user }] }],
     });
-    if takes {
+    if samples {
         let given = &sampling.temperature;
         body["temperature"] = match given.as_f64().unwrap_or_default() {
             n if n > 1.0 => json!(1),
@@ -394,8 +452,7 @@ fn anthropic_body(model: &str, prompt: &Prompt, budget: Value, sampling: &Sampli
 
 fn google_body(model: &str, prompt: &Prompt, budget: Value, sampling: &Sampling) -> Value {
     let mut config = json!({ "maxOutputTokens": budget });
-    // The newer ones refuse the sampling values.
-    if !re!(r"^gemini-(?:3\.(?:[5-9]|\d{2,})\b|[4-9])", "").test(model) {
+    if google_samples(model) {
         config["temperature"] = sampling.temperature.clone();
         if let Some(top_p) = &sampling.top_p {
             config["topP"] = top_p.clone();

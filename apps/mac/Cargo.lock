@@ -1217,6 +1217,7 @@ dependencies = [
  "base64 0.22.1",
  "form_urlencoded",
  "futures-util",
+ "httpdate",
  "openstyle-workers",
  "regress",
  "reqwest",

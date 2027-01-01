@@ -2,6 +2,7 @@
 //! answers count. No file, network, database or model.
 
 pub mod correct;
+pub mod formats;
 pub mod pieces;
 pub mod prompts;
 pub mod speakers;

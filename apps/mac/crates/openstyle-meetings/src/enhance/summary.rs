@@ -90,12 +90,13 @@ pub struct Summary {
 }
 
 /// A small model writes "null" or "N/A" when there is nothing.
+pub(super) fn is_nothing(text: &str) -> bool {
+    let text = js::trim(text).to_lowercase();
+    ["", "null", "none", "n/a", "unknown"].contains(&&*text)
+}
+
 fn value(text: Option<&str>) -> Option<&str> {
-    let none = |t: &&str| {
-        let t = js::trim(t).to_lowercase();
-        ["", "null", "none", "n/a", "unknown"].contains(&&*t)
-    };
-    text.filter(|t| !none(t))
+    text.filter(|t| !is_nothing(t))
 }
 
 fn owned(text: Option<&str>) -> Option<String> {

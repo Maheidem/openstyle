@@ -19,8 +19,8 @@ use unicode_normalization::UnicodeNormalization;
 
 /// The first lines of each voice always go to the model.
 const FIRST_LINES: usize = 8;
-const LONGEST_QUOTE: usize = 160;
-const LONGEST_NAME: usize = 80;
+pub(super) const LONGEST_QUOTE: usize = 160;
+pub(super) const LONGEST_NAME: usize = 80;
 const LONGEST_DETAIL: usize = 200;
 
 /// Which lines the model saw, and why.
