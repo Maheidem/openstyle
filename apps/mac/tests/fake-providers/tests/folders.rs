@@ -1,0 +1,339 @@
+//! The overview of a folder through the API of Swift, against the code of the Electron app on the same database.
+//! All texts are made.
+
+use openstyle_core::*;
+use serde_json::{Value, json};
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::Arc,
+};
+
+struct NoSecrets;
+impl SecretStore for NoSecrets {
+    fn get(&self, _: String) -> Result<Option<String>, CoreError> {
+        Ok(None)
+    }
+    fn set(&self, _: String, _: Option<String>) -> Result<(), CoreError> {
+        Ok(())
+    }
+}
+
+struct Random(u64);
+impl Random {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % n as u64) as usize
+    }
+    fn pick<'t, T: ?Sized>(&mut self, from: &[&'t T]) -> &'t T {
+        from[self.below(from.len())]
+    }
+}
+
+const ITEMS: [&str; 14] = [
+    "We ship the new release on Friday.",
+    "Agreed to ship the new release on friday with the team.",
+    "The price of the lamp goes up to 90 euros",
+    "The price of the lamp goes up to 95 euros",
+    "Send the contract to the client",
+    "Ana sends the contract to the client",
+    "Enviar  o contrato ao cliente na segunda",
+    "Who pays for the garden and the gate?",
+    "Who pays for the garden?",
+    "The office in Lisbon opens in March",
+    "会議は金曜日です。",
+    "It's the client's choice",
+    "Ok",
+    " ",
+];
+const PEOPLE: [&str; 7] = [
+    "Ana Souza",
+    "ana souza",
+    "Søren",
+    "Émile",
+    "Zoe",
+    "elena",
+    "Bartholomew",
+];
+const FOLDERS: [&str; 4] = ["work", "inner", "home", "empty"];
+
+fn open(dir: &Path) -> Arc<OpenstyleCore> {
+    let vec0 = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
+    );
+    let data = dir.to_string_lossy().into_owned();
+    OpenstyleCore::new(data, vec0.into(), Programs::default(), Arc::new(NoSecrets)).unwrap()
+}
+
+fn pipe(mut command: Command, input: &str) -> String {
+    let child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn();
+    let mut child = child.unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn sql(file: &Path, sql: &str) {
+    let mut command = Command::new("/usr/bin/sqlite3");
+    command.arg(file);
+    pipe(
+        command,
+        &format!("PRAGMA trusted_schema = ON; PRAGMA foreign_keys = ON;\n{sql}"),
+    );
+}
+
+fn electron(file: &Path, steps: &[Value]) -> Vec<Value> {
+    let mut command = Command::new("node");
+    let tool = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/electron-db/overview.mjs"
+    );
+    command
+        .arg(tool)
+        .arg(file)
+        .env("TMPDIR", std::env::temp_dir());
+    let steps: String = steps.iter().map(|s| format!("{s}\n")).collect();
+    let out = pipe(command, &steps);
+    let lines = out.lines().filter_map(|l| l.strip_prefix('\u{1e}'));
+    lines.map(|l| serde_json::from_str(l).unwrap()).collect()
+}
+
+fn fill(random: &mut Random) -> String {
+    let quoted = |t: &str| format!("'{}'", t.replace('\'', "''"));
+    let mut sql = String::from(
+        "BEGIN; INSERT INTO meeting_folders (id, name, description, parent_id, created_at, updated_at) VALUES
+           ('work', 'Work', '  All about work. ', NULL, 1, 1), ('inner', 'Inner', NULL, 'work', 1, 1), ('home', 'Home', '', NULL, 1, 1), ('empty', 'Empty', NULL, NULL, 1, 1);
+         INSERT INTO tags (id, name, created_at) VALUES ('t0', 'money', 1), ('t1', 'urgent', 1), ('t2', 'art', 1);\n",
+    );
+    for m in 0..26 {
+        let folder = ["'work'", "'inner'", "'home'", "NULL"][random.below(4)];
+        let title = ["NULL".into(), quoted(&format!("Talk {m}"))][random.below(2)].clone();
+        let start = if random.below(8) == 0 {
+            "NULL".into()
+        } else {
+            (random.below(20) * 86_400_000).to_string()
+        };
+        let guests: Vec<Value> = (0..random.below(4))
+            .map(|_| json!({"name": random.pick(&PEOPLE), "email": "x@example.com"}))
+            .collect();
+        let guests = if random.below(4) == 0 {
+            json!([{"name": " ", "email": "guest@example.com"}, 3])
+        } else {
+            json!(guests)
+        };
+        let language = ["NULL", "'en'", "'pt'"][random.below(3)];
+        sql += &format!(
+            "INSERT INTO meetings (id, title, status, started_at, created_at, duration_ms, folder_id, language, calendar_attendees) VALUES ('m{m:02}', {title}, 'summarized', {start}, {m}, {}, {folder}, {language}, {});\n",
+            m * 1000,
+            quoted(&guests.to_string())
+        );
+        for (label, name) in [("1", random.pick(&PEOPLE)), ("2", "")] {
+            sql += &format!(
+                "INSERT INTO meeting_speakers (meeting_id, speaker_label, display_name, updated_at) VALUES ('m{m:02}', '{label}', {}, 1);\n",
+                quoted(name)
+            );
+        }
+        sql += &format!(
+            "INSERT INTO meeting_tags (meeting_id, tag_id, source, created_at) VALUES ('m{m:02}', 't{}', 'user', 1);\n",
+            random.below(3)
+        );
+        let list = |r: &mut Random| {
+            (0..r.below(4))
+                .map(|_| json!(r.pick(&ITEMS)))
+                .collect::<Value>()
+        };
+        let tasks: Value = (0..random.below(4)).map(|_| json!({"task": random.pick(&ITEMS), "owner": ([None, Some("Ana"), Some("Zoe")][random.below(3)]), "due": ([None, Some("Friday")][random.below(2)])})).collect();
+        let summary = json!({"overview": format!("{} And more.", random.pick(&ITEMS)), "keyPoints": list(random), "decisions": list(random), "openQuestions": list(random), "actionItems": tasks});
+        let (summary, markdown) = match random.below(6) {
+            0 => continue,
+            1 => ("NULL".into(), "'# Old\n\n- One line.'"),
+            _ => (quoted(&summary.to_string()), "'x'"),
+        };
+        sql += &format!(
+            "INSERT INTO meeting_summaries (meeting_id, summary_json, markdown, created_at) VALUES ('m{m:02}', {summary}, {markdown}, {m});\n"
+        );
+    }
+    sql + "COMMIT;"
+}
+
+/// Our answer with the names of the Electron app.
+fn as_electron(o: &FolderOverview) -> Value {
+    let meeting =
+        |m: &ItemMeeting| json!({"meeting_id": m.id, "title": m.title, "started_at": m.started_at});
+    let items = |all: &[FolderItem]| {
+        let all = all.iter().map(|i| json!({"key": i.key, "text": i.text, "sources": i.meetings.iter().map(meeting).collect::<Vec<_>>()}));
+        all.collect::<Vec<_>>()
+    };
+    let tasks = o.tasks.iter().zip(items(&o.tasks)).map(|(t, mut v)| {
+        v["owner"] = json!(t.owner);
+        v["due"] = json!(t.due);
+        v["done"] = json!(t.done);
+        v
+    });
+    let moments = o.moments.iter().map(|m| {
+        let mut v = meeting(&m.meeting);
+        v["duration_ms"] = json!(m.duration_ms);
+        v["gist"] = json!(m.text);
+        v
+    });
+    let counts = |all: &[FolderCount]| {
+        all.iter()
+            .map(|c| json!({"name": c.name, "meeting_count": c.meetings}))
+            .collect::<Vec<_>>()
+    };
+    json!({
+        "summarized": o.summarized, "action_items": tasks.collect::<Vec<_>>(), "decisions": items(&o.decisions), "open_questions": items(&o.questions),
+        "curated": o.curated, "timeline": moments.collect::<Vec<_>>(), "people": counts(&o.people), "tags": counts(&o.tags),
+        "standing": o.standing.as_ref().map(|s| json!({"bullets": s.points, "generated_at": s.written_at, "stale": s.is_old})), "can_generate": o.can_write,
+    })
+}
+
+struct Case {
+    _dir: tempfile::TempDir,
+    core: Arc<OpenstyleCore>,
+    file: PathBuf,
+    copy: PathBuf,
+}
+
+impl Case {
+    fn new(seed: u64) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let core = open(&dir.path().join("data"));
+        let (file, copy) = (
+            dir.path().join("data/openstyle-native.sqlite"),
+            dir.path().join("copy.db"),
+        );
+        sql(&file, &fill(&mut Random(seed)));
+        sql(&file, &format!("VACUUM INTO '{}';", copy.display()));
+        Self {
+            _dir: dir,
+            core,
+            file,
+            copy,
+        }
+    }
+
+    fn compare(&self, when: &str) {
+        let steps = FOLDERS
+            .iter()
+            .flat_map(|f| [json!(["overview", f]), json!(["standing", f])]);
+        let theirs = electron(&self.copy, &steps.collect::<Vec<_>>());
+        for (folder, theirs) in FOLDERS.iter().zip(theirs.chunks(2)) {
+            let own = as_electron(&self.core.folder_overview(folder.to_string()).unwrap());
+            let (o, s) = (&theirs[0], &theirs[1]);
+            let theirs = json!({
+                "summarized": o["counts"]["summarized"], "action_items": o["action_items"], "decisions": o["decisions"], "open_questions": o["open_questions"],
+                "curated": o["curated"]["active"], "timeline": o["timeline"], "people": o["people"], "tags": o["tags"],
+                "standing": s["standing"], "can_generate": s["can_generate"],
+            });
+            for (part, own) in own.as_object().unwrap() {
+                assert_eq!(own, &theirs[part], "{when}: {part} of {folder}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_same_overview_as_the_electron_app() {
+    let mut marked = 0;
+    for seed in 1..=6 {
+        let case = Case::new(seed);
+        case.compare("new");
+        let mut steps = vec![];
+        for folder in ["work", "inner"] {
+            let all = case.core.folder_overview(folder.into()).unwrap();
+            for task in all.tasks.iter().step_by(2) {
+                case.core
+                    .finish_folder_task(folder.into(), task.key.clone(), true)
+                    .unwrap();
+                steps.push(json!(["done", folder, task.key, true]));
+            }
+            for (kind, name, items) in [
+                (FolderItemKind::Decision, "decision", &all.decisions),
+                (FolderItemKind::Question, "question", &all.questions),
+            ] {
+                for item in items.iter().step_by(3) {
+                    case.core
+                        .hide_folder_item(folder.into(), kind, item.key.clone(), true)
+                        .unwrap();
+                    steps.push(json!(["hide", folder, name, item.key, true]));
+                }
+            }
+        }
+        marked += steps.len();
+        assert!(electron(&case.copy, &steps).iter().all(|done| done == true));
+        case.compare("after the marks");
+
+        // A model wrote about the folder: some of its items are about a meeting that is not here.
+        let list = r#"[{"text":" The lamp costs 95 euros. ","source_ids":["m01","m02","m03","m04","m05","gone"]},{"text":"Nobody said it","source_ids":["gone"]},{"text":"the lamp costs 95  euros.","source_ids":["m01","m02","m03","m04","m05"]},{"text":"","source_ids":[]}]"#;
+        for file in [&case.file, &case.copy] {
+            sql(
+                file,
+                &format!(
+                    "INSERT INTO folder_standing (folder_id, input_hash, bullets_json, decisions_json, questions_json, generated_at) VALUES ('work', 'old', '[\"- One  point\",\"one point\",\"2. Two\",\"\"]', '{list}', '[]', 77), ('home', 'old', '[\"One\"]', NULL, NULL, 78);"
+                ),
+            );
+        }
+        case.compare("after a model");
+        let written = case.core.folder_overview("work".into()).unwrap();
+        assert!(written.curated && written.standing.unwrap().is_old);
+        if let Some(item) = written.decisions.first() {
+            for hidden in [true, false] {
+                case.core
+                    .hide_folder_item(
+                        "work".into(),
+                        FolderItemKind::Decision,
+                        item.key.clone(),
+                        hidden,
+                    )
+                    .unwrap();
+                assert_eq!(
+                    electron(
+                        &case.copy,
+                        &[json!(["hide", "work", "decision", item.key, hidden])]
+                    ),
+                    [json!(true)]
+                );
+                case.compare("a curated item");
+            }
+        }
+    }
+    assert!(marked > 60, "{marked} marks");
+}
+
+#[test]
+fn what_is_not_there() {
+    let case = Case::new(3);
+    let core = &case.core;
+    assert!(core.folder_overview("gone".into()).is_err());
+    assert!(
+        core.finish_folder_task("work".into(), "0123456789abcdef".into(), true)
+            .is_err()
+    );
+    for kind in [FolderItemKind::Decision, FolderItemKind::Question] {
+        assert!(
+            core.hide_folder_item("work".into(), kind, "0123456789abcdef".into(), true)
+                .is_err()
+        );
+    }
+    let empty = core.folder_overview("empty".into()).unwrap();
+    assert!(!empty.can_write && empty.tasks.is_empty() && empty.standing.is_none());
+}

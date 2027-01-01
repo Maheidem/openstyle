@@ -7,6 +7,7 @@ mod helpers;
 mod keys;
 mod library;
 mod meetings;
+mod overview;
 pub mod search;
 mod setup;
 mod transcripts;
