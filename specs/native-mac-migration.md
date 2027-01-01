@@ -757,8 +757,6 @@ With `OpenstyleDesignSystem` 1.5.5.
 
 **Found by the CI on macOS 15, and corrected:** after a person made one folder, the field for the next one had the old name in it. Each field for a name has an identity of its own now. macOS 27 does not show the fault, so only the CI can prove the correction (`testEachNameStartsNew`, `testThePersonCanTypeAtOnce`). That SwiftUI kept the state of the old row is the probable cause, and not a proven one.
 
-**Waits for design system 1.5.6:** `OSNameField` can lose the cursor in the same way, in about the same few cases.
-
 **Tests on a Mac of the development:** run `scripts/screens` from a folder outside `~/Documents`. Inside it, each failed check needed more than a minute, because the test app waited to open files of its own build.
 
 **Not here (phase 3):** earlier meetings of the folder for the summary, the live transcript, Ask, and the settings of these.
@@ -793,6 +791,7 @@ The places, their order and their scores are the same. The index has the same ro
 - **Different from the Electron app:** it looks at all texts again every five minutes and not one meeting each second, because each change inside the app tells it directly.
 - **Speed** (M5 Max): the model starts in 1.5 s, the index of the 30 meetings needs 2.0 s, and a search 9 ms. With the second model, 30 texts need about 0.6 s.
 - **The page:** the field is above the list, for all meetings or for the open folder. A click on a result opens the meeting at the text with the most words of the question, and marks it. Words that say nothing, for example "the", are not marked.
+- **With design system 1.5.6**, a field for a name has the cursor also after the window changed its size (`testTheCursorAfterAChangeOfTheWindow`).
 - **The model:** one row in Models. One click loads it, and then it is in use. The second model has no row: it comes with Ask in phase 3-4.
 
 **Not proven:** real meetings of a person, and the time of a first index for hundreds of meetings.

@@ -541,6 +541,11 @@ import XCTest
             await screen.until("the cursor in round \(round)", .seconds(3)) { window.firstResponder is NSTextView }
             model.describes = nil
             try await Task.sleep(for: .milliseconds(400))
+            // The field of the design system, since its version 1.5.6.
+            model.add(in: nil)
+            await screen.until("the cursor for a name in round \(round)", .seconds(3)) { window.firstResponder is NSTextView }
+            model.naming = nil
+            try await Task.sleep(for: .milliseconds(300))
         }
     }
 
