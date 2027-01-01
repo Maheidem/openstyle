@@ -898,6 +898,29 @@ import XCTest
         flow.close()
     }
 
+    /// SwiftUI can hold the overview of a folder a moment longer than the page.
+    func testTheOverviewOfAFolderEnds() async throws {
+        let core = CountingCore(), about = FolderModel(core, "f")
+        let item = FolderItem(key: "k", text: "t", owner: nil, due: nil, done: false, meetings: [])
+        func all() async throws {
+            about.load()
+            about.write()
+            about.cancel()
+            about.finish(item, true)
+            about.hide(item, .decision)
+            about.bringBack()
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try await all()
+        XCTAssertEqual(Set(core.calls), ["overview", "standing", "cancel text", "task", "hide"])
+        about.load()
+        about.close()
+        core.calls = []
+        try await all()
+        await about.watch()
+        XCTAssertEqual(core.calls, [])
+    }
+
     /// Each way back to the core is closed after the end: a load, a look, the watch of a job, the end of a recording, and a start that answers late.
     func testNoCallToTheCoreAfterTheEnd() async throws {
         for late in ["runs", "paused", "saves", "starts", "fails", "asks"] {

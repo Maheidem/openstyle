@@ -515,10 +515,12 @@ async fn a_text_that_comes_by_itself() {
         tokio::time::sleep(std::time::Duration::from_millis(500)).await;
         case.runs()
     };
-    for id in ids {
+    for id in &ids {
         case.core
-            .move_meetings(vec![id], Some("inner".into()))
+            .move_meetings(vec![id.clone()], Some("inner".into()))
             .unwrap();
+        // Shorter than the wait of a text: only the last move counts.
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
     }
     let runs = until(2).await;
     assert_eq!(
@@ -535,7 +537,9 @@ async fn a_text_that_comes_by_itself() {
     // What is written stays, and a folder without a change does not ask again.
     let standing = case.core.folder_overview("inner".into()).await.unwrap();
     assert!(standing.curated && !standing.is_writing && !standing.standing.unwrap().is_old);
-    case.core.move_meetings(vec!["m00".into()], None).unwrap();
+    case.core
+        .move_meetings(vec![ids[0].clone()], Some("inner".into()))
+        .unwrap();
     assert_eq!(until(2).await.len(), 2);
 
     // Nobody waits any more.

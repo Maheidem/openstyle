@@ -149,6 +149,7 @@ import XCTest
         await screen.until("it writes") { self.about.writes }
         try await shown()
         says("An AI model reads the summaries")
+        says("This needs an AI model.", false)
         try view.picture("folder-overview-writes")
         try press("Cancel")
         await screen.until("the end") { !self.about.writes }
