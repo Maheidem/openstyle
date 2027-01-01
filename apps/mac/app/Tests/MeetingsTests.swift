@@ -553,7 +553,16 @@ import XCTest
 
         init() { super.init(noHandle: NoHandle()) }
         required init(unsafeFromHandle handle: UInt64) { fatalError("only in this test") }
-        override func meetingFolders() throws -> [MeetingFolder] { calls.append("folders"); return [] }
+        override func meetingFolders() throws -> [MeetingFolder] { calls.append("folders"); return [Self.folder] }
+        override func addMeetingFolder(name: String, description: String?, color: String?, parent: String?) throws -> String { calls.append("add"); return "f" }
+        override func renameMeetingFolder(id: String, name: String) throws { calls.append("rename folder") }
+        override func renameMeeting(id: String, title: String) throws { calls.append("rename meeting") }
+        override func colorMeetingFolder(id: String, color: String?) throws { calls.append("color") }
+        override func describeMeetingFolder(id: String, text: String?) throws { calls.append("describe") }
+        override func moveMeetingFolder(id: String, parent: String?) throws { calls.append("move folder") }
+        override func moveMeetings(ids: [String], folder: String?) throws { calls.append("move meetings") }
+        override func deleteMeetingFolder(id: String) throws { calls.append("delete folder") }
+        override func deleteMeeting(id: String) async throws { calls.append("delete meeting") }
         override func meetings(within: MeetingsIn, limit: UInt32, offset: UInt32) throws -> MeetingPage { calls.append("meetings"); return MeetingPage(items: [Self.one], total: 1) }
         override func meeting(id: String) throws -> Meeting { calls.append("meeting"); return Self.one }
         override func meetingJob(id: String) -> MeetingJob? { calls.append("job"); return MeetingJob(kind: .transcribe, findsSpeakers: false, done: 0, total: 2, failed: 0, cancelled: false, step: nil) }
@@ -563,12 +572,65 @@ import XCTest
             self.listener = listener
             return try await withCheckedThrowingContinuation { answer = $0 }
         }
+        static let folder = MeetingFolder(id: "f", name: "Work", description: nil, color: nil, parent: nil, folders: 0, meetings: 0, firstAt: nil, lastAt: nil, durationMs: 0)
         static let one = Meeting(id: "a", title: "Talk", startedAt: 1, endedAt: 2, durationMs: 1, state: .recorded, hasAudio: true, error: nil, folder: nil, event: nil, language: nil, context: nil, enhanced: false, partial: false, tags: [])
     }
     private final class Ended: MeetingRecording {
-        init() { super.init(noHandle: NoHandle()) }
+        let core: CountingCore
+        init(_ core: CountingCore) { self.core = core; super.init(noHandle: NoHandle()) }
         required init(unsafeFromHandle handle: UInt64) { fatalError("only in this test") }
-        override func id() -> String { "a" }
+        override func id() -> String { core.calls.append("id"); return "a" }
+        override func pause() async throws { core.calls.append("pause") }
+        override func resume() async throws { core.calls.append("resume") }
+        override func stop() async throws -> Meeting { core.calls.append("stop"); return CountingCore.one }
+        override func woke() { core.calls.append("woke") }
+    }
+
+    /// All that a person or macOS can do with both models, one after the other.
+    private func everything(_ model: MeetingsModel, _ flow: MeetingFlow) async throws {
+        let (folder, meeting) = (CountingCore.folder, CountingCore.one)
+        model.load()
+        model.show(meeting: "a")
+        model.show(folder: "f")
+        model.toggle("f")
+        model.more(nil)
+        for naming in [MeetingsModel.Naming.meeting("a"), .rename("f"), .new(parent: nil), .new(parent: "f")] {
+            model.naming = naming
+            model.save(name: "New")
+            model.naming = nil
+        }
+        model.add(in: "f")
+        model.color(folder, .plum)
+        model.describe(folder, "text")
+        model.move(folder, to: nil)
+        model.move(meetings: ["a"], to: "f")
+        model.moves = .meeting(meeting)
+        model.move(to: "f")
+        _ = model.drop([MeetingsModel.drag + "a"], on: "f")
+        model.delete(folder)
+        model.delete(meeting)
+        for step in [flow.pause, flow.resume, flow.woke, flow.stop] { step(); try await Task.sleep(for: .milliseconds(30)) }
+        flow.look()
+        flow.start(in: nil)
+        try await Task.sleep(for: .milliseconds(50))
+    }
+
+    /// Without this, the next test could count nothing for a wrong reason.
+    func testEachWayLeadsToTheCore() async throws {
+        let core = CountingCore(), model = MeetingsModel(core), flow = MeetingFlow(core, microphoneAllowed: { true })
+        flow.start(in: nil)
+        await screen.until("asked") { core.answer != nil }
+        core.answer?.resume(returning: .started(recording: Ended(core)))
+        await screen.until("it runs") { flow.phase == .recording }
+        core.calls = []
+        try await everything(model, flow)
+        core.listener?.ended(meeting: CountingCore.one)
+        await screen.until("idle") { flow.phase == .idle }
+        await screen.until("devices") { core.calls.contains("devices") }
+        let all: Set = ["folders", "meetings", "meeting", "job", "add", "rename folder", "rename meeting", "color", "describe", "move folder", "move meetings", "delete folder", "delete meeting", "pause", "resume", "woke", "stop", "devices"]
+        XCTAssertEqual(all.subtracting(core.calls), [])
+        model.close()
+        flow.close()
     }
 
     /// Each way back to the core is closed after the end: a load, a look, the watch of a job, the end of a recording, and a start that answers late.
@@ -584,7 +646,7 @@ import XCTest
             XCTAssertTrue(Set(core.calls).isSuperset(of: ["folders", "meetings", "job", "start"]), "\(core.calls)")
 
             if late == "runs" {
-                core.answer?.resume(returning: .started(recording: Ended()))
+                core.answer?.resume(returning: .started(recording: Ended(core)))
                 await screen.until("it runs") { flow.phase == .recording && changes == 1 }
             }
 
@@ -593,7 +655,7 @@ import XCTest
             (core.calls, changes) = ([], 0)
             switch late {
             case "runs": break
-            case "starts": core.answer?.resume(returning: .started(recording: Ended()))
+            case "starts": core.answer?.resume(returning: .started(recording: Ended(core)))
             case "fails": core.answer?.resume(throwing: CoreError.Helper(text: "late"))
             default: core.answer?.resume(returning: .devicesChanged(devices: MeetingDevices(microphone: nil, speaker: nil, skipped: nil, changed: true, lastMicrophone: nil, lastSpeaker: nil, key: "k")))
             }
@@ -602,8 +664,10 @@ import XCTest
             try await Task.sleep(for: .milliseconds(50))
             XCTAssertEqual([flow.phase == .recording, flow.capsule != nil], late == "runs" ? [true, true] : [false, false], late)
             XCTAssertEqual(flow.microphone, 0, "no level after the end")
+            try await everything(model, flow) // the phase still says that it records
             core.listener?.ended(meeting: CountingCore.one)
             await screen.until("idle") { flow.phase == .idle || late != "runs" }
+            try await everything(model, flow)
             model.load()
             flow.look()
             flow.start(in: nil)
@@ -695,6 +759,7 @@ import XCTest
         await screen.app.end()
         try await Task.sleep(for: .milliseconds(1_200))
         XCTAssertEqual([flow.clock == nil, model.watch == nil], [true, true])
-        XCTAssertEqual(flow.phase, .idle, "the recording is saved")
+        XCTAssertEqual(flow.phase, .idle)
+        XCTAssertEqual(try stored("SELECT group_concat(status) FROM meetings WHERE audio_dir IS NOT NULL"), "recorded", "the recording is saved")
     }
 }

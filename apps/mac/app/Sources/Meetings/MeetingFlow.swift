@@ -36,8 +36,10 @@ import OpenstyleDesignSystem
     /// The window has to show a question, or why nothing started. The panel of the menu bar is closed then.
     @ObservationIgnored var onAttention: () -> Void = {}
 
-    private let core: OpenstyleCore, mic: () -> Bool?
+    /// Both are gone after `close`, so nothing can call them any more.
+    @ObservationIgnored private var core: OpenstyleCore?
     @ObservationIgnored private var recording: MeetingRecording?
+    private let mic: () -> Bool?
     /// The folder of the last wish, also after the question about the devices.
     @ObservationIgnored private var folder: String?
     @ObservationIgnored private var state: RecordingState?
@@ -45,7 +47,7 @@ import OpenstyleDesignSystem
     @ObservationIgnored private(set) var clock: Task<Void, Never>?
     @ObservationIgnored private var looks: Task<Void, Never>?
     @ObservationIgnored private var starts: Task<Void, Never>?
-    @ObservationIgnored private var closed = false
+    private var closed: Bool { core == nil }
 
     init(_ core: OpenstyleCore, microphoneAllowed: @escaping () -> Bool?) { (self.core, mic) = (core, microphoneAllowed) }
 
@@ -53,7 +55,7 @@ import OpenstyleDesignSystem
     func look() {
         guard phase == .idle, !closed else { return }
         looks?.cancel()
-        looks = Task { if let found = try? await core.meetingDevices(microphone: nil), phase == .idle, !Task.isCancelled { devices = found } }
+        looks = Task { if let found = try? await core?.meetingDevices(microphone: nil), phase == .idle, !Task.isCancelled { devices = found } }
     }
 
     // MARK: the start
@@ -76,9 +78,8 @@ import OpenstyleDesignSystem
         let options = MeetingOptions(folder: folder, confirmed: confirmed)
         starts = Task {
             do {
-                let start = try await core.startMeeting(options: options, listener: listener)
-                // The app ends. The core sees that too, and it ends this recording by itself.
-                if closed { return }
+                // When the app ends in the meantime, the core ends this recording by itself.
+                guard let start = try await core?.startMeeting(options: options, listener: listener), !closed else { return }
                 switch start {
                 case let .started(recording):
                     // A fault can end it before this line.
@@ -145,11 +146,12 @@ import OpenstyleDesignSystem
     func resume() { change("The microphone did not start again. Check it, then resume. You can also stop: the sound so far is saved.") { try await $0.resume() } }
 
     private func change(_ words: String, _ work: @escaping (MeetingRecording) async throws -> Void) {
-        guard runs, !changes, let recording else { return }
+        guard runs, !changes, recording != nil else { return }
         changes = true
         Task {
-            do { try await work(recording); if runs { problem = nil } } catch { if runs { problem = words } }
-            changes = false
+            defer { changes = false }
+            guard let recording else { return }
+            do { try await work(recording); if runs, !closed { problem = nil } } catch { if runs, !closed { problem = words } }
         }
     }
 
@@ -159,17 +161,17 @@ import OpenstyleDesignSystem
     // MARK: the end
 
     func stop() {
-        guard runs, let recording else { return }
+        guard runs, recording != nil else { return }
         (phase, capsule, microphone, mac) = (.saving, .stopping, 0, 0)
         rest()
-        Task { _ = try? await recording.stop() } // `ended` tells the rest
+        Task { _ = try? await recording?.stop() } // `ended` tells the rest
     }
 
     private func rest() { clock?.cancel(); clock = nil }
 
     /// The app ends. The core saves the recording, and nothing here asks any more.
     func close() {
-        closed = true
+        (core, recording) = (nil, nil)
         rest()
         looks?.cancel()
         starts?.cancel()

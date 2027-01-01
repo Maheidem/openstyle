@@ -44,17 +44,17 @@ import OpenstyleDesignSystem
     /// A meeting goes away now, which can need a moment.
     private(set) var deletes: Set<String> = []
 
-    private let core: OpenstyleCore
+    /// It is gone after `close`, so nothing can call it any more.
+    @ObservationIgnored private var core: OpenstyleCore?
     /// `nil`: no job is watched.
     @ObservationIgnored private(set) var watch: Task<Void, Never>?
-    @ObservationIgnored private var closed = false
 
     init(_ core: OpenstyleCore) { self.core = core; load() }
 
     // MARK: reading
 
     func load() {
-        guard !closed else { return }
+        guard let core else { return }
         do {
             folders = try core.meetingFolders()
             let known = Set(folders.map(\.id))
@@ -78,7 +78,7 @@ import OpenstyleDesignSystem
     private func group(_ folder: String?, _ count: Int) throws -> Group {
         let within = folder.map { MeetingsIn.folder(id: $0) } ?? .noFolder
         var all = Group()
-        while all.items.count < count {
+        while let core, all.items.count < count {
             let page = try core.meetings(within: within, limit: UInt32(Self.size), offset: UInt32(all.items.count))
             all.total = Int(page.total)
             all.items += page.items
@@ -88,6 +88,7 @@ import OpenstyleDesignSystem
     }
 
     func more(_ folder: String?) {
+        guard core != nil else { return }
         do { groups[folder] = try group(folder, count(of: folder) + Self.size) } catch { fault = DictationFlow.words(error) }
         look()
     }
@@ -138,7 +139,7 @@ import OpenstyleDesignSystem
 
     /// Each second, as long as something works on a meeting in the list, or on the open one: its folder can be closed.
     private func look() {
-        guard !closed else { return }
+        guard let core else { return }
         let all = Set(groups.values.flatMap { $0.items.map(\.id) } + [meeting?.id].compactMap { $0 })
         let now = Dictionary(uniqueKeysWithValues: all.compactMap { id in core.meetingJob(id: id).map { (id, $0) } })
         let done = Set(jobs.keys).subtracting(now.keys)
@@ -156,7 +157,7 @@ import OpenstyleDesignSystem
 
     /// The app ends: from now on nothing here asks the core.
     func close() {
-        closed = true
+        core = nil
         watch?.cancel()
         watch = nil
     }
@@ -173,7 +174,7 @@ import OpenstyleDesignSystem
     /// Its folder opens too, so that the row is in sight.
     func show(meeting id: String) {
         (open, naming) = (.meeting(id), nil)
-        if let meeting = try? core.meeting(id: id) { expand(meeting.folder) }
+        if let meeting = try? core?.meeting(id: id) { expand(meeting.folder) }
         load()
     }
 
@@ -212,7 +213,7 @@ import OpenstyleDesignSystem
             expanded.insert(parent)
             load()
         case let .meeting(id):
-            guard let meeting = try? core.meeting(id: id) else { return }
+            guard let meeting = try? core?.meeting(id: id) else { return }
             let folder = meeting.folder
             if !expanded.contains(folder) || groups[folder] == nil { expand(folder); load() }
             while let group = groups[folder], group.items.count < group.total, !group.items.contains(where: { $0.id == id }) {
@@ -226,7 +227,7 @@ import OpenstyleDesignSystem
 
     /// The name of the field. A refused name stays in the field, with the reason.
     func save(name: String) {
-        guard let naming else { return }
+        guard let naming, let core else { return }
         do {
             switch naming {
             case let .new(parent):
@@ -252,15 +253,16 @@ import OpenstyleDesignSystem
         naming = .new(parent: parent)
     }
 
-    private func change(_ work: () throws -> Void) {
-        do { try work(); load() } catch { load(); fault = DictationFlow.words(error) }
+    private func change(_ work: (OpenstyleCore) throws -> Void) {
+        guard let core else { return }
+        do { try work(core); load() } catch { load(); fault = DictationFlow.words(error) }
     }
 
     /// Only after the person chose it.
-    func color(_ folder: MeetingFolder, _ color: OSFolderColor?) { change { try core.colorMeetingFolder(id: folder.id, color: color?.savedName) } }
+    func color(_ folder: MeetingFolder, _ color: OSFolderColor?) { change { try $0.colorMeetingFolder(id: folder.id, color: color?.savedName) } }
     func describe(_ folder: MeetingFolder, _ text: String) {
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        change { try core.describeMeetingFolder(id: folder.id, text: text.isEmpty ? nil : text) }
+        change { try $0.describeMeetingFolder(id: folder.id, text: text.isEmpty ? nil : text) }
     }
 
     /// The places for a folder: the top, and each other folder there. None for a folder that has folders, because there are only two levels.
@@ -287,32 +289,32 @@ import OpenstyleDesignSystem
     }
     func move(_ folder: MeetingFolder, to parent: String?) {
         if let parent { expanded.insert(parent) }
-        change { try core.moveMeetingFolder(id: folder.id, parent: parent) }
+        change { try $0.moveMeetingFolder(id: folder.id, parent: parent) }
     }
     func move(meetings ids: [String], to folder: String?) {
-        change { try core.moveMeetings(ids: ids, folder: folder); expand(folder) }
+        change { try $0.moveMeetings(ids: ids, folder: folder); expand(folder) }
     }
 
     /// The person lets a meeting go over a folder. False: it is not one of ours.
     func drop(_ texts: [String], on folder: String?) -> Bool {
         let ids = texts.filter { $0.hasPrefix(Self.drag) }.map { String($0.dropFirst(Self.drag.count)) }
-        let moved = ids.compactMap { try? core.meeting(id: $0) }.filter { $0.folder != folder }
+        let moved = ids.compactMap { try? core?.meeting(id: $0) }.filter { $0.folder != folder }
         guard !moved.isEmpty else { return false }
         move(meetings: moved.map(\.id), to: folder)
         return true
     }
 
-    func delete(_ folder: MeetingFolder) { change { try core.deleteMeetingFolder(id: folder.id) } }
+    func delete(_ folder: MeetingFolder) { change { try $0.deleteMeetingFolder(id: folder.id) } }
 
     /// It ends the work on the meeting first. When its sound cannot go, the meeting stays in the list.
     func delete(_ meeting: Meeting) {
-        guard deletes.insert(meeting.id).inserted else { return }
+        guard core != nil, deletes.insert(meeting.id).inserted else { return }
         Task {
             var words: String?
-            do { try await core.deleteMeeting(id: meeting.id) } catch { words = DictationFlow.words(error) }
+            do { try await core?.deleteMeeting(id: meeting.id) } catch { words = DictationFlow.words(error) }
             deletes.remove(meeting.id)
             load()
-            if let words { fault = words }
+            if let words, core != nil { fault = words }
         }
     }
 }
