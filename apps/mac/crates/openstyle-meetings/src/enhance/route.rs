@@ -5,7 +5,7 @@ use openstyle_providers::{
     gateway::{Answer, Halt},
     js,
     profile::Profile,
-    structured::Fault,
+    structured::{Fault, Usage},
 };
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
@@ -62,12 +62,22 @@ impl Failure {
     }
 }
 
+/// An answer that the limit cut.
+#[derive(Clone, Debug)]
+pub struct Cut {
+    pub text: String,
+    pub usage: Usage,
+    pub model: Option<String>,
+    /// The row of its call.
+    pub call: Option<i64>,
+}
+
 /// How one question ended.
 #[derive(Clone, Debug)]
 pub enum End {
     Good(Answer),
-    /// With the part of an answer that the limit cut.
-    Failed(Failure, Option<String>),
+    /// `None` with the kind `length`: the question was too long, and there was no answer.
+    Failed(Failure, Option<Cut>),
     Cancelled(Failure),
     /// The run stopped before.
     Skipped,
@@ -210,7 +220,14 @@ async fn one(
                 continue;
             }
         }
-        return Ok(End::Failed(failure, fault.cut));
+        let (usage, model, call) = (fault.usage, fault.model, fault.row.map(|r| r.0));
+        let cut = fault.cut.map(|text| Cut {
+            text,
+            usage,
+            model,
+            call,
+        });
+        return Ok(End::Failed(failure, cut));
     }
 }
 

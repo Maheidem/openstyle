@@ -440,6 +440,75 @@ pub enum MeetingJobKind {
     Retry,
     /// Only who speaks.
     Speakers,
+    /// Better words, names, a summary, tags and a title.
+    Enhance,
+    /// Only the summary and a title.
+    Summarize,
+}
+
+/// What a language model does for a meeting now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum MeetingStep {
+    Preparing,
+    Correcting,
+    Speakers,
+    Summarizing,
+    Saving,
+    Tags,
+    Title,
+}
+
+/// A task from a meeting.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MeetingTask {
+    pub text: String,
+    /// `None`: nobody was named.
+    pub owner: Option<String>,
+    /// As somebody said it: "next Friday".
+    pub due: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MeetingSummary {
+    pub overview: String,
+    pub key_points: Vec<String>,
+    pub decisions: Vec<String>,
+    pub tasks: Vec<MeetingTask>,
+    pub open_questions: Vec<String>,
+    /// All of it as text.
+    pub markdown: String,
+}
+
+/// How the newest run of Enhance or Summarize ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum MeetingRunState {
+    Running,
+    Succeeded,
+    /// Some results are there.
+    Partial,
+    Failed,
+    Cancelled,
+    /// The app stopped in the middle. `resume_meeting` goes on.
+    Interrupted,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MeetingRun {
+    pub state: MeetingRunState,
+    /// False: only the summary.
+    pub enhance: bool,
+    /// The first fault, for the person. `None`: there was none.
+    pub error: Option<String>,
+    /// Its kind: `model_missing`, `provider_auth`, `length` and others.
+    pub error_kind: Option<String>,
+}
+
+/// What the language model wrote about a meeting.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MeetingNotes {
+    pub summary: Option<MeetingSummary>,
+    pub tags: Vec<String>,
+    pub run: Option<MeetingRun>,
 }
 
 /// The work on one meeting that runs now.
@@ -454,6 +523,8 @@ pub struct MeetingJob {
     pub failed: u32,
     /// The person cancelled, and the last piece comes to its end.
     pub cancelled: bool,
+    /// Only for Enhance and Summarize.
+    pub step: Option<MeetingStep>,
 }
 
 /// One text of a meeting, by its time.

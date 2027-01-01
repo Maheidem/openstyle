@@ -2046,6 +2046,24 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func vocabulary(search: String, limit: UInt32, offset: UInt32) throws  -> VocabularyPage
     
     /**
+     * Corrects words, looks for the names of the voices, and writes a summary, tags and a title. It returns
+     * at once: ask `meeting_job` for its progress.
+     */
+    func enhanceMeeting(id: String) throws 
+    
+    func meetingNotes(id: String) throws  -> MeetingNotes
+    
+    /**
+     * Goes on with the run that the end of the app interrupted.
+     */
+    func resumeMeeting(id: String) throws 
+    
+    /**
+     * Only a new summary, and a title when nobody gave one.
+     */
+    func summarizeMeeting(id: String) throws 
+    
+    /**
      * `question`: macOS asks the person, when it has not asked before. Call it so only when the person
      * turns the calendar on. `None`: the helper does not work.
      */
@@ -2517,6 +2535,53 @@ open func vocabulary(search: String, limit: UInt32, offset: UInt32)throws  -> Vo
         FfiConverterUInt32.lower(offset),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * Corrects words, looks for the names of the voices, and writes a summary, tags and a title. It returns
+     * at once: ask `meeting_job` for its progress.
+     */
+open func enhanceMeeting(id: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_enhance_meeting(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+}
+}
+    
+open func meetingNotes(id: String)throws  -> MeetingNotes  {
+    return try  FfiConverterTypeMeetingNotes_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_meeting_notes(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Goes on with the run that the end of the app interrupted.
+     */
+open func resumeMeeting(id: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_resume_meeting(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Only a new summary, and a title when nobody gave one.
+     */
+open func summarizeMeeting(id: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_summarize_meeting(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -3927,6 +3992,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_vocabulary() != 59968) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_enhance_meeting() != 60979) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_meeting_notes() != 31378) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_resume_meeting() != 57719) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_summarize_meeting() != 14610) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_calendar_access() != 9287) {

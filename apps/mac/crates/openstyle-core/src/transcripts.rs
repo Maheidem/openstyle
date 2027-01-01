@@ -58,18 +58,18 @@ enum Wanted {
     Kept,
 }
 
-struct Job {
+pub(crate) struct Job {
     now: Mutex<MeetingJob>,
     cancel: watch::Sender<bool>,
     work: Mutex<Option<tokio::task::AbortHandle>>,
 }
 
 impl Job {
-    fn now(&self) -> MutexGuard<'_, MeetingJob> {
+    pub(crate) fn now(&self) -> MutexGuard<'_, MeetingJob> {
         self.now.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn cancelled(&self) -> bool {
+    pub(crate) fn cancelled(&self) -> bool {
         *self.cancel.borrow()
     }
 
@@ -78,8 +78,12 @@ impl Job {
         self.now().cancelled = true;
     }
 
+    pub(crate) async fn cancel_comes(&self) {
+        let _ = self.cancel.subscribe().wait_for(|c| *c).await;
+    }
+
     /// `None`: somebody cancels. Then this work ends at once, and its program with it.
-    async fn unless_cancelled<T>(&self, work: impl Future<Output = T>) -> Option<T> {
+    pub(crate) async fn unless_cancelled<T>(&self, work: impl Future<Output = T>) -> Option<T> {
         let mut cancel = self.cancel.subscribe();
         tokio::select! {
             biased;
@@ -90,12 +94,18 @@ impl Job {
 }
 
 /// The place of a job. It is free again when this value goes, also after a panic.
-struct Slot {
+pub(crate) struct Slot {
     core: Arc<Core>,
     id: String,
-    job: Arc<Job>,
+    pub(crate) job: Arc<Job>,
     /// The end of the app waits for it.
     _hold: Hold,
+}
+
+impl Slot {
+    pub(crate) fn meeting(&self) -> &str {
+        &self.id
+    }
 }
 
 impl Drop for Slot {
@@ -121,10 +131,19 @@ impl Jobs {
         self.running.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// How long a meeting waits after a dictation.
+    pub(crate) fn idle(&self) -> Duration {
+        self.idle
+    }
+
     /// The app ends. A transcript that is not complete looks like a crash at the next start.
     pub fn stop(&self) {
         for job in self.running().values() {
-            job.cancel();
+            // A run of a language model is not cancelled: it goes on at the next start.
+            let kind = job.now().kind;
+            if !matches!(kind, MeetingJobKind::Enhance | MeetingJobKind::Summarize) {
+                job.cancel();
+            }
             if let Some(work) = &*job.work.lock().unwrap_or_else(|e| e.into_inner()) {
                 work.abort();
             }
@@ -132,7 +151,7 @@ impl Jobs {
     }
 }
 
-fn invalid(text: &str) -> CoreError {
+pub(crate) fn invalid(text: &str) -> CoreError {
     CoreError::Invalid { text: text.into() }
 }
 
@@ -306,13 +325,19 @@ async fn pieces(track: PathBuf, turns: Vec<Turn>) -> Result<Option<Vec<Chunk>>, 
 }
 
 impl Core {
-    fn slot(self: &Arc<Self>, id: &str, kind: MeetingJobKind) -> Result<Slot, CoreError> {
+    pub(crate) fn slot(
+        self: &Arc<Self>,
+        id: &str,
+        kind: MeetingJobKind,
+    ) -> Result<Slot, CoreError> {
         let mut running = self.jobs.running();
         if let Some(job) = running.get(id) {
             return Err(invalid(match job.now().kind {
                 MeetingJobKind::Transcribe => "This meeting is transcribed now.",
                 MeetingJobKind::Retry => "Openstyle tries the failed parts again now.",
                 MeetingJobKind::Speakers => "Openstyle looks for the speakers now.",
+                MeetingJobKind::Enhance => "Openstyle enhances this meeting now.",
+                MeetingJobKind::Summarize => "Openstyle summarizes this meeting now.",
             }));
         }
         let job = Arc::new(Job {
@@ -323,6 +348,7 @@ impl Core {
                 total: 0,
                 failed: 0,
                 cancelled: false,
+                step: None,
             }),
             cancel: watch::Sender::new(false),
             work: Mutex::default(),
@@ -390,7 +416,7 @@ impl Core {
         }
     }
 
-    async fn wait_for_dictation(&self, job: &Job) {
+    pub(crate) async fn wait_for_dictation(&self, job: &Job) {
         let last = || self.jobs.dictated.lock().unwrap_or_else(|e| e.into_inner());
         while !job.cancelled() {
             if self.dictates() {
@@ -667,7 +693,7 @@ impl Core {
         keep("local-mlx", |_| setting.as_deref())
     }
 
-    fn merged(&self, id: &str, folder: Option<&Path>) -> Result<Vec<Merged>, CoreError> {
+    pub(crate) fn merged(&self, id: &str, folder: Option<&Path>) -> Result<Vec<Merged>, CoreError> {
         let db = self.db();
         let texts = db.segments(id).map_err(database)?;
         let vocabulary = db.vocabulary_terms().map_err(database)?;
@@ -709,7 +735,7 @@ impl Core {
 
     /// `transcript.md` next to the sound, so that the folder is complete without the app. It is only a
     /// copy: when it fails, the transcript is still good.
-    fn write_markdown(&self, id: &str, folder: &Path) {
+    pub(crate) fn write_markdown(&self, id: &str, folder: &Path) {
         let Ok(all) = self.merged(id, Some(folder)) else {
             return;
         };
@@ -901,11 +927,17 @@ impl Core {
             // texts that are there.
             let write = end.is_ok();
             let error = end.unwrap_or_else(|e| Some(e.to_string()));
+            let good = error.is_none() && !slot.job.cancelled();
             if let Some(error) = error {
                 let _ = core.db().end_transcript(&slot.id, false, Some(&error));
             }
             if write {
                 core.write_markdown(&slot.id, &folder);
+            }
+            if good {
+                let id = slot.id.clone();
+                drop(slot); // the next work needs the place
+                core.enhance_alone(&id);
             }
         });
         *job.work.lock().unwrap_or_else(|e| e.into_inner()) = Some(work.abort_handle());

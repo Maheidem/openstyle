@@ -467,6 +467,8 @@ impl Step for Scripted {
                     value: json!(null),
                     finish_raw: "stop".into(),
                     row,
+                    usage: Default::default(),
+                    model: String::new(),
                 });
             }
             Some("length") => "length",
@@ -603,6 +605,8 @@ async fn what_does_not_fit() {
                             value: json!(null),
                             finish_raw: String::new(),
                             row: None,
+                            usage: Default::default(),
+                            model: String::new(),
                         }),
                         "skipped" => End::Skipped,
                         kind => End::Failed(

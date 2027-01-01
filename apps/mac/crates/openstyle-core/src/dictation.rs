@@ -208,6 +208,18 @@ fn fault(error: Error) -> CoreError {
     }
 }
 
+/// The settings that count for the questions to language models.
+pub(crate) fn stored(settings: &std::collections::HashMap<String, String>) -> Stored {
+    let own = |key: &str| settings.get(key).cloned();
+    Stored {
+        presets: own("llm_parameter_presets"),
+        links: own("llm_profile_links"),
+        migrated: own("llm_profile_links_migrated").as_deref() == Some("1"),
+        assignments: own("llm_task_assignments"),
+        legacy: own("cleanup_sampling"),
+    }
+}
+
 impl Core {
     fn phases(&self) -> MutexGuard<'_, Phases> {
         self.phases.lock().unwrap_or_else(|e| e.into_inner())
@@ -253,9 +265,13 @@ impl Core {
         }))
     }
 
-    /// The model that the person chose for the cleanup alone, when it can still answer.
-    fn cleanup_model(&self, stored: &Stored) -> Option<openstyle_db::Model> {
-        let (provider, id) = stored.model(sampling::Task::Cleanup)?;
+    /// The model that the person chose for this task alone, when it can still answer.
+    pub(crate) fn model_for(
+        &self,
+        stored: &Stored,
+        task: sampling::Task,
+    ) -> Option<openstyle_db::Model> {
+        let (provider, id) = stored.model(task)?;
         let model = openstyle_db::Model {
             name: id.clone(),
             provider,
@@ -305,16 +321,12 @@ impl Core {
         let voice = voice.ok_or_else(|| setup("No voice model is set up yet."))?;
         let voice_endpoint = self.voice_endpoint(&voice)?;
         let on = settings.get("llm_cleanup").is_some_and(|v| v == "true");
-        let own = |key: &str| settings.get(key).cloned();
-        let stored = Stored {
-            presets: own("llm_parameter_presets"),
-            links: own("llm_profile_links"),
-            migrated: own("llm_profile_links_migrated").as_deref() == Some("1"),
-            assignments: own("llm_task_assignments"),
-            legacy: own("cleanup_sampling"),
-        };
+        let stored = stored(&settings);
         // Without a default model there is no cleanup. A model for the cleanup alone replaces it.
-        let own = |default| self.cleanup_model(&stored).unwrap_or(default);
+        let own = |default| {
+            self.model_for(&stored, sampling::Task::Cleanup)
+                .unwrap_or(default)
+        };
         let llm = llm.filter(|_| on).map(own);
         let llm = match llm {
             Some(m) => Some(cleanup::Model {

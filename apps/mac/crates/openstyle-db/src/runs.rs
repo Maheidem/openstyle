@@ -467,6 +467,29 @@ impl Db {
         Ok(self.conn.query_row(&sql, [id], run).optional()?)
     }
 
+    /// The newest run of Enhance or Summarize for this meeting.
+    pub fn last_run(&self, meeting: &str) -> Result<Option<Run>, Error> {
+        let sql = format!(
+            "SELECT {RUN} FROM llm_runs WHERE scope = 'meeting' AND scope_id = ?1
+               AND kind IN ('enhance', 'summarize') ORDER BY started_at DESC, rowid DESC LIMIT 1"
+        );
+        Ok(self.conn.query_row(&sql, [meeting], run).optional()?)
+    }
+
+    /// The first step of a run that failed, or failed in parts.
+    pub fn first_fault(&self, run: &str) -> Result<Option<Fault>, Error> {
+        let sql = "SELECT error_kind, error_detail FROM llm_run_steps WHERE run_id = ?1
+               AND status IN ('failed', 'partial') AND error_kind IS NOT NULL ORDER BY seq LIMIT 1";
+        let row = self.conn.query_row(sql, [run], |r| {
+            let detail: Option<String> = r.get(1)?;
+            Ok(Fault {
+                kind: r.get(0)?,
+                detail: detail.unwrap_or_default(),
+            })
+        });
+        Ok(row.optional()?)
+    }
+
     /// The runs that a stop of the app interrupted, the oldest first. `most`: a run that was resumed so
     /// often is left alone.
     pub fn resumable_runs(&self, most: i64) -> Result<Vec<Run>, Error> {

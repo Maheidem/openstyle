@@ -84,13 +84,13 @@ pub struct Prepared {
     pub budget: usize,
 }
 
+/// The models that the run began with. It keeps them, also after the person chose others.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Models {
-    pub correct: Profile,
-    pub speakers: Profile,
+    /// The corrections, the names and the tags.
+    pub enhance: Profile,
+    /// The summary and the title.
     pub summarize: Profile,
-    pub tags: Profile,
-    pub title: Profile,
 }
 
 /// The corrections of one answer.

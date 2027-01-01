@@ -91,6 +91,9 @@ pub struct Fault {
     pub sent: bool,
     /// Its row in the record, and which try of its step it was. `None` with `sent`: the record is lost.
     pub row: Option<(i64, i64)>,
+    pub usage: Usage,
+    /// The model that answered.
+    pub model: Option<String>,
 }
 
 impl Fault {

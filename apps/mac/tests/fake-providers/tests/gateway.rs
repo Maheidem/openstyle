@@ -51,8 +51,14 @@ impl Run for Book {
         all.push(record);
         Some((all.len() as i64, all.len() as i64))
     }
-    fn finished(&self, _: &str) -> Option<(Value, String, (i64, i64))> {
-        Some((self.finished.clone()?, "stop".into(), (7, 1)))
+    fn finished(&self, _: &str) -> Option<Answer> {
+        Some(Answer {
+            value: self.finished.clone()?,
+            finish_raw: "stop".into(),
+            row: Some((7, 1)),
+            usage: Default::default(),
+            model: "m".into(),
+        })
     }
 }
 
