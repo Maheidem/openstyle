@@ -406,4 +406,65 @@ impl Db {
             .query_row(params![id, model], piece)
             .optional()?)
     }
+
+    /// Meetings with a text, the newest first, with their state in the index.
+    pub fn to_index(&self) -> Result<Vec<(String, String, Option<IndexState>)>, Error> {
+        let sql = "SELECT id, COALESCE(folder_id, '') FROM meetings WHERE status NOT IN ('recording', 'transcribing')
+            ORDER BY started_at DESC, id";
+        let mut rows = self.conn.prepare_cached(sql)?;
+        let rows = rows.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        let rows: Vec<(String, String)> = rows.collect::<Result<_, _>>()?;
+        let all = rows.into_iter().map(|(id, folder)| {
+            let state = self.index_state(&id)?;
+            Ok((id, folder, state))
+        });
+        all.collect()
+    }
+
+    /// Pieces without their words. An older version of the Electron app made only the vectors.
+    pub fn has_all_words(&self, meeting: &str) -> Result<bool, Error> {
+        let sql = "SELECT NOT EXISTS (SELECT 1 FROM meeting_chunks WHERE meeting_id = ?1
+            AND id NOT IN (SELECT rowid FROM meeting_chunks_fts))";
+        Ok(self
+            .conn
+            .prepare_cached(sql)?
+            .query_row([meeting], |r| r.get(0))?)
+    }
+
+    /// The text that counts now: the corrected one when there is one.
+    pub fn segment_text(&self, id: &str) -> Result<Option<String>, Error> {
+        let sql = "SELECT COALESCE(NULLIF(enhanced_text, ''), text, '') FROM meeting_segments WHERE id = ?1";
+        Ok(self
+            .conn
+            .prepare_cached(sql)?
+            .query_row([id], |r| r.get(0))
+            .optional()?)
+    }
+
+    /// The folder and the folders in it. `None`: it is not there.
+    pub fn folder_with_inner(&self, id: &str) -> Result<Option<Vec<String>>, Error> {
+        let sql = "SELECT id FROM meeting_folders WHERE id = ?1
+            UNION ALL SELECT id FROM meeting_folders WHERE parent_id = ?1";
+        let mut rows = self.conn.prepare_cached(sql)?;
+        let rows = rows.query_map([id], |r| r.get(0))?;
+        let all: Vec<String> = rows.collect::<Result<_, _>>()?;
+        Ok((!all.is_empty()).then_some(all))
+    }
+
+    /// The meetings with one of these tags, and those that started in this time.
+    pub fn meetings_with(
+        &self,
+        tags: &[String],
+        time: Option<(i64, i64)>,
+    ) -> Result<Vec<String>, Error> {
+        let sql = "SELECT id FROM meetings m WHERE (json_array_length(?1) = 0 OR EXISTS (
+                SELECT 1 FROM meeting_tags mt JOIN tags t ON t.id = mt.tag_id
+                 WHERE mt.meeting_id = m.id AND t.name IN (SELECT value FROM json_each(?1))))
+              AND (?2 IS NULL OR COALESCE(started_at, created_at) >= ?2 AND COALESCE(started_at, created_at) < ?3)
+            ORDER BY id";
+        let (from, to) = time.unzip();
+        let mut rows = self.conn.prepare_cached(sql)?;
+        let rows = rows.query_map(params![json(tags), from, to], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
 }

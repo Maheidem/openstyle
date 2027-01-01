@@ -1238,6 +1238,7 @@ dependencies = [
  "openstyle-meetings",
  "openstyle-model",
  "openstyle-providers",
+ "openstyle-search",
  "openstyle-workers",
  "serde",
  "serde_json",

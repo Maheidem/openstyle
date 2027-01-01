@@ -5,7 +5,7 @@ use openstyle_model::*;
 use openstyle_providers::{
     data::{Card, DATA},
     http, js, language,
-    models::State,
+    models::{Models, State},
     prompts::{self, Assignment, Kind, Target},
     servers::{self, Fault, json_map},
 };
@@ -25,6 +25,19 @@ const CLOUDS: [&str; 10] = [
 ];
 
 const MOST_LANGUAGES: usize = 5;
+
+pub(crate) fn model_state(models: &Models, provider: &str, id: &str) -> ModelState {
+    match models.state(provider, id).unwrap_or(State::Missing) {
+        State::Ready => ModelState::Ready,
+        State::Missing => ModelState::NotDownloaded,
+        State::Failed(text) => ModelState::Failed { text },
+        State::Downloading { done, total, speed } => ModelState::Downloading {
+            done,
+            total,
+            bytes_per_second: speed,
+        },
+    }
+}
 
 fn invalid(text: &str) -> CoreError {
     CoreError::Invalid { text: text.into() }
@@ -126,17 +139,7 @@ impl OpenstyleCore {
         let mut all = vec![];
         let programs = core.models.programs();
         let mut local = |kind, provider: &str, name: &str, id: &str, card: &Card, runs_here| {
-            let state = core.models.state(provider, id);
-            let state = match state.unwrap_or(State::Missing) {
-                State::Ready => ModelState::Ready,
-                State::Missing => ModelState::NotDownloaded,
-                State::Failed(text) => ModelState::Failed { text },
-                State::Downloading { done, total, speed } => ModelState::Downloading {
-                    done,
-                    total,
-                    bytes_per_second: speed,
-                },
-            };
+            let state = model_state(&core.models, provider, id);
             // An old model is only for those who have it.
             if card.legacy && state != ModelState::Ready {
                 return;

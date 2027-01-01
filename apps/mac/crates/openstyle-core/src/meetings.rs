@@ -200,6 +200,10 @@ impl Meetings {
         }
     }
 
+    pub fn works(&self) -> Works {
+        self.works.clone()
+    }
+
     /// A place for new work, or the error when the app ends.
     pub fn hold(&self) -> Result<Hold, CoreError> {
         self.works.hold().ok_or(CoreError::Cancelled)

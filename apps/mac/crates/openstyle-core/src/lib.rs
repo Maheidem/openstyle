@@ -7,6 +7,7 @@ mod helpers;
 mod keys;
 mod library;
 mod meetings;
+pub mod search;
 mod setup;
 mod transcripts;
 
@@ -17,8 +18,8 @@ pub use meetings::{MeetingListener, MeetingRecording, MeetingStart};
 use openstyle_db::{Db, Error, Model};
 pub use openstyle_model::*;
 use openstyle_providers::{
-    cleanup::Cleanup, gateway::Gateway, http, lanes::Lanes, local, models::Models, pool::Pool,
-    servers, speech::Speech,
+    cleanup::Cleanup, finder::Finder, gateway::Gateway, http, lanes::Lanes, local, models::Models,
+    pool::Pool, servers, speech::Speech,
 };
 use std::{
     path::PathBuf,
@@ -72,6 +73,8 @@ struct Core {
     meetings: meetings::Meetings,
     jobs: transcripts::Jobs,
     batch: Mutex<batch::Batch>,
+    finder: Finder,
+    search: search::Search,
 }
 
 impl Core {
@@ -216,6 +219,8 @@ impl OpenstyleCore {
             db: Mutex::new(db),
             secrets,
             speech,
+            finder: Finder::new(http.clone(), programs.clone()),
+            search: search::Search::new(quick),
             models: Arc::new(Models::new(programs)),
             cleanup: Cleanup::new(http.clone(), pool.clone(), lanes.clone()),
             gateway,
@@ -229,6 +234,7 @@ impl OpenstyleCore {
             batch: Mutex::default(),
         });
         core.go_on();
+        core.keep_index();
         Ok(Arc::new(Self(core)))
     }
 
@@ -315,7 +321,7 @@ impl OpenstyleCore {
                 // No job can start a model again.
                 self.0.speech.stop().await;
             };
-            tokio::join!(meetings, self.0.pool.stop());
+            tokio::join!(meetings, self.0.pool.stop(), self.0.finder.stop());
         });
     }
 
