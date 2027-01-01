@@ -7,6 +7,7 @@ use common::{Random, compare};
 use openstyle_meetings::enhance::{
     formats,
     route::{self, Breaker, End, Failure, Leaf, Step},
+    state::{self, Checked, Piece, Read, Saved, State, Status, Told, Voices},
     summary::Stage,
 };
 use openstyle_providers::{
@@ -641,4 +642,118 @@ async fn what_does_not_fit() {
         ));
     }
     compare("fits", fits);
+}
+
+/// How a run ends, and the fingerprint of what it read.
+#[test]
+fn the_end_of_a_run() {
+    const ALL: [Status; 5] = [
+        Status::Ok,
+        Status::Partial,
+        Status::Failed,
+        Status::Skipped,
+        Status::Cancelled,
+    ];
+    let mut random = Random(41);
+    let (mut folds, mut ends, mut prints) = (vec![], vec![], vec![]);
+    for _ in 0..8_000 {
+        let mut some = |good: usize| match random.below(good) {
+            0 => *random.pick(&ALL),
+            1 => Status::Skipped,
+            _ => Status::Ok,
+        };
+        let pieces: Vec<Status> = (0..3).map(|_| some(6)).collect();
+        folds.push((vec![json!(pieces)], json!(Status::of(&pieces))));
+        let (voices, checked, told) = (some(6), some(6), some(6));
+        let mut maybe = || random.below(12) > 0;
+        let (has_voices, has_told, has_saved, clean, wrote, enhance) = (
+            maybe(),
+            maybe(),
+            maybe(),
+            maybe(),
+            maybe(),
+            random.below(3) > 0,
+        );
+        let (gone, cancelled) = (random.below(20) == 0, random.below(12) == 0);
+        let own = State {
+            enhance,
+            pieces: pieces
+                .iter()
+                .map(|s| Piece {
+                    status: *s,
+                    units: vec![],
+                })
+                .enumerate()
+                .collect(),
+            voices: has_voices.then(|| Voices {
+                status: voices,
+                ..Voices::default()
+            }),
+            checked: has_voices.then(|| Checked {
+                status: checked,
+                ..Checked::default()
+            }),
+            told: has_told.then(|| Told {
+                status: told,
+                ..Told::default()
+            }),
+            saved: has_saved.then(|| Saved {
+                gone,
+                wrote,
+                failures: (!clean)
+                    .then(|| Failure::internal("save", None, "x"))
+                    .into_iter()
+                    .collect(),
+                ..Saved::default()
+            }),
+            ..State::default()
+        };
+        let back: State = serde_json::from_value(json!(own)).unwrap();
+        assert_eq!(back, own);
+        let status = |s: Status| json!({ "status": s });
+        let their = json!({
+            "stages": if enhance { json!(["enhance", "summarize"]) } else { json!(["summarize"]) },
+            "corrections": pieces.iter().map(|s| status(*s)).collect::<Vec<_>>(),
+            "identify": has_voices.then(|| status(voices)), "verify": has_voices.then(|| status(checked)),
+            "summary": has_told.then(|| status(told)),
+            "saved": has_saved.then(|| json!({ "meetingGone": gone, "wroteAny": wrote, "failures": if clean { json!([]) } else { json!([1]) } })),
+        });
+        let end = json!({ "cancelled": cancelled, "fault": "none", "hasCheckpoint": true });
+        ends.push((vec![their, end], json!(own.end(cancelled).stored())));
+
+        let words = [
+            "hi",
+            "ol\u{e1} \"x\"",
+            "a\\b\n\t",
+            "\u{1}\u{7f}\u{8}\u{c}",
+            "\u{1f44d}",
+            "",
+        ];
+        let texts: Vec<[Option<&str>; 5]> = (0..random.below(4))
+            .map(|_| {
+                let mut word =
+                    |maybe: bool| (!maybe || random.below(3) > 0).then(|| *random.pick(&words));
+                [word(false), word(false), word(true), word(true), word(true)]
+            })
+            .collect();
+        let read: Vec<Read> = texts
+            .iter()
+            .map(|t| Read {
+                id: t[0].unwrap(),
+                text: t[1].unwrap(),
+                label: t[2],
+                enhanced: t[3],
+                name: t[4],
+            })
+            .collect();
+        let shown: Vec<Value> = texts.iter().map(|t| json!({ "id": t[0], "text": t[1], "speakerLabel": t[2], "enhancedText": t[3], "speakerName": t[4] })).collect();
+        let variant = if enhance { "chain" } else { "summarize" };
+        prints.push((
+            vec![json!(shown), json!(variant)],
+            json!(state::fingerprint(&read, enhance)),
+        ));
+    }
+    compare("fold", folds);
+    compare("run_end", ends);
+    compare("input_hash", prints);
 }
