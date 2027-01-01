@@ -4,6 +4,7 @@ mod dictation;
 mod enhance;
 mod helpers;
 mod keys;
+mod library;
 mod meetings;
 mod setup;
 mod transcripts;

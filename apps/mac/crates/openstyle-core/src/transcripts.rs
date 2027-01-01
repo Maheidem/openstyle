@@ -146,6 +146,17 @@ impl Jobs {
         self.idle
     }
 
+    pub fn is_free(&self, meeting: &str) -> bool {
+        !self.running().contains_key(meeting)
+    }
+
+    pub fn cancel(&self, meeting: &str) -> bool {
+        self.running()
+            .get(meeting)
+            .inspect(|j| j.cancel())
+            .is_some()
+    }
+
     /// The app ends. A transcript that is not complete looks like a crash at the next start.
     pub fn stop(&self) {
         for job in self.running().values() {
@@ -348,6 +359,8 @@ impl Core {
                 MeetingJobKind::Speakers => "Openstyle looks for the speakers now.",
                 MeetingJobKind::Enhance => "Openstyle enhances this meeting now.",
                 MeetingJobKind::Summarize => "Openstyle summarizes this meeting now.",
+                MeetingJobKind::Title => "Openstyle writes a title for this meeting now.",
+                MeetingJobKind::Delete => "This meeting is deleted now.",
             }));
         }
         let job = Arc::new(Job {
@@ -914,6 +927,19 @@ impl Core {
         end.map_err(|text| CoreError::Setup { text })
     }
 
+    /// After a recording. Without a voice model the meeting stays as it is, and the person can start it later.
+    pub(crate) fn transcribe_alone(self: &Arc<Self>, id: &str) {
+        let ready = {
+            let db = self.db();
+            let own = db.setting("meeting_stt_model").ok().flatten();
+            own.is_some_and(|s| !s.is_empty())
+                || db.default_model("voice").is_ok_and(|m| m.is_some())
+        };
+        if ready && let Err(e) = self.start_transcription(id) {
+            eprintln!("The transcription did not start: {e}");
+        }
+    }
+
     fn start_transcription(self: &Arc<Self>, id: &str) -> Result<(), CoreError> {
         let folder = self.sound_of(id)?;
         let slot = self.slot(id, MeetingJobKind::Transcribe)?;
@@ -1063,8 +1089,7 @@ impl OpenstyleCore {
 
     /// Asks the running work to end. The pieces that are done stay. False when there is nothing to cancel.
     pub fn cancel_meeting_job(&self, id: String) -> bool {
-        let running = self.0.jobs.running();
-        running.get(&id).inspect(|j| j.cancel()).is_some()
+        self.0.jobs.cancel(&id)
     }
 
     /// `None`: nothing works on this meeting.

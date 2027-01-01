@@ -67,6 +67,23 @@ pub fn overview(text: &str) -> String {
     js::first(&js::words(text).join(" "), LONGEST_OVERVIEW).into()
 }
 
+/// The same from a stored summary. An old one has only its text.
+pub fn overview_of(json: Option<&str>, markdown: Option<&str>) -> String {
+    let json: Option<serde_json::Value> = json.and_then(|j| serde_json::from_str(j).ok());
+    let own = json.as_ref().and_then(|j| j["overview"].as_str());
+    if let Some(own) = own.filter(|o| !js::trim(o).is_empty()) {
+        return overview(own);
+    }
+    let line = |l: &str| {
+        let line = re!(r"^\s*(#+|[-*+]|\d+[.)])\s+", "").remove_first(l);
+        let line = re!(r"[*_`]", "").remove_all(&line);
+        js::trim(&line).to_owned()
+    };
+    let lines = markdown.unwrap_or_default().split('\n').map(line);
+    let lines: Vec<String> = lines.filter(|l| !l.is_empty()).collect();
+    overview(&lines.join(" "))
+}
+
 /// Only a title that no person and no calendar gave. An old row without a source can be of the person.
 pub fn may_title(source: Option<&str>) -> bool {
     matches!(source, Some("default" | "file"))

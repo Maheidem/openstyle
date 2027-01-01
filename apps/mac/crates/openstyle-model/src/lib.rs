@@ -369,6 +369,69 @@ pub struct Meeting {
     pub error: Option<String>,
     pub folder: Option<String>,
     pub event: Option<MeetingEvent>,
+    pub language: Option<String>,
+    /// What the person wrote about it, for the models.
+    pub context: Option<String>,
+    /// It has corrected texts.
+    pub enhanced: bool,
+    /// A part of its summary is missing.
+    pub partial: bool,
+    /// By name.
+    pub tags: Vec<String>,
+}
+
+/// Which meetings a list has.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum MeetingsIn {
+    All,
+    NoFolder,
+    /// Also those of the folders in it.
+    Folder {
+        id: String,
+    },
+}
+
+/// The numbers and times count the meetings of its own folders too.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MeetingFolder {
+    pub id: String,
+    pub name: String,
+    pub description: Option<String>,
+    /// The name in the database. It can be one that the app shows like another color, so write it only after
+    /// the person chose one.
+    pub color: Option<String>,
+    /// `None`: it is at the top. There are only two levels.
+    pub parent: Option<String>,
+    pub folders: i64,
+    pub meetings: i64,
+    pub first_at: Option<i64>,
+    pub last_at: Option<i64>,
+    pub duration_ms: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MeetingTag {
+    pub name: String,
+    pub meetings: i64,
+}
+
+/// A summary that a newer one replaced.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SummaryVersion {
+    pub id: i64,
+    pub markdown: String,
+    pub model: Option<String>,
+    pub created_at: Option<i64>,
+    pub replaced_at: i64,
+    pub partial: bool,
+}
+
+/// The sound files of a meeting, for the player. `None`: this one is not there.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MeetingSound {
+    pub microphone: Option<String>,
+    /// The others, or the whole sound of an import.
+    pub others: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
@@ -447,6 +510,9 @@ pub enum MeetingJobKind {
     Enhance,
     /// Only the summary and a title.
     Summarize,
+    /// A new title that the person asked for.
+    Title,
+    Delete,
 }
 
 /// What a language model does for a meeting now.

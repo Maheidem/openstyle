@@ -751,11 +751,14 @@ fn the_end_of_a_run() {
             })
             .collect();
         let shown: Vec<Value> = texts.iter().map(|t| json!({ "id": t[0], "text": t[1], "speakerLabel": t[2], "enhancedText": t[3], "speakerName": t[4] })).collect();
-        let variant = if enhance { "chain" } else { "summarize" };
-        prints.push((
-            vec![json!(shown), json!(variant)],
-            json!(state::fingerprint(&read, enhance)),
-        ));
+        for (variant, reads) in [
+            ("chain", state::Reads::Chain),
+            ("summarize", state::Reads::Summarize),
+            ("enhance", state::Reads::Enhance),
+        ] {
+            let own = state::fingerprint(&read, reads);
+            prints.push((vec![json!(shown), json!(variant)], json!(own)));
+        }
     }
     compare("fold", folds);
     compare("run_end", ends);

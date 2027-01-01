@@ -1,7 +1,7 @@
 //! The recording and the import of meetings for Swift.
 
 use crate::{Core, OpenstyleCore, RT, database};
-use openstyle_db::{self as db, Db, NewMeeting, State};
+use openstyle_db::{self as db, Db, NewMeeting, State, library::Within};
 use openstyle_meetings::{
     calendar::{self, Access, Guest},
     devices::{Memory, Plan, Snapshot, plan},
@@ -244,7 +244,7 @@ fn own_event(event: calendar::Event) -> MeetingEvent {
 }
 
 /// In the limits of the database.
-fn row_event(event: MeetingEvent) -> db::Event {
+pub fn row_event(event: MeetingEvent) -> db::Event {
     let guest = |g: MeetingGuest| Guest {
         name: g.name,
         email: g.email,
@@ -307,6 +307,11 @@ fn meeting(row: db::Meeting) -> Meeting {
         error: row.error,
         folder: row.folder,
         event: row.event.map(event),
+        language: row.language,
+        context: row.context,
+        enhanced: row.enhanced,
+        partial: row.partial,
+        tags: row.tags,
     }
 }
 
@@ -524,12 +529,22 @@ impl Core {
             error: Some(e.to_string()),
             folder: None,
             event: None,
+            language: None,
+            context: None,
+            enhanced: false,
+            partial: false,
+            tags: vec![],
         });
+        let recorded = meeting.state == MeetingState::Recorded;
+        let id = meeting.id.clone();
         *self.meetings.now.lock().unwrap_or_else(|e| e.into_inner()) = None;
         drop(busy);
         // First the listener, and then those who wait for the end.
         listener.ended(meeting.clone());
         tell.send_replace(Some(meeting));
+        if recorded {
+            self.transcribe_alone(&id);
+        }
     }
 
     async fn import_meeting(
@@ -662,9 +677,20 @@ impl OpenstyleCore {
         run(self.0.clone().import_meeting(file.into(), options)).await
     }
 
-    /// Newest first.
-    pub fn meetings(&self, limit: u32, offset: u32) -> Result<MeetingPage, CoreError> {
-        let page = self.0.db().meetings(limit, offset).map_err(database)?;
+    /// The newest first.
+    pub fn meetings(
+        &self,
+        within: MeetingsIn,
+        limit: u32,
+        offset: u32,
+    ) -> Result<MeetingPage, CoreError> {
+        let within = match &within {
+            MeetingsIn::All => Within::All,
+            MeetingsIn::NoFolder => Within::NoFolder,
+            MeetingsIn::Folder { id } => Within::Folder(id),
+        };
+        let page = self.0.db().meetings(within, limit, offset);
+        let page = page.map_err(database)?;
         Ok(MeetingPage {
             items: page.items.into_iter().map(meeting).collect(),
             total: page.total,
