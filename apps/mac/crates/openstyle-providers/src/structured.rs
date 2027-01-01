@@ -1210,6 +1210,15 @@ pub fn is_about_format(body: &str) -> bool {
 mod tests {
     use super::*;
 
+    #[test]
+    fn no_secret_in_a_fault() {
+        let fault = Fault::new(
+            "model_mismatch",
+            "The served model is sk-hidden-123456 now.",
+        );
+        assert_eq!(fault.message, "The served model is [key] now.");
+    }
+
     /// A server can answer anything.
     #[test]
     fn a_completion_without_its_parts() {

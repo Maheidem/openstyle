@@ -773,6 +773,8 @@ async fn a_damaged_save_point() {
         "5".into(),
         "x'00ff'".into(),
         set("prepared.texts", "[]"),
+        // Nothing points to a text any more, but there is none for a summary.
+        "CAST(json_set(CAST(checkpoint AS TEXT), '$.prepared.texts', json('[]'), '$.prepared.pieces', json('[]'), '$.pieces', json('{}')) AS BLOB)".into(),
         set("prepared.pieces[0].end", "9999"),
         set("prepared.pieces[0]", r#"{"start":3,"end":1}"#),
         set("pieces.99", r#"{"status":"ok","units":[]}"#),
