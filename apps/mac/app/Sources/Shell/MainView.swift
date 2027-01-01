@@ -27,6 +27,9 @@ struct MainView: View {
         .osDialog("Delete this folder?", isPresented: shown(app.meetings, \.folderToDelete), message: "“\(app.meetings.folderToDelete?.name ?? "")” is empty. No meeting is deleted.", confirm: "Delete", cancel: "Cancel", destructive: true) { [folder = app.meetings.folderToDelete] in
             if let folder { app.meetings.delete(folder) }
         }
+        .osDialog(app.meetings.wish.map { "\($0.work.title): \(Meeting.count($0.count))?" } ?? "", isPresented: shown(app.meetings, \.wish), message: app.meetings.wish.map { wish in wish.work.changes(chosen: { if case .meetings = wish.of { true } else { false } }()) } ?? "", confirm: "Start", cancel: "Cancel") { [wish = app.meetings.wish] in
+            if let wish { app.meetings.startBatch(wish) }
+        }
         .modifier(MeetingForms(page: app.meetings.page))
         .osModal(isPresented: shown(app.meeting, \.question)) { if let devices = app.meeting.question { DevicesForm(flow: app.meeting, devices: devices) } }
         .osModal(isPresented: shown(app.meetings, \.moves)) { if let what = app.meetings.moves { MoveForm(model: app.meetings, what: what) } }

@@ -78,14 +78,16 @@ import XCTest
         // The head tells its height after its first layout.
         if let host = table?.enclosingScrollView?.superview as? TranscriptHost { await screen.until("the head") { self.view.settle(); return host.engine.bar.frame.minY > 60 } }
     }
+    /// What the app puts in the queue, for example the new height of the head, runs only when the test waits.
+    private func rest() async { for _ in 0 ..< 3 { view.settle(); try? await Task.sleep(for: .milliseconds(30)) } }
     private func model() throws { try screen.use(.llm, "chat"); list.load() }
-    private func small(_ name: String) throws {
+    private func small(_ name: String) async throws {
         let window = screen.app.window!, size = window.contentView!.frame.size
         window.setContentSize(NSSize(width: 760, height: 480))
-        view.settle()
+        await rest()
         try view.picture(name + "-small")
         window.setContentSize(size)
-        view.settle()
+        await rest()
     }
     private func labels() -> [String] { view.voices.flatMap { [$0.label, $0.value] }.filter { !$0.isEmpty } }
     private func says(_ text: String, file: StaticString = #filePath, line: UInt = #line) {
@@ -113,7 +115,7 @@ import XCTest
         says("launch")
         eachControlHasAName("page")
         try view.picture("meeting-transcript")
-        try small("meeting-transcript")
+        try await small("meeting-transcript")
         // The bar stays at the top, also far below, and the text has at least half of a small window.
         scroll(to: 4_000)
         try view.picture("meeting-scrolled")
@@ -130,7 +132,7 @@ import XCTest
         says("The launch moves to")
         eachControlHasAName("summary")
         try view.picture("meeting-summary")
-        try small("meeting-summary")
+        try await small("meeting-summary")
     }
 
     func testTheSound() async throws {
@@ -169,7 +171,6 @@ import XCTest
     }
 
     func testTheNameOfASpeaker() async throws {
-        throw XCTSkip("the popover of the design system 1.5.3 hangs with this editor; it waits for the next version")
         try meeting()
         await open()
         screen.app.window!.setContentSize(NSSize(width: 1_080, height: 1_000))
@@ -208,7 +209,7 @@ import XCTest
         page.form = .speakers
         eachControlHasAName("speakers")
         try view.picture("speakers")
-        try small("speakers")
+        try await small("speakers")
         view.press("Edit Them 4")
         try view.picture("speakers-edit")
         page.merge("4", into: "1")
@@ -221,7 +222,6 @@ import XCTest
     }
 
     func testTheTags() async throws {
-        throw XCTSkip("the popover of the design system 1.5.3 hangs with this editor; it waits for the next version")
         try meeting(turns: 5)
         try meeting("other", state: "recorded", turns: 0)
         _ = try core.setMeetingTags(id: "other", tags: ["budget", "lisbon"])
@@ -251,7 +251,7 @@ import XCTest
         says("Transcribe this meeting again?")
         says("Søren")
         try view.picture("meeting-transcribe-again")
-        try small("meeting-transcribe-again")
+        try await small("meeting-transcribe-again")
         view.press("Cancel")
         XCTAssertNil(page.question)
         XCTAssertEqual(page.lines.count, 20)
@@ -268,7 +268,7 @@ import XCTest
         page.form = .language
         view.settle()
         try view.picture("meeting-language")
-        try small("meeting-language")
+        try await small("meeting-language")
         page.form = nil
         page.set(language: "pt")
         XCTAssertEqual(page.transcript?.language, "pt")
@@ -281,18 +281,21 @@ import XCTest
         page.summarize()
         await screen.until("at work") { self.list.jobs["review"] != nil }
         says("Cancel")
+        await rest()
         eachControlHasAName("job")
         try view.picture("meeting-job")
-        try small("meeting-job")
+        try await small("meeting-job")
         try meeting("second", state: "transcribed", turns: 10)
         try core.summarizeMeeting(id: "second")
         await open("second")
         await screen.until("it waits") { self.list.jobs["second"]?.waits == true || { self.list.load(); return false }() }
         says("Waits until the AI model is free")
+        await rest()
         try view.picture("meeting-queued")
         page.cancel()
         await screen.until("cancelled") { self.list.jobs["second"] == nil || { self.list.load(); return false }() }
         says("Summarize was cancelled")
+        await rest()
         try view.picture("meeting-cancelled")
         list.show(meeting: "review")
         page.cancel()
@@ -316,6 +319,7 @@ import XCTest
         try meeting("failed", state: "transcribed", turns: 12, extra: "UPDATE meeting_segments SET status = 'failed', text = NULL WHERE id IN ('failed-3', 'failed-4'); UPDATE meetings SET error = '2 chunks failed' WHERE id = 'failed'")
         await open("failed")
         says("Retry 2 failed parts")
+        says("2 parts could not be transcribed")
         says("need an AI model")
         try view.picture("meeting-failed-parts")
         page.tab = .summary

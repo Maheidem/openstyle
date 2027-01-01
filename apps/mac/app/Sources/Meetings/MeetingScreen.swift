@@ -28,7 +28,7 @@ struct MeetingScreen: View {
         }, head: { head.padding(.top, OSSpace.space8).padding(.horizontal, OSSpace.space5) }, bar: { pinned })
             .onChange(of: page.editingAt) { if page.editingAt == nil { name = nil } }
             .overlay(alignment: .topLeading) {
-                // One anchor for all names. It is always there: a popover opens only from a view that is in the window already.
+                // One anchor for all names, and not one in each row.
                 Color.clear.frame(width: name?.width ?? 0, height: name?.height ?? 0)
                     .osPopover(isPresented: Binding { name != nil && page.editingAt != nil } set: { if !$0 { page.stopEditing() } }) { if let label = page.editing { SpeakerEditor(page: page, label: label).id(label).padding(OSSpace.space2).frame(width: 300) } }
                     .offset(x: name?.minX ?? 0, y: name?.minY ?? 0)
@@ -84,7 +84,7 @@ struct MeetingScreen: View {
         if let news = page.news { OSNotice(news, tone: .neutral) }
         if page.meeting.state == .interrupted { OSNotice("The app closed while it recorded. The sound up to then is saved.", tone: .warning) }
         if let error = page.meeting.error, !busy {
-            if page.meeting.wasCancelled { OSNotice("The transcription was cancelled. The parts that were done are still here.", tone: .neutral) } else { OSNotice(error, tone: .destructive) }
+            if page.meeting.wasCancelled { OSNotice("The transcription was cancelled. The parts that were done are still here.", tone: .neutral) } else { OSNotice(page.meeting.failedParts.map { $0 == 1 ? "1 part could not be transcribed." : "\($0) parts could not be transcribed." } ?? error, tone: .destructive) }
         }
         if let run = page.notes?.run, !busy { RunNotice(page: page, run: run) }
         if let names = page.transcript?.lostNames, !names.isEmpty, !busy {
@@ -352,6 +352,8 @@ extension MeetingJob {
 extension Meeting {
     /// `CANCELLED` of openstyle-core.
     var wasCancelled: Bool { error == "Cancelled by user" }
+    /// Both apps write "2 chunks failed" into the row.
+    var failedParts: Int? { error.flatMap { $0.hasSuffix(" chunks failed") ? Int($0.prefix { $0.isNumber }) : nil } }
 }
 
 extension SummaryVersion {
