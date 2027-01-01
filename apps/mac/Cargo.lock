@@ -492,6 +492,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "eval-cli"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "openstyle-core",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+ "tokio",
+]
+
+[[package]]
 name = "fake-providers"
 version = "0.1.0"
 dependencies = [

@@ -246,7 +246,12 @@ if (process.env.OPENSTYLE_MLX_ASR_WORKER) {
 }
 
 const logStream = createWriteStream(logPath, { flags: "a" });
-const server = spawn(process.execPath, ["../server/dist/startup.js"], {
+// The Rust core of the native Mac app in the place of this server (apps/mac/tools/eval-cli).
+const native = process.env.OPENSTYLE_EVAL_NATIVE_TRANSCRIBE;
+const program = native
+  ? [native]
+  : [process.execPath, "../server/dist/startup.js"];
+const server = spawn(program[0], program.slice(1), {
   cwd: join(repoRoot, "apps", "electron"),
   env,
   stdio: ["ignore", "pipe", "pipe"],

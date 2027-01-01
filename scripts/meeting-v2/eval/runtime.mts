@@ -505,6 +505,8 @@ function codeHashParts(): string[] {
     .sort();
   parts.push(`worker:${sha(readFileSync(WORKER))}`);
   parts.push(`diarizer:${sha(readFileSync(DIARIZER))}`);
+  const native = process.env.OPENSTYLE_EVAL_NATIVE_TRANSCRIBE;
+  if (native) parts.push(`native:${sha(readFileSync(native))}`);
   return parts;
 }
 
