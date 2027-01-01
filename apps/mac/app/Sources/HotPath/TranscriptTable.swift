@@ -9,6 +9,8 @@ struct TranscriptTurn: Equatable, Identifiable {
     var speaker: OSSpeaker
     /// What a click on the name does. Empty: the name is no button.
     var nameAction = ""
+    /// Its editor is open.
+    var selected = false
     var text: String
     var startMs: Int64
     var state = OSTranscriptState.normal
@@ -16,116 +18,216 @@ struct TranscriptTurn: Equatable, Identifiable {
 
 /// A long transcript. SwiftUI is too slow for hundreds of turns, so AppKit draws it: a table that makes only the rows in sight, and TextKit 1 for the text.
 /// The measures, colors and fonts are those of OSTranscriptRow.
-struct TranscriptTable: NSViewRepresentable {
+/// The head of the page is its first row and goes away with the text. The bar has its place in the second row, and stays at the top of the view after that. Both are SwiftUI, in one view each.
+struct TranscriptTable<Head: View, Bar: View>: NSViewRepresentable {
     let turns: [TranscriptTurn]
     /// False: there is no sound, so the time is no button.
     let plays: Bool
     /// The turn to show. A new number shows the same one again.
     var target: (id: String, number: Int)?
-    let onName: (String, NSView) -> Void
+    /// The name of this turn is the place of an open editor.
+    var anchor: String?
+    let onName: (String) -> Void
     let onTime: (String) -> Void
+    /// Where the name of `anchor` is in this view, at each move. `nil`: it is not in sight any more.
+    var onAnchor: (CGRect?) -> Void = { _ in }
+    @ViewBuilder let head: Head
+    @ViewBuilder let bar: Bar
 
-    func makeCoordinator() -> Engine { Engine() }
-    func makeNSView(context: Context) -> NSScrollView { context.coordinator.scroll }
-    func updateNSView(_ view: NSScrollView, context: Context) {
-        let table = context.coordinator
-        (table.onName, table.onTime) = (onName, onTime)
+    func makeNSView(context: Context) -> TranscriptHost { TranscriptHost() }
+    func updateNSView(_ view: TranscriptHost, context: Context) {
+        let table = view.engine
+        (table.onName, table.onTime, table.onAnchor) = (onName, onTime, onAnchor)
+        table.put(head: AnyView(head), bar: AnyView(bar))
         table.show(turns, plays: plays)
+        table.follow(anchor)
         if let target, table.shown != target.number { table.shown = target.number; table.go(to: target.id) }
     }
 }
 
-extension TranscriptTable {
-    @MainActor final class Engine: NSObject, NSTableViewDataSource, NSTableViewDelegate {
-        let scroll = NSScrollView(), table = NSTableView()
-        var onName: (String, NSView) -> Void = { _, _ in }, onTime: (String) -> Void = { _ in }
-        var shown = 0
-        private(set) var turns: [TranscriptTurn] = []
-        private var plays = false
-        private let ruler = Ruler()
-        private var width: CGFloat = 0
-        private var placed = false
-        private var heights: [CGFloat] = []
+extension TranscriptEngine {
+    /// The rows before the first turn: the head and the bar.
+    static let before = 2
+}
 
-        override init() {
-            super.init()
-            let column = NSTableColumn()
-            table.addTableColumn(column)
-            table.headerView = nil
-            table.backgroundColor = .clear
-            table.style = .plain
-            table.selectionHighlightStyle = .none
-            table.allowsEmptySelection = true
-            table.intercellSpacing = NSSize(width: 0, height: OSTranscript.rowGap)
-            table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
-            table.refusesFirstResponder = true
-            (table.dataSource, table.delegate) = (self, self)
-            scroll.documentView = table
-            scroll.drawsBackground = false
-            scroll.automaticallyAdjustsContentInsets = false // the title bar of the window is not above it
-            scroll.hasVerticalScroller = true
-            scroll.contentView.postsFrameChangedNotifications = true
-            NotificationCenter.default.addObserver(self, selector: #selector(resized), name: NSView.frameDidChangeNotification, object: scroll.contentView)
-        }
+@MainActor final class TranscriptEngine: NSObject, NSTableViewDataSource, NSTableViewDelegate {
+    let scroll = NSScrollView(), table = NSTableView()
+    var onName: (String) -> Void = { _ in }, onTime: (String) -> Void = { _ in }, onAnchor: (CGRect?) -> Void = { _ in }
+    private let head = NSHostingView(rootView: AnyView(EmptyView()))
+    let bar = NSHostingView(rootView: AnyView(EmptyView()))
+    private var tops: [CGFloat] = [1, 1]
+    private var anchor: String?, place: CGRect?
+    var shown = 0
+    private(set) var turns: [TranscriptTurn] = []
+    private var plays = false
+    private let ruler = Ruler()
+    private var width: CGFloat = 0
+    private var heights: [CGFloat] = []
 
-        func show(_ new: [TranscriptTurn], plays now: Bool) {
-            guard new != turns || now != plays else { return }
-            let old = turns
-            let sameTexts = old.count == new.count && zip(old, new).allSatisfy { $0.id == $1.id && $0.text == $1.text }
-            let changed = sameTexts && now == plays ? new.indices.filter { old[$0] != new[$0] } : []
-            (turns, plays) = (new, now)
-            if !sameTexts { heights = [] }
-            // A new name or state changes no height, so only the rows in sight are drawn again.
-            guard changed.isEmpty else {
-                for row in changed { (table.view(atColumn: 0, row: row, makeIfNecessary: false) as? TurnView)?.show(new[row], plays: now) }
-                return
-            }
-            measure()
-            table.reloadData()
-        }
+    override init() {
+        super.init()
+        let column = NSTableColumn()
+        table.addTableColumn(column)
+        table.headerView = nil
+        table.backgroundColor = .clear
+        table.style = .plain
+        table.selectionHighlightStyle = .none
+        table.allowsEmptySelection = true
+        table.intercellSpacing = NSSize(width: 0, height: OSTranscript.rowGap)
+        table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle
+        table.refusesFirstResponder = true
+        [head, bar].forEach { $0.sizingOptions = [] }
+        (table.dataSource, table.delegate) = (self, self)
+        scroll.documentView = table
+        scroll.drawsBackground = false
+        scroll.automaticallyAdjustsContentInsets = false // the title bar of the window is not above it
+        scroll.hasVerticalScroller = true
+        scroll.contentView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(resized), name: NSView.frameDidChangeNotification, object: scroll.contentView)
+        scroll.contentView.postsBoundsChangedNotifications = true
+        NotificationCenter.default.addObserver(self, selector: #selector(scrolled), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        NotificationCenter.default.addObserver(self, selector: #selector(scrollsByHand), name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+    }
 
-        func go(to id: String) {
-            guard let row = turns.firstIndex(where: { $0.id == id }) else { return }
-            let place = table.rect(ofRow: row), room = scroll.contentView.bounds.height
-            scroll.contentView.scroll(to: NSPoint(x: 0, y: min(max(0, place.midY - room / 2), max(0, table.frame.height - room))))
-            scroll.reflectScrolledClipView(scroll.contentView)
-        }
+    // MARK: the head and the bar
 
-        /// The turn at the top stays there, also when all heights change.
-        @objc private func resized() {
-            let room = scroll.contentView.bounds
-            // SwiftUI gives the view its size in steps, and in between AppKit scrolls to the end.
-            defer { if !placed, room.height > 0, width > 0 { placed = true; DispatchQueue.main.async { [self] in if shown == 0 { scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView) } } } }
-            let new = room.width
-            guard new > 0, new != width else { return }
-            // At the first layout there is no place to keep.
-            let top = heights.isEmpty || scroll.contentView.bounds.minY <= 0 ? 0 : table.row(at: NSPoint(x: 0, y: scroll.contentView.bounds.minY))
-            heights = []
-            measure()
-            table.noteHeightOfRows(withIndexesChanged: IndexSet(turns.indices))
-            if top > 0 { scroll.contentView.scroll(to: NSPoint(x: 0, y: table.rect(ofRow: top).minY)) }
+    /// SwiftUI tells how high they are for this width, at each change.
+    func put(head new: AnyView, bar other: AnyView) {
+        for (at, host, view) in [(0, head, new), (1, bar, other)] {
+            host.rootView = AnyView(view.frame(maxWidth: .infinity, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { [weak self] in self?.top(at, $0) }
+                .frame(maxHeight: .infinity, alignment: .top))
         }
+    }
+    private func top(_ at: Int, _ height: CGFloat) {
+        guard height > 0, abs(tops[at] - height) > 0.5 else { return }
+        tops[at] = height
+        // Not in the layout that told it. Who is at the top stays there.
+        DispatchQueue.main.async { [self] in
+            let atTop = !moved
+            NSAnimationContext.runAnimationGroup { $0.duration = 0; table.noteHeightOfRows(withIndexesChanged: [at]) }
+            scroll.layoutSubtreeIfNeeded() // else it moves the text later
+            if atTop { start() }
+            placeBar()
+            tell()
+        }
+    }
 
-        private func measure() {
-            width = scroll.contentView.bounds.width
-            guard width > 0, heights.count != turns.count else { return }
-            table.tableColumns[0].width = width
-            let text = TurnView.textWidth(width)
-            heights = turns.map { max(ruler.height($0.text, width: text) + 2 * OSTranscript.textInset.height, OSSize.controlXs + OSTranscript.sideInset) }
-        }
+    /// The person scrolled, or a turn was shown.
+    private var moved = false
+    private func start() {
+        scroll.contentView.scroll(to: .zero)
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
 
-        func numberOfRows(in tableView: NSTableView) -> Int { turns.count }
-        func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat { heights.indices.contains(row) ? heights[row] : OSSize.controlXs }
-        func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
-        func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
-            let kind = NSUserInterfaceItemIdentifier("turn")
-            let view = tableView.makeView(withIdentifier: kind, owner: nil) as? TurnView ?? TurnView()
-            view.identifier = kind
-            view.onName = { [weak self] id, place in self?.onName(id, place) }
-            view.onTime = { [weak self] in self?.onTime($0) }
-            view.show(turns[row], plays: plays)
-            return view
+    func placeBar() {
+        let row = table.numberOfRows > 1 ? table.rect(ofRow: 1).minY : tops[0]
+        bar.frame = NSRect(x: 0, y: max(0, row - scroll.contentView.bounds.minY), width: scroll.contentView.bounds.width, height: tops[1])
+    }
+
+    // MARK: the place of the editor
+
+    func follow(_ turn: String?) {
+        guard turn != anchor else { return }
+        (anchor, place) = (turn, nil)
+        if turn != nil { DispatchQueue.main.async { [self] in tell() } }
+    }
+    @objc private func scrolled() {
+        placeBar()
+        tell()
+    }
+    @objc private func scrollsByHand() { moved = true }
+    private func tell() {
+        guard let anchor, let row = turns.firstIndex(where: { $0.id == anchor }) else { return }
+        let view = table.view(atColumn: 0, row: row + Self.before, makeIfNecessary: false) as? TurnView
+        let rect = view.map { scroll.convert($0.nameBox, from: $0) }
+        let seen = rect.flatMap { $0.minY >= bar.frame.maxY && $0.maxY <= scroll.bounds.height ? $0 : nil }
+        guard seen != place || seen == nil else { return }
+        place = seen
+        let call = onAnchor
+        DispatchQueue.main.async { call(seen) }
+    }
+
+    func show(_ new: [TranscriptTurn], plays now: Bool) {
+        guard new != turns || now != plays else { return }
+        let old = turns
+        let sameTexts = old.count == new.count && zip(old, new).allSatisfy { $0.id == $1.id && $0.text == $1.text }
+        let changed = sameTexts && now == plays ? new.indices.filter { old[$0] != new[$0] } : []
+        (turns, plays) = (new, now)
+        if !sameTexts { heights = [] }
+        // A new name or state changes no height, so only the rows in sight are drawn again.
+        guard changed.isEmpty else {
+            for row in changed { (table.view(atColumn: 0, row: row + Self.before, makeIfNecessary: false) as? TurnView)?.show(new[row], plays: now) }
+            return
         }
+        measure()
+        table.reloadData()
+    }
+
+    func go(to id: String) {
+        moved = true
+        guard let row = turns.firstIndex(where: { $0.id == id }) else { return }
+        let place = table.rect(ofRow: row + Self.before), room = scroll.contentView.bounds.height
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: min(max(0, place.midY - room / 2), max(0, table.frame.height - room))))
+        scroll.reflectScrolledClipView(scroll.contentView)
+    }
+
+    /// The turn at the top stays there, also when all heights change.
+    @objc private func resized() {
+        let room = scroll.contentView.bounds
+        // SwiftUI gives the view its size in steps, and in between AppKit scrolls to the end.
+        defer { if !moved, room.height > 0, width > 0 { DispatchQueue.main.async { [self] in if !moved { start() } } } }
+        let new = room.width
+        guard new > 0, new != width else { return }
+        // At the first layout there is no place to keep.
+        let top = heights.isEmpty || scroll.contentView.bounds.minY <= 0 ? 0 : table.row(at: NSPoint(x: 0, y: scroll.contentView.bounds.minY))
+        heights = []
+        measure()
+        table.noteHeightOfRows(withIndexesChanged: IndexSet(0 ..< turns.count + Self.before))
+        if top > 0 { scroll.contentView.scroll(to: NSPoint(x: 0, y: table.rect(ofRow: top).minY)) }
+    }
+
+    private func measure() {
+        width = scroll.contentView.bounds.width
+        guard width > 0, heights.count != turns.count else { return }
+        table.tableColumns[0].width = width
+        let text = TurnView.textWidth(width)
+        heights = turns.map { max(ruler.height($0.text, width: text) + 2 * OSTranscript.textInset.height, OSSize.controlXs + OSTranscript.sideInset) }
+    }
+
+    func numberOfRows(in tableView: NSTableView) -> Int { turns.count + Self.before }
+    func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
+        if row < Self.before { return tops[row] }
+        return heights.indices.contains(row - Self.before) ? heights[row - Self.before] : OSSize.controlXs
+    }
+    func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool { false }
+    func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
+        if row < Self.before { return row == 0 ? head : nil }
+        let kind = NSUserInterfaceItemIdentifier("turn")
+        let view = tableView.makeView(withIdentifier: kind, owner: nil) as? TurnView ?? TurnView()
+        view.identifier = kind
+        view.onName = { [weak self] in self?.onName($0) }
+        view.onTime = { [weak self] in self?.onTime($0) }
+        view.show(turns[row - Self.before], plays: plays)
+        return view
+    }
+}
+
+/// The table, and the bar over it. The bar goes up with the text, and stops at the top.
+@MainActor final class TranscriptHost: NSView {
+    let engine = TranscriptEngine()
+    override var isFlipped: Bool { true }
+
+    init() {
+        super.init(frame: .zero)
+        [engine.scroll, engine.bar].forEach(addSubview)
+    }
+    @available(*, unavailable) required init?(coder: NSCoder) { fatalError() }
+
+    override func layout() {
+        super.layout()
+        engine.scroll.frame = bounds
+        engine.placeBar()
     }
 }
 
@@ -158,7 +260,10 @@ extension TranscriptTable {
 
 /// One row: who, what and when.
 @MainActor final class TurnView: NSView {
-    var onName: (String, NSView) -> Void = { _, _ in }, onTime: (String) -> Void = { _ in }
+    /// The margin of the page at both sides.
+    static let side = OSSpace.space5
+    var onName: (String) -> Void = { _ in }, onTime: (String) -> Void = { _ in }
+    var nameBox: NSRect { name.frame }
     private let name = NameButton(), time = TimeButton(), text: NSTextView
     private var turn: TranscriptTurn?
 
@@ -167,7 +272,7 @@ extension TranscriptTable {
     /// The space of a line that is more than its font. SwiftUI puts it only between lines, and AppKit half of it above the first and half below the last.
     static let slack: CGFloat = 2 * ((OSTextStyle.prose.attributes(OSColor.Neutral.foreground)[.baselineOffset] as? CGFloat) ?? 0)
 
-    static func textWidth(_ row: CGFloat) -> CGFloat { max(OSSize.controlXs, row - OSTranscript.speakerColumn - OSTranscript.timeColumn - 2 * OSTranscript.columnGap - 2 * OSTranscript.textInset.width) }
+    static func textWidth(_ row: CGFloat) -> CGFloat { max(OSSize.controlXs, row - 2 * side - OSTranscript.speakerColumn - OSTranscript.timeColumn - 2 * OSTranscript.columnGap - 2 * OSTranscript.textInset.width) }
 
     init() {
         // By hand, so that it is TextKit 1.
@@ -181,7 +286,7 @@ extension TranscriptTable {
         (text.isEditable, text.isSelectable, text.drawsBackground) = (false, true, false)
         text.textContainerInset = .zero
         text.isVerticallyResizable = false
-        name.press = { [weak self] in if let self, let turn { onName(turn.id, name) } }
+        name.press = { [weak self] in if let self, let turn { onName(turn.id) } }
         time.press = { [weak self] in if let self, let turn { onTime(turn.id) } }
         [name, text, time].forEach(addSubview)
         setAccessibilityElement(true)
@@ -197,7 +302,7 @@ extension TranscriptTable {
         turn = new
         alphaValue = new.state.opacity
         let seconds = Int(new.startMs / 1_000), playing = new.state == .playing
-        name.show(new.name, new.speaker, action: new.nameAction)
+        name.show(new.name, new.speaker, action: new.nameAction, selected: new.selected)
         time.show(seconds, plays: plays, playing: playing)
         setAccessibilityLabel("\(new.name), \(TimeButton.words(seconds))")
         text.setAccessibilityLabel(new.name)
@@ -206,17 +311,17 @@ extension TranscriptTable {
     }
 
     private var textBox: NSRect {
-        let left = OSTranscript.speakerColumn + OSTranscript.columnGap
-        return NSRect(x: left, y: 0, width: max(0, bounds.width - left - OSTranscript.columnGap - OSTranscript.timeColumn), height: bounds.height)
+        let left = Self.side + OSTranscript.speakerColumn + OSTranscript.columnGap
+        return NSRect(x: left, y: 0, width: max(0, bounds.width - Self.side - left - OSTranscript.columnGap - OSTranscript.timeColumn), height: bounds.height)
     }
 
     override func layout() {
         super.layout()
         let size = min(name.wanted, OSTranscript.speakerColumn)
-        name.frame = NSRect(x: OSTranscript.speakerColumn - size, y: OSTranscript.sideInset, width: size, height: OSSize.controlXs)
+        name.frame = NSRect(x: Self.side + OSTranscript.speakerColumn - size, y: OSTranscript.sideInset, width: size, height: OSSize.controlXs)
         let inside = textBox.insetBy(dx: OSTranscript.textInset.width, dy: OSTranscript.textInset.height)
         text.frame = NSRect(x: inside.minX, y: inside.minY - Self.slack / 2, width: inside.width, height: inside.height + Self.slack)
-        time.frame = NSRect(x: bounds.width - OSTranscript.timeColumn, y: OSTranscript.sideInset, width: OSTranscript.timeColumn, height: OSSize.controlXs)
+        time.frame = NSRect(x: bounds.width - Self.side - OSTranscript.timeColumn, y: OSTranscript.sideInset, width: OSTranscript.timeColumn, height: OSSize.controlXs)
     }
 
     override func draw(_ dirtyRect: NSRect) {
@@ -273,13 +378,14 @@ extension TranscriptTable {
 
 /// OSSpeakerBadge for a row of AppKit.
 @MainActor private final class NameButton: RowButton {
-    private var title = NSAttributedString(), speaker = OSSpeaker.unknown
+    private var title = NSAttributedString(), speaker = OSSpeaker.unknown, selected = false
     private var dot: CGFloat { speaker == .unknown ? 0 : OSTranscript.dotSize }
     private var gap: CGFloat { speaker == .unknown ? 0 : OSSpace.space1 }
     var wanted: CGFloat { ceil(title.size().width) + dot + gap + 2 * OSSpace.space2 }
 
-    func show(_ name: String, _ who: OSSpeaker, action: String) {
-        var style = OSTextStyle.label.attributes(who.ink)
+    func show(_ name: String, _ who: OSSpeaker, action: String, selected on: Bool) {
+        selected = on
+        var style = OSTextStyle.label.attributes(on ? OSColor.Focus.ink : who.ink)
         let paragraph = (style[.paragraphStyle] as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle ?? NSMutableParagraphStyle()
         paragraph.lineBreakMode = .byTruncatingTail
         style[.paragraphStyle] = paragraph
@@ -292,10 +398,10 @@ extension TranscriptTable {
     override func draw(_ dirtyRect: NSRect) {
         let half = OSSize.hairline / 2, box = bounds.insetBy(dx: half, dy: half)
         let capsule = NSBezierPath(roundedRect: box, xRadius: box.height / 2, yRadius: box.height / 2)
-        (hover ? OSColor.Neutral.secondary : OSColor.Neutral.surface).nsColor.setFill()
+        (selected ? OSColor.Focus.wash : hover ? OSColor.Neutral.secondary : OSColor.Neutral.surface).nsColor.setFill()
         capsule.fill()
         capsule.lineWidth = OSSize.hairline
-        OSColor.Neutral.border.nsColor.setStroke()
+        (selected ? OSColor.Focus.border : OSColor.Neutral.border).nsColor.setStroke()
         capsule.stroke()
         if speaker != .unknown {
             speaker.ink.nsColor.setFill()

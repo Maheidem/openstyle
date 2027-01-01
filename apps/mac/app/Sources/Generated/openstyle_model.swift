@@ -2991,17 +2991,25 @@ public struct MeetingNotes: Equatable, Hashable {
      * The end of the app interrupted a run, maybe an older one than `run`. `resume_meeting` goes on with it.
      */
     public var canGoOn: Bool
+    /**
+     * The person confirmed a name after this summary.
+     */
+    public var oldNames: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(summary: MeetingSummary?, tags: [String], run: MeetingRun?, 
         /**
          * The end of the app interrupted a run, maybe an older one than `run`. `resume_meeting` goes on with it.
-         */canGoOn: Bool) {
+         */canGoOn: Bool, 
+        /**
+         * The person confirmed a name after this summary.
+         */oldNames: Bool) {
         self.summary = summary
         self.tags = tags
         self.run = run
         self.canGoOn = canGoOn
+        self.oldNames = oldNames
     }
 
     
@@ -3023,7 +3031,8 @@ public struct FfiConverterTypeMeetingNotes: FfiConverterRustBuffer {
                 summary: FfiConverterOptionTypeMeetingSummary.read(from: &buf), 
                 tags: FfiConverterSequenceString.read(from: &buf), 
                 run: FfiConverterOptionTypeMeetingRun.read(from: &buf), 
-                canGoOn: FfiConverterBool.read(from: &buf)
+                canGoOn: FfiConverterBool.read(from: &buf), 
+                oldNames: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -3032,6 +3041,7 @@ public struct FfiConverterTypeMeetingNotes: FfiConverterRustBuffer {
         FfiConverterSequenceString.write(value.tags, into: &buf)
         FfiConverterOptionTypeMeetingRun.write(value.run, into: &buf)
         FfiConverterBool.write(value.canGoOn, into: &buf)
+        FfiConverterBool.write(value.oldNames, into: &buf)
     }
 }
 
@@ -3360,6 +3370,10 @@ public struct MeetingSpeaker: Equatable, Hashable {
      * The person said that this voice is the same as another one.
      */
     public var mergedInto: String?
+    /**
+     * A model thinks that it is this person. Nobody confirmed it.
+     */
+    public var suggested: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3372,12 +3386,16 @@ public struct MeetingSpeaker: Equatable, Hashable {
          */quote: String?, name: String?, 
         /**
          * The person said that this voice is the same as another one.
-         */mergedInto: String?) {
+         */mergedInto: String?, 
+        /**
+         * A model thinks that it is this person. Nobody confirmed it.
+         */suggested: String?) {
         self.label = label
         self.texts = texts
         self.quote = quote
         self.name = name
         self.mergedInto = mergedInto
+        self.suggested = suggested
     }
 
     
@@ -3400,7 +3418,8 @@ public struct FfiConverterTypeMeetingSpeaker: FfiConverterRustBuffer {
                 texts: FfiConverterUInt32.read(from: &buf), 
                 quote: FfiConverterOptionString.read(from: &buf), 
                 name: FfiConverterOptionString.read(from: &buf), 
-                mergedInto: FfiConverterOptionString.read(from: &buf)
+                mergedInto: FfiConverterOptionString.read(from: &buf), 
+                suggested: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -3410,6 +3429,7 @@ public struct FfiConverterTypeMeetingSpeaker: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.quote, into: &buf)
         FfiConverterOptionString.write(value.name, into: &buf)
         FfiConverterOptionString.write(value.mergedInto, into: &buf)
+        FfiConverterOptionString.write(value.suggested, into: &buf)
     }
 }
 

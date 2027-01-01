@@ -339,7 +339,7 @@ import XCTest
         let travel = try XCTUnwrap(model.folders.first { $0.name == "Travel" })
         XCTAssertEqual(model.open, .folder(travel.id))
         try view.picture("folder-empty")
-        XCTAssertFalse(labels().contains { $0.contains("0:00") }, "no length of nothing")
+        XCTAssertTrue(labels().contains("0 meetings"), "no length of nothing: \(labels())")
         model.add(in: travel.id)
         model.save(name: "Lisbon")
         XCTAssertEqual(model.inside(travel.id).map(\.name), ["Lisbon"])
@@ -572,6 +572,30 @@ import XCTest
             self.listener = listener
             return try await withCheckedThrowingContinuation { answer = $0 }
         }
+        override func transcript(id: String) throws -> Transcript {
+            calls.append("transcript")
+            let voices = ["1", "2"].map { MeetingSpeaker(label: $0, texts: 1, quote: nil, name: nil, mergedInto: nil, suggested: nil) }
+            return Transcript(lines: [TranscriptLine(id: "l", isMe: false, speaker: "1", name: nil, startMs: 0, endMs: 1, text: "Hi.", enhanced: nil)], speakers: voices, failed: 0, language: nil, lostNames: [])
+        }
+        override func meetingNotes(id: String) throws -> MeetingNotes { calls.append("notes"); return MeetingNotes(summary: nil, tags: [], run: nil, canGoOn: false, oldNames: false) }
+        override func summaryVersions(id: String) throws -> [SummaryVersion] { calls.append("versions"); return [] }
+        override func meetingSound(id: String) throws -> MeetingSound? { calls.append("sound"); return nil }
+        override func defaultModel(kind: ModelKind) throws -> ModelChoice? { calls.append("model"); return nil }
+        override func meetingTags() throws -> [MeetingTag] { calls.append("all tags"); return [] }
+        override func setMeetingTags(id: String, tags: [String]) throws -> [String] { calls.append("tags"); return tags }
+        override func transcribeMeeting(id: String) throws { calls.append("transcribe") }
+        override func retryFailed(id: String) throws -> UInt32 { calls.append("retry"); return 0 }
+        override func enhanceMeeting(id: String) throws { calls.append("enhance") }
+        override func summarizeMeeting(id: String) throws { calls.append("summarize") }
+        override func resumeMeeting(id: String) throws { calls.append("go on") }
+        override func cancelMeetingJob(id: String) -> Bool { calls.append("cancel"); return true }
+        override func identifySpeakers(id: String) async throws -> Bool { calls.append("find speakers"); return true }
+        override func newMeetingTitle(id: String) async throws -> String { calls.append("new title"); return "" }
+        override func setMeetingContext(id: String, text: String) throws { calls.append("context") }
+        override func setMeetingLanguage(id: String, language: String?) throws { calls.append("language") }
+        override func languages() -> [Language] { calls.append("languages"); return [] }
+        override func nameSpeaker(id: String, label: String, name: String?) throws { calls.append("name speaker") }
+        override func mergeSpeaker(id: String, label: String, into: String?) throws { calls.append("merge speaker") }
         static let folder = MeetingFolder(id: "f", name: "Work", description: nil, color: nil, parent: nil, folders: 0, meetings: 0, firstAt: nil, lastAt: nil, durationMs: 0)
         static let one = Meeting(id: "a", title: "Talk", startedAt: 1, endedAt: 2, durationMs: 1, state: .recorded, hasAudio: true, error: nil, folder: nil, event: nil, language: nil, context: nil, enhanced: false, partial: false, tags: [])
     }
@@ -591,6 +615,18 @@ import XCTest
         let (folder, meeting) = (CountingCore.folder, CountingCore.one)
         model.load()
         model.show(meeting: "a")
+        if let page = model.page {
+            page.load(meeting)
+            for step in [page.transcribe, page.retry, page.enhance, page.summarize, page.goOn, page.cancel, page.findSpeakers, page.newTitle, page.openTags] { step() }
+            page.add(tag: "x")
+            page.remove(tag: "x")
+            page.set(context: "")
+            page.set(language: nil)
+            _ = page.languages
+            page.save(name: "Ana", for: "1")
+            page.merge("1", into: "2")
+            try await Task.sleep(for: .milliseconds(30))
+        }
         model.show(folder: "f")
         model.toggle("f")
         model.more(nil)
@@ -627,7 +663,7 @@ import XCTest
         core.listener?.ended(meeting: CountingCore.one)
         await screen.until("idle") { flow.phase == .idle }
         await screen.until("devices") { core.calls.contains("devices") }
-        let all: Set = ["folders", "meetings", "meeting", "job", "add", "rename folder", "rename meeting", "color", "describe", "move folder", "move meetings", "delete folder", "delete meeting", "pause", "resume", "woke", "stop", "devices"]
+        let all: Set = ["folders", "meetings", "meeting", "job", "add", "rename folder", "rename meeting", "color", "describe", "move folder", "move meetings", "delete folder", "delete meeting", "transcript", "notes", "versions", "sound", "model", "all tags", "tags", "transcribe", "retry", "enhance", "summarize", "go on", "cancel", "find speakers", "new title", "context", "language", "languages", "name speaker", "merge speaker", "pause", "resume", "woke", "stop", "devices"]
         XCTAssertEqual(all.subtracting(core.calls), [])
         model.close()
         flow.close()
@@ -641,6 +677,8 @@ import XCTest
             flow.onChanged = { changes += 1; model.load() }
             flow.onAttention = { questions += 1 }
             XCTAssertNotNil(model.watch, "a job runs")
+            model.show(meeting: "a")
+            XCTAssertNotNil(model.page, "its page is open at the end")
             flow.start(in: nil)
             await screen.until("asked") { core.answer != nil }
             XCTAssertTrue(Set(core.calls).isSuperset(of: ["folders", "meetings", "job", "start"]), "\(core.calls)")

@@ -1980,6 +1980,9 @@ impl OpenstyleCore {
         let db = self.0.db();
         let (json, markdown) = db.summary_texts(&id).map_err(database)?;
         let summary: Option<Summary> = json.and_then(|j| serde_json::from_str(&j).ok());
+        // A summary of an older version is only a text.
+        let old = markdown.as_deref().is_some_and(|m| !m.trim().is_empty());
+        let summary = summary.or(old.then(Summary::default));
         let run = db.last_run(&id).map_err(database)?;
         let run = match run {
             None => None,
@@ -2014,6 +2017,7 @@ impl OpenstyleCore {
             tags: db.meeting_tags(&id).map_err(database)?,
             run,
             can_go_on: db.interrupted_run(&id).map_err(database)?.is_some(),
+            old_names: db.summary_has_old_names(&id).map_err(database)?,
         })
     }
 }

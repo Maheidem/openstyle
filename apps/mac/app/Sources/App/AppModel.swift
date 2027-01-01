@@ -32,7 +32,7 @@ enum Page: Int, CaseIterable {
         output = TextOutput(devices.board, press: devices.paste)
         flow = DictationFlow(core, devices, output)
         meeting = MeetingFlow(core, microphoneAllowed: devices.microphoneAllowed)
-        meetings = MeetingsModel(core)
+        meetings = MeetingsModel(core, player: devices.player)
         (dictations, vocabulary) = (DictationsModel(core), VocabularyModel(core))
         (tone, settings, models) = (ToneModel(core, devices), SettingsModel(core), ModelsModel(core))
         setup = ((try? core.setting(key: "native_setup_done")) ?? nil) == "true" ? nil : .welcome

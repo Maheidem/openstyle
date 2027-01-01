@@ -1171,6 +1171,7 @@ impl OpenstyleCore {
                     quote: s.quote,
                     name: s.name,
                     merged_into: s.merged_into,
+                    suggested: s.suggested,
                 })
                 .collect(),
             failed: failed.iter().filter(|s| s.status == "failed").count() as u32,

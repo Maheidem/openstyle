@@ -17,6 +17,12 @@ import XCTest
         }
     }
 
+    private func long(_ turns: [TranscriptTurn], anchor: String? = nil, onAnchor: @escaping (CGRect?) -> Void = { _ in }) -> TranscriptTable<Text, Text> {
+        TranscriptTable(turns: turns, plays: true, anchor: anchor, onName: { _ in }, onTime: { _ in }, onAnchor: onAnchor, head: { Text("The head of the page") }, bar: { Text("The bar") })
+    }
+    /// The row of a turn: the head and the bar come before it.
+    private func at(_ turn: Int) -> Int { turn + TranscriptEngine.before }
+
     private func window(_ view: NSView, _ size: NSSize) -> NSWindow {
         let w = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
         w.isReleasedWhenClosed = false
@@ -37,8 +43,8 @@ import XCTest
             }
         }
         let size = NSSize(width: 720, height: 560)
-        let one = NSHostingView(rootView: reference.frame(width: size.width, height: size.height, alignment: .top).background(OSColor.Neutral.background))
-        let two = NSHostingView(rootView: TranscriptTable(turns: some, plays: true, onName: { _, _ in }, onTime: { _ in }).frame(width: size.width, height: size.height).background(OSColor.Neutral.background))
+        let one = NSHostingView(rootView: reference.padding(.horizontal, TurnView.side).frame(width: size.width, height: size.height, alignment: .top).background(OSColor.Neutral.background))
+        let two = NSHostingView(rootView: long(some).frame(width: size.width, height: size.height).background(OSColor.Neutral.background))
         let (a, b) = (window(one, size), window(two, size))
         defer { a.close(); b.close() }
         try one.picture("transcript-swiftui")
@@ -50,19 +56,19 @@ import XCTest
         // Each row is as high as that of the design system.
         for (i, turn) in some.enumerated() {
             let row = OSTranscriptRow(turn.text, seconds: 0, playLabel: "Play", onPlay: {}) { OSSpeakerBadge(turn.name, speaker: turn.speaker) }
-            let wanted = NSHostingView(rootView: row.frame(width: scroll.contentView.bounds.width)).fittingSize.height
-            XCTAssertEqual(table.delegate?.tableView?(table, heightOfRow: i) ?? 0, wanted, accuracy: wanted / OSTextStyle.prose.lineHeight / 2, turn.text) // SwiftUI rounds each line
+            let wanted = NSHostingView(rootView: row.frame(width: scroll.contentView.bounds.width - 2 * TurnView.side)).fittingSize.height
+            XCTAssertEqual(table.delegate?.tableView?(table, heightOfRow: at(i)) ?? 0, wanted, accuracy: wanted / OSTextStyle.prose.lineHeight / 2, turn.text) // SwiftUI rounds each line
         }
     }
 
     func testALongTranscriptIsFast() throws {
         let all = turns(2_000), clock = ContinuousClock(), size = NSSize(width: 760, height: 700)
-        let host = NSHostingView(rootView: TranscriptTable(turns: all, plays: true, onName: { _, _ in }, onTime: { _ in }))
+        let host = NSHostingView(rootView: long(all))
         var w: NSWindow!
         let first = clock.measure { w = window(host, size); host.layoutSubtreeIfNeeded(); host.displayIfNeeded() }
         defer { w.close() }
         let scroll = try XCTUnwrap(Self.find(host)), table = try XCTUnwrap(scroll.documentView as? NSTableView)
-        XCTAssertEqual(table.numberOfRows, 2_000)
+        XCTAssertEqual(table.numberOfRows, at(2_000))
         var steps: [Duration] = []
         for step in 1 ... 200 {
             steps.append(clock.measure {
@@ -72,12 +78,12 @@ import XCTest
                 host.displayIfNeeded()
             })
         }
-        scroll.contentView.scroll(to: table.rect(ofRow: 1_000).origin)
+        scroll.contentView.scroll(to: table.rect(ofRow: at(1_000)).origin)
         let resize = clock.measure { w.setContentSize(NSSize(width: 620, height: 700)); host.layoutSubtreeIfNeeded(); host.displayIfNeeded() }
-        XCTAssertEqual(table.row(at: NSPoint(x: 0, y: scroll.contentView.bounds.minY + 1)), 1_000, "the same turn is at the top after a resize")
+        XCTAssertEqual(table.row(at: NSPoint(x: 0, y: scroll.contentView.bounds.minY + 1)), at(1_000), "the same turn is at the top after a resize")
         var changed = all
         changed[1_990].state = .playing
-        let play = clock.measure { host.rootView = TranscriptTable(turns: changed, plays: true, onName: { _, _ in }, onTime: { _ in }); host.layoutSubtreeIfNeeded(); host.displayIfNeeded() }
+        let play = clock.measure { host.rootView = long(changed); host.layoutSubtreeIfNeeded(); host.displayIfNeeded() }
         steps.sort()
         XCTContext.runActivity(named: "MEASURE first \(first), step median \(steps[100]), 95% \(steps[190]), slowest \(steps[199]), resize \(resize), state \(play), height \(table.frame.height), rows made \(Self.count(table))") { _ in }
         XCTAssertLessThan(Self.count(table), 80, "only the rows in sight, and a few to reuse")

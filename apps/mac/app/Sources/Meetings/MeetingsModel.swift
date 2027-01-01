@@ -28,6 +28,8 @@ import OpenstyleDesignSystem
     private(set) var fault: String?
     /// The open meeting as it is now.
     private(set) var meeting: Meeting?
+    /// Its page.
+    private(set) var page: MeetingPageModel?
     /// The folders that show their meetings. `nil`: the meetings without a folder.
     private(set) var expanded: Set<String?> = [nil]
     private(set) var open = Open.nothing
@@ -49,7 +51,9 @@ import OpenstyleDesignSystem
     /// `nil`: no job is watched.
     @ObservationIgnored private(set) var watch: Task<Void, Never>?
 
-    init(_ core: OpenstyleCore) { self.core = core; load() }
+    @ObservationIgnored private let player: @MainActor () -> SoundPlayer
+
+    init(_ core: OpenstyleCore, player: @escaping @MainActor () -> SoundPlayer = { MacPlayer() }) { (self.core, self.player) = (core, player); load() }
 
     // MARK: reading
 
@@ -67,9 +71,21 @@ import OpenstyleDesignSystem
             total = Int(try core.meetings(within: .all, limit: 1, offset: 0).total)
             if case let .meeting(id) = open { meeting = try? core.meeting(id: id) } else { meeting = nil }
             if case .meeting = open, meeting == nil { open = .nothing }
+            turnPage()
             fault = nil
         } catch { fault = DictationFlow.words(error) }
         look()
+    }
+
+    /// Another meeting gets another page, and the old one stops its sound.
+    private func turnPage() {
+        if let meeting, page?.id == meeting.id { page?.load(meeting); return }
+        page?.close()
+        page = nil
+        guard let meeting, let core else { return }
+        let new = MeetingPageModel(core, meeting, player())
+        new.onChanged = { [weak self] in self?.load() }
+        page = new
     }
 
     /// How many meetings of a folder the person wants to see.
@@ -158,6 +174,7 @@ import OpenstyleDesignSystem
     /// The app ends: from now on nothing here asks the core.
     func close() {
         core = nil
+        page?.close()
         watch?.cancel()
         watch = nil
     }
@@ -178,7 +195,7 @@ import OpenstyleDesignSystem
         load()
     }
 
-    func back() { (open, naming) = (.nothing, nil) }
+    func back() { (open, naming, meeting) = (.nothing, nil, nil); turnPage() }
 
     private func expand(_ id: String?) {
         expanded.insert(id)

@@ -580,6 +580,8 @@ pub struct MeetingNotes {
     pub run: Option<MeetingRun>,
     /// The end of the app interrupted a run, maybe an older one than `run`. `resume_meeting` goes on with it.
     pub can_go_on: bool,
+    /// The person confirmed a name after this summary.
+    pub old_names: bool,
 }
 
 /// The work on one meeting that runs now.
@@ -717,6 +719,8 @@ pub struct MeetingSpeaker {
     pub name: Option<String>,
     /// The person said that this voice is the same as another one.
     pub merged_into: Option<String>,
+    /// A model thinks that it is this person. Nobody confirmed it.
+    pub suggested: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]

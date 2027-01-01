@@ -27,6 +27,7 @@ struct MainView: View {
         .osDialog("Delete this folder?", isPresented: shown(app.meetings, \.folderToDelete), message: "“\(app.meetings.folderToDelete?.name ?? "")” is empty. No meeting is deleted.", confirm: "Delete", cancel: "Cancel", destructive: true) { [folder = app.meetings.folderToDelete] in
             if let folder { app.meetings.delete(folder) }
         }
+        .modifier(MeetingForms(page: app.meetings.page))
         .osModal(isPresented: shown(app.meeting, \.question)) { if let devices = app.meeting.question { DevicesForm(flow: app.meeting, devices: devices) } }
         .osModal(isPresented: shown(app.meetings, \.moves)) { if let what = app.meetings.moves { MoveForm(model: app.meetings, what: what) } }
         .osModal(isPresented: shown(app.meetings, \.describes)) { if let folder = app.meetings.describes { DescriptionForm(model: app.meetings, folder: folder) } }
@@ -80,6 +81,24 @@ struct MainView: View {
 
     private func shown<Model: AnyObject, T>(_ model: Model, _ path: ReferenceWritableKeyPath<Model, T?>) -> Binding<Bool> {
         Binding { model[keyPath: path] != nil } set: { if !$0 { model[keyPath: path] = nil } }
+    }
+}
+
+/// The questions and forms of the open meeting.
+private struct MeetingForms: ViewModifier {
+    let page: MeetingPageModel?
+
+    private func asks(_ what: MeetingPageModel.Question) -> Binding<Bool> { Binding { page?.question == what } set: { if !$0, page?.question == what { page?.question = nil } } }
+    private func shows(_ what: MeetingPageModel.Form) -> Binding<Bool> { Binding { page?.form == what } set: { if !$0, page?.form == what { page?.form = nil; page?.stopEditing() } } }
+    private var names: String { page?.confirmedNames.formatted() ?? "" }
+
+    func body(content: Content) -> some View {
+        content
+            .osDialog("Transcribe this meeting again?", isPresented: asks(.transcribe), message: "The new transcript replaces this one. The summary stays until there is a new one." + (names.isEmpty ? "" : " A name stays when its voice is clearly the same: \(names)."), confirm: "Transcribe again", cancel: "Cancel") { [page] in page?.transcribe() }
+            .osDialog("Find the speakers again?", isPresented: asks(.speakers), message: names.isEmpty ? "The speakers get new numbers." : "The speakers get new numbers, so these names go away: \(names).", confirm: "Find speakers", cancel: "Cancel") { [page] in page?.findSpeakers() }
+            .osModal(isPresented: shows(.speakers)) { if let page { SpeakersForm(page: page) } }
+            .osModal(isPresented: shows(.context)) { if let page { ContextForm(page: page) } }
+            .osModal(isPresented: shows(.language)) { if let page { LanguageForm(page: page) } }
     }
 }
 

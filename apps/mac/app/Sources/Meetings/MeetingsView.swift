@@ -16,18 +16,26 @@ struct MeetingsView: View {
                 HStack(spacing: 0) {
                     list.frame(width: Self.column)
                     Rectangle().fill(OSColor.Neutral.border).frame(width: OSSize.hairline)
-                    OSPage { detail(back: false) }.id(model.open)
+                    side(back: false)
                 }
             } else if model.open == .nothing || model.naming != nil { // the field for a name is in the list
                 list
             } else {
-                OSPage { detail(back: true) }.id(model.open)
+                side(back: true)
             }
         }
         .onAppear { model.load(); flow.look() }
     }
 
     private var list: some View { MeetingList(app: app, model: model, flow: flow) }
+
+    @ViewBuilder private func side(back: Bool) -> some View {
+        if case .meeting = model.open, let page = model.page {
+            MeetingScreen(app: app, list: model, flow: flow, page: page, back: back).id(page.id)
+        } else {
+            OSPage { detail(back: back) }.id(model.open)
+        }
+    }
 
     @ViewBuilder private func detail(back: Bool) -> some View {
         VStack(alignment: .leading, spacing: OSSpace.space5) {
@@ -40,7 +48,7 @@ struct MeetingsView: View {
                     OSEmptyState("No meeting is open", note: "Choose a meeting or a folder in the list.", symbol: .meetings)
                 }
             case let .folder(id): if let folder = model.folder(id) { FolderPage(model: model, flow: flow, folder: folder) }
-            case .meeting: if let meeting = model.meeting { MeetingDetail(model: model, flow: flow, meeting: meeting) }
+            case .meeting: EmptyView()
             }
         }
     }
@@ -327,22 +335,6 @@ struct FolderPage: View {
     private var groups: [(folder: MeetingFolder, meetings: [Meeting])] {
         let all = model.groups[folder.id]?.items ?? []
         return ([folder] + model.inside(folder.id)).map { one in (one, all.filter { $0.folder == one.id }) }.filter { !$0.1.isEmpty }
-    }
-}
-
-/// The head of one meeting.
-struct MeetingDetail: View {
-    let model: MeetingsModel, flow: MeetingFlow, meeting: Meeting
-
-    var body: some View {
-        OSMeetingHeader(meeting.name, details: meeting.facts) {
-            if let folder = model.folder(meeting.folder) { HStack(spacing: OSSpace.space1) { OSFolderDot(folder.shown); Text(model.path(folder.id) ?? folder.name).osText(.label, OSColor.Neutral.foreground).lineLimit(1) } }
-            MeetingBadge(model: model, flow: flow, meeting: meeting)
-        } actions: {
-            OSMenuButton("Actions for this meeting") { MeetingItems(model: model, flow: flow, meeting: meeting) }
-        }
-        if meeting.state == .interrupted { OSNotice("The app closed while it recorded. The sound up to then is saved.", tone: .warning) }
-        if let error = meeting.error, meeting.state != .recording { OSNotice(error, tone: .destructive) }
     }
 }
 
