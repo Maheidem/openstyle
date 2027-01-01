@@ -1015,3 +1015,128 @@ pub struct FolderOverview {
     pub people: Vec<FolderCount>,
     pub tags: Vec<FolderCount>,
 }
+
+/// How well the app knows a voice.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum VoiceStrength {
+    Weak,
+    Good,
+    Strong,
+}
+
+/// A person whose voice the app knows. The voice never leaves this Mac.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct Person {
+    pub id: String,
+    pub name: String,
+    /// Other names of the same person.
+    pub aliases: Vec<String>,
+    /// The person at this Mac.
+    pub is_owner: bool,
+    pub strength: VoiceStrength,
+    /// The speech that the app learned from, and from how many meetings.
+    pub speech_ms: i64,
+    pub samples: u32,
+    pub meetings: u32,
+    pub folders: Vec<String>,
+    pub has_sound: bool,
+    pub last_seen_at: Option<i64>,
+}
+
+/// Two persons with almost the same voice.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PersonPair {
+    pub first: String,
+    pub first_name: String,
+    pub second: String,
+    pub second_name: String,
+    /// From 0 to 1.
+    pub likeness: f64,
+    /// Probably one person with two names.
+    pub is_same: bool,
+}
+
+/// A voice in a meeting.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct VoicePlace {
+    pub meeting: String,
+    pub title: Option<String>,
+    pub started_at: Option<i64>,
+    pub folder: Option<String>,
+    pub label: String,
+    pub speech_ms: i64,
+    pub has_sound: bool,
+}
+
+/// A name that the app found for a voice. The person says if it is right.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct VoiceQuestion {
+    pub place: VoicePlace,
+    pub name: String,
+    pub likeness: Option<f64>,
+}
+
+/// A voice without a name that comes in some meetings.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct UnknownVoice {
+    /// The newest first.
+    pub places: Vec<VoicePlace>,
+    pub speech_ms: i64,
+    pub folders: Vec<String>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct People {
+    pub persons: Vec<Person>,
+    pub pairs: Vec<PersonPair>,
+    pub questions: Vec<VoiceQuestion>,
+    pub unknown: Vec<UnknownVoice>,
+    /// Meetings with a sound whose voices the app never looked at.
+    pub not_looked_at: u32,
+}
+
+/// Who said the name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum NameState {
+    /// The person at this Mac.
+    Confirmed,
+    /// The app, by itself.
+    Found,
+    /// The app, and it waits for the person.
+    Asked,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PersonMeeting {
+    pub place: VoicePlace,
+    pub duration_ms: i64,
+    pub state: NameState,
+    pub likeness: Option<f64>,
+    /// How much of the speech, in percent.
+    pub share: Option<u32>,
+}
+
+/// All about one person.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct PersonDetail {
+    pub person: Person,
+    pub first_seen_at: Option<i64>,
+    pub average_share: Option<u32>,
+    pub folders: Vec<FolderCount>,
+    /// The newest first.
+    pub meetings: Vec<PersonMeeting>,
+    pub similar: Vec<PersonPair>,
+}
+
+/// What came of a name that the person confirmed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum VoiceLearned {
+    Learned,
+    /// "Candidate" is no person.
+    Role,
+    TooShort,
+    /// The app never looked at the voices of this meeting.
+    NoVoice,
+    /// It does not sound like this person. The name stays, but the voice is not learned.
+    OtherVoice,
+}

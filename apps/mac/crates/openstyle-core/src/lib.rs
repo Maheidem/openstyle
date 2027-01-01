@@ -8,6 +8,7 @@ mod keys;
 mod library;
 mod meetings;
 mod overview;
+mod people;
 pub mod search;
 mod setup;
 mod transcripts;

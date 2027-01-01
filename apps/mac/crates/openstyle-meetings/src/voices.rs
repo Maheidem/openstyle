@@ -385,3 +385,98 @@ pub fn only_guest(
     }
     Some((label.clone(), guest.into()))
 }
+
+/// How well the app knows a voice, from the milliseconds of speech.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Strength {
+    Weak,
+    Good,
+    Strong,
+}
+
+pub fn strength(speech_ms: i64) -> Strength {
+    match speech_ms {
+        180_000.. => Strength::Strong,
+        KNOWN_MS.. => Strength::Good,
+        _ => Strength::Weak,
+    }
+}
+
+const SIMILAR: f64 = 0.65;
+const SAME: f64 = 0.78;
+const SAME_WITH_NAME: f64 = 0.7;
+
+/// Two persons with a voice that is almost the same. `true`: probably one person. `None`: two persons.
+pub fn pair(a: (&str, &[f32]), b: (&str, &[f32])) -> Option<(f64, bool)> {
+    let likeness = likeness(a.1, b.1);
+    let (x, y) = (a.0.to_lowercase(), b.0.to_lowercase());
+    let has = |all: &str, other: &str| {
+        let first = other
+            .split(|c| c == '@' || js::is_space(c))
+            .next()
+            .unwrap_or_default();
+        !first.is_empty() && all.contains(first)
+    };
+    let hint = has(&x, &y) || has(&y, &x);
+    let same = likeness >= SAME || likeness >= SAME_WITH_NAME && hint;
+    (likeness >= SIMILAR).then_some((likeness, same))
+}
+
+/// For one page: the names do not count there.
+pub fn is_same(likeness: f64) -> bool {
+    likeness >= SAME
+}
+
+/// Voices without a name that are the same in some meetings. Each group has the places of its voices, and the group
+/// with the most meetings is the first.
+pub fn gather(voices: &[(&str, Vector, i64)]) -> Vec<Vec<usize>> {
+    struct Group {
+        center: Vector,
+        weight: f64,
+        voices: Vec<usize>,
+    }
+    let mut groups: Vec<Group> = vec![];
+    for (i, (meeting, vector, ms)) in voices.iter().enumerate() {
+        let (mut best, mut most) = (None, 0.7);
+        for (g, group) in groups.iter().enumerate() {
+            // One person is not two voices of one meeting.
+            if group.voices.iter().any(|v| voices[*v].0 == *meeting) {
+                continue;
+            }
+            let likeness = likeness(vector, &group.center);
+            if likeness >= most {
+                (best, most) = (Some(g), likeness);
+            }
+        }
+        let weight = (*ms).max(1) as f64;
+        let Some(group) = best.map(|g| &mut groups[g]) else {
+            groups.push(Group {
+                center: vector.clone(),
+                weight,
+                voices: vec![i],
+            });
+            continue;
+        };
+        let sums = group.center.iter().zip(vector);
+        let sums: Vec<f64> = sums
+            .map(|(c, v)| f64::from(*c) * group.weight + f64::from(*v) * weight)
+            .collect();
+        let length: f64 = sums.iter().map(|v| v * v).sum();
+        let scale = if length > 1e-8 {
+            1.0 / length.sqrt()
+        } else {
+            1.0
+        };
+        // Two times a rounding, as in JavaScript with its lists of small numbers.
+        group.center = sums
+            .iter()
+            .map(|v| (f64::from(*v as f32) * scale) as f32)
+            .collect();
+        group.weight += weight;
+        group.voices.push(i);
+    }
+    groups.retain(|g| g.voices.len() > 1);
+    let speech = |g: &Group| g.voices.iter().map(|v| voices[*v].2).sum::<i64>();
+    groups.sort_by_key(|g| std::cmp::Reverse((g.voices.len(), speech(g))));
+    groups.into_iter().map(|g| g.voices).collect()
+}

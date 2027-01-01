@@ -7,6 +7,7 @@ pub mod index;
 pub mod library;
 mod meetings;
 pub mod overview;
+pub mod people;
 mod record;
 pub mod runs;
 mod store;
