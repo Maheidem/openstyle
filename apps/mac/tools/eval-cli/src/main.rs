@@ -60,16 +60,28 @@ fn goes_away(setting: &Value) -> bool {
     }
 }
 
-/// Only a copy, and only models on this Mac.
-fn check(file: &Path) -> Result<(), Fault> {
-    let real = file.canonicalize()?;
+fn is_of_app(path: &Path) -> bool {
     let apps = ["Openstyle", "OpenStyle", "Freestyle"];
-    let mut parts = real.components().map(|c| c.as_os_str());
+    let mut parts = path.components().map(|c| c.as_os_str());
     while let Some(part) = parts.next() {
         let app = parts.clone().next().and_then(|p| p.to_str());
         if part == "Application Support" && app.is_some_and(|a| apps.contains(&a)) {
-            return Err("this is the data of the app: give a copy".into());
+            return true;
         }
+    }
+    false
+}
+
+/// Only a copy, and only models on this Mac.
+fn check(file: &Path) -> Result<(), Fault> {
+    let real = file.canonicalize()?;
+    // A link can lead into the folder of the app, and out of it. The core writes next to the link.
+    let typed = std::path::absolute(file)?;
+    let beside = typed.parent().ok_or("no folder")?.canonicalize()?;
+    let folders = [Some(&*beside), real.parent()].into_iter().flatten();
+    let old = folders.map(|f| f.join("freestyle.db")).any(|f| f.exists());
+    if old || [&*real, &typed, &beside].into_iter().any(is_of_app) {
+        return Err("this is the data of the app: give a copy".into());
     }
     let far = "SELECT (SELECT count(*) FROM model_configs WHERE provider NOT IN ('local-mlx', 'local-mlx-llm'))
         + (SELECT count(*) FROM own_servers) + (SELECT count(*) FROM api_keys)";
@@ -329,11 +341,53 @@ mod tests {
         for provider in ["openai", "server", "local-llamacpp", "anthropic"] {
             assert!(refused("copy", &model(provider)), "{provider}");
         }
-        // Another way to the same folder.
-        let (dir, file) = data("Application Support/Openstyle", &near);
-        let link = dir.path().join("link.db");
-        std::os::unix::fs::symlink(file, &link).unwrap();
-        assert!(check(&link).is_err());
+    }
+
+    /// A link into the folder of the app, one in it that leads out, and a folder that is a link. Each refusal
+    /// leaves all as it is.
+    #[test]
+    fn no_link_leads_into_the_app() {
+        use std::os::unix::fs::symlink;
+        let all = |folder: &Path| {
+            let mut names: Vec<_> = fs::read_dir(folder)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            names.sort();
+            names
+        };
+        let (app, inside) = data("Application Support/Openstyle", "");
+        let (copy, outside) = data("copy", "");
+        let own = inside.parent().unwrap();
+        symlink(&inside, copy.path().join("in.db")).unwrap();
+        symlink(&outside, own.join("out.db")).unwrap();
+        symlink(own, copy.path().join("folder")).unwrap();
+        let (_old, beside) = data("other", "");
+        fs::write(beside.with_file_name("freestyle.db"), "").unwrap();
+        for file in [
+            copy.path().join("in.db"),
+            own.join("out.db"),
+            copy.path().join("folder/out.db"),
+            copy.path().join("folder/test.db"),
+            beside.clone(),
+        ] {
+            let before = (
+                all(own),
+                all(copy.path()),
+                all(beside.parent().unwrap()),
+                fs::read(&file).unwrap(),
+            );
+            assert!(open(&file).is_err(), "{}", file.display());
+            let after = (
+                all(own),
+                all(copy.path()),
+                all(beside.parent().unwrap()),
+                fs::read(&file).unwrap(),
+            );
+            assert!(before == after, "{}", file.display());
+        }
+        assert!(check(&outside).is_ok());
+        drop(app);
     }
 
     #[test]
