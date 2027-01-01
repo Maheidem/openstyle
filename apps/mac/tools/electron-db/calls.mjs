@@ -4,7 +4,7 @@
 //
 //   node calls.mjs <seed> <count>
 import { registerHooks } from "node:module";
-import { repo, server } from "./source.mjs";
+import { server } from "./source.mjs";
 
 // No local worker starts here.
 registerHooks({
