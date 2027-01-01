@@ -164,6 +164,23 @@ import XCTest
         await screen.until("saved") { self.flow.phase == .idle }
     }
 
+    /// After the recording, the transcription starts by itself, and the list follows it to its end.
+    func testTheListShowsTheWorkOnAMeeting() async throws {
+        try screen.use(.voice, "slow")
+        await start()
+        let id = try XCTUnwrap(flow.id)
+        try await Task.sleep(for: .milliseconds(1_500))
+        view.press("Stop")
+        await screen.until("saved") { self.flow.phase == .idle }
+        await screen.until("at work") { self.model.jobs[id] != nil }
+        says("Transcribing")
+        XCTAssertFalse(labels().contains("Recording"))
+        try view.picture("meetings-job")
+        await screen.until("done") { self.model.jobs.isEmpty }
+        XCTAssertNotEqual(try core.meeting(id: id).state, .transcribing)
+        XCTAssertFalse(labels().contains { $0.contains("Transcribing") }, "the list read the end")
+    }
+
     func testARecordingGoesIntoTheOpenFolder() async throws {
         try fill()
         let studies = try XCTUnwrap(model.folders.first { $0.name == "Studies" })
@@ -393,7 +410,8 @@ import XCTest
         XCTAssertEqual(try core.meeting(id: "talk").folder, folder("Studies").id)
         XCTAssertNil(model.moves)
 
-        XCTAssertFalse(model.drop(["plan", "a text from another app", MeetingsModel.drag + "unknown"], on: nil))
+        let other = String(repeating: "x", count: MeetingsModel.drag.count) + "plan"
+        XCTAssertFalse(model.drop(["plan", "a text from another app", other, MeetingsModel.drag + "unknown"], on: nil))
         XCTAssertFalse(model.drop([MeetingsModel.drag + "talk"], on: folder("Studies").id), "it is there already")
         XCTAssertTrue(model.drop([MeetingsModel.drag + "talk"], on: nil))
         XCTAssertNil(try core.meeting(id: "talk").folder)
