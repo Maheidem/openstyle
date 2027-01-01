@@ -795,7 +795,7 @@ The places, their order and their scores are the same. The index has the same ro
 - **The model:** one row in Models. One click loads it, and then it is in use. The second model has no row: it comes with Ask in phase 3-4.
 
 - **The memory:** both models are in the pool of the language models (`Pool::help`). An idle one goes first, and a language model waits only for the end of its short work, so a dictation always gets its place. When the model of the dictation needs all of it, the search says so, and the index waits. In the Electron app they are not in its pool.
-- **A known limit of the shared worker:** `mlx_asr_server.py` does not empty the cache of MLX after an answer of the embedding model. During the index it grew to 7.7 GB here and to 6.4 GB in the Electron app. The pool counts 2.3 GiB, which is right only with that one line.
+- **The cache of the shared worker:** `mlx_asr_server.py` did not empty the cache of MLX after an answer of the embedding model. During the index of 30 meetings it grew to 7.7 GB here and to 6.4 GB in the Electron app, and to 14 GB in a test with 40 requests. Now it empties it, in both apps (`mx.clear_cache()`): the peaks are 1.7 GB and 2.2 GB, and the vectors are the same. The pool counts 2.3 GiB.
 - **After the last try** of a meeting that failed, only another text brings it back, also when another program wrote it.
 - **The end of the app:** a search stops, and no program starts again (`nothing_after_the_end`).
 - **Only one mark:** while the sound plays, its turn is marked, and the place of the search is not.
