@@ -39,7 +39,7 @@ impl Core {
         let Some(row) = row(&self)? else {
             return Ok(());
         };
-        if let Some(own) = row.audio_dir.and_then(|f| self.meetings.own(&id, &f)) {
+        if let Some(own) = self.meetings.to_delete(&id, row.audio_dir.as_deref())? {
             let gone = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(own));
             let gone = gone.await.unwrap_or_else(|e| Err(std::io::Error::other(e)));
             gone.map_err(|e| {
@@ -237,5 +237,111 @@ impl OpenstyleCore {
         let db = self.0.db();
         db.llm_calls(&meeting, &which, whole, most, &now)
             .map_err(database)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{RT, SecretStore};
+    use std::thread;
+
+    struct NoSecrets;
+    impl SecretStore for NoSecrets {
+        fn get(&self, _: String) -> Result<Option<String>, CoreError> {
+            Ok(None)
+        }
+        fn set(&self, _: String, _: Option<String>) -> Result<(), CoreError> {
+            Ok(())
+        }
+    }
+
+    type Start = fn(&Arc<Core>) -> Result<(), CoreError>;
+    const STARTS: [(&str, Start); 3] = [
+        ("transcription", |c| c.start_transcription("a")),
+        ("retry", |c| c.start_retry("a").map(|_| ())),
+        ("speakers", |c| {
+            RT.block_on(c.clone().find_speakers("a".into())).map(|_| ())
+        }),
+    ];
+
+    /// One meeting "a" that each of the three can work on.
+    fn open(dir: &Path) -> Arc<Core> {
+        let text = |p: &Path| p.to_string_lossy().into_owned();
+        let vec0 = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
+        );
+        let app = OpenstyleCore::new(
+            text(dir),
+            vec0.into(),
+            Programs::default(),
+            Arc::new(NoSecrets),
+        );
+        let core = app.unwrap().0.clone();
+        let folder = dir.join("meetings/a");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("mic.wav"), "sound").unwrap();
+        let sql = format!(
+            "INSERT INTO meetings (id, status, audio_dir) VALUES ('a', 'transcribed', '{}');
+             INSERT INTO meeting_segments (meeting_id, source, start_ms, end_ms, text, status)
+               VALUES ('a', 'mic', 0, 1000, '', 'failed');",
+            folder.display()
+        );
+        core.db().conn.execute_batch(&sql).unwrap();
+        core
+    }
+
+    fn nothing_left(core: &Core, dir: &Path, what: &str) {
+        assert!(!dir.join("meetings/a").exists(), "{what}");
+        for (table, id) in [("meetings", "id"), ("meeting_segments", "meeting_id")] {
+            let sql = format!("SELECT count(*) FROM {table} WHERE {id} = 'a'");
+            let count: i64 = core.db().conn.query_row(&sql, [], |r| r.get(0)).unwrap();
+            assert_eq!(count, 0, "{what}: {table}");
+        }
+    }
+
+    /// A start stands between its first look at the meeting and its work, and a delete comes.
+    #[test]
+    fn a_delete_while_something_starts() {
+        for (what, start) in STARTS {
+            let dir = tempfile::tempdir().unwrap();
+            let core = open(dir.path());
+            // Nobody gets to the database, so the start stands still at its first question.
+            let still = core.db();
+            let (one, two) = (core.clone(), core.clone());
+            let starts = thread::spawn(move || start(&one));
+            let began = Instant::now();
+            while core.jobs.is_free("a") {
+                // Without its place, a delete could come between the question and the work.
+                assert!(began.elapsed() < Duration::from_secs(5), "{what}: no place");
+                thread::sleep(Duration::from_millis(2));
+            }
+            let deletes = thread::spawn(move || RT.block_on(two.delete_meeting("a".into())));
+            drop(still);
+            let _ = starts.join().unwrap(); // before the delete it works, after it it cannot
+            deletes.join().unwrap().unwrap();
+            assert!(core.jobs.is_free("a"), "{what}");
+            nothing_left(&core, dir.path(), what);
+        }
+    }
+
+    /// The delete has the place first. Nothing starts, then and later.
+    #[test]
+    fn a_start_while_a_meeting_is_deleted() {
+        for (what, start) in STARTS {
+            let dir = tempfile::tempdir().unwrap();
+            let core = open(dir.path());
+            let slot = core.slot("a", MeetingJobKind::Delete).ok().unwrap();
+            let error = start(&core).unwrap_err().to_string();
+            assert!(error.contains("is deleted now"), "{what}: {error}");
+            drop(slot);
+            RT.block_on(core.clone().delete_meeting("a".into()))
+                .unwrap();
+            let error = start(&core).unwrap_err().to_string();
+            assert!(error.contains("not there any more"), "{what}: {error}");
+            assert!(core.jobs.is_free("a"), "{what}");
+            nothing_left(&core, dir.path(), what);
+        }
     }
 }

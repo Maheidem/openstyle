@@ -646,7 +646,8 @@ Phase 2B has four parts: **2B-1** the functions that the screens need and the co
 
 **What is different on purpose:**
 
-- **Delete** first ends the work on the meeting and waits for it, then deletes the sound, and then the rows. When the sound cannot go, the meeting stays in the list and says so. The Electron app deletes the rows in any case, and then a sound can stay that nobody sees.
+- **Delete** first ends the work on the meeting and waits for it, then deletes the sound, and then the rows. When the sound cannot go, the meeting stays in the list and says so. The Electron app deletes the rows in any case, and then a sound can stay that nobody sees. The same is true when the folder of the meeting, or a file in it, is a link: the app touches nothing there, and the meeting stays in the list until the link is gone. When the sound went away after the time of the setting, the text that is still in the folder goes too.
+- **A delete and a start never cross.** Transcription, retry and speakers first take the place of the meeting and only then look at it. So a delete either ends them, or they find no meeting.
 - **A meeting that is recorded now cannot be deleted.**
 - **After a recording**, the transcription starts only when there is a voice model. In the Electron app it starts always, and then it fails.
 - **The player** gets the files and not short pieces of sound.

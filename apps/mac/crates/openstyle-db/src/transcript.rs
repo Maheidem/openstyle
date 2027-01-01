@@ -90,8 +90,8 @@ fn list(mut names: Vec<String>) -> Option<String> {
 
 impl Db {
     /// Removes the old transcript, and gives its voices back. Until `keep_speakers`, all names that the
-    /// person gave count as lost, so also after a crash the person sees which ones.
-    pub fn begin_transcript(&mut self, id: &str) -> Result<Vec<SpeakerRow>, Error> {
+    /// person gave count as lost, so also after a crash the person sees which ones. `None`: no such meeting.
+    pub fn begin_transcript(&mut self, id: &str) -> Result<Option<Vec<SpeakerRow>>, Error> {
         let rows = self.speaker_rows(id)?;
         let names = rows
             .iter()
@@ -99,11 +99,14 @@ impl Db {
             .filter(|n| !n.is_empty());
         let lost = list(names.collect());
         let tx = self.conn.transaction()?;
-        tx.execute(
+        let found = tx.execute(
             "UPDATE meetings SET status = 'transcribing', error = NULL, enhanced_at = NULL,
                transcript_source = NULL, speaker_names_lost = ?2 WHERE id = ?1",
             params![id, lost],
         )?;
+        if found != 1 {
+            return Ok(None);
+        }
         for table in [
             "meeting_segments",
             "meeting_speakers",
@@ -112,7 +115,7 @@ impl Db {
             tx.execute(&format!("DELETE FROM {table} WHERE meeting_id = ?1"), [id])?;
         }
         tx.commit()?;
-        Ok(rows)
+        Ok(Some(rows))
     }
 
     pub fn speaker_rows(&self, id: &str) -> Result<Vec<SpeakerRow>, Error> {

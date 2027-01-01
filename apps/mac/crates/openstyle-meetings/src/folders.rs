@@ -22,7 +22,10 @@ pub enum Place {
     Own(PathBuf),
     /// It would be the folder of this meeting, but it is not there.
     Gone,
-    /// The folder of another app or meeting, or a link. Nothing may read, change or delete it.
+    /// It is at the place of this meeting, but it is a link, holds one, or cannot be read. Nothing may read,
+    /// change or delete it. There can be sound of this meeting in it.
+    Linked,
+    /// The folder of another app or meeting. Nothing may read, change or delete it.
     Foreign,
 }
 
@@ -67,6 +70,7 @@ impl Folders {
             Err(e) if e.kind() == ErrorKind::NotFound && folder == self.path(id) => {
                 return Place::Gone;
             }
+            Err(_) if folder == self.path(id) => return Place::Linked,
             Err(_) => return Place::Foreign,
         };
         let parent = folder.parent().and_then(|p| fs::canonicalize(p).ok());
@@ -76,7 +80,7 @@ impl Folders {
         let own = root.join(id);
         match fs::symlink_metadata(&own) {
             Err(e) if e.kind() == ErrorKind::NotFound => Place::Gone,
-            _ if is_linked(&own) => Place::Foreign,
+            _ if is_linked(&own) => Place::Linked,
             _ => Place::Own(own),
         }
     }

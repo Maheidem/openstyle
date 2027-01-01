@@ -438,3 +438,17 @@ fn old_sound_goes_and_the_text_stays() {
         assert_eq!(db.longest_meeting_hours().unwrap(), hours);
     }
 }
+
+/// A transcript never starts for a meeting that is gone, and nothing is written for it.
+#[test]
+fn no_transcript_without_its_meeting() {
+    let case = Case::new();
+    let mut db = case.open("one");
+    db.conn
+        .execute_batch("INSERT INTO meetings (id, status) VALUES ('a', 'recorded')")
+        .unwrap();
+    assert!(db.begin_transcript("b").unwrap().is_none());
+    assert_eq!(db.meeting("a").unwrap().unwrap().state, State::Recorded);
+    assert!(db.begin_transcript("a").unwrap().is_some());
+    assert_eq!(db.meeting("a").unwrap().unwrap().state, State::Transcribing);
+}

@@ -1059,6 +1059,54 @@ async fn a_meeting_goes_away() {
     assert!(other.join("mic.wav").exists() && case.core.meeting("d".into()).is_err());
 }
 
+/// A link at the place of the meeting: its own sound can be next to it, so the meeting stays in the list.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_link_stops_the_delete() {
+    use std::os::unix::fs::symlink;
+    let case = Case::new();
+    let folder = |id: &str| case.data().join("meetings").join(id);
+    let delete = |id: &str| case.core.delete_meeting(id.into());
+    let outside = case.dir.path().join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("system.wav"), "precious").unwrap();
+    for id in ["file", "all", "text", "gone"] {
+        case.meeting(id, &short(&talk(5, 60)));
+        fs::write(folder(id).join("mic.wav"), "sound").unwrap();
+    }
+    symlink(
+        outside.join("system.wav"),
+        folder("file").join("system.wav"),
+    )
+    .unwrap();
+    fs::remove_dir_all(folder("all")).unwrap();
+    symlink(&outside, folder("all")).unwrap();
+    for id in ["file", "all"] {
+        let error = delete(id).await.unwrap_err().to_string();
+        assert!(error.contains("there is a link in its folder"), "{error}");
+        assert!(case.core.meeting(id.into()).is_ok(), "{id}");
+        assert!(case.core.meeting_job(id.into()).is_none(), "{id}");
+    }
+    assert!(folder("file").join("mic.wav").exists());
+
+    // Without the link, the next try deletes all of it, and nothing of the other folder.
+    fs::remove_file(folder("file").join("system.wav")).unwrap();
+    fs::remove_file(folder("all")).unwrap();
+    for id in ["file", "all"] {
+        delete(id).await.unwrap();
+        assert!(!folder(id).exists() && case.core.meeting(id.into()).is_err());
+    }
+    assert!(outside.join("system.wav").exists());
+
+    // The sound is gone after some weeks, but the text of the transcript is still in the folder.
+    fs::write(folder("text").join("transcript.md"), "words").unwrap();
+    case.sql("UPDATE meetings SET audio_dir = NULL WHERE id = 'text'");
+    fs::remove_dir_all(folder("gone")).unwrap();
+    for id in ["text", "gone"] {
+        delete(id).await.unwrap();
+        assert!(!folder(id).exists() && case.core.meeting(id.into()).is_err());
+    }
+}
+
 /// Folders, tags and the fields of a meeting as Swift gets them.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_meeting_in_its_folder() {

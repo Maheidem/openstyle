@@ -48,10 +48,16 @@ fn the_folder_of_a_meeting() {
     symlink(&other, data.join("meetings/link")).unwrap();
     assert_eq!(
         find("link", &folders.path("link").to_string_lossy()),
-        Place::Foreign
+        Place::Linked
     );
     symlink(base.join("nothing"), data.join("meetings/a/sync.json")).unwrap();
-    assert_eq!(find("a", &own), Place::Foreign, "a file is a link");
+    assert_eq!(find("a", &own), Place::Linked, "a file is a link");
+
+    // The folder of all meetings is a link.
+    fs::rename(data.join("meetings"), base.join("moved")).unwrap();
+    symlink(base.join("moved"), data.join("meetings")).unwrap();
+    assert_eq!(find("a", &own), Place::Linked);
+    assert_eq!(find("a", &other), Place::Foreign);
 }
 
 #[test]

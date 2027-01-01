@@ -109,7 +109,25 @@ impl Meetings {
     pub fn own(&self, id: &str, folder: &str) -> Option<PathBuf> {
         match self.folders.find(id, folder) {
             Place::Own(own) => Some(own),
-            Place::Gone | Place::Foreign => None,
+            Place::Gone | Place::Linked | Place::Foreign => None,
+        }
+    }
+
+    /// The folder to delete with this meeting. `None`: there is nothing of it. An error: something of it can
+    /// be there that the app may not touch. `folder`: what the row says, and nothing after the sound is gone.
+    /// Then the text of the transcript can still be in the folder.
+    pub fn to_delete(&self, id: &str, folder: Option<&str>) -> Result<Option<PathBuf>, CoreError> {
+        let place = self.folders.path(id);
+        match self
+            .folders
+            .find(id, folder.unwrap_or(&place.to_string_lossy()))
+        {
+            Place::Own(own) => Ok(Some(own)),
+            Place::Gone | Place::Foreign => Ok(None),
+            Place::Linked => Err(crate::transcripts::invalid(&format!(
+                "The sound of this meeting could not be deleted, because there is a link in its folder. Remove the link, then try again: {}",
+                place.display()
+            ))),
         }
     }
 
@@ -122,7 +140,7 @@ impl Meetings {
         db.recover_meetings(|id, folder| match self.folders.find(id, folder) {
             Place::Own(own) if tracks::is_live(&own) => None,
             Place::Own(own) => Some(tracks::repair_headers(&own).ok().flatten()),
-            Place::Gone | Place::Foreign => Some(None),
+            Place::Gone | Place::Linked | Place::Foreign => Some(None),
         })
         .map_err(database)?;
         self.purge(db)
@@ -144,7 +162,7 @@ impl Meetings {
             match self.folders.find(id, folder) {
                 Place::Own(own) => files.map(|name| gone(own.join(name))) == [true; 4],
                 Place::Gone => true,
-                Place::Foreign => false,
+                Place::Linked | Place::Foreign => false,
             }
         })
         .map_err(database)

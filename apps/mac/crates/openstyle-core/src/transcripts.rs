@@ -172,6 +172,10 @@ impl Jobs {
     }
 }
 
+fn no_meeting() -> CoreError {
+    invalid("This meeting is not there any more.")
+}
+
 pub(crate) fn invalid(text: &str) -> CoreError {
     CoreError::Invalid { text: text.into() }
 }
@@ -380,9 +384,10 @@ impl Core {
     }
 
     /// The folder of a meeting that can be transcribed. Only a folder of this app: the work writes there.
+    /// Ask with the slot in hand. Before it, a delete can take the meeting away after the answer.
     fn sound_of(&self, id: &str) -> Result<PathBuf, CoreError> {
         let row = self.db().meeting(id).map_err(database)?;
-        let row = row.ok_or_else(|| invalid("This meeting is not there any more."))?;
+        let row = row.ok_or_else(no_meeting)?;
         if row.state == openstyle_db::State::Recording {
             return Err(invalid("This meeting is still recorded."));
         }
@@ -940,13 +945,14 @@ impl Core {
         }
     }
 
-    fn start_transcription(self: &Arc<Self>, id: &str) -> Result<(), CoreError> {
-        let folder = self.sound_of(id)?;
+    pub(crate) fn start_transcription(self: &Arc<Self>, id: &str) -> Result<(), CoreError> {
         let slot = self.slot(id, MeetingJobKind::Transcribe)?;
+        let folder = self.sound_of(id)?;
         let old = {
             let mut db = self.db();
             let texts = said(&db.segments(id).map_err(database)?);
-            (texts, db.begin_transcript(id).map_err(database)?)
+            let voices = db.begin_transcript(id).map_err(database)?;
+            (texts, voices.ok_or_else(no_meeting)?)
         };
         let (core, job) = (self.clone(), slot.job.clone());
         let work = RT.spawn(async move {
@@ -970,9 +976,9 @@ impl Core {
         Ok(())
     }
 
-    fn start_retry(self: &Arc<Self>, id: &str) -> Result<u32, CoreError> {
-        let folder = self.sound_of(id)?;
+    pub(crate) fn start_retry(self: &Arc<Self>, id: &str) -> Result<u32, CoreError> {
         let slot = self.slot(id, MeetingJobKind::Retry)?;
+        let folder = self.sound_of(id)?;
         let mut texts = self.db().segments(id).map_err(database)?;
         texts.retain(|s| s.status == "failed");
         if texts.is_empty() {
@@ -1030,7 +1036,8 @@ impl Core {
         Ok(count)
     }
 
-    async fn find_speakers(self: Arc<Self>, id: String) -> Result<bool, CoreError> {
+    pub(crate) async fn find_speakers(self: Arc<Self>, id: String) -> Result<bool, CoreError> {
+        let slot = self.slot(&id, MeetingJobKind::Speakers)?;
         let folder = self.sound_of(&id)?;
         let state = self.row(&id)?.state;
         if ![MeetingState::Transcribed, MeetingState::Summarized].contains(&state) {
@@ -1039,7 +1046,6 @@ impl Core {
         let track = folder.join(tracks::SYSTEM);
         let sound =
             tracks::open(&track).map_err(|_| invalid("The sound of the others is not there."))?;
-        let slot = self.slot(&id, MeetingJobKind::Speakers)?;
         let none = || CoreError::Setup {
             text: "This build of Openstyle cannot tell the speakers apart.".into(),
         };
