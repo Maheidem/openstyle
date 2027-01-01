@@ -37,6 +37,8 @@ const summary = await server("meetings/workflow/summary-pure.ts");
 const schemas = await server("meetings/workflow/schemas.ts");
 const tagging = await server("meetings/workflow/nodes/suggest-tags.ts");
 const titles = await server("meetings/meeting-title.ts");
+const { planPoolStart } = await server("mlx-llm/pool.ts");
+const { memoryBudgetBytes } = await server("mlx-llm/fit.ts");
 
 /** The parse of one answer, as the gateway does it. Null: it does not have the form. */
 function readStage(stage, text) {
@@ -162,6 +164,11 @@ const rules = {
       new Map(Object.entries(seen)),
     )[0].corrections,
   label: correct.stripSpeakerLabel,
+  pool_plan: (loaded, modelId, peakBytes, limit) => {
+    const plan = planPoolStart(loaded, { modelId, peakBytes }, limit);
+    return plan.ok ? plan.evict : [plan.blockers, plan.neededBytes];
+  },
+  pool_budget: (ram, speech) => memoryBudgetBytes(ram, speech),
   sample: tagging.sampleLines,
   tags: tagging.suggestedTagNames,
   title: titles.cleanTitle,

@@ -215,6 +215,76 @@ fn clean(user: &str) -> String {
     format!("{first}{}.", letters.as_str().trim_end_matches('.'))
 }
 
+/// A question with `<say>[…]</say>` names its own answers, one for each time that it comes:
+/// `content`, `finish`, `thoughts`, `status` and `wait` in milliseconds.
+async fn say(seen: &Seen, question: &str) -> Option<(Value, Response)> {
+    let script = question.split_once("<say>")?.1.split_once("</say>")?.0;
+    let script: Value = serde_json::from_str(script).expect("a script");
+    let count = {
+        let seen = seen.lock().unwrap();
+        let same = |r: &&Value| {
+            r["path"] != "template"
+                && r["body"]
+                    .to_string()
+                    .contains(&*json!(question).to_string())
+        };
+        seen.iter().filter(same).count()
+    };
+    let all = script.as_array().expect("a list");
+    let now = &all[(count - 1).min(all.len() - 1)];
+    tokio::time::sleep(Duration::from_millis(now["wait"].as_u64().unwrap_or(0))).await;
+    let status = StatusCode::from_u16(now["status"].as_u64().unwrap_or(200) as u16).unwrap();
+    let content = match &now["content"] {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    };
+    let finish = now["finish"].as_str().unwrap_or("stop");
+    let usage = json!({ "prompt_tokens": 10, "completion_tokens": 3 });
+    let message =
+        json!({ "role": "assistant", "content": content, "reasoning_content": now["thoughts"] });
+    let chat = json!({
+        "choices": [{ "message": message, "text": content, "finish_reason": finish }],
+        "usage": usage, "timings": { "predicted_n": 3 },
+    });
+    let answer = match status {
+        StatusCode::OK => Json(chat).into_response(),
+        _ => (status, content).into_response(),
+    };
+    Some((now.clone(), answer))
+}
+
+/// llama.cpp: the chat as text. The model `swap` has it at another place.
+async fn template(
+    State(seen): State<Seen>,
+    uri: axum::http::Uri,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    see(&seen, "template", &headers, &body);
+    if body["model"] == "a/swap" && uri.path() != "/upstream/a%2Fswap/apply-template" {
+        return StatusCode::NOT_FOUND.into_response();
+    }
+    let text = body["messages"].as_array().unwrap().last().unwrap()["content"].clone();
+    Json(json!({ "prompt": text })).into_response()
+}
+
+async fn completion(
+    State(seen): State<Seen>,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Response {
+    see(&seen, "completion", &headers, &body);
+    let prompt = body["prompt"].as_str().unwrap_or_default().to_owned();
+    say(&seen, &prompt).await.expect("a script").1
+}
+
+/// models.dev
+async fn registry(State(seen): State<Seen>, headers: HeaderMap) -> Response {
+    see(&seen, "registry", &headers, &Value::Null);
+    let model = json!({ "limit": { "context": 1000, "output": 50 } });
+    Json(json!({ "groq": { "models": { "any": model } } })).into_response()
+}
+
 async fn chat(State(seen): State<Seen>, headers: HeaderMap, Json(body): Json<Value>) -> Response {
     see(&seen, "chat", &headers, &body);
     let model = body["model"].as_str().unwrap_or_default().to_owned();
@@ -227,6 +297,9 @@ async fn chat(State(seen): State<Seen>, headers: HeaderMap, Json(body): Json<Val
         .as_str()
         .or(user[0]["text"].as_str())
         .unwrap_or_default();
+    if let Some((_, answer)) = say(&seen, user).await {
+        return answer;
+    }
     let words = user.split_whitespace().count();
     let (text, finish) = match model.as_str() {
         "cut" => ("Half of".into(), "length"),
@@ -638,6 +711,10 @@ async fn main() {
         .route("/v1/realtime", get(live))
         .route("/inference", post(speech))
         .route("/v1/chat/completions", post(chat))
+        .route("/apply-template", post(template))
+        .route("/upstream/{model}/apply-template", post(template))
+        .route("/v1/completions", post(completion))
+        .route("/api.json", get(registry))
         .route("/v1/messages", post(own_form))
         .route("/v1/models/{call}", post(own_form))
         .route("/v1/models", get(catalog))

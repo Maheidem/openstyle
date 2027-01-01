@@ -1,9 +1,17 @@
 #![allow(dead_code)] // each test file uses a part
 
+use openstyle_providers::{
+    http::Http,
+    lanes::Lanes,
+    local::{Local, Programs},
+    pool::Pool,
+};
 use serde_json::Value;
 use std::{
     io::{BufRead, BufReader},
     process::{Child, Command, Stdio},
+    sync::Arc,
+    time::Duration,
 };
 
 pub const PROGRAM: &str = env!("CARGO_BIN_EXE_fake-providers");
@@ -96,3 +104,9 @@ pub const ASR: [&str; 5] = [
     "mlx-community/cohere-transcribe-2.0-nano-8bit",
 ];
 pub const LLM: &str = "mlx-community/gemma-4-E2B-it-qat-4bit";
+
+/// A cleanup alone, with its models.
+pub fn cleanup(wait: Duration, programs: Programs) -> openstyle_providers::cleanup::Cleanup {
+    let pool = Arc::new(Pool::new(programs, Local::default()));
+    openstyle_providers::cleanup::Cleanup::new(Http::new(wait), pool, Arc::<Lanes>::default())
+}

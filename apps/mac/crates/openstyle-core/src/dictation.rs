@@ -219,7 +219,7 @@ impl Core {
                 DictationStatus {
                     phase: *phase,
                     elapsed_ms: since.elapsed().as_millis() as u64,
-                    loading: self.speech.loading() || self.cleanup.loading(),
+                    loading: self.speech.loading() || self.pool.loading(),
                 }
             })
     }
@@ -328,6 +328,9 @@ impl Core {
             }),
             None => None,
         };
+        // Its model stays when a meeting needs another one.
+        let local = llm.as_ref().filter(|m| m.provider == "local-mlx-llm");
+        self.pool.pin(local.map(|m| &*m.id));
         Ok(Plan {
             settings,
             vocabulary,

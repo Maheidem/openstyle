@@ -1,7 +1,7 @@
 //! The requests to the clouds, to the servers of the person and to the local workers. The bodies are those of the Electron app (tests/wire.rs compares them).
 
 use crate::{data::DATA, js, prompts::Prompt, re, sampling::Sampling};
-use reqwest::{Client, RequestBuilder, StatusCode};
+use reqwest::{Client, RequestBuilder, StatusCode, header::HeaderMap};
 use serde_json::{Map, Value, json};
 use std::{future::Future, time::Duration};
 
@@ -20,6 +20,9 @@ pub enum Error {
     Answer(String),
     #[error("the local model does not run: {0}")]
     Worker(String),
+    /// Other models are in use and take the memory.
+    #[error("{0}")]
+    NoRoom(String),
     /// The model is not on the disk. Nothing downloads it here.
     #[error("The model {0} is not on this Mac.")]
     Missing(String),
@@ -38,7 +41,7 @@ impl Error {
             other => other.into(),
         };
         match self {
-            Self::Setup(text) => text.clone(),
+            Self::Setup(text) | Self::NoRoom(text) => text.clone(),
             Self::Missing(_) => self.to_string(),
             Self::Unreachable(who, _) => format!(
                 "{} does not answer. Check the connection and try again.",
@@ -107,6 +110,23 @@ pub fn cloud(provider: &str) -> Option<&'static str> {
         "soniox" => "https://stt-rt.soniox.com",
         _ => return None,
     })
+}
+
+/// The place where a call waits for the one before, and how many calls it takes at once. Two addresses
+/// of one server are one place.
+pub(crate) fn lane(provider: &str, id: &str, endpoint: Option<&Endpoint>) -> (String, usize) {
+    match (provider, endpoint) {
+        ("local-mlx-llm", _) => (
+            format!("{provider}/{}", id.rsplit('/').next().unwrap_or(id)),
+            1,
+        ),
+        ("server", Some(e)) => {
+            let key = server_key(&e.base).unwrap_or_else(|| e.base.clone());
+            let host = key.split('/').take(3).collect::<Vec<_>>().join("/");
+            (host, 1)
+        }
+        _ => (provider.into(), 2),
+    }
 }
 
 /// What a person types as the address of a server, up to `/v1`.
@@ -557,36 +577,44 @@ impl Http {
         }
     }
 
-    /// Sends once and gives the body. `name` is for the error text and holds no key.
-    pub async fn once(
+    /// Sends once and gives all that came back, also a refusal. `name` is for the error text and holds no
+    /// key.
+    pub async fn send(
         &self,
         name: &str,
         limit: Duration,
         request: impl FnOnce(&Client) -> RequestBuilder,
-    ) -> Result<Value, Error> {
+    ) -> Result<(StatusCode, HeaderMap, String), Error> {
         let fault = |e: reqwest::Error| match e.is_timeout() {
             true => Error::Timeout(name.into(), limit),
             false => Error::Unreachable(name.into(), e.without_url().to_string()),
         };
         let response = request(&self.client).timeout(limit).send().await;
         let mut response = response.map_err(fault)?;
-        let status = response.status();
-        let most = if status == StatusCode::OK {
-            ANSWER
-        } else {
-            REFUSAL
-        };
+        let (status, headers) = (response.status(), response.headers().clone());
+        let good = status == StatusCode::OK;
+        let most = if good { ANSWER } else { REFUSAL };
         let mut bytes = vec![];
         while let Some(part) = response.chunk().await.map_err(fault)? {
             bytes.extend_from_slice(&part);
             if bytes.len() > most {
-                if status == StatusCode::OK {
+                if good {
                     return Err(Error::Answer(format!("the answer of {name} is too long")));
                 }
                 break;
             }
         }
-        let text = String::from_utf8_lossy(&bytes);
+        Ok((status, headers, String::from_utf8_lossy(&bytes).into()))
+    }
+
+    /// Sends once and gives the body of a good answer.
+    pub async fn once(
+        &self,
+        name: &str,
+        limit: Duration,
+        request: impl FnOnce(&Client) -> RequestBuilder,
+    ) -> Result<Value, Error> {
+        let (status, _, text) = self.send(name, limit, request).await?;
         if status != StatusCode::OK {
             return Err(Error::Refused(name.into(), status.as_u16(), refusal(&text)));
         }

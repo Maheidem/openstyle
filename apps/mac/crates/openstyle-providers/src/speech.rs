@@ -127,6 +127,11 @@ impl Speech {
         }
     }
 
+    /// The speech model that shares the memory with the language models.
+    pub fn mlx_model(&self) -> Local {
+        self.mlx.clone()
+    }
+
     /// A local model starts now.
     pub fn loading(&self) -> bool {
         self.mlx.loading() || self.whisper.loading() || self.coreml.loading()

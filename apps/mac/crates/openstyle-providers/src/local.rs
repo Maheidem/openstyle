@@ -103,6 +103,8 @@ pub struct Running {
     worker: Worker,
     events: UnboundedReceiver<Event>,
     pub port: u16,
+    /// What the graphics part may use, when the worker tells it.
+    pub gpu: Option<u64>,
     /// For a worker that loads its model after the start.
     pub loaded: bool,
     next: u64,
@@ -117,14 +119,14 @@ impl Running {
             .await
             .map_err(|e| Error::Worker(e.to_string()))?;
         // The worker tells its port in the ready line.
-        let mut port = port;
+        let (mut port, mut gpu) = (port, None);
         while let Ok(event) = events.try_recv() {
             if let Event::Ready {
                 line: Some(line), ..
             } = event
-                && let Some(own) = line["port"].as_u64()
             {
-                port = own as u16;
+                port = line["port"].as_u64().map_or(port, |own| own as u16);
+                gpu = line["metal"]["max_recommended_working_set_size"].as_u64();
             }
         }
         Ok(Self {
@@ -132,6 +134,7 @@ impl Running {
             worker,
             events,
             port,
+            gpu,
             loaded: false,
             next: 1,
             open: None,
@@ -251,6 +254,14 @@ impl Drop for Timer {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Stopped,
+    Ready,
+    /// It starts or it works.
+    Busy,
+}
+
 /// A place for one model at a time.
 #[derive(Clone, Default)]
 pub struct Local {
@@ -316,6 +327,14 @@ impl Local {
             old.worker.stop().await;
         }
         result
+    }
+
+    pub fn state(&self) -> State {
+        match self.slot.try_lock() {
+            Err(_) => State::Busy,
+            Ok(slot) if slot.running.is_some() => State::Ready,
+            Ok(_) => State::Stopped,
+        }
     }
 
     /// For a worker that loads its model after its start.

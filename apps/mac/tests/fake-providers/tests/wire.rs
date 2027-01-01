@@ -6,7 +6,7 @@ mod common;
 use common::Fake;
 use openstyle_providers::{
     bias::{self, Hint},
-    cleanup::{Cleanup, Model, Settings},
+    cleanup::{Model, Settings},
     http::{Endpoint, Http, server_base},
     local::Programs,
     sampling::Stored,
@@ -95,7 +95,7 @@ fn places(provider: &str, id: &str) -> [&'static str; 2] {
 #[tokio::test]
 async fn cleanup_requests_on_the_wire() {
     let fake = Fake::start();
-    let cleanup = Cleanup::new(Http::new(Duration::ZERO), Programs::default());
+    let cleanup = common::cleanup(Duration::ZERO, Programs::default());
     let electron = electron();
     for (i, call) in electron["cleanup"].as_array().unwrap().iter().enumerate() {
         let text = |name: &str| call[name].as_str().unwrap();

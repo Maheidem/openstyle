@@ -1,9 +1,13 @@
 //! The calls to the language models, as the Electron app makes them: the profile of the model, the
 //! request, and what the answer is worth (tools/electron-db/calls.mjs). All texts are made.
 
+mod common;
+
+use common::{Random, compare};
 use openstyle_meetings::enhance::{formats, summary::Stage};
 use openstyle_providers::{
     format::Format,
+    pool::{self, Member},
     profile::{Profile, Registry},
     sampling::{Stored, Task},
     structured::{self, Ask, Change, Fault, Turn},
@@ -352,4 +356,40 @@ fn the_same_calls_as_the_electron_app() {
     let all: Vec<String> = all.collect();
     assert!(all.is_empty(), "DIFFER {}\n{}", all.len(), all.join("\n"));
     assert!(kinds.len() > 12 && kinds["ok"] > cases.len() / 10);
+}
+
+/// Which local models have to go for another one.
+#[test]
+fn the_memory_for_local_models() {
+    let mut random = Random(17);
+    let (mut plans, mut budgets) = (vec![], vec![]);
+    for _ in 0..8_000 {
+        let all: Vec<Member> = (0..random.below(5))
+            .map(|i| Member {
+                id: format!("m{i}"),
+                peak: 1 + random.below(20) as u64,
+                used: random.below(4) as u64,
+                busy: random.below(5) == 0,
+                pinned: random.below(5) == 0,
+            })
+            .collect();
+        let id = format!("m{}", 3 + random.below(4));
+        let (peak, limit) = (1 + random.below(30) as u64, random.below(60) as i64 - 5);
+        let own = match pool::plan(&all, &id, peak, limit) {
+            Ok(gone) => json!(gone),
+            Err(way) => json!(way),
+        };
+        let shown = all.iter().map(|m| json!({ "modelId": m.id, "peakBytes": m.peak, "lastUsedAt": m.used, "busy": m.busy, "pinned": m.pinned, "keepReady": false }));
+        plans.push((
+            vec![shown.collect(), json!(id), json!(peak), json!(limit)],
+            own,
+        ));
+        let (ram, speech) = ((8 + random.below(120) as u64) << 30, random.below(2) == 0);
+        budgets.push((
+            vec![json!(ram), json!(speech)],
+            json!(pool::budget(ram, speech)),
+        ));
+    }
+    compare("pool_plan", plans);
+    compare("pool_budget", budgets);
 }

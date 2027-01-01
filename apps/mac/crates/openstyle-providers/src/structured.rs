@@ -32,6 +32,10 @@ impl Turn {
             text: text.into(),
         }
     }
+    /// As the record shows it.
+    pub fn json(&self) -> Value {
+        json!({ "role": self.role(), "content": self.text })
+    }
     fn role(&self) -> &'static str {
         match self.role {
             Role::User => "user",
@@ -78,6 +82,15 @@ pub struct Fault {
     /// What the provider counted.
     pub tokens: Option<u32>,
     pub window: Option<u32>,
+    /// How the model ended, when it answered.
+    pub finish: Option<&'static str>,
+    pub finish_raw: Option<String>,
+    /// The model does not take the format in this way.
+    pub format_refused: bool,
+    /// The request went out.
+    pub sent: bool,
+    /// Its row in the record, and which try of its step it was. `None` with `sent`: the record is lost.
+    pub row: Option<(i64, i64)>,
 }
 
 impl Fault {
@@ -946,6 +959,15 @@ pub fn too_long(profile: &Profile, tokens: u32, most: u32) -> Option<Fault> {
     })
 }
 
+/// No answer in time. A local model would only need the same time again.
+pub fn timeout(profile: &Profile, again: bool) -> Fault {
+    let fault = Fault::new("provider_timeout", "Provider error: timeout");
+    match again || profile.is_own() {
+        true => fault,
+        false => fault.again(Change::Nothing, soon()),
+    }
+}
+
 /// Nobody answered.
 pub fn unreachable(again: bool) -> Fault {
     let fault = Fault::new("provider_unavailable", "Provider error: unavailable");
@@ -1161,7 +1183,8 @@ pub fn refusal(
         }
         401 | 403 => fault("provider_auth", "auth").for_all(),
         400 | 404 | 422 if lower && is_about_format(body) => {
-            let fault = fault("provider_invalid_request", "invalid_request");
+            let mut fault = fault("provider_invalid_request", "invalid_request");
+            fault.format_refused = true;
             second(fault, Change::LowerMode, Duration::ZERO)
         }
         409 | 500.. => second(

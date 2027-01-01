@@ -132,6 +132,7 @@ async function data() {
       hf_id: m.hfId,
       context_tokens: m.contextTokens,
       max_output_tokens: m.maxOutputTokens,
+      peak_bytes: m.peakBytes,
       draft_hf_id: m.draftHfId,
       ...card(m),
     })),
