@@ -1220,3 +1220,32 @@ impl OpenstyleCore {
             .map_err(database)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A cloud takes several questions at once, so one can run while the others stand in line.
+    #[test]
+    fn a_job_waits_only_when_nothing_of_it_runs() {
+        let job = Job {
+            now: Mutex::new(MeetingJob::new(MeetingJobKind::Enhance)),
+            places: Mutex::default(),
+            cancel: watch::Sender::new(false),
+            work: Mutex::default(),
+        };
+        let steps = [
+            (Place::Line, true, true),
+            (Place::Line, true, true),
+            (Place::Works, true, false),
+            (Place::Line, false, false),
+            (Place::Works, false, true),
+            (Place::Line, false, false),
+        ];
+        assert!(!job.shown().waits);
+        for (at, (place, on, waits)) in steps.into_iter().enumerate() {
+            job.place(place, on);
+            assert_eq!(job.shown().waits, waits, "step {at}");
+        }
+    }
+}
