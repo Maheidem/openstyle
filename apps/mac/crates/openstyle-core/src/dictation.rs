@@ -11,7 +11,7 @@ use openstyle_providers::{
     live::{self, Live, Sound},
     local,
     prompts::Tones,
-    sampling::Stored,
+    sampling::{self, Stored},
     speech, stream, text,
 };
 use std::{
@@ -251,7 +251,7 @@ impl Core {
 
     /// The model that the person chose for the cleanup alone, when it can still answer.
     fn cleanup_model(&self, stored: &Stored) -> Option<openstyle_db::Model> {
-        let (provider, id) = stored.cleanup_model()?;
+        let (provider, id) = stored.model(sampling::Task::Cleanup)?;
         let model = openstyle_db::Model {
             name: id.clone(),
             provider,

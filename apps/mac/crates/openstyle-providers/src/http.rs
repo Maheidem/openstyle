@@ -209,61 +209,64 @@ fn thinks(model: &str) -> bool {
         && !chat
 }
 
-/// The built-in sampling values for a model of the person, when its name clearly tells the family.
-pub(crate) fn family(model: &str) -> Option<&'static Map<String, Value>> {
+/// The family with built-in sampling values, when the name of a model of the person clearly tells it.
+pub(crate) fn family(model: &str) -> Option<&'static str> {
     let id = model.to_lowercase();
     let named = |yes: &crate::js::Re, no: &crate::js::Re| yes.test(&id) && !no.test(&id);
-    let key = if let Some(m) = re!(
-        r"(?:^|[^a-z0-9])qwen[-_ ]?(4|3[._][568])[-_ ]?([a-z0-9.]+(?:[-_ ]a\d+(?:\.\d+)?b)?)",
-        ""
-    )
-    .find(&id)
-        && !re!(
-            r"coder|embed|rerank|(?:^|[-_ .])vl(?:$|[-_ .])|audio|asr|omni|math|base|dflash",
+    Some(
+        if let Some(m) = re!(
+            r"(?:^|[^a-z0-9])qwen[-_ ]?(4|3[._][568])[-_ ]?([a-z0-9.]+(?:[-_ ]a\d+(?:\.\d+)?b)?)",
             ""
         )
-        .test(&id)
-    {
-        let part = |i| id[m.group(i).expect("in each match")].to_owned();
-        let size = part(2).replace(['_', ' '], "-");
-        let is = |z: &str| size == z || size.starts_with(&format!("{z}-"));
-        let any = |sizes: &[&str]| sizes.iter().any(|z| is(z));
-        match part(1).replace('_', ".").as_str() {
-            "4" if is("35b-a3b") => "qwen4",
-            "3.8" if any(&["27b", "flash"]) => "qwen3.8",
-            "3.6" if is("27b") => "qwen3.6-27b",
-            "3.6" if is("35b-a3b") => "qwen3.6-35b-a3b",
-            "3.5" if any(&["0.8b", "2b", "4b", "9b", "27b", "35b-a3b", "122b-a10b"]) => "qwen3.5",
-            _ => return None,
-        }
-    } else if named(
-        re!(
-            r"(?:^|[^a-z0-9])inkling[-_ ]?2[-_ ]?(mini|small)(?:$|[^a-z0-9])",
-            ""
-        ),
-        re!(r"embed|rerank|base|audio|asr|dflash", ""),
-    ) {
-        "inkling2"
-    } else if named(
-        re!(
-            r"(?:^|[^a-z0-9])sensenova[-_ ]?loop[-_ ]?9b(?:$|[^a-z0-9])",
-            ""
-        ),
-        re!(r"embed|rerank|base|audio|asr", ""),
-    ) {
-        "sensenova-loop"
-    } else if named(
-        re!(r"(?:^|[^a-z0-9])lfm[-_ ]?3[-_ ]?1[._]7b(?:$|[^a-z0-9])", ""),
-        re!(
-            r"(?:^|[-_ .])(vl|audio|omni|d1)(?:$|[-_ .])|embed|rerank|base|asr",
-            ""
-        ),
-    ) {
-        "lfm3"
-    } else {
-        return None;
-    };
-    DATA.instruct_profiles.get(key)
+        .find(&id)
+            && !re!(
+                r"coder|embed|rerank|(?:^|[-_ .])vl(?:$|[-_ .])|audio|asr|omni|math|base|dflash",
+                ""
+            )
+            .test(&id)
+        {
+            let part = |i| id[m.group(i).expect("in each match")].to_owned();
+            let size = part(2).replace(['_', ' '], "-");
+            let is = |z: &str| size == z || size.starts_with(&format!("{z}-"));
+            let any = |sizes: &[&str]| sizes.iter().any(|z| is(z));
+            match part(1).replace('_', ".").as_str() {
+                "4" if is("35b-a3b") => "qwen4",
+                "3.8" if any(&["27b", "flash"]) => "qwen3.8",
+                "3.6" if is("27b") => "qwen3.6-27b",
+                "3.6" if is("35b-a3b") => "qwen3.6-35b-a3b",
+                "3.5" if any(&["0.8b", "2b", "4b", "9b", "27b", "35b-a3b", "122b-a10b"]) => {
+                    "qwen3.5"
+                }
+                _ => return None,
+            }
+        } else if named(
+            re!(
+                r"(?:^|[^a-z0-9])inkling[-_ ]?2[-_ ]?(mini|small)(?:$|[^a-z0-9])",
+                ""
+            ),
+            re!(r"embed|rerank|base|audio|asr|dflash", ""),
+        ) {
+            "inkling2"
+        } else if named(
+            re!(
+                r"(?:^|[^a-z0-9])sensenova[-_ ]?loop[-_ ]?9b(?:$|[^a-z0-9])",
+                ""
+            ),
+            re!(r"embed|rerank|base|audio|asr", ""),
+        ) {
+            "sensenova-loop"
+        } else if named(
+            re!(r"(?:^|[^a-z0-9])lfm[-_ ]?3[-_ ]?1[._]7b(?:$|[^a-z0-9])", ""),
+            re!(
+                r"(?:^|[-_ .])(vl|audio|omni|d1)(?:$|[-_ .])|embed|rerank|base|asr",
+                ""
+            ),
+        ) {
+            "lfm3"
+        } else {
+            return None;
+        },
+    )
 }
 
 /// The path after the address of the provider for one cleanup call.

@@ -153,7 +153,8 @@ async function data() {
       name,
       params,
     })),
-    // The Auto path of the cleanup: the Instruct values of the model with temperature 0.
+    // The Auto path: the Instruct values of the model with temperature 0. No model has own values for
+    // one task (sampling.mjs would show it).
     instruct_profiles: Object.fromEntries(
       shared.BUILTIN_LLM_PRESETS.filter((p) => p.mode === "instruct").map(
         (p) => [
