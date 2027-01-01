@@ -15,6 +15,7 @@ import OpenstyleDesignSystem
     private(set) var notes: MeetingNotes?
     private(set) var versions: [SummaryVersion] = []
     private(set) var hasModel = false
+    private(set) var usesCalendar = false
     private(set) var fault: String?
     /// A short result, for example after the search for the speakers.
     private(set) var news: String?
@@ -85,6 +86,7 @@ import OpenstyleDesignSystem
             if new.1 != notes { notes = new.1 }
             if new.2 != versions { versions = new.2 }
             hasModel = try core.defaultModel(kind: .llm) != nil
+            usesCalendar = core.usesCalendar
         } catch { fault = DictationFlow.words(error) }
         openSound()
     }
@@ -214,6 +216,7 @@ import OpenstyleDesignSystem
         })
         onChanged() // the job is there at once
     }
+    func set(event: MeetingEvent?) { run { try $0.setMeetingEvent(id: id, event: event) } }
     func set(context: String) { run { try $0.setMeetingContext(id: id, text: context) } }
     func set(language: String?) { run { try $0.setMeetingLanguage(id: id, language: language) } }
     var languages: [Language] { core?.languages() ?? [] }

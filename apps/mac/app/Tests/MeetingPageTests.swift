@@ -19,17 +19,7 @@ import XCTest
     }
     override func tearDown() async throws { screen.close() }
 
-    private func sql(_ text: String) throws {
-        let p = Process(), input = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
-        p.arguments = [screen.dir.appending(path: "openstyle-native.sqlite").path]
-        p.standardInput = input
-        try p.run()
-        input.fileHandleForWriting.write(Data((".timeout 2000\nPRAGMA trusted_schema = ON;\n" + text + ";").utf8))
-        try input.fileHandleForWriting.close()
-        p.waitUntilExit()
-        XCTAssertEqual(p.terminationStatus, 0)
-    }
+    private func sql(_ text: String) throws { try screen.sql(text) }
 
     private static let sentences = [
         "We move the launch to Friday, because the numbers for March are still missing.",

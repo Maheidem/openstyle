@@ -49,6 +49,8 @@ pub struct Meetings {
     busy: Arc<AtomicBool>,
     now: Mutex<Option<Arc<Live>>>,
     works: Works,
+    /// The person stops an import.
+    no_import: tokio::sync::Notify,
 }
 
 /// The recorder, and the sign that its row is written.
@@ -102,6 +104,7 @@ impl Meetings {
             busy: Arc::default(),
             now: Mutex::default(),
             works,
+            no_import: Default::default(),
         }
     }
 
@@ -577,6 +580,7 @@ impl Core {
         tokio::select! {
             biased;
             () = self.meetings.works.stops() => Err(CoreError::Cancelled),
+            () = self.meetings.no_import.notified() => Err(CoreError::Cancelled),
             done = self.import(&file, options) => done,
         }
     }
@@ -687,6 +691,11 @@ impl OpenstyleCore {
             Ok(done) => done,
             Err(e) => std::panic::resume_unwind(e.into_panic()),
         }
+    }
+
+    /// Stops the import that runs. It leaves nothing. Swift cannot cancel a call.
+    pub fn cancel_import(&self) {
+        self.0.meetings.no_import.notify_waiters();
     }
 
     /// Makes a meeting of a sound or video file. The file stays as it is. A cancel leaves nothing.

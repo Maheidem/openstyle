@@ -22,6 +22,24 @@ import OpenstyleDesignSystem
     /// Days. 0: never.
     private(set) var retention = 0
     private(set) var theme = Theme.system
+    // The meetings.
+    var owner = ""
+    private(set) var findsSpeakers = true
+    private(set) var enhances = false
+    private(set) var writesTitles = true
+    private(set) var hasLanguageModel = false
+    /// Days that the sound of a meeting stays. 0: always.
+    private(set) var soundDays = 30
+    private(set) var longestHours = 4
+    private(set) var usesCalendar = false
+    /// Why the calendar does not work, and whether the settings of macOS can help.
+    private(set) var calendarFault: (text: String, settings: Bool)?
+    /// macOS is asked now.
+    private(set) var asksCalendar = false
+    /// The question before a shorter time for the sound.
+    var shorterSound: Int?
+    /// It shows the calls of the AI models.
+    private(set) var advanced = false
     private(set) var fault: String?
     /// After "Delete all".
     private(set) var cleared: String?
@@ -57,7 +75,20 @@ import OpenstyleDesignSystem
         paused = text("history_paused") == "true"
         retention = text("history_retention_days").flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? 0
         theme = text("theme").flatMap(Theme.init) ?? .system
+        owner = text("owner_name") ?? ""
+        findsSpeakers = text("meeting_diarization_enabled") != "false"
+        enhances = text("meeting_enhance_auto_run") == "true"
+        writesTitles = text("meeting_auto_title") != "false"
+        hasLanguageModel = ((try? core.defaultModel(kind: .llm)) ?? nil) != nil
+        // As openstyle-db reads them.
+        let days = (text("meeting_retention_days") ?? "").trimmingCharacters(in: .whitespaces).lowercased()
+        soundDays = ["never", "0"].contains(days) ? 0 : Self.number(days, 3_650) ?? 30
+        longestHours = Self.number((text("meeting_max_duration_hours") ?? "").trimmingCharacters(in: .whitespaces), 24) ?? 4
+        usesCalendar = text("calendar_enabled") == "true"
+        advanced = text("advanced_mode") == "true"
     }
+
+    private static func number(_ text: String, _ most: Int) -> Int? { text.allSatisfy { $0.isASCII && $0.isNumber } ? Int(text).flatMap { (1 ... most).contains($0) ? $0 : nil } : nil }
 
     private func change(_ work: () throws -> Void) {
         do { try work(); fault = nil } catch { fault = DictationFlow.words(error) }
@@ -97,6 +128,50 @@ import OpenstyleDesignSystem
         let next = languages.contains(language) ? languages.filter { $0 != language } : languages + [language]
         change { try core.setOwnLanguages(codes: next) }
     }
+
+    // MARK: the meetings
+
+    func saveOwner() {
+        let name = owner.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard name != ((try? core.setting(key: "owner_name")) ?? nil) ?? "" else { return owner = name }
+        set(["owner_name": name.isEmpty ? nil : name])
+    }
+    func set(findsSpeakers: Bool) { set(["meeting_diarization_enabled": String(findsSpeakers)]) }
+    func set(enhances: Bool) { set(["meeting_enhance_auto_run": String(enhances)]) }
+    func set(writesTitles: Bool) { set(["meeting_auto_title": String(writesTitles)]) }
+    func set(longestHours: Int) { set(["meeting_max_duration_hours": String(longestHours)]) }
+    func set(advanced: Bool) { set(["advanced_mode": String(advanced)]) }
+    /// A shorter time takes sound away, so it asks first.
+    func set(soundDays days: Int) { if days != 0, soundDays == 0 || days < soundDays { shorterSound = days } else { store(sound: days) } }
+    func store(sound days: Int) { shorterSound = nil; set(["meeting_retention_days": days == 0 ? "never" : String(days)]) }
+
+    /// macOS asks the person the first time. Without its yes, the calendar stays off.
+    func set(usesCalendar on: Bool) async {
+        calendarFault = nil
+        guard on else { return set(["calendar_enabled": "false"]) }
+        asksCalendar = true
+        defer { asksCalendar = false }
+        switch await core.calendarAccess(question: true) {
+        case .allowed: set(["calendar_enabled": "true"])
+        case let access: calendarFault = Self.words(access)
+        }
+    }
+
+    /// The person can take the permission away in macOS later.
+    func lookAtCalendar() async {
+        guard usesCalendar else { return }
+        let access = await core.calendarAccess(question: false)
+        if usesCalendar { calendarFault = access == .allowed ? nil : Self.words(access) }
+    }
+
+    private static func words(_ access: CalendarAccess?) -> (String, Bool) {
+        access == nil ? ("Openstyle could not reach the calendar. Try it again.", false) : ("macOS does not let Openstyle read your calendar. Allow full access in System Settings, then turn this on again.", true)
+    }
+
+    var soundTimes: [Int] { Self.with(soundDays, [30, 90, 0]) }
+    var longestTimes: [Int] { Self.with(longestHours, [2, 4, 8, 12, 24]) }
+    /// Also the stored number, when it is another one.
+    private static func with(_ own: Int, _ all: [Int]) -> [Int] { all.contains(own) ? all : [own] + all }
 
     func clearHistory() {
         var count: UInt32 = 0

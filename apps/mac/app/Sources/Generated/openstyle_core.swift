@@ -2191,6 +2191,11 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func calendarEvents(from: Int64, to: Int64) async  -> [MeetingEvent]
     
     /**
+     * Stops the import that runs. It leaves nothing. Swift cannot cancel a call.
+     */
+    func cancelImport() 
+    
+    /**
      * Makes a meeting of a sound or video file. The file stays as it is. A cancel leaves nothing.
      */
     func importMeeting(file: String, options: MeetingOptions) async throws  -> Meeting
@@ -3063,6 +3068,17 @@ open func calendarEvents(from: Int64, to: Int64)async  -> [MeetingEvent]  {
             errorHandler: nil
             
         )
+}
+    
+    /**
+     * Stops the import that runs. It leaves nothing. Swift cannot cancel a call.
+     */
+open func cancelImport()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_cancel_import(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -4744,6 +4760,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_calendar_events() != 49826) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_import() != 28532) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_import_meeting() != 60686) {

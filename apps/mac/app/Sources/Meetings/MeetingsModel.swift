@@ -56,6 +56,9 @@ import OpenstyleDesignSystem
     var chooses = false { didSet { if !chooses { (chosen, lastChosen) = ([], nil) } } }
     private(set) var chosen: Set<String> = []
     private var lastChosen: String?
+    /// The question which event of the calendar a meeting is.
+    var picker: EventPicker?
+    let imports: MeetingImport
     /// A meeting goes away now, which can need a moment.
     private(set) var deletes: Set<String> = []
 
@@ -66,7 +69,24 @@ import OpenstyleDesignSystem
 
     @ObservationIgnored private let player: @MainActor () -> SoundPlayer
 
-    init(_ core: OpenstyleCore, player: @escaping @MainActor () -> SoundPlayer = { MacPlayer() }) { (self.core, self.player) = (core, player); load() }
+    init(_ core: OpenstyleCore, player: @escaping @MainActor () -> SoundPlayer = { MacPlayer() }) {
+        (self.core, self.player, imports) = (core, player, MeetingImport(core))
+        imports.ask = { [weak self] in self?.picker = $0 }
+        imports.onImported = { [weak self] in self?.imported($0) }
+        load()
+    }
+
+    /// Its page opens, and its transcription starts.
+    private func imported(_ id: String) {
+        show(meeting: id)
+        page?.transcribe()
+    }
+
+    /// The person chooses the event of this meeting, first from its day.
+    func pickEvent(for page: MeetingPageModel) {
+        guard let core else { return }
+        picker = EventPicker(core, at: page.meeting.startedAt.map(Date.init(ms:)) ?? .now, title: "Link a calendar event", note: "The meeting gets the people of the event, and its title when you typed none.", confirm: "Link") { [weak page] in page?.set(event: $0) }
+    }
 
     // MARK: reading
 
@@ -191,6 +211,8 @@ import OpenstyleDesignSystem
     /// The app ends: from now on nothing here asks the core.
     func close() {
         core = nil
+        imports.close()
+        picker = nil
         page?.close()
         (page, meeting, open) = (nil, nil, .nothing)
         watch?.cancel()

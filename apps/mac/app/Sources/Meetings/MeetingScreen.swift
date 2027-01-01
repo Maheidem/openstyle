@@ -68,6 +68,7 @@ struct MeetingScreen: View {
             OSMeetingHeader(page.meeting.name, details: page.meeting.facts) {
                 if let folder = list.folder(page.meeting.folder) { HStack(spacing: OSSpace.space1) { OSFolderDot(folder.shown); Text(list.path(folder.id) ?? folder.name).osText(.label, OSColor.Neutral.foreground).lineLimit(1) } }
                 MeetingBadge(model: list, flow: flow, meeting: page.meeting)
+                EventButton(app: app, page: page)
             } actions: {
                 if let next { OSButton(next.title, symbol: next.symbol, kind: .primary, size: .sm, action: next.action).disabled(busy || next.needsModel && !page.hasModel) }
                 OSMenuButton("Actions for this meeting") { items }

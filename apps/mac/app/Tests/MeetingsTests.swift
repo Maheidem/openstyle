@@ -33,17 +33,7 @@ import XCTest
     }
     private func recorder(_ mode: String) throws { try Data(mode.utf8).write(to: tools.appending(path: "capture")) }
 
-    private func sql(_ text: String) throws {
-        let p = Process(), input = Pipe()
-        p.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
-        p.arguments = [screen.dir.appending(path: "openstyle-native.sqlite").path]
-        p.standardInput = input
-        try p.run()
-        input.fileHandleForWriting.write(Data((".timeout 2000\nPRAGMA trusted_schema = ON;\n" + text + ";").utf8))
-        try input.fileHandleForWriting.close()
-        p.waitUntilExit()
-        XCTAssertEqual(p.terminationStatus, 0)
-    }
+    private func sql(_ text: String) throws { try screen.sql(text) }
     private func stored(_ query: String) throws -> String {
         let p = Process(), output = Pipe()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
@@ -698,6 +688,11 @@ import XCTest
         override func newMeetingTitle(id: String) async throws -> String { calls.append("new title"); return "" }
         override func setMeetingContext(id: String, text: String) throws { calls.append("context") }
         override func setMeetingLanguage(id: String, language: String?) throws { calls.append("language") }
+        override func importMeeting(file: String, options: MeetingOptions) async throws -> Meeting { calls.append("import"); return Self.one }
+        override func calendarEvents(from: Int64, to: Int64) async -> [MeetingEvent] { calls.append("events"); return [] }
+        override func cancelImport() { calls.append("cancel import") }
+        override func setting(key: String) throws -> String? { calls.append("setting"); return nil }
+        override func setMeetingEvent(id: String, event: MeetingEvent?) throws { calls.append("event") }
         override func languages() -> [Language] { calls.append("languages"); return [] }
         override func nameSpeaker(id: String, label: String, name: String?) throws { calls.append("name speaker") }
         override func mergeSpeaker(id: String, label: String, into: String?) throws { calls.append("merge speaker") }
@@ -726,12 +721,17 @@ import XCTest
             page.add(tag: "x")
             page.remove(tag: "x")
             page.set(context: "")
+            page.set(event: nil)
+            model.pickEvent(for: page)
             page.set(language: nil)
             _ = page.languages
             page.save(name: "Ana", for: "1")
             page.merge("1", into: "2")
             try await Task.sleep(for: .milliseconds(30))
         }
+        model.imports.take(URL(fileURLWithPath: "/nowhere/a.wav"), in: nil)
+        try await Task.sleep(for: .milliseconds(30))
+        model.imports.cancel()
         model.show(folder: "f")
         model.startBatch(.init(work: .summarize, of: .folder(id: "f"), count: 1))
         model.cancelBatch()
@@ -770,7 +770,7 @@ import XCTest
         core.listener?.ended(meeting: CountingCore.one)
         await screen.until("idle") { flow.phase == .idle }
         await screen.until("devices") { core.calls.contains("devices") }
-        let all: Set = ["folders", "meetings", "meeting", "job", "add", "rename folder", "rename meeting", "color", "describe", "move folder", "move meetings", "delete folder", "delete meeting", "left", "batch", "start batch", "cancel batch", "transcript", "notes", "versions", "sound", "model", "all tags", "tags", "transcribe", "retry", "enhance", "summarize", "go on", "cancel", "find speakers", "new title", "context", "language", "languages", "name speaker", "merge speaker", "pause", "resume", "woke", "stop", "devices"]
+        let all: Set = ["folders", "meetings", "meeting", "job", "add", "rename folder", "rename meeting", "color", "describe", "move folder", "move meetings", "delete folder", "delete meeting", "left", "batch", "start batch", "cancel batch", "transcript", "notes", "versions", "sound", "model", "all tags", "tags", "transcribe", "retry", "enhance", "summarize", "go on", "cancel", "find speakers", "new title", "context", "language", "languages", "name speaker", "merge speaker", "import", "cancel import", "setting", "event", "events", "pause", "resume", "woke", "stop", "devices"]
         XCTAssertEqual(all.subtracting(core.calls), [])
         model.close()
         flow.close()
