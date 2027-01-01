@@ -546,6 +546,67 @@ import XCTest
         says("Talk with Ana")
     }
 
+    /// Counts each call of both models to the core. A start answers only when the test says so.
+    private final class CountingCore: OpenstyleCore {
+        var calls: [String] = [], listener: MeetingListener?, answer: CheckedContinuation<MeetingStart, Error>?
+        var fails = false
+
+        init() { super.init(noHandle: NoHandle()) }
+        required init(unsafeFromHandle handle: UInt64) { fatalError("only in this test") }
+        override func meetingFolders() throws -> [MeetingFolder] { calls.append("folders"); return [] }
+        override func meetings(within: MeetingsIn, limit: UInt32, offset: UInt32) throws -> MeetingPage { calls.append("meetings"); return MeetingPage(items: [Self.one], total: 1) }
+        override func meeting(id: String) throws -> Meeting { calls.append("meeting"); return Self.one }
+        override func meetingJob(id: String) -> MeetingJob? { calls.append("job"); return MeetingJob(kind: .transcribe, findsSpeakers: false, done: 0, total: 2, failed: 0, cancelled: false, step: nil) }
+        override func meetingDevices(microphone: String?) async throws -> MeetingDevices? { calls.append("devices"); return nil }
+        override func startMeeting(options: MeetingOptions, listener: MeetingListener) async throws -> MeetingStart {
+            calls.append("start")
+            self.listener = listener
+            return try await withCheckedThrowingContinuation { answer = $0 }
+        }
+        static let one = Meeting(id: "a", title: "Talk", startedAt: 1, endedAt: 2, durationMs: 1, state: .recorded, hasAudio: true, error: nil, folder: nil, event: nil, language: nil, context: nil, enhanced: false, partial: false, tags: [])
+    }
+    private final class Ended: MeetingRecording {
+        init() { super.init(noHandle: NoHandle()) }
+        required init(unsafeFromHandle handle: UInt64) { fatalError("only in this test") }
+        override func id() -> String { "a" }
+    }
+
+    /// Each way back to the core is closed after the end: a load, a look, the watch of a job, the end of a recording, and a start that answers late.
+    func testNoCallToTheCoreAfterTheEnd() async throws {
+        for late in ["starts", "fails", "asks"] {
+            let core = CountingCore(), model = MeetingsModel(core), flow = MeetingFlow(core, microphoneAllowed: { true })
+            var changes = 0, questions = 0
+            flow.onChanged = { changes += 1; model.load() }
+            flow.onAttention = { questions += 1 }
+            XCTAssertNotNil(model.watch, "a job runs")
+            flow.start(in: nil)
+            await screen.until("asked") { core.answer != nil }
+            XCTAssertTrue(Set(core.calls).isSuperset(of: ["folders", "meetings", "job", "start"]), "\(core.calls)")
+
+            model.close()
+            flow.close()
+            core.calls = []
+            switch late {
+            case "starts": core.answer?.resume(returning: .started(recording: Ended()))
+            case "fails": core.answer?.resume(throwing: CoreError.Helper(text: "late"))
+            default: core.answer?.resume(returning: .devicesChanged(devices: MeetingDevices(microphone: nil, speaker: nil, skipped: nil, changed: true, lastMicrophone: nil, lastSpeaker: nil, key: "k")))
+            }
+            try await Task.sleep(for: .milliseconds(100))
+            core.listener?.changed(state: RecordingState(startedAt: 1, pausedAt: nil, microphone: 1, speaker: 1, microphoneLost: false))
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertNotEqual(flow.phase, .recording, late)
+            XCTAssertNil(flow.capsule, late)
+            core.listener?.ended(meeting: CountingCore.one)
+            model.load()
+            flow.look()
+            flow.start(in: nil)
+            try await Task.sleep(for: .milliseconds(1_200)) // longer than one look at a job
+            XCTAssertEqual(core.calls, [], late)
+            XCTAssertEqual([changes, questions], [0, 0], late)
+            XCTAssertEqual([flow.clock == nil, model.watch == nil, flow.question == nil, flow.fault == nil], [true, true, true, true], late)
+        }
+    }
+
     /// 1,206 meetings: 200 at once, and fast enough that nobody waits.
     func testManyMeetings() throws {
         try fill(1_200)

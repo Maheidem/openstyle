@@ -44,6 +44,7 @@ import OpenstyleDesignSystem
     /// `nil`: no clock runs.
     @ObservationIgnored private(set) var clock: Task<Void, Never>?
     @ObservationIgnored private var looks: Task<Void, Never>?
+    @ObservationIgnored private var starts: Task<Void, Never>?
     @ObservationIgnored private var closed = false
 
     init(_ core: OpenstyleCore, microphoneAllowed: @escaping () -> Bool?) { (self.core, mic) = (core, microphoneAllowed) }
@@ -73,9 +74,12 @@ import OpenstyleDesignSystem
         phase = .starting
         let listener = Listener { [weak self] in self?.heard($0) } ended: { [weak self] in self?.ended($0) }
         let options = MeetingOptions(folder: folder, confirmed: confirmed)
-        Task {
+        starts = Task {
             do {
-                switch try await core.startMeeting(options: options, listener: listener) {
+                let start = try await core.startMeeting(options: options, listener: listener)
+                // The app ends. The core sees that too, and it ends this recording by itself.
+                if closed { return }
+                switch start {
                 case let .started(recording):
                     // A fault can end it before this line.
                     guard phase == .starting || runs else { return }
@@ -88,6 +92,7 @@ import OpenstyleDesignSystem
                     (phase, question, self.devices) = (.idle, devices, devices)
                 }
             } catch {
+                if closed { return }
                 phase = .idle
                 // The person can have said no to the question of macOS just now.
                 if mic() == false { return refused() }
@@ -105,7 +110,7 @@ import OpenstyleDesignSystem
     // MARK: while it runs
 
     private func heard(_ state: RecordingState) {
-        guard phase != .idle, phase != .saving else { return }
+        guard phase != .idle, phase != .saving, !closed else { return }
         self.state = state
         let paused = state.pausedAt != nil
         (microphone, mac) = paused ? (0, 0) : (state.microphoneLost ? 0 : state.microphone, state.speaker)
@@ -167,6 +172,7 @@ import OpenstyleDesignSystem
         closed = true
         rest()
         looks?.cancel()
+        starts?.cancel()
     }
 
     private func ended(_ meeting: Meeting) {
@@ -176,6 +182,7 @@ import OpenstyleDesignSystem
         (seconds, microphone, mac, changes) = (0, 0, 0, false)
         if let error = meeting.error { fault = error }
         if shown { capsule = .ended }
+        if closed { return }
         onChanged()
         look()
     }

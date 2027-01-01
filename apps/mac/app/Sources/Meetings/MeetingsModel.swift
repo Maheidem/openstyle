@@ -54,6 +54,7 @@ import OpenstyleDesignSystem
     // MARK: reading
 
     func load() {
+        guard !closed else { return }
         do {
             folders = try core.meetingFolders()
             let known = Set(folders.map(\.id))
@@ -137,6 +138,7 @@ import OpenstyleDesignSystem
 
     /// Each second, as long as something works on a meeting in the list, or on the open one: its folder can be closed.
     private func look() {
+        guard !closed else { return }
         let all = Set(groups.values.flatMap { $0.items.map(\.id) } + [meeting?.id].compactMap { $0 })
         let now = Dictionary(uniqueKeysWithValues: all.compactMap { id in core.meetingJob(id: id).map { (id, $0) } })
         let done = Set(jobs.keys).subtracting(now.keys)
@@ -145,14 +147,14 @@ import OpenstyleDesignSystem
         watch = nil
         // An end changes the state of its meeting.
         if !done.isEmpty { return load() }
-        guard !now.isEmpty, !closed else { return }
+        guard !now.isEmpty else { return }
         watch = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             if !Task.isCancelled { self?.look() }
         }
     }
 
-    /// The app ends.
+    /// The app ends: from now on nothing here asks the core.
     func close() {
         closed = true
         watch?.cancel()
