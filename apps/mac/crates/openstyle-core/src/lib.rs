@@ -13,7 +13,10 @@ pub use meetings::{MeetingListener, MeetingRecording, MeetingStart};
 
 use openstyle_db::{Db, Error, Model};
 pub use openstyle_model::*;
-use openstyle_providers::{cleanup::Cleanup, http, local, models::Models, servers, speech::Speech};
+use openstyle_providers::{
+    cleanup::Cleanup, http, lanes::Lanes, local, models::Models, pool::Pool, servers,
+    speech::Speech,
+};
 use std::{
     path::PathBuf,
     sync::{Arc, LazyLock, Mutex, MutexGuard, Weak},
@@ -54,6 +57,7 @@ struct Core {
     secrets: Arc<dyn SecretStore>,
     speech: Speech,
     cleanup: Cleanup,
+    pool: Arc<Pool>,
     http: http::Http,
     models: Arc<Models>,
     /// Only in tests: the address of each cloud.
@@ -183,14 +187,19 @@ impl OpenstyleCore {
             models: programs.hf_home.map(Into::into),
             offline: local::is_offline(std::env::var("HF_HUB_OFFLINE").ok().as_deref()),
             hub: cloud.as_ref().map(|c| c.trim_end_matches("/v1").into()),
+            ram: None,
         };
+        let speech = Speech::new(http.clone(), programs.clone());
+        let pool = Arc::new(Pool::new(programs.clone(), speech.mlx_model()));
+        let lanes = Arc::<Lanes>::default();
         Ok(Arc::new(Self(Arc::new(Core {
             dir,
             db: Mutex::new(db),
             secrets,
-            speech: Speech::new(http.clone(), programs.clone()),
-            models: Arc::new(Models::new(programs.clone())),
-            cleanup: Cleanup::new(http.clone(), programs),
+            speech,
+            models: Arc::new(Models::new(programs)),
+            cleanup: Cleanup::new(http.clone(), pool.clone(), lanes),
+            pool,
             http,
             cloud,
             phases: Mutex::default(),
@@ -282,7 +291,7 @@ impl OpenstyleCore {
                 // No job can start a model again.
                 self.0.speech.stop().await;
             };
-            tokio::join!(meetings, self.0.cleanup.stop());
+            tokio::join!(meetings, self.0.pool.stop());
         });
     }
 

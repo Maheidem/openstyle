@@ -1,9 +1,17 @@
 #![allow(dead_code)] // each test file uses a part
 
+use openstyle_providers::{
+    http::Http,
+    lanes::Lanes,
+    local::{Local, Programs},
+    pool::Pool,
+};
 use serde_json::Value;
 use std::{
     io::{BufRead, BufReader},
     process::{Child, Command, Stdio},
+    sync::Arc,
+    time::Duration,
 };
 
 pub const PROGRAM: &str = env!("CARGO_BIN_EXE_fake-providers");
@@ -65,15 +73,19 @@ pub fn worker() -> std::path::PathBuf {
     path
 }
 
-/// The local models that run from this program.
-pub fn models(worker: &std::path::Path) -> usize {
+/// The processes of the local models that run from this program.
+pub fn pids(worker: &std::path::Path) -> Vec<String> {
     let me = std::process::id().to_string();
     let pattern = format!("{}.*model", worker.display());
     let out = Command::new("/usr/bin/pgrep")
         .args(["-P", &me, "-f", &pattern])
         .output();
     let text = String::from_utf8(out.unwrap().stdout).unwrap();
-    text.lines().count()
+    text.lines().map(Into::into).collect()
+}
+
+pub fn models(worker: &std::path::Path) -> usize {
+    pids(worker).len()
 }
 
 /// A Hugging Face folder with these models, as far as the app looks: one file for each.
@@ -96,3 +108,9 @@ pub const ASR: [&str; 5] = [
     "mlx-community/cohere-transcribe-2.0-nano-8bit",
 ];
 pub const LLM: &str = "mlx-community/gemma-4-E2B-it-qat-4bit";
+
+/// A cleanup alone, with its models.
+pub fn cleanup(wait: Duration, programs: Programs) -> openstyle_providers::cleanup::Cleanup {
+    let pool = Arc::new(Pool::new(programs, Local::default()));
+    openstyle_providers::cleanup::Cleanup::new(Http::new(wait), pool, Arc::<Lanes>::default())
+}

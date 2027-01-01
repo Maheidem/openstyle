@@ -287,6 +287,8 @@ async fn downloads_that_go_wrong() {
         ("question", "not valid"),
         ("hash", "not valid"),
         ("control", "not valid"),
+        ("endless-list", "too long"),
+        ("endless", "arrived with an error"),
         ("to-http", "does not trust"),
         ("to-private", "does not trust"),
         ("to-this-mac", "does not trust"),

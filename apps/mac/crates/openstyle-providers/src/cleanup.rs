@@ -5,13 +5,19 @@ use crate::{
     budget,
     data::DATA,
     http::{self, Endpoint, Error, Http},
-    local::{Keep, Local, Programs},
+    lanes::Lanes,
+    local::Keep,
     pipeline::{self, Build, Input, Intensity, Llm, Stage},
+    pool::{self, Shared},
     prompts::{self, Prompt, Tones},
     sampling::Sampling,
     text,
 };
-use std::{sync::Mutex, time::Duration};
+use openstyle_model::secrets::hide;
+use std::{
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 
 /// A person waits for the text.
 const LIMIT: Duration = Duration::from_secs(20);
@@ -54,8 +60,8 @@ pub struct Cleaned {
 
 pub struct Cleanup {
     http: Http,
-    programs: Programs,
-    local: Local,
+    pool: Shared,
+    lanes: Arc<Lanes>,
 }
 
 /// The address of the model for one dictation.
@@ -67,21 +73,8 @@ struct Session<'a> {
 }
 
 impl Cleanup {
-    pub fn new(http: Http, programs: Programs) -> Self {
-        Self {
-            http,
-            programs,
-            local: Local::default(),
-        }
-    }
-
-    /// A local model starts now.
-    pub fn loading(&self) -> bool {
-        self.local.loading()
-    }
-
-    pub async fn stop(&self) {
-        self.local.stop().await;
+    pub fn new(http: Http, pool: Shared, lanes: Arc<Lanes>) -> Self {
+        Self { http, pool, lanes }
     }
 
     /// `raw`: the text of the speech engine. `context`: the app in front, as JSON.
@@ -184,36 +177,15 @@ impl Cleanup {
         work: impl AsyncFnOnce(u16) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let id = short(model);
-        let known = DATA.llm_models.iter().find(|m| m.id == id);
-        let def = known.ok_or_else(|| Error::Setup(format!("Unknown language model {id}.")))?;
-        self.programs.mlx_spec(&[])?; // first the program, then its model
-        if !self.programs.has_model(&def.hf_id) {
-            return Err(Error::Missing(id.into()));
-        }
-        let spec = |port: u16| {
-            let (port, window) = (port.to_string(), def.context_tokens.to_string());
-            self.programs.mlx_spec(&[
-                "--llm",
-                "--model",
-                &def.hf_id,
-                "--port",
-                &port,
-                "--context-tokens",
-                &window,
-            ])
-        };
-        // A model that stops at once would start again for each call of this dictation.
-        let keep = model.keep.map(|k| k.max(Duration::from_secs(5)));
-        self.local
-            .with(id, keep, spec, async |w| work(w.port).await)
-            .await
+        let known = pool::find(id);
+        let known = known.ok_or_else(|| Error::Setup(format!("Unknown language model {id}.")))?;
+        self.pool.with(known, model.keep, work).await
     }
 }
 
 /// A local model of the catalog, with or without its provider in front.
 pub fn knows(id: &str) -> bool {
-    let short = id.strip_prefix("local-mlx-llm/").unwrap_or(id);
-    DATA.llm_models.iter().any(|m| m.id == short)
+    pool::find(id).is_some()
 }
 
 fn short(model: &Model) -> &str {
@@ -245,6 +217,8 @@ impl Session<'_> {
             })
             .await
         };
+        let (lane, most) = http::lane(provider, &self.model.id, self.model.endpoint.as_ref());
+        let _place = self.owner.lanes.urgent(&lane, most).await;
         let answer = match &self.model.endpoint {
             Some(e) => {
                 let name = http::wire_model(provider, &self.model.id);
@@ -279,7 +253,7 @@ impl Session<'_> {
     async fn one(&self, stage: Stage, text: &str, build: Build<'_>) -> Result<String, Error> {
         let result = self.ask(stage, &build(text), budget::answer(text)).await;
         if let Err(fault) = &result {
-            self.result.lock().expect("no panic").fault = Some(fault.to_string());
+            self.result.lock().expect("no panic").fault = Some(hide(&fault.to_string()));
         }
         result
     }

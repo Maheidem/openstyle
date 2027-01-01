@@ -1,8 +1,9 @@
-//! The sampling values of one cleanup call: the presets and links that a person makes on the Models
+//! The sampling values of one call to a language model: the presets and links that a person makes on the Models
 //! page, else the values of the app. The rules are those of the Electron app (`task-profiles.ts`,
 //! `profile-links.ts`). A test runs both on the same random settings.
 
 use crate::{data::DATA, http};
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 
 type Object = Map<String, Value>;
@@ -20,6 +21,37 @@ pub struct Stored {
     pub assignments: Option<String>,
     /// `cleanup_sampling`, the setting before the presets.
     pub legacy: Option<String>,
+}
+
+/// What a call is for. Each one can have its own values and its own model.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Task {
+    Cleanup,
+    Enhance,
+    Summarize,
+}
+
+impl Task {
+    fn key(self) -> &'static str {
+        match self {
+            Self::Cleanup => "cleanup",
+            Self::Enhance => "meetingEnhance",
+            Self::Summarize => "meetingSummarize",
+        }
+    }
+}
+
+/// The values of one call, and for its record where they come from.
+#[derive(Clone, Debug)]
+pub struct Resolved {
+    pub sampling: Sampling,
+    pub source: Value,
+    /// Keys of the person that do not go on the wire.
+    pub dropped: Vec<Value>,
+    /// Keys that the person chose, and not the app.
+    pub own: Vec<String>,
+    /// The same for the keys inside `chat_template_kwargs`.
+    pub own_template: Vec<String>,
 }
 
 /// What goes on the wire. The numbers stay as the person wrote them.
@@ -113,13 +145,13 @@ const HINTS: [(&str, &str); 5] = [
 ];
 
 impl Stored {
-    /// The model that the person chose for the cleanup alone. The caller checks that it exists.
-    pub fn cleanup_model(&self) -> Option<(String, String)> {
-        self.assignment()?.model
+    /// The model that the person chose for this task alone. The caller checks that it exists.
+    pub fn model(&self, task: Task) -> Option<(String, String)> {
+        self.assignment(task)?.model
     }
 
-    fn assignment(&self) -> Option<Choice> {
-        choice(object(self.assignments.as_ref()).get("cleanup")?)
+    fn assignment(&self, task: Task) -> Option<Choice> {
+        choice(object(self.assignments.as_ref()).get(task.key())?)
     }
 
     /// Own presets, when the whole list is valid.
@@ -161,12 +193,12 @@ impl Stored {
         }
     }
 
-    /// The link of this model for the cleanup. An old database has only assignments. The Electron
+    /// The link of this model for the task. An old database has only assignments. The Electron
     /// app writes their links one time. Here the answer is the same, and nothing is written.
-    fn link(&self, provider: &str, id: &str) -> Option<Choice> {
+    fn link(&self, task: Task, provider: &str, id: &str) -> Option<Choice> {
         let key = link_key(provider, id);
         if !self.migrated
-            && let Some(old) = self.assignment().filter(|a| a.mode != "auto")
+            && let Some(old) = self.assignment(task).filter(|a| a.mode != "auto")
         {
             let target = match &old.model {
                 Some((provider, id)) => Some(link_key(provider, id)),
@@ -182,7 +214,7 @@ impl Stored {
             }
         }
         let links = object(self.links.as_ref());
-        choice(links.get(&key)?.as_object()?.get("cleanup")?).filter(|c| c.mode != "auto")
+        choice(links.get(&key)?.as_object()?.get(task.key())?).filter(|c| c.mode != "auto")
     }
 
     /// Here the list needs no other valid field, as in the Electron app.
@@ -196,27 +228,78 @@ impl Stored {
         own.or_else(|| built_in().map(|p| p.name.clone()))
     }
 
-    /// The values before the filter.
-    fn raw(&self, provider: &str, id: &str) -> Object {
-        if let Some(link) = self.link(provider, id) {
-            return self.params(link);
+    /// The values before the filter, where they come from, and whether the person chose them.
+    fn raw(&self, task: Task, provider: &str, id: &str) -> (Object, Value, bool) {
+        if let Some(link) = self.link(task, provider, id) {
+            let mut source = json!({ "mode": link.mode });
+            if let Some(preset) = &link.preset {
+                source["presetId"] = json!(preset);
+            }
+            return (self.params(link), source, true);
         }
         let short = id.strip_prefix(&format!("{provider}/")).unwrap_or(id);
-        let own = || DATA.instruct_profiles.get(short);
-        let profile = (provider == "local-mlx-llm").then(own).flatten();
-        if let Some(profile) = profile.or_else(|| http::family(short)) {
-            return profile.clone();
+        let own = || DATA.instruct_profiles.get_key_value(short);
+        let native = (provider == "local-mlx-llm").then(own).flatten();
+        let family = || DATA.instruct_profiles.get_key_value(http::family(short)?);
+        if let Some((key, profile)) = native.or_else(family) {
+            let source =
+                json!({ "mode": "preset", "presetId": format!("builtin:model:{key}:instruct") });
+            return (profile.clone(), source, false);
         }
-        match self.assignment() {
-            None => legacy(self.legacy.as_ref()),
-            Some(_) => Object::new(),
+        if task == Task::Cleanup && self.assignment(task).is_none() {
+            let values = legacy(self.legacy.as_ref());
+            if !values.is_empty() {
+                return (values, json!({ "mode": "custom" }), true);
+            }
         }
+        (Object::new(), json!({ "mode": "auto" }), true)
     }
 
     pub fn sampling(&self, provider: &str, id: &str) -> Sampling {
+        self.resolve(Task::Cleanup, provider, id).sampling
+    }
+
+    pub fn resolve(&self, task: Task, provider: &str, id: &str) -> Resolved {
         const NEVER: [&str; 6] = ["model", "messages", "stream", "tools", "tool_choice", "n"];
-        let mut params = self.raw(provider, id);
-        params.retain(|key, _| !NEVER.contains(&key.as_str()));
+        // They would replace the answer format of a meeting call, or cut its JSON.
+        const NOT_FOR_MEETINGS: [&str; 9] = [
+            "response_format",
+            "stop",
+            "guided_json",
+            "guided_regex",
+            "guided_choice",
+            "guided_grammar",
+            "structured_outputs",
+            "grammar",
+            "json_schema",
+        ];
+        let (raw, source, chosen) = self.raw(task, provider, id);
+        let (mut params, mut dropped) = (Object::new(), vec![]);
+        let drop = |key: &str, value: &Value, reason: &str| json!({ "name": key, "value": value, "reason": reason });
+        for (key, value) in raw {
+            let never = NEVER.contains(&&*key)
+                || task != Task::Cleanup && NOT_FOR_MEETINGS.contains(&&*key);
+            if never {
+                dropped.push(drop(&key, &value, "denylist"));
+            } else {
+                params.insert(key, value);
+            }
+        }
+        if !local(provider) {
+            let other = |key: &str| !matches!(key, "temperature" | "max_tokens" | "top_p");
+            let all = params.iter().filter(|(key, _)| other(key));
+            dropped.extend(all.map(|(key, v)| drop(key, v, "not_in_safe_subset")));
+        }
+        let mut own: Vec<String> = params.keys().cloned().collect();
+        own.retain(|key| key != "chat_template_kwargs");
+        let mut own_template = match params.get("chat_template_kwargs") {
+            Some(Value::Object(own)) => own.keys().cloned().collect(),
+            Some(Value::Array(own)) => (0..own.len()).map(|i| i.to_string()).collect(),
+            _ => vec![],
+        };
+        if !chosen {
+            (own, own_template) = (vec![], vec![]);
+        }
         let number = |key: &str| params.get(key).filter(|v| v.is_number()).cloned();
         let cloud = |key: &str| number(key).filter(|_| !local(provider));
         let (temperature, top_p) = (cloud("temperature"), cloud("top_p"));
@@ -236,13 +319,32 @@ impl Stored {
             verbatim = params;
             verbatim.insert("chat_template_kwargs".into(), template.into());
         }
-        Sampling {
+        let sampling = Sampling {
             temperature: temperature.unwrap_or(json!(0)),
             top_p,
             floor,
             verbatim,
+        };
+        Resolved {
+            sampling,
+            source,
+            dropped,
+            own,
+            own_template,
         }
     }
+}
+
+/// The longest wait for one answer of a meeting call, from the setting in seconds. A model on this Mac
+/// can need minutes.
+pub fn limit(setting: Option<&str>) -> std::time::Duration {
+    let text = setting.map(crate::js::trim).unwrap_or_default();
+    let digits = !text.is_empty() && text.bytes().all(|b| b.is_ascii_digit());
+    let seconds = text
+        .parse()
+        .ok()
+        .filter(|n| digits && (30..=3600).contains(n));
+    std::time::Duration::from_secs(seconds.unwrap_or(600))
 }
 
 /// One value outside its limits makes the whole setting not count. A key that nobody knows does not.

@@ -5,7 +5,7 @@ mod common;
 use common::{Fake, PROGRAM};
 use openstyle_providers::{
     cleanup::{Cleaned, Cleanup, Model, Settings},
-    http::{Endpoint, Http, server_base},
+    http::{Endpoint, server_base},
     local::Programs,
     prompts::Tones,
     sampling::Stored,
@@ -20,7 +20,7 @@ fn cleanup() -> Cleanup {
         models: Some(common::hf_home(&[common::LLM]).keep()),
         ..Programs::default()
     };
-    Cleanup::new(Http::new(Duration::from_millis(10)), programs)
+    common::cleanup(Duration::from_millis(10), programs)
 }
 
 fn model(provider: &str, id: &str, fake: &Fake) -> Model {
@@ -222,7 +222,6 @@ async fn the_local_language_worker() {
             .count(),
         1500
     );
-    cleanup.stop().await;
 }
 
 /// `postProcess` of the Electron app itself, also for the case that a review doubted: Low needs no

@@ -1,7 +1,8 @@
 //! The requests to the clouds, to the servers of the person and to the local workers. The bodies are those of the Electron app (tests/wire.rs compares them).
 
 use crate::{data::DATA, js, prompts::Prompt, re, sampling::Sampling};
-use reqwest::{Client, RequestBuilder, StatusCode};
+use openstyle_model::secrets::hide;
+use reqwest::{Client, RequestBuilder, StatusCode, header::HeaderMap};
 use serde_json::{Map, Value, json};
 use std::{future::Future, time::Duration};
 
@@ -20,6 +21,9 @@ pub enum Error {
     Answer(String),
     #[error("the local model does not run: {0}")]
     Worker(String),
+    /// Other models are in use and take the memory.
+    #[error("{0}")]
+    NoRoom(String),
     /// The model is not on the disk. Nothing downloads it here.
     #[error("The model {0} is not on this Mac.")]
     Missing(String),
@@ -38,7 +42,7 @@ impl Error {
             other => other.into(),
         };
         match self {
-            Self::Setup(text) => text.clone(),
+            Self::Setup(text) | Self::NoRoom(text) => text.clone(),
             Self::Missing(_) => self.to_string(),
             Self::Unreachable(who, _) => format!(
                 "{} does not answer. Check the connection and try again.",
@@ -79,11 +83,7 @@ impl Error {
     pub fn overflow(&self) -> bool {
         match self {
             Self::Refused(_, 413, _) => true,
-            Self::Refused(_, 400, body) => re!(
-                r"prefill_memory_exceeded|context_length_exceeded|maximum context length",
-                "i"
-            )
-            .test(body),
+            Self::Refused(_, 400, body) => says_too_long(body),
             _ => false,
         }
     }
@@ -111,6 +111,23 @@ pub fn cloud(provider: &str) -> Option<&'static str> {
         "soniox" => "https://stt-rt.soniox.com",
         _ => return None,
     })
+}
+
+/// The place where a call waits for the one before, and how many calls it takes at once. Two addresses
+/// of one server are one place.
+pub(crate) fn lane(provider: &str, id: &str, endpoint: Option<&Endpoint>) -> (String, usize) {
+    match (provider, endpoint) {
+        ("local-mlx-llm", _) => (
+            format!("{provider}/{}", id.rsplit('/').next().unwrap_or(id)),
+            1,
+        ),
+        ("server", Some(e)) => {
+            let key = server_key(&e.base).unwrap_or_else(|| e.base.clone());
+            let host = key.split('/').take(3).collect::<Vec<_>>().join("/");
+            (host, 1)
+        }
+        _ => (provider.into(), 2),
+    }
 }
 
 /// What a person types as the address of a server, up to `/v1`.
@@ -193,77 +210,105 @@ pub fn speech_fields(
     out
 }
 
-/// OpenAI models that think take other fields, also behind a server of the person.
-fn thinks(model: &str) -> bool {
-    if re!(r"^o\d+(?:-|$)", "").test(model) {
-        return true;
-    }
-    let Some(m) = re!(r"^gpt-(\d+)(\.\d+)?(?:-(.+))?$", "").find(model) else {
-        return false;
-    };
-    let part = |i| m.group(i).map(|r| &model[r]);
-    let chat = part(2).is_none() && part(3).is_some_and(|v| v.starts_with("chat"));
-    part(1)
-        .and_then(|v| v.parse().ok())
-        .is_some_and(|v: u32| v >= 5)
-        && !chat
+pub(crate) fn says_too_long(body: &str) -> bool {
+    re!(
+        r"prefill_memory_exceeded|context_length_exceeded|maximum context length",
+        "i"
+    )
+    .test(body)
 }
 
-/// The built-in sampling values for a model of the person, when its name clearly tells the family.
-pub(crate) fn family(model: &str) -> Option<&'static Map<String, Value>> {
+/// An OpenAI model that thinks. It takes other fields, also behind a server of the person.
+pub(crate) struct Gpt {
+    /// Without its thoughts it takes the sampling values.
+    pub plain: bool,
+    /// It knows only some words for its effort.
+    few: bool,
+}
+
+impl Gpt {
+    pub fn takes(&self, effort: &str) -> bool {
+        const KNOWN: [&str; 6] = ["none", "low", "medium", "high", "xhigh", "max"];
+        !self.few || KNOWN.contains(&effort)
+    }
+}
+
+/// `None`: an older model, or one that does not think.
+pub(crate) fn gpt(model: &str) -> Option<Gpt> {
+    if re!(r"^o\d+(?:-|$)", "").test(model) {
+        let (plain, few) = (false, false);
+        return Some(Gpt { plain, few });
+    }
+    let m = re!(r"^gpt-(\d+)(?:\.(\d+))?(?:-(.+))?$", "").find(model)?;
+    let part = |i| m.group(i).map(|r| &model[r]);
+    let number = |i| part(i).and_then(|v| v.parse::<u32>().ok());
+    let chat = part(2).is_none() && part(3).is_some_and(|v| v.starts_with("chat"));
+    let few = matches!(model, "gpt-6-sol" | "gpt-6-luna");
+    let major = number(1).filter(|v| *v >= 5 && !chat)?;
+    Some(Gpt {
+        plain: few || major == 5 && number(2).unwrap_or(0) >= 1,
+        few,
+    })
+}
+
+/// The family with built-in sampling values, when the name of a model of the person clearly tells it.
+pub(crate) fn family(model: &str) -> Option<&'static str> {
     let id = model.to_lowercase();
     let named = |yes: &crate::js::Re, no: &crate::js::Re| yes.test(&id) && !no.test(&id);
-    let key = if let Some(m) = re!(
-        r"(?:^|[^a-z0-9])qwen[-_ ]?(4|3[._][568])[-_ ]?([a-z0-9.]+(?:[-_ ]a\d+(?:\.\d+)?b)?)",
-        ""
-    )
-    .find(&id)
-        && !re!(
-            r"coder|embed|rerank|(?:^|[-_ .])vl(?:$|[-_ .])|audio|asr|omni|math|base|dflash",
+    Some(
+        if let Some(m) = re!(
+            r"(?:^|[^a-z0-9])qwen[-_ ]?(4|3[._][568])[-_ ]?([a-z0-9.]+(?:[-_ ]a\d+(?:\.\d+)?b)?)",
             ""
         )
-        .test(&id)
-    {
-        let part = |i| id[m.group(i).expect("in each match")].to_owned();
-        let size = part(2).replace(['_', ' '], "-");
-        let is = |z: &str| size == z || size.starts_with(&format!("{z}-"));
-        let any = |sizes: &[&str]| sizes.iter().any(|z| is(z));
-        match part(1).replace('_', ".").as_str() {
-            "4" if is("35b-a3b") => "qwen4",
-            "3.8" if any(&["27b", "flash"]) => "qwen3.8",
-            "3.6" if is("27b") => "qwen3.6-27b",
-            "3.6" if is("35b-a3b") => "qwen3.6-35b-a3b",
-            "3.5" if any(&["0.8b", "2b", "4b", "9b", "27b", "35b-a3b", "122b-a10b"]) => "qwen3.5",
-            _ => return None,
-        }
-    } else if named(
-        re!(
-            r"(?:^|[^a-z0-9])inkling[-_ ]?2[-_ ]?(mini|small)(?:$|[^a-z0-9])",
-            ""
-        ),
-        re!(r"embed|rerank|base|audio|asr|dflash", ""),
-    ) {
-        "inkling2"
-    } else if named(
-        re!(
-            r"(?:^|[^a-z0-9])sensenova[-_ ]?loop[-_ ]?9b(?:$|[^a-z0-9])",
-            ""
-        ),
-        re!(r"embed|rerank|base|audio|asr", ""),
-    ) {
-        "sensenova-loop"
-    } else if named(
-        re!(r"(?:^|[^a-z0-9])lfm[-_ ]?3[-_ ]?1[._]7b(?:$|[^a-z0-9])", ""),
-        re!(
-            r"(?:^|[-_ .])(vl|audio|omni|d1)(?:$|[-_ .])|embed|rerank|base|asr",
-            ""
-        ),
-    ) {
-        "lfm3"
-    } else {
-        return None;
-    };
-    DATA.instruct_profiles.get(key)
+        .find(&id)
+            && !re!(
+                r"coder|embed|rerank|(?:^|[-_ .])vl(?:$|[-_ .])|audio|asr|omni|math|base|dflash",
+                ""
+            )
+            .test(&id)
+        {
+            let part = |i| id[m.group(i).expect("in each match")].to_owned();
+            let size = part(2).replace(['_', ' '], "-");
+            let is = |z: &str| size == z || size.starts_with(&format!("{z}-"));
+            let any = |sizes: &[&str]| sizes.iter().any(|z| is(z));
+            match part(1).replace('_', ".").as_str() {
+                "4" if is("35b-a3b") => "qwen4",
+                "3.8" if any(&["27b", "flash"]) => "qwen3.8",
+                "3.6" if is("27b") => "qwen3.6-27b",
+                "3.6" if is("35b-a3b") => "qwen3.6-35b-a3b",
+                "3.5" if any(&["0.8b", "2b", "4b", "9b", "27b", "35b-a3b", "122b-a10b"]) => {
+                    "qwen3.5"
+                }
+                _ => return None,
+            }
+        } else if named(
+            re!(
+                r"(?:^|[^a-z0-9])inkling[-_ ]?2[-_ ]?(mini|small)(?:$|[^a-z0-9])",
+                ""
+            ),
+            re!(r"embed|rerank|base|audio|asr|dflash", ""),
+        ) {
+            "inkling2"
+        } else if named(
+            re!(
+                r"(?:^|[^a-z0-9])sensenova[-_ ]?loop[-_ ]?9b(?:$|[^a-z0-9])",
+                ""
+            ),
+            re!(r"embed|rerank|base|audio|asr", ""),
+        ) {
+            "sensenova-loop"
+        } else if named(
+            re!(r"(?:^|[^a-z0-9])lfm[-_ ]?3[-_ ]?1[._]7b(?:$|[^a-z0-9])", ""),
+            re!(
+                r"(?:^|[-_ .])(vl|audio|omni|d1)(?:$|[-_ .])|embed|rerank|base|asr",
+                ""
+            ),
+        ) {
+            "lfm3"
+        } else {
+            return None;
+        },
+    )
 }
 
 /// The path after the address of the provider for one cleanup call.
@@ -275,10 +320,30 @@ pub fn chat_path(provider: &str, model: &str) -> String {
     }
 }
 
-/// The largest answer of a model at Anthropic when it is known, and whether it takes a temperature.
-/// The newer ones refuse it.
-fn claude(model: &str) -> (Option<u32>, bool) {
+/// What a model at Anthropic takes.
+#[derive(Default)]
+pub(crate) struct Claude {
+    /// Its largest answer, when it is known.
+    pub most: Option<u32>,
+    /// It takes a temperature. The newer ones refuse it.
+    pub samples: bool,
+    /// Nobody can switch its thoughts off.
+    pub always_thinks: bool,
+    /// It can think only between the calls of tools.
+    pub between_tools: bool,
+    /// It decides itself how long it thinks, and takes no number.
+    pub no_budget: bool,
+    /// Nobody can force it to call a tool.
+    pub no_forced_tool: bool,
+}
+
+pub(crate) fn claude(model: &str) -> Claude {
     let has = |names: &[&str]| names.iter().any(|n| model.contains(n));
+    let old = |most| Claude {
+        most: Some(most),
+        samples: true,
+        ..Claude::default()
+    };
     let new = [
         "haiku-5-5",
         "opus-5",
@@ -288,21 +353,38 @@ fn claude(model: &str) -> (Option<u32>, bool) {
         "opus-4-7",
     ];
     if new.iter().any(|n| model.contains(&format!("claude-{n}"))) {
-        (Some(128_000), false)
+        let (sonnet, opus) = (has(&["claude-sonnet-5-5"]), has(&["claude-opus-5-5"]));
+        let fable = has(&["claude-fable-5"]);
+        Claude {
+            most: Some(128_000),
+            samples: false,
+            always_thinks: sonnet || opus || fable,
+            between_tools: sonnet,
+            no_budget: sonnet || opus || fable || has(&["claude-haiku-5-5"]),
+            no_forced_tool: sonnet || opus || has(&["claude-fable-5-1"]),
+        }
     } else if has(&["claude-sonnet-4-6", "claude-opus-4-6"]) {
-        (Some(128_000), true)
+        old(128_000)
     } else if has(&["claude-sonnet-4-5", "claude-opus-4-5", "claude-haiku-4-5"]) {
-        (Some(64_000), true)
+        old(64_000)
     } else if has(&["claude-opus-4-1"]) || re!(r"claude-opus-4(?:-|@)", "").test(model) {
-        (Some(32_000), true)
+        old(32_000)
     } else if re!(r"claude-sonnet-4(?:-|@)", "").test(model) {
-        (Some(64_000), true)
+        old(64_000)
     } else if has(&["claude-3-haiku"]) {
-        (Some(4_096), true)
+        old(4_096)
     } else {
-        let old = re!(r"claude-(?:instant(?:-|$)|v?2(?=$|[-.:])|3(?=$|[-.]))", "");
-        (None, old.test(model) || !has(&["claude-"]))
+        let before = re!(r"claude-(?:instant(?:-|$)|v?2(?=$|[-.:])|3(?=$|[-.]))", "");
+        Claude {
+            samples: before.test(model) || !has(&["claude-"]),
+            ..Claude::default()
+        }
     }
+}
+
+/// The newer ones refuse the sampling values.
+pub(crate) fn google_samples(model: &str) -> bool {
+    !re!(r"^gemini-(?:3\.(?:[5-9]|\d{2,})\b|[4-9])", "").test(model)
 }
 
 /// The body of one cleanup call. `model` is the name on the wire, and `id` the name in the app.
@@ -321,7 +403,7 @@ pub fn chat_body(
     }
     let mut body = Map::new();
     body.insert("model".into(), json!(model));
-    let think = matches!(provider, "openai" | "server") && thinks(model);
+    let think = matches!(provider, "openai" | "server") && gpt(model).is_some();
     if think {
         body.insert("max_completion_tokens".into(), budget);
     } else {
@@ -364,7 +446,7 @@ pub fn chat_body(
 }
 
 fn anthropic_body(model: &str, prompt: &Prompt, budget: Value, sampling: &Sampling) -> Value {
-    let (most, takes) = claude(model);
+    let Claude { most, samples, .. } = claude(model);
     let most = most.filter(|m| budget.as_f64() > Some((*m).into()));
     let mut body = json!({
         "model": model,
@@ -372,7 +454,7 @@ fn anthropic_body(model: &str, prompt: &Prompt, budget: Value, sampling: &Sampli
         "system": [{ "type": "text", "text": prompt.system }],
         "messages": [{ "role": "user", "content": [{ "type": "text", "text": prompt.user }] }],
     });
-    if takes {
+    if samples {
         let given = &sampling.temperature;
         body["temperature"] = match given.as_f64().unwrap_or_default() {
             n if n > 1.0 => json!(1),
@@ -391,8 +473,7 @@ fn anthropic_body(model: &str, prompt: &Prompt, budget: Value, sampling: &Sampli
 
 fn google_body(model: &str, prompt: &Prompt, budget: Value, sampling: &Sampling) -> Value {
     let mut config = json!({ "maxOutputTokens": budget });
-    // The newer ones refuse the sampling values.
-    if !re!(r"^gemini-(?:3\.(?:[5-9]|\d{2,})\b|[4-9])", "").test(model) {
+    if google_samples(model) {
         config["temperature"] = sampling.temperature.clone();
         if let Some(top_p) = &sampling.top_p {
             config["topP"] = top_p.clone();
@@ -497,36 +578,44 @@ impl Http {
         }
     }
 
-    /// Sends once and gives the body. `name` is for the error text and holds no key.
+    /// Sends once and gives all that came back, also a refusal. `name` is for the error text and holds no
+    /// key.
+    pub async fn send(
+        &self,
+        name: &str,
+        limit: Duration,
+        request: impl FnOnce(&Client) -> RequestBuilder,
+    ) -> Result<(StatusCode, HeaderMap, String), Error> {
+        let fault = |e: reqwest::Error| match e.is_timeout() {
+            true => Error::Timeout(name.into(), limit),
+            false => Error::Unreachable(name.into(), hide(&e.without_url().to_string())),
+        };
+        let response = request(&self.client).timeout(limit).send().await;
+        let mut response = response.map_err(fault)?;
+        let (status, headers) = (response.status(), response.headers().clone());
+        let good = status == StatusCode::OK;
+        let most = if good { ANSWER } else { REFUSAL };
+        let mut bytes = vec![];
+        while let Some(part) = response.chunk().await.map_err(fault)? {
+            bytes.extend_from_slice(&part);
+            if bytes.len() > most {
+                if good {
+                    return Err(Error::Answer(format!("the answer of {name} is too long")));
+                }
+                break;
+            }
+        }
+        Ok((status, headers, String::from_utf8_lossy(&bytes).into()))
+    }
+
+    /// Sends once and gives the body of a good answer.
     pub async fn once(
         &self,
         name: &str,
         limit: Duration,
         request: impl FnOnce(&Client) -> RequestBuilder,
     ) -> Result<Value, Error> {
-        let fault = |e: reqwest::Error| match e.is_timeout() {
-            true => Error::Timeout(name.into(), limit),
-            false => Error::Unreachable(name.into(), e.without_url().to_string()),
-        };
-        let response = request(&self.client).timeout(limit).send().await;
-        let mut response = response.map_err(fault)?;
-        let status = response.status();
-        let most = if status == StatusCode::OK {
-            ANSWER
-        } else {
-            REFUSAL
-        };
-        let mut bytes = vec![];
-        while let Some(part) = response.chunk().await.map_err(fault)? {
-            bytes.extend_from_slice(&part);
-            if bytes.len() > most {
-                if status == StatusCode::OK {
-                    return Err(Error::Answer(format!("the answer of {name} is too long")));
-                }
-                break;
-            }
-        }
-        let text = String::from_utf8_lossy(&bytes);
+        let (status, _, text) = self.send(name, limit, request).await?;
         if status != StatusCode::OK {
             return Err(Error::Refused(name.into(), status.as_u16(), refusal(&text)));
         }
@@ -560,19 +649,10 @@ impl Http {
 const ANSWER: usize = 16 << 20;
 const REFUSAL: usize = 64 << 10;
 
-/// The start of the reason on one line, without the words that look like a key: some servers write
-/// the key that they refuse.
+/// The start of the reason on one line, without its secrets: some servers write the key that they refuse.
 pub(crate) fn refusal(body: &str) -> String {
     let line = re!(r"[\s\u0000-\u001f\u007f]+", "").replace_all(body, |_| " ".into());
-    let line = re!(r"\b(?:sk|gsk|key|xai|pk)[-_][\w*.-]{6,}|Bearer\s+\S+", "i")
-        .replace_all(&line, |_| "[key]".into());
-    // A part of an address can also hold one.
-    let line = re!(
-        r"\b((?:[\w-]*(?:token|api[_-]?key|secret|password|signature|credential)|key|sig|auth)=)[^&\s\x22'<>]+",
-        "i"
-    )
-    .replace_all(&line, |m| format!("{}[key]", m.get(1)));
-    js::first(js::trim(&line), 300).into()
+    js::first(js::trim(&hide(&line)), 300).into()
 }
 
 /// The name of the recording in a request, as the Electron app gives it.

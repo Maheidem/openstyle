@@ -1,4 +1,4 @@
-// The sampling values of the Electron app for one cleanup call, for random settings of a person.
+// The sampling values of the Electron app for one call, for random settings of a person.
 import { server } from "./source.mjs";
 
 process.env.OPENSTYLE_DB_PATH = ":memory:";
@@ -43,6 +43,8 @@ const VALUES = {
   tool_choice: ["none"],
   n: [2],
   stop: [["x"]],
+  response_format: [{ type: "text" }],
+  grammar: ["x"],
   anything: [{ a: [1] }],
 };
 // Most values are good ones, or the whole setting would not count nearly always.
@@ -93,6 +95,12 @@ const preset = (id) => ({
 const text = (value) =>
   random(25) ? JSON.stringify(value) : pick(["", "{", "[]", "null", "5"]);
 
+const TASKS = ["cleanup", "meetingEnhance", "meetingSummarize"];
+const tasks = (make) => ({
+  ...Object.fromEntries(TASKS.map((task) => [task, make()])),
+  other: 1,
+});
+
 const cases = [];
 for (let i = 0; i < 20000; i++) {
   const model = pick(MODELS);
@@ -102,14 +110,11 @@ for (let i = 0; i < 20000; i++) {
     ),
     llm_profile_links: some(60, () =>
       text({
-        [key(random(4) ? model : pick(MODELS))]: {
-          cleanup: link(false),
-          other: 1,
-        },
+        [key(random(4) ? model : pick(MODELS))]: tasks(() => link(false)),
       }),
     ),
     llm_profile_links_migrated: some(50, () => "1"),
-    llm_task_assignments: some(50, () => text({ cleanup: link(true) })),
+    llm_task_assignments: some(50, () => text(tasks(() => link(true)))),
     cleanup_sampling: some(50, () => text(params())),
   };
   getDb().exec("DELETE FROM settings");
@@ -119,12 +124,14 @@ for (let i = 0; i < 20000; i++) {
   }
   const budget = pick([64, 512, 4096]);
   const [provider, modelId] = model;
-  const call = await resolveTaskCall("cleanup", {
+  const task = pick(TASKS);
+  const call = await resolveTaskCall(task, {
     autoMaxOutputTokens: budget,
     pin: { provider, modelId },
   });
   cases.push({
     provider,
+    task,
     model: modelId,
     settings,
     budget,
@@ -132,6 +139,10 @@ for (let i = 0; i < 20000; i++) {
     top_p: call.topP ?? null,
     max: call.maxOutputTokens,
     params: call.samplingParams,
+    source: call.source,
+    dropped: call.droppedKeys,
+    own: call.presetKeys.topLevel,
+    own_template: call.presetKeys.chatTemplateKwargs,
   });
 }
 process.stdout.write(JSON.stringify(cases));

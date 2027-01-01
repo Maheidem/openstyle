@@ -95,16 +95,15 @@ import XCTest
     }
 
     func testACancelRemovesTheRecordingAtOnce() async throws {
-        let files = { try FileManager.default.contentsOfDirectory(atPath: FileManager.default.temporaryDirectory.path).filter { $0.hasPrefix("openstyle-") && $0.hasSuffix(".wav") } }
-        let old = Set(try files())
         let tone = Tone(), session = try DictationSession(core, from: tone)
+        // Only its own file: other tests record into the same folder at the same time.
+        let isThere = { FileManager.default.fileExists(atPath: session.file.path) }
         try session.start()
         tone.play(seconds: 1, rate: 48_000, levels: [0.5])
-        let own = Set(try files()).subtracting(old)
-        XCTAssertFalse(own.isEmpty)
+        XCTAssertTrue(isThere())
         session.cancel()
         XCTAssertTrue(tone.stopped)
-        XCTAssertTrue(own.isDisjoint(with: try files()), "the file is gone while the session still lives")
+        XCTAssertFalse(isThere(), "the file is gone while the session still lives")
         XCTAssertNil(session.recording)
         do { _ = try await session.finish(); XCTFail("cancelled") } catch { XCTAssertEqual(error as? CoreError, .Cancelled) }
         // The recording in the memory also goes, after a transcription that failed.

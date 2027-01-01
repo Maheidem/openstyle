@@ -149,6 +149,9 @@ pub struct LlmModel {
     pub id: String,
     pub hf_id: String,
     pub context_tokens: u32,
+    pub max_output_tokens: u32,
+    /// The most memory that it needs.
+    pub peak_bytes: u64,
     /// It makes the model faster. The download takes both.
     pub draft_hf_id: Option<String>,
     #[serde(flatten)]

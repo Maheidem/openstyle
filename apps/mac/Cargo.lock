@@ -1174,6 +1174,7 @@ dependencies = [
 name = "openstyle-db"
 version = "0.1.0"
 dependencies = [
+ "openstyle-model",
  "rusqlite",
  "serde_json",
  "tempfile",
@@ -1206,6 +1207,7 @@ dependencies = [
 name = "openstyle-model"
 version = "0.1.0"
 dependencies = [
+ "regress",
  "thiserror",
  "uniffi",
 ]
@@ -1217,6 +1219,8 @@ dependencies = [
  "base64 0.22.1",
  "form_urlencoded",
  "futures-util",
+ "httpdate",
+ "openstyle-model",
  "openstyle-workers",
  "regress",
  "reqwest",

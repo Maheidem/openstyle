@@ -32,6 +32,8 @@ pub struct Programs {
     pub hub: Option<String>,
     /// Nothing may be downloaded.
     pub offline: bool,
+    /// Only for tests: the memory of the Mac, in bytes.
+    pub ram: Option<u64>,
 }
 
 /// `HF_HUB_OFFLINE`, as the Hugging Face tools read it.
@@ -103,11 +105,15 @@ pub struct Running {
     worker: Worker,
     events: UnboundedReceiver<Event>,
     pub port: u16,
+    /// What the graphics part may use, when the worker tells it.
+    pub gpu: Option<u64>,
     /// For a worker that loads its model after the start.
     pub loaded: bool,
     next: u64,
     /// A request whose caller went away before the answer.
     open: Option<u64>,
+    /// The same for a long answer over HTTP. The worker would go on with it for a minute.
+    long: bool,
 }
 
 impl Running {
@@ -117,14 +123,14 @@ impl Running {
             .await
             .map_err(|e| Error::Worker(e.to_string()))?;
         // The worker tells its port in the ready line.
-        let mut port = port;
+        let (mut port, mut gpu) = (port, None);
         while let Ok(event) = events.try_recv() {
             if let Event::Ready {
                 line: Some(line), ..
             } = event
-                && let Some(own) = line["port"].as_u64()
             {
-                port = own as u16;
+                port = line["port"].as_u64().map_or(port, |own| own as u16);
+                gpu = line["metal"]["max_recommended_working_set_size"].as_u64();
             }
         }
         Ok(Self {
@@ -132,9 +138,11 @@ impl Running {
             worker,
             events,
             port,
+            gpu,
             loaded: false,
             next: 1,
             open: None,
+            long: false,
         })
     }
 
@@ -166,6 +174,15 @@ impl Running {
         tokio::time::timeout(Duration::from_secs(2), end)
             .await
             .unwrap_or(false)
+    }
+
+    /// Runs `work`, which has a long answer. When its caller goes away in the middle, this worker is not
+    /// used again.
+    pub async fn long<T>(&mut self, work: impl AsyncFnOnce(u16) -> T) -> T {
+        self.long = true;
+        let done = work(self.port).await;
+        self.long = false;
+        done
     }
 
     /// One line of JSON to the worker, and its answer with the same number.
@@ -251,6 +268,14 @@ impl Drop for Timer {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Stopped,
+    Ready,
+    /// It starts or it works.
+    Busy,
+}
+
 /// A place for one model at a time.
 #[derive(Clone, Default)]
 pub struct Local {
@@ -287,7 +312,7 @@ impl Local {
         let mut slot = self.slot.lock().await;
         slot.uses += 1;
         let fits = match &mut slot.running {
-            Some(r) => r.model == model && r.settles().await && r.lives(),
+            Some(r) => r.model == model && !r.long && r.settles().await && r.lives(),
             None => false,
         };
         if !fits {
@@ -318,6 +343,14 @@ impl Local {
         result
     }
 
+    pub fn state(&self) -> State {
+        match self.slot.try_lock() {
+            Err(_) => State::Busy,
+            Ok(slot) if slot.running.is_some() => State::Ready,
+            Ok(_) => State::Stopped,
+        }
+    }
+
     /// For a worker that loads its model after its start.
     pub fn starting(&self) -> Starts<'_> {
         Starts::new(&self.starts)
@@ -334,12 +367,24 @@ impl Local {
         let Ok(mut slot) = self.slot.try_lock() else {
             return;
         };
-        let busy = |r: &Running| r.model == model && r.open.is_some();
+        let busy = |r: &Running| r.model == model && (r.long || r.open.is_some());
         if slot.running.as_ref().is_some_and(busy)
             && let Some(old) = slot.running.take()
         {
             old.worker.stop().await;
         }
+    }
+
+    /// Waits for the end of the work and then stops, unless `stays` says no.
+    pub async fn stop_unless(&self, stays: impl FnOnce() -> bool) -> bool {
+        let mut slot = self.slot.lock().await;
+        if stays() {
+            return false;
+        }
+        if let Some(old) = slot.running.take() {
+            old.worker.stop().await;
+        }
+        true
     }
 
     pub async fn stop(&self) {

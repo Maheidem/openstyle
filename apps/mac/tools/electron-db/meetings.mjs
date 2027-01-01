@@ -26,6 +26,153 @@ const { createRequire } = await import("node:module");
 const tinyld = createRequire(`${repo}/apps/server/package.json`)("tinyld");
 const repair = await server("meetings/track-repair.ts");
 
+const correct = await server("meetings/workflow/nodes/correct-chunk.ts");
+const chunking = await server("meetings/workflow/chunking.ts");
+const spelling = await server("meetings/vocab-spelling.ts");
+const people = await server("meetings/speaker-spelling.ts");
+const identify = await server("meetings/workflow/nodes/identify-speakers.ts");
+const evidence = await server("meetings/workflow/nodes/verify-evidence.ts");
+const prompts = await server("meetings/workflow/prompts.ts");
+const summary = await server("meetings/workflow/summary-pure.ts");
+const schemas = await server("meetings/workflow/schemas.ts");
+const tagging = await server("meetings/workflow/nodes/suggest-tags.ts");
+const titles = await server("meetings/meeting-title.ts");
+const { planPoolStart } = await server("mlx-llm/pool.ts");
+const { memoryBudgetBytes } = await server("mlx-llm/fit.ts");
+const unit = await server("meetings/workflow/unit.ts");
+const faults = await server("llm/gateway-errors.ts");
+
+/** One question with answers from a list, through the route of the app. */
+async function route(c) {
+  const calls = [];
+  const state = { stopped: null, cancelled: false, lost: 0, splits: 0 };
+  const signal = { aborted: false };
+  const ctx = {
+    signal,
+    isCancelled: () => state.cancelled,
+    isStopped: () => state.stopped !== null,
+    stopRun: (kind) => {
+      state.stopped = kind;
+    },
+    recordLost: () => state.lost++,
+  };
+  const tokensOf = (members) => members.reduce((n, m) => n + c.tokens[m], 0);
+  const leaves = [];
+  const faultOf = (f, id) => {
+    const facts = {
+      callId: id,
+      attempt: id === null ? null : calls.length,
+      finishReason: f.finish ?? null,
+      rawFinishReason: f.finish ?? null,
+    };
+    const init = {
+      message: f.message ?? "a  fault",
+      facts,
+      runWide: f.for_all,
+    };
+    switch (f.kind) {
+      case "length":
+        return f.input
+          ? new faults.ContextExceededError({
+              ...init,
+              source: f.sent ? "provider" : "estimate",
+            })
+          : new faults.LengthError({
+              ...init,
+              where: "output",
+              cutText: "cut",
+            });
+      case "reasoning_leak":
+        return new faults.ReasoningLeakError(init);
+      case "cancelled":
+        return new faults.CancelledError({
+          ...init,
+          phase: f.sent ? "in_flight" : "queued",
+        });
+      case "schema":
+        return new faults.SchemaError(init);
+      case "provider_auth":
+        return new faults.ProviderError({ ...init, reason: "auth" });
+      default:
+        return new faults.ModelUnavailableError(init);
+    }
+  };
+  await unit.runUnitRoute(
+    {
+      node: "correctChunk",
+      ctx,
+      profile: {
+        maxOutputTokens: c.cap,
+        reasoning: { mode: c.thinks ? "bounded" : "off" },
+      },
+      minSplitTokens: c.least,
+      minSplitTokensInput: c.least_input ?? undefined,
+      tokensOf,
+      maxOutput: (m, p) =>
+        tokensOf(m) + (p.reasoning.mode === "bounded" ? 1000 : 0),
+      fits: (m, out) => tokensOf(m) + out <= c.window,
+      call: async ({ key, members, profile, maxOutputTokens }) => {
+        const f = c.script[calls.length % c.script.length];
+        calls.push([key, members, profile.reasoning.mode, maxOutputTokens]);
+        if (f.cancels) state.cancelled = signal.aborted = true;
+        if (f.stops) state.stopped = "other";
+        const id = f.row ? calls.length : null;
+        if (!f.kind) return { callId: id };
+        throw faultOf(f, id);
+      },
+      onSplit: () => state.splits++,
+      onLeafEnd: (l) =>
+        leaves.push([
+          l.key,
+          l.members,
+          l.status,
+          l.result?.callId ?? null,
+          l.failure,
+        ]),
+    },
+    "chunk:1",
+    c.tokens.map((_, i) => i),
+  );
+  return {
+    calls,
+    leaves,
+    stopped: state.stopped,
+    lost: state.lost,
+    splits: state.splits,
+  };
+}
+
+/** How many units run until the run stops. */
+function breaker(units) {
+  const count = unit.createBreaker();
+  let stopped = null;
+  const ctx = { stopRun: (kind) => (stopped ??= kind) };
+  return units.map((leaves) => {
+    unit.recordUnitEnd(
+      count,
+      ctx,
+      leaves.map((kind) =>
+        kind === "ok" || kind === "skipped"
+          ? { status: kind, failure: null }
+          : { status: "failed", failure: { kind } },
+      ),
+    );
+    return stopped;
+  });
+}
+
+/** The parse of one answer, as the gateway does it. Null: it does not have the form. */
+function readStage(stage, text) {
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const parsed = schemas.summaryStageStepSchema(stage).zod.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
+
 const rules = {
   loops: merge.collapseInSegmentLoops,
   hallucination: merge.isHallucination,
@@ -127,6 +274,92 @@ const rules = {
       execFile: async () => ({ stdout, stderr: "" }),
     }),
   mixed: segmenter.isMixedChunk,
+  corrections: (raw, segments, callId) => {
+    const all = correct.checkCorrections(raw, segments, callId);
+    return [all.corrections, all.dropped];
+  },
+  last_texts: (segmentIds, corrections, raw, seen) =>
+    correct.mergeStages(
+      [{ status: "ok", segmentIds, corrections }],
+      new Map(Object.entries(raw)),
+      new Map(Object.entries(seen)),
+    )[0].corrections,
+  label: correct.stripSpeakerLabel,
+  pool_plan: (loaded, modelId, peakBytes, limit) => {
+    const plan = planPoolStart(loaded, { modelId, peakBytes }, limit);
+    return plan.ok ? plan.evict : [plan.blockers, plan.neededBytes];
+  },
+  pool_budget: (ram, speech) => Math.round(memoryBudgetBytes(ram, speech)),
+  fits: (contextWindow, input, most) =>
+    unit.fitsContext({ contextWindow }, input, most),
+  route,
+  breaker,
+  sample: tagging.sampleLines,
+  tags: tagging.suggestedTagNames,
+  title: titles.cleanTitle,
+  overview: (overview) => titles.overviewOf(JSON.stringify({ overview }), null),
+  may_title: titles.aiMayWriteTitle,
+  prompt: (name, ...args) => prompts[name](...args),
+  read_stage: readStage,
+  read_cut: (stage, text) =>
+    summary.repairCutAnswer(
+      text,
+      schemas.summaryStageStepSchema(stage).zod,
+      schemas.SUMMARY_STAGE_LISTS[stage],
+    ),
+  cut_overview: summary.repairCutOverview,
+  for_later: (items, timings) =>
+    summary.withoutDuringCall(items, timings).items,
+  join: (answers, lines) => {
+    const all = summary.mergeSummaryAnswers(answers, lines);
+    return [all.items, all.droppedDecisions, all.droppedQuestions];
+  },
+  owners: (actionItems, labels, transcript) => {
+    const all = summary.withSupportedOwners(
+      { actionItems },
+      labels,
+      transcript,
+    );
+    return [all.items.actionItems, all.dropped];
+  },
+  same: schemas.sameItem,
+  repeats_task: schemas.repeatsActionItem,
+  summary_page: summary.renderSummaryMarkdown,
+  summary_calls: (tokens, budget) => [
+    summary.plannedSummaryParts(tokens, budget),
+    summary.plannedSummaryCalls(tokens, budget).calls,
+  ],
+  candidates: (segments, toIdentify, budget) => {
+    const found = identify.selectCandidates(
+      { segments, labels: { toIdentify } },
+      budget,
+    );
+    return [found.lines.map((l) => l.id), found.stats];
+  },
+  verify: ({ open, context, ...known }, proposals, shown) => {
+    const prepared = {
+      ...known,
+      contextWithFolder: context,
+      labels: { toIdentify: open },
+    };
+    const found = evidence.verifyEvidence(prepared, proposals, shown);
+    return [found.verdicts, found.suggestions];
+  },
+  spelling: spelling.fixVocabSpelling,
+  person: people.fixNameSpelling,
+  distance: people.distanceAtMostOne,
+  pieces: (lines, budget) =>
+    chunking
+      .chunkForEnhance(
+        lines.map((l) => ({ ...l, speaker: l.displayLabel })),
+        budget,
+      )
+      .map((piece) => piece.map((l) => l.id)),
+  overlap: (texts, budget) =>
+    chunking.chunkTranscript(
+      texts.map((text) => ({ speaker: "Me", startMs: 0, endMs: 0, text })),
+      budget,
+    ),
   round: Math.round,
   align: (start, words, turns, source) =>
     segmenter.splitAlignedChunk(
