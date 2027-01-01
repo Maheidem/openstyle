@@ -855,3 +855,102 @@ async fn a_profile_that_comes_by_itself() {
     // The false model gives the same summary again, so nothing changed for a profile that is there.
     assert_eq!(runs().len(), if done { 1 } else { 2 }, "{:?}", runs());
 }
+
+/// The same with a real model on the fictional meetings of the old chat eval, in both engines. By hand, with the GPU
+/// lock, as `real_texts` in `folders.rs`. It prints the texts, for a person to read.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the real worker, a real model and the GPU"]
+async fn real_profiles() {
+    const ID: &str = "gemma-4-e2b-qat-4bit";
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+    let dir = tempfile::tempdir().unwrap();
+    let programs = Programs {
+        mlx_worker: Some(var("OPENSTYLE_REAL_WORKER")),
+        hf_home: Some(var("OPENSTYLE_REAL_HF_HOME")),
+        ..Programs::default()
+    };
+    let vec0 = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
+    );
+    let data = dir.path().join("data").to_string_lossy().into_owned();
+    let core = OpenstyleCore::new(data, vec0.into(), programs, Arc::new(NoSecrets)).unwrap();
+    let file = dir.path().join("data/openstyle-native.sqlite");
+    let mut corpus = Command::new("node");
+    corpus
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tools/electron-db/chat-corpus.mjs"
+        ))
+        .arg(&file)
+        .env("TMPDIR", std::env::temp_dir());
+    pipe(corpus, "");
+    let model = ModelChoice {
+        provider: "local-mlx-llm".into(),
+        id: format!("local-mlx-llm/{ID}"),
+        name: ID.into(),
+    };
+    core.set_default_model(ModelKind::Llm, model).unwrap();
+    // The persons with the most meetings.
+    let names = sql(
+        &file,
+        "SELECT display_name AS name, COUNT(DISTINCT meeting_id) AS n FROM meeting_speakers WHERE display_name IS NOT NULL GROUP BY 1 ORDER BY 2 DESC, 1 LIMIT 6",
+    );
+    for (at, row) in names.iter().enumerate() {
+        let name = row["name"].as_str().unwrap();
+        let add = format!(
+            "INSERT INTO speaker_voiceprints (id, display_name, name_norm, embedding, sample_count, total_speech_ms, is_owner, updated_at, created_at) VALUES ('p{at}', '{name}', '{}', X'0000803f', 1, 40000, {}, 1, 1);",
+            normalize(name),
+            u8::from(at == 0)
+        );
+        sql(&file, &add);
+    }
+    let copy = dir.path().join("copy.db");
+    sql(&file, &format!("VACUUM INTO '{}';", copy.display()));
+    let case = Case {
+        dir,
+        core,
+        file,
+        copy,
+    };
+    let mut steps = vec![];
+    for (at, row) in names.iter().enumerate() {
+        let began = std::time::Instant::now();
+        let written = case.core.write_person_profile(format!("p{at}")).await;
+        let p = case.core.person_profile(format!("p{at}")).await.unwrap();
+        println!(
+            "== {row}, {:.1?}, {written:?}\n  {}",
+            began.elapsed(),
+            p.role
+        );
+        for (title, items) in [
+            ("knows", p.expertise),
+            ("style", p.style),
+            ("has to do", p.theirs),
+            ("you", p.yours),
+        ] {
+            for i in items {
+                println!(
+                    "  {title}: {} {:?}",
+                    i.text,
+                    i.meetings.iter().map(|m| &m.id).collect::<Vec<_>>()
+                );
+            }
+        }
+        steps.push(json!(["write", row["name"]]));
+    }
+    let end = case.core.clone();
+    tokio::task::spawn_blocking(move || end.stop())
+        .await
+        .unwrap();
+    println!("ELECTRON {:?}", case.electron(&steps));
+    let (own, theirs) = (sql(&case.file, PROFILES), sql(&case.copy, PROFILES));
+    let same = own.iter().filter(|o| theirs.contains(o)).count();
+    println!(
+        "{} profiles here, {} there, {same} the same",
+        own.len(),
+        theirs.len()
+    );
+    let differ = own.iter().zip(&theirs).filter(|(a, b)| a != b);
+    differ.for_each(|(a, b)| println!("DIFFERENT\n{a}\n{b}"));
+}
