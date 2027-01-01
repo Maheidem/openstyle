@@ -33,6 +33,7 @@ impl Case {
             mlx: Some(worker.clone()),
             models: Some(dir.path().into()),
             hub: Some(fake.url.clone()),
+            ram: Some(64 << 30), // a small Mac has no room for both models
             ..Programs::default()
         };
         Self {
