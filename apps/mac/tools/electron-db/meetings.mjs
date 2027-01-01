@@ -47,6 +47,7 @@ const chunker = await server("search/chunker.ts");
 const fts = await server("search/fts.ts");
 const overview = await server("meetings/folder-overview-pure.ts");
 const notes = await server("meetings/folder-description.ts");
+const standing = await server("meetings/folder-standing.ts");
 const retrieve = await server("search/retrieve.ts");
 const embedder = await server("search/embedder.ts");
 
@@ -389,6 +390,29 @@ const rules = {
     overview.curatedItemKey("question", text),
   ],
   overview_cut: notes.cutText,
+  folder_prompts: (folderName, description, language, lines) => [
+    notes.buildFolderDescriptionSystemPrompt({ folderName, language }),
+    notes.buildFolderDescriptionUserPrompt(lines),
+    standing.buildStandingSystemPrompt({ folderName, description, language }),
+    standing.buildStandingUserPrompt(lines),
+  ],
+  folder_formats: () =>
+    [
+      notes.FOLDER_DESCRIPTION_STEP_SCHEMA,
+      standing.FOLDER_STANDING_STEP_SCHEMA,
+    ].map((s) => [s.name, s.version]),
+  folder_groups: (lines, contextWindow, system) =>
+    [300, 900].map((most) => {
+      const room = notes.noteBudget({ contextWindow }, system, most);
+      const input = most === 900 ? standing.STANDING_MAX_INPUT_TOKENS : room;
+      return notes.groupLines(lines, Math.min(input, room));
+    }),
+  folder_description: notes.cleanDescription,
+  folder_points: standing.cleanBullets,
+  folder_items: (raw, names, most) =>
+    standing
+      .cleanCuratedItems(raw, new Map(names), most)
+      .map((i) => [i.text, i.aliases]),
   overview_gist: (json, markdown) =>
     overview.gistOf(overview.parseSummary(json), markdown),
   overview_note: (row) => notes.noteOfSummary(row)?.line,

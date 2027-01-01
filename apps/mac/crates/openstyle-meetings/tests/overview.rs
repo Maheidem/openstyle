@@ -3,7 +3,15 @@
 mod common;
 
 use common::{Random, compare};
-use openstyle_meetings::overview::{self, Kind, Meeting};
+use openstyle_meetings::{
+    enhance::pieces::tokens,
+    overview::{self, Input, Kind, Meeting},
+    standing,
+};
+use openstyle_providers::{
+    profile::{Profile, Registry},
+    sampling::Task,
+};
 use serde_json::{Value, json};
 
 const ITEMS: [&str; 16] = [
@@ -149,4 +157,97 @@ fn notes_and_groups() {
     compare("overview_note", notes);
     compare("overview_language", languages);
     compare("overview_groups", groups);
+}
+
+#[test]
+fn what_the_model_reads_and_writes() {
+    let mut random = Random(23);
+    let (mut prompts, mut groups, mut descriptions, mut all_points, mut all_items) =
+        (vec![], vec![], vec![], vec![], vec![]);
+    let marks = ["- ", "* ", "2. ", "3) ", "\u{201c}", "'", "", ""];
+    let line = |r: &mut Random| {
+        let more = if r.below(2) == 0 {
+            r.text(60)
+        } else {
+            String::new()
+        };
+        format!(
+            "{}{} {more}{}",
+            r.pick(&marks),
+            text(r),
+            r.pick(&["", ".", "! Yes", "\u{201d}", "。"])
+        )
+    };
+    for _ in 0..800 {
+        let lines: Vec<String> = (0..random.below(25)).map(|_| line(&mut random)).collect();
+        let (name, about) = (
+            random.text(6),
+            (random.below(2) > 0).then(|| line(&mut random).repeat(4)),
+        );
+        let language = (random.below(2) > 0).then_some("pt");
+        prompts.push((
+            vec![json!(name), json!(about), json!(language), json!(lines)],
+            json!([
+                standing::description_prompt(&name, language),
+                standing::description_of(&lines),
+                standing::standing_prompt(&name, about.as_deref(), language),
+                standing::standing_of(&lines),
+            ]),
+        ));
+        let window = [None, Some(700), Some(1_600), Some(8_192)][random.below(4)];
+        let mut profile = Profile::new(Task::Summarize, "server", "m", None, &Registry::NotAsked);
+        profile.window = window;
+        let system = random.text(300);
+        let long: Vec<String> = lines.iter().map(|l| l.repeat(1 + l.len() % 7)).collect();
+        let own = [
+            (300, standing::DESCRIPTION_INPUT),
+            (900, standing::STANDING_INPUT),
+        ]
+        .map(|(most, input)| {
+            standing::groups(
+                &long,
+                standing::room_for_notes(&profile, &system, most, input),
+            )
+        });
+        groups.push((
+            vec![json!(long), json!(window), json!(tokens(&system))],
+            json!(own),
+        ));
+        let raw = lines.iter().take(6).cloned().collect::<Vec<_>>().join(" ");
+        descriptions.push((vec![json!(raw)], json!(standing::clean_description(&raw))));
+        all_points.push((
+            vec![json!(lines)],
+            json!(standing::points(lines.iter().map(String::as_str))),
+        ));
+
+        let count = 1 + random.below(4);
+        let names: Vec<(String, usize)> = (1..=count).map(|i| (format!("M{i}"), i)).collect();
+        let sources = ["M1", "[m2]", "M1, M3", "M9", "none", "M2 and M1", "M12"];
+        let raw: Value = lines
+            .iter()
+            .map(|l| json!({"text": l, "sources": (0..random.below(3)).map(|_| *random.pick(&sources)).collect::<Vec<_>>()}))
+            .collect();
+        let input = Input {
+            lines: vec![],
+            description: None,
+            language: None,
+            hash: String::new(),
+            names: names.iter().cloned().collect(),
+        };
+        for (kind, most) in [(Kind::Decision, 10), (Kind::Question, 8)] {
+            let own: Vec<Value> = standing::items(&raw, kind, &input)
+                .into_iter()
+                .map(|i| json!([i.text, i.names]))
+                .collect();
+            all_items.push((vec![raw.clone(), json!(names), json!(most)], json!(own)));
+        }
+    }
+    let formats = [standing::description_format(), standing::standing_format()]
+        .map(|f| json!([f.name, f.version]));
+    compare("folder_formats", vec![(vec![], json!(formats))]);
+    compare("folder_prompts", prompts);
+    compare("folder_groups", groups);
+    compare("folder_description", descriptions);
+    compare("folder_points", all_points);
+    compare("folder_items", all_items);
 }

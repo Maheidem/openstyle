@@ -5,6 +5,7 @@ use crate::{Core, OpenstyleCore, database, transcripts::invalid};
 use openstyle_db::overview::{InFolder, Standing};
 use openstyle_meetings::{
     overview::{self, GIST, Input, Item, Kind, Marks, Meeting, Raw},
+    standing,
     tracks::now_ms,
 };
 use openstyle_model::*;
@@ -16,8 +17,6 @@ const MOMENTS: usize = 100;
 const PEOPLE: usize = 30;
 /// The newest meetings whose language counts.
 const NOTES: usize = 40;
-const POINTS: usize = 6;
-const POINT: usize = 240;
 
 /// All rows of a folder, read at one moment.
 pub(crate) struct Folder {
@@ -42,18 +41,6 @@ fn kind(kind: FolderItemKind) -> Kind {
         FolderItemKind::Decision => Kind::Decision,
         FolderItemKind::Question => Kind::Question,
     }
-}
-
-/// Each point on one line, without the sign of a list, and no point twice.
-pub(crate) fn points(raw: impl IntoIterator<Item = String>) -> Vec<String> {
-    let mut seen = HashSet::new();
-    let all = raw.into_iter().filter_map(|p| {
-        let text = js::words(&p).join(" ");
-        let text = openstyle_providers::re!(r"^(?:[-*•]|\d+[.)])\s+", "").remove_first(&text);
-        let text = js::trim(&text).to_owned();
-        (!text.is_empty() && seen.insert(text.to_lowercase())).then(|| overview::cut(&text, POINT))
-    });
-    all.take(POINTS).collect()
 }
 
 impl Folder {
@@ -275,7 +262,7 @@ impl OpenstyleCore {
         let saved = folder.standing.as_ref();
         let written = saved
             .and_then(|s| serde_json::from_str::<Vec<String>>(&s.points).ok())
-            .map(points);
+            .map(|p| standing::points(p.iter().map(String::as_str)));
         let curated = (
             folder.curated(Kind::Decision, saved.and_then(|s| s.decisions.as_ref())),
             folder.curated(Kind::Question, saved.and_then(|s| s.questions.as_ref())),

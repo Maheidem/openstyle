@@ -18,6 +18,7 @@ pub mod recorder;
 pub mod repair;
 pub mod repeats;
 pub mod segmenter;
+pub mod standing;
 pub mod terms;
 pub mod tracks;
 pub mod transcribe;
