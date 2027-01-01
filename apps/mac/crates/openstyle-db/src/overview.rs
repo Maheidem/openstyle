@@ -18,6 +18,8 @@ pub struct InFolder {
     pub summary: Option<String>,
     pub markdown: Option<String>,
     pub summary_at: Option<i64>,
+    /// For the order: when it began, else when its row came.
+    pub at: i64,
 }
 
 /// What the model wrote about a folder. All lists are JSON.
@@ -38,7 +40,7 @@ impl Db {
     /// Of these folders, the oldest first.
     pub fn meetings_of(&self, folders: &[String]) -> Result<Vec<InFolder>, Error> {
         let sql = "SELECT m.id, m.folder_id, m.title, m.started_at, m.duration_ms, m.language, m.calendar_attendees,
-                s.summary_json, s.markdown, s.created_at
+                s.summary_json, s.markdown, s.created_at, COALESCE(m.started_at, m.created_at)
             FROM meetings m LEFT JOIN meeting_summaries s ON s.meeting_id = m.id
             WHERE m.folder_id IN (SELECT value FROM json_each(?1))
             ORDER BY COALESCE(m.started_at, m.created_at), m.id";
@@ -54,6 +56,7 @@ impl Db {
                 summary: r.get(7)?,
                 markdown: r.get(8)?,
                 summary_at: r.get(9)?,
+                at: r.get(10)?,
             })
         };
         let mut rows = self.conn.prepare_cached(sql)?;
@@ -163,6 +166,16 @@ impl Db {
                decisions_json = excluded.decisions_json, questions_json = excluded.questions_json,
                generated_at = excluded.generated_at",
             params![folder, s.input_hash, s.points, s.decisions, s.questions, s.at],
+        )?;
+        Ok(())
+    }
+
+    /// Only the newest runs of folders stay in the record.
+    pub fn prune_folder_runs(&self, kept: i64) -> Result<(), Error> {
+        self.conn.execute(
+            "DELETE FROM llm_runs WHERE scope = 'folder' AND id NOT IN
+               (SELECT id FROM llm_runs WHERE scope = 'folder' ORDER BY started_at DESC LIMIT ?1)",
+            [kept],
         )?;
         Ok(())
     }

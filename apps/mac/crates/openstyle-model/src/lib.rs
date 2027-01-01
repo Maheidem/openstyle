@@ -1001,6 +1001,8 @@ pub struct FolderOverview {
     pub standing: Option<FolderStanding>,
     /// There is something that a model can write about.
     pub can_write: bool,
+    /// A model writes about it now.
+    pub is_writing: bool,
     /// How many meetings have a summary.
     pub summarized: u32,
     pub tasks: Vec<FolderItem>,

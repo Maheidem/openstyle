@@ -1,6 +1,8 @@
 //! Enhance and Summarize (`meetings/workflow`): better words, names for the voices, a summary, tags and a
 //! title. After each step there is a save point, so that a run goes on after the app stopped.
 
+pub(crate) mod folder;
+
 use crate::{
     Core, OpenstyleCore, RT, database,
     dictation::stored,
@@ -1094,7 +1096,13 @@ impl Flow {
                 .write(|db| db.save_summary(&self.meeting, Some(&self.id), &own, &links))
                 .await
             {
-                Ok(()) => saved.wrote = true,
+                Ok(()) => {
+                    saved.wrote = true;
+                    let facts = self.core.db().enhance_facts(&self.meeting);
+                    if let Some(folder) = facts.ok().flatten().and_then(|f| f.folder_id) {
+                        self.core.folder_changed(&folder);
+                    }
+                }
                 Err(true) => {
                     return Saved {
                         gone: true,

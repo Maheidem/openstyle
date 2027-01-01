@@ -1,6 +1,9 @@
 //! The overview of a folder through the API of Swift, against the code of the Electron app on the same database.
 //! All texts are made.
 
+mod common;
+
+use common::Fake;
 use openstyle_core::*;
 use serde_json::{Value, json};
 use std::{
@@ -336,4 +339,209 @@ fn what_is_not_there() {
     }
     let empty = core.folder_overview("empty".into()).unwrap();
     assert!(!empty.can_write && empty.tasks.is_empty() && empty.standing.is_none());
+}
+
+fn rows(file: &Path, sql: &str) -> Vec<Value> {
+    let mut command = Command::new("/usr/bin/sqlite3");
+    command.args(["-json", "-cmd", ".timeout 5000"]).arg(file);
+    let all: Vec<Value> = serde_json::from_str(&pipe(command, sql)).unwrap_or_default();
+    let clean = |mut row: Value| {
+        for (name, value) in row.as_object_mut().unwrap() {
+            let json = value.as_str().filter(|_| name.ends_with("_json"));
+            if let Some(json) = json.and_then(|t| serde_json::from_str::<Value>(t).ok()) {
+                *value = json;
+            }
+        }
+        row
+    };
+    all.into_iter().map(clean).collect()
+}
+
+/// A core with the false model, and folders with many meetings.
+struct Model {
+    _dir: tempfile::TempDir,
+    core: Arc<OpenstyleCore>,
+    _fake: Fake,
+    file: PathBuf,
+    server: String,
+}
+
+impl Model {
+    fn new(seed: u64) -> Self {
+        let (dir, fake) = (tempfile::tempdir().unwrap(), Fake::start());
+        let core = open(&dir.path().join("data"));
+        let server = core.add_server(fake.url.clone(), None).unwrap();
+        let file = dir.path().join("data/openstyle-native.sqlite");
+        sql(&file, &fill(&mut Random(seed)));
+        let all = Self {
+            _dir: dir,
+            core,
+            _fake: fake,
+            file,
+            server,
+        };
+        all.model("notes");
+        all
+    }
+    fn model(&self, name: &str) {
+        let model = ModelChoice {
+            provider: "server".into(),
+            id: format!("server/{}/{name}", self.server),
+            name: name.into(),
+        };
+        self.core.set_default_model(ModelKind::Llm, model).unwrap();
+    }
+    fn runs(&self) -> Vec<Value> {
+        rows(
+            &self.file,
+            "SELECT scope_id, kind, started_by, status FROM llm_runs ORDER BY rowid",
+        )
+    }
+}
+
+/// More than one question can hold.
+fn long(seed: u64) -> String {
+    const WORDS: [&str; 12] = [
+        "river", "piano", "ladder", "window", "basket", "candle", "harbour", "engine", "meadow",
+        "pencil", "bridge", "violin",
+    ];
+    let random = &mut Random(seed * 77);
+    let mut item = |label: &str| {
+        let words: Vec<String> = (0..28)
+            .map(|_| format!("{}{}", WORDS[random.below(12)], random.below(90)))
+            .collect();
+        format!("{label} {}", words.join(" "))
+    };
+    let mut all = String::new();
+    for m in 0..30 {
+        let summary = json!({"overview": item("About"), "keyPoints": [item("Point")], "decisions": [item("Decision")], "openQuestions": [item("Question")], "actionItems": [{"task": item("Task"), "owner": null, "due": null}]});
+        all += &format!(
+            "INSERT INTO meetings (id, title, status, started_at, created_at, folder_id) VALUES ('long{m:02}', 'Long {m}', 'summarized', {m}, {m}, 'work'); INSERT INTO meeting_summaries (meeting_id, summary_json, markdown, created_at) VALUES ('long{m:02}', '{summary}', 'x', 1);\n"
+        );
+    }
+    all
+}
+
+/// The same questions in the same order, and the same rows from the same answers.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_texts_as_the_electron_app() {
+    const TABLES: [&str; 4] = [
+        "SELECT folder_id, input_hash, bullets_json, decisions_json, questions_json FROM folder_standing ORDER BY folder_id",
+        "SELECT scope, scope_id, meeting_id, kind, started_by, status, graph_version, result_json, lost_records, error_kind FROM llm_runs ORDER BY rowid",
+        "SELECT r.scope_id, r.kind, s.step_key, s.node, s.status, s.attempts, s.error_kind FROM llm_run_steps s JOIN llm_runs r ON r.id = s.run_id ORDER BY r.rowid, s.step_key",
+        "SELECT r.scope_id, r.kind, c.step_key, c.attempt, c.node, c.retry_reason, c.requested_model, c.messages_json, c.schema_name, c.schema_version, c.schema_json, c.params_json, c.raw_text, c.parsed_json, c.finish_unified, c.input_tokens, c.output_tokens, c.error_kind FROM llm_calls c JOIN llm_runs r ON r.id = c.run_id ORDER BY r.rowid, c.step_key, c.attempt",
+    ];
+    let (mut calls, mut parts, mut good, mut failed) = (0, 0, 0, 0);
+    for seed in 1..=10 {
+        let case = Model::new(seed);
+        if seed % 2 == 0 {
+            sql(&case.file, &long(seed));
+        }
+        let copy = case.file.with_file_name("copy.db");
+        sql(&case.file, &format!("VACUUM INTO '{}';", copy.display()));
+        let (mut own, mut steps) = (vec![], vec![]);
+        for folder in FOLDERS {
+            let text = case.core.write_folder_standing(folder.into()).await;
+            let text = text.ok().map(|s| json!(s.points));
+            own.push(text);
+            steps.push(json!(["write", folder]));
+            own.push(
+                case.core
+                    .suggest_folder_description(folder.into())
+                    .await
+                    .ok()
+                    .map(|t| json!(t)),
+            );
+            steps.push(json!(["suggest", folder]));
+        }
+        let theirs = electron(&copy, &steps);
+        for ((own, theirs), step) in own.iter().zip(&theirs).zip(&steps) {
+            assert_eq!(
+                own.clone().unwrap_or_default(),
+                theirs["text"],
+                "{seed} {step} {theirs}"
+            );
+            good += usize::from(own.is_some());
+            failed += usize::from(theirs["status"] == "failed");
+        }
+        for table in TABLES {
+            let (own, theirs) = (rows(&case.file, table), rows(&copy, table));
+            for (own, theirs) in own.iter().zip(&theirs) {
+                for (name, own) in own.as_object().unwrap() {
+                    assert_eq!(own, &theirs[name], "{seed} {name}: {}", theirs["scope_id"]);
+                }
+            }
+            assert_eq!(own.len(), theirs.len(), "{table}");
+        }
+        let all = rows(&case.file, TABLES[3]);
+        calls += all.len();
+        parts += all.iter().filter(|c| c["step_key"] != "reduce").count();
+    }
+    println!("{calls} questions, {parts} about a part; {good} texts, {failed} failed");
+    assert!(parts > 10 && good > 30 && failed > 0);
+}
+
+/// After a move of a meeting with a summary, both folders get their text, and only once.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_text_that_comes_by_itself() {
+    let case = Model::new(2);
+    let has = "SELECT m.id FROM meetings m JOIN meeting_summaries s ON s.meeting_id = m.id WHERE s.summary_json IS NOT NULL AND m.folder_id IS NOT 'inner' LIMIT 3";
+    let ids: Vec<String> = rows(&case.file, has)
+        .iter()
+        .map(|r| r["id"].as_str().unwrap().into())
+        .collect();
+    let until = async |count: usize| {
+        let began = std::time::Instant::now();
+        while case
+            .runs()
+            .iter()
+            .filter(|r| r["status"] != "running")
+            .count()
+            < count
+        {
+            assert!(began.elapsed().as_secs() < 20, "{:?}", case.runs());
+            tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+        case.runs()
+    };
+    for id in ids {
+        case.core
+            .move_meetings(vec![id], Some("inner".into()))
+            .unwrap();
+    }
+    let runs = until(2).await;
+    assert_eq!(
+        runs.len(),
+        2,
+        "three moves, one text for each folder: {runs:?}"
+    );
+    for folder in ["work", "inner"] {
+        assert!(
+            runs.iter()
+                .any(|r| r["scope_id"] == folder && r["started_by"] == "auto")
+        );
+    }
+    // What is written stays, and a folder without a change does not ask again.
+    let standing = case.core.folder_overview("inner".into()).unwrap();
+    assert!(standing.curated && !standing.is_writing && !standing.standing.unwrap().is_old);
+    case.core.move_meetings(vec!["m00".into()], None).unwrap();
+    assert_eq!(until(2).await.len(), 2);
+
+    // Nobody waits any more.
+    case.model("notes-5000");
+    let wait = std::time::Duration::from_millis(400);
+    let text = case.core.write_folder_standing("home".into());
+    assert!(tokio::time::timeout(wait, text).await.is_err());
+    assert_eq!(until(3).await[2]["status"], "cancelled");
+    assert!(
+        case.core
+            .folder_overview("home".into())
+            .unwrap()
+            .standing
+            .is_none()
+    );
+    sql(&case.file, "DELETE FROM model_configs;");
+    let text = case.core.write_folder_standing("home".into()).await;
+    assert!(matches!(text, Err(CoreError::Setup { .. })));
 }

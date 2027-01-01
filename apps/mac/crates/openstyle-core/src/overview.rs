@@ -45,19 +45,31 @@ fn kind(kind: FolderItemKind) -> Kind {
 
 impl Folder {
     pub fn input(&self) -> Option<Input> {
-        // As the Electron app: only the newest ones with a summary.
-        let newest = self.meetings.iter().zip(&self.rows).rev();
-        let newest = newest
-            .filter(|(_, r)| r.summary_at.is_some())
-            .map(|(m, _)| m)
-            .take(NOTES);
-        let language = overview::main_language(newest);
+        let language = overview::main_language(self.newest());
         overview::input(
             &self.meetings,
             &self.marks,
             self.description.as_deref(),
             language,
         )
+    }
+
+    pub fn meeting_id(&self, at: usize) -> &str {
+        &self.meetings[at].id
+    }
+
+    /// The newest ones with a summary. At the same time, those with the smaller id first, as in the Electron app.
+    fn newest(&self) -> impl Iterator<Item = &Meeting> {
+        let all = self.meetings.iter().zip(&self.rows);
+        let mut all: Vec<_> = all.filter(|(_, r)| r.summary_at.is_some()).collect();
+        all.sort_by_key(|(_, r)| std::cmp::Reverse(r.at));
+        all.into_iter().map(|(m, _)| m).take(NOTES)
+    }
+
+    /// One line about each meeting, and the language of most of them.
+    pub fn notes(&self) -> (Vec<String>, Option<String>) {
+        let notes = self.newest().filter_map(overview::note).collect();
+        (notes, overview::main_language(self.newest()))
     }
 
     fn meeting(&self, at: usize) -> ItemMeeting {
@@ -302,6 +314,7 @@ impl OpenstyleCore {
                     is_old: input.as_ref().is_none_or(|i| i.hash != s.input_hash),
                 }),
             can_write: input.is_some(),
+            is_writing: self.0.folders.writes(&id),
             summarized: folder
                 .meetings
                 .iter()

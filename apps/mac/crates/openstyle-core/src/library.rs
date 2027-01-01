@@ -130,8 +130,17 @@ impl OpenstyleCore {
 
     /// All of them or none. `None`: out of their folders.
     pub fn move_meetings(&self, ids: Vec<String>, folder: Option<String>) -> Result<(), CoreError> {
-        let db = self.0.db();
-        db.move_meetings(&ids, folder.as_deref()).map_err(database)
+        let told = {
+            let db = self.0.db();
+            db.move_meetings(&ids, folder.as_deref())
+                .map_err(database)?;
+            let has = |id: &String| matches!(db.summary_texts(id), Ok((json, text)) if json.is_some() || text.is_some());
+            ids.iter().any(has)
+        };
+        if let Some(folder) = folder.filter(|_| told) {
+            self.0.folder_changed(&folder);
+        }
+        Ok(())
     }
 
     /// All tags, by name.

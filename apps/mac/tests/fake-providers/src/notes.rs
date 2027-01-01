@@ -129,6 +129,29 @@ fn write(name: &str, system: &str, user: &str, schema: &Value) -> Value {
             json!({ "tags": ["Garden", "machine_learning", "web", format!("t{}", number(user) % 9)] })
         }
         "meeting_title" => json!({ "title": format!("\"The plan {}.\"", number(user) % 50) }),
+        "folder_description" => {
+            let n = number(user) % 40;
+            json!({ "description": format!("“The team plans {n} gardens.  It is large. It costs {n} euros! Nobody reads this.”") })
+        }
+        "folder_standing" => {
+            let notes = inside(user, "notes");
+            let named = |label: &str| {
+                let all = notes.iter().filter_map(|l| {
+                    let (names, text) = l
+                        .trim_start_matches("- [")
+                        .split_once(&format!("] {label}: "))?;
+                    let sources = match number(l) % 5 {
+                        0 => json!([]),
+                        1 => json!([format!("[{names}]"), "M99"]),
+                        _ => json!([names]),
+                    };
+                    Some(json!({ "text": format!("- {text}"), "sources": sources }))
+                });
+                all.collect::<Vec<_>>()
+            };
+            let points = notes.iter().step_by(4).take(8);
+            json!({ "bullets": points.collect::<Vec<_>>(), "decisions": named("Decision"), "open_questions": named("Open question") })
+        }
         other => panic!("no answer for {other}"),
     }
 }
