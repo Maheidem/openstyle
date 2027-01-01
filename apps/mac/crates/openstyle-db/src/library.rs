@@ -111,6 +111,62 @@ fn tag_name(name: &str) -> Result<String, Error> {
     }
 }
 
+/// What can run on many meetings (`stage-needs.ts`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Stage {
+    Transcribe,
+    Summarize,
+    Enhance,
+    Title,
+}
+
+const HAS_TEXT: &str = "EXISTS (SELECT 1 FROM meeting_segments ts
+    WHERE ts.meeting_id = m.id AND ts.text IS NOT NULL AND ts.text <> '')";
+const HAS_SUMMARY: &str = "EXISTS (SELECT 1 FROM meeting_summaries ms
+    WHERE ms.meeting_id = m.id AND (COALESCE(ms.summary_json, '') <> '' OR COALESCE(ms.markdown, '') <> ''))";
+
+impl Stage {
+    pub const ALL: [Self; 4] = [
+        Self::Transcribe,
+        Self::Enhance,
+        Self::Summarize,
+        Self::Title,
+    ];
+
+    /// True for a meeting `m` that still needs it.
+    fn needed(self) -> String {
+        match self {
+            // No transcript yet, a run that stopped, or pieces that failed.
+            Self::Transcribe => "(m.status IN ('recorded', 'interrupted', 'failed')
+                OR (m.status IN ('transcribed', 'summarized') AND EXISTS (SELECT 1 FROM meeting_segments fs
+                  WHERE fs.meeting_id = m.id AND fs.status = 'failed')))"
+                .into(),
+            // No summary of this transcript, or one that is cut off.
+            Self::Summarize => format!(
+                "({HAS_TEXT} AND (m.status = 'transcribed' OR (m.status = 'summarized' AND COALESCE(
+                   (SELECT partial FROM meeting_summaries ps WHERE ps.meeting_id = m.id), 0) = 1)))"
+            ),
+            // `enhanced_at` alone ends the need: a run can find nothing to correct.
+            Self::Enhance => format!(
+                "(m.status IN ('transcribed', 'summarized') AND {HAS_TEXT} AND m.enhanced_at IS NULL
+                   AND NOT EXISTS (SELECT 1 FROM meeting_segments es WHERE es.meeting_id = m.id
+                     AND es.enhanced_text IS NOT NULL AND es.enhanced_text <> ''))"
+            ),
+            // A title of the person, of the calendar or of a model stays.
+            Self::Title => format!("(m.title_source IN ('default', 'file') AND {HAS_SUMMARY})"),
+        }
+    }
+}
+
+/// What a meeting has for a stage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ready {
+    pub state: crate::State,
+    pub sound: bool,
+    pub text: bool,
+    pub summary: bool,
+}
+
 impl Within<'_> {
     /// The condition, with the id of the folder as `?1`.
     pub(crate) fn sql(self) -> (&'static str, Option<String>) {
@@ -126,6 +182,68 @@ impl Within<'_> {
 }
 
 impl Db {
+    /// The meetings of a folder, and of the folders in it, that need this stage. The oldest first.
+    pub fn needing(&self, folder: &str, stage: Stage) -> Result<Vec<String>, Error> {
+        let (within, id) = Within::Folder(folder).sql();
+        let need = stage.needed();
+        let sql = format!(
+            "SELECT m.id FROM meetings m WHERE m.{within} AND {need} ORDER BY m.started_at, m.id"
+        );
+        let mut query = self.conn.prepare_cached(&sql)?;
+        let rows = query.query_map([id], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// How many meetings of a folder need this stage, and how many of them have no sound any more.
+    pub fn count_needing(&self, folder: &str, stage: Stage) -> Result<(i64, i64), Error> {
+        let (within, id) = Within::Folder(folder).sql();
+        let need = stage.needed();
+        let sql = format!(
+            "SELECT COUNT(*), COALESCE(SUM(m.audio_dir IS NULL), 0) FROM meetings m WHERE m.{within} AND {need}"
+        );
+        let mut query = self.conn.prepare_cached(&sql)?;
+        Ok(query.query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?)
+    }
+
+    pub fn needs(&self, meeting: &str, stage: Stage) -> Result<bool, Error> {
+        let need = stage.needed();
+        let sql = format!("SELECT 1 FROM meetings m WHERE m.id = ?1 AND {need}");
+        let mut query = self.conn.prepare_cached(&sql)?;
+        let found: Option<i64> = query.query_row([meeting], |r| r.get(0)).optional()?;
+        Ok(found.is_some())
+    }
+
+    /// `None`: no such meeting.
+    pub fn ready(&self, meeting: &str) -> Result<Option<Ready>, Error> {
+        let Some(row) = self.meeting(meeting)? else {
+            return Ok(None);
+        };
+        let sql = format!("SELECT {HAS_TEXT}, {HAS_SUMMARY} FROM meetings m WHERE m.id = ?1");
+        let mut query = self.conn.prepare_cached(&sql)?;
+        let (text, summary) = query.query_row([meeting], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(Some(Ready {
+            state: row.state,
+            sound: row.audio_dir.is_some(),
+            text,
+            summary,
+        }))
+    }
+
+    /// How the newest run of this kind ended: its state, and the kind of its first fault.
+    pub fn newest_run(
+        &self,
+        meeting: &str,
+        kind: &str,
+    ) -> Result<Option<(String, Option<String>)>, Error> {
+        let sql = "SELECT r.status, COALESCE((SELECT s.error_kind FROM llm_run_steps s WHERE s.run_id = r.id
+               AND s.status = 'failed' AND s.error_kind IS NOT NULL ORDER BY s.seq LIMIT 1), r.error_kind)
+             FROM llm_runs r WHERE r.scope = 'meeting' AND r.scope_id = ?1 AND r.kind = ?2
+             ORDER BY r.started_at DESC, r.rowid DESC LIMIT 1";
+        let mut query = self.conn.prepare_cached(sql)?;
+        let row = query.query_row([meeting, kind], |r| Ok((r.get(0)?, r.get(1)?)));
+        Ok(row.optional()?)
+    }
+
     /// By name.
     pub fn folders(&self) -> Result<Vec<Folder>, Error> {
         let mut query = self.conn.prepare_cached(

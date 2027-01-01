@@ -184,6 +184,7 @@ async fn real_questions() {
             false
         }
         fn stop(&self, _: &'static str) {}
+        fn place(&self, _: openstyle_providers::gateway::Place, _: bool) {}
         fn starts(&self, _: &str) {}
         fn ends(&self, record: Record) -> Option<(i64, i64)> {
             self.0.lock().unwrap().push(record);

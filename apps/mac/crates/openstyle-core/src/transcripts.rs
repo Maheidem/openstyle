@@ -18,6 +18,7 @@ use openstyle_model::*;
 use openstyle_providers::{
     bias::{self, Hint},
     data::DATA,
+    gateway::Place,
     http::{Endpoint, Error},
     js,
     language::stored_languages,
@@ -60,6 +61,8 @@ enum Wanted {
 
 pub(crate) struct Job {
     now: Mutex<MeetingJob>,
+    /// How many of its questions stand in line, and how many run.
+    places: Mutex<(usize, usize)>,
     cancel: watch::Sender<bool>,
     work: Mutex<Option<tokio::task::AbortHandle>>,
 }
@@ -67,6 +70,24 @@ pub(crate) struct Job {
 impl Job {
     pub(crate) fn now(&self) -> MutexGuard<'_, MeetingJob> {
         self.now.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn place(&self, place: Place, on: bool) {
+        let mut places = self.places.lock().unwrap_or_else(|e| e.into_inner());
+        let count = match place {
+            Place::Line => &mut places.0,
+            Place::Works => &mut places.1,
+        };
+        *count = if on { *count + 1 } else { *count - 1 };
+    }
+
+    /// As the person sees it.
+    fn shown(&self) -> MeetingJob {
+        let (line, works) = *self.places.lock().unwrap_or_else(|e| e.into_inner());
+        MeetingJob {
+            waits: line > 0 && works == 0,
+            ..*self.now()
+        }
     }
 
     pub(crate) fn cancelled(&self) -> bool {
@@ -144,6 +165,16 @@ impl Jobs {
     /// How long a meeting waits after a dictation.
     pub(crate) fn idle(&self) -> Duration {
         self.idle
+    }
+
+    /// A meeting that is transcribed now.
+    pub fn transcribes(&self) -> Option<String> {
+        let kinds = [MeetingJobKind::Transcribe, MeetingJobKind::Retry];
+        let running = self.running();
+        let mut all = running
+            .iter()
+            .filter(|(_, j)| kinds.contains(&j.now().kind));
+        all.next().map(|(id, _)| id.clone())
     }
 
     pub fn is_free(&self, meeting: &str) -> bool {
@@ -369,6 +400,7 @@ impl Core {
         }
         let job = Arc::new(Job {
             now: Mutex::new(MeetingJob::new(kind)),
+            places: Mutex::default(),
             cancel: watch::Sender::new(false),
             work: Mutex::default(),
         });
@@ -1100,7 +1132,7 @@ impl OpenstyleCore {
 
     /// `None`: nothing works on this meeting.
     pub fn meeting_job(&self, id: String) -> Option<MeetingJob> {
-        self.0.jobs.running().get(&id).map(|j| *j.now())
+        self.0.jobs.running().get(&id).map(|j| j.shown())
     }
 
     /// Looks for the voices again. The names of the voices go away, because the numbers are new. False: the

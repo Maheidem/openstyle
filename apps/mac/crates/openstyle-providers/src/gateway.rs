@@ -91,6 +91,28 @@ pub struct Record {
     pub finished_at: i64,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Place {
+    Line,
+    Works,
+}
+
+/// Tells the run that a question is in this state, until this value goes, also after a cancel.
+struct Tells<'a, R: Run>(&'a R, Place);
+
+impl<'a, R: Run> Tells<'a, R> {
+    fn new(run: &'a R, place: Place) -> Self {
+        run.place(place, true);
+        Self(run, place)
+    }
+}
+
+impl<R: Run> Drop for Tells<'_, R> {
+    fn drop(&mut self) {
+        self.0.place(self.1, false);
+    }
+}
+
 /// The run that asks.
 pub trait Run: Sync {
     /// Ends when no dictation needs this Mac.
@@ -100,6 +122,8 @@ pub trait Run: Sync {
     fn stop(&self, kind: &'static str);
     /// Before each request.
     fn starts(&self, key: &str);
+    /// A question stands in line (`Line`), or it has its place (`Works`). `true` at the start, `false` at the end.
+    fn place(&self, place: Place, on: bool);
     /// The id of the row and the number of the try. `None`: it could not be written.
     fn ends(&self, record: Record) -> Option<(i64, i64)>;
     /// The answer that this question got before the app stopped.
@@ -318,8 +342,12 @@ impl Gateway {
         let _place = tokio::select! {
             biased;
             reason = halted(halt) => return Err(not_started(reason)),
-            place = self.lanes.patient(&lane, most, async || run.calm().await) => place,
+            place = async {
+                let _line = Tells::new(run, Place::Line);
+                self.lanes.patient(&lane, most, async || run.calm().await).await
+            } => place,
         };
+        let _works = Tells::new(run, Place::Works);
         if run.stopped() {
             return Err(not_started(Halt::Cancelled));
         }

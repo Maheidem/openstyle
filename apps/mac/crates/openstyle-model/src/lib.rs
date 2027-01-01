@@ -596,6 +596,82 @@ pub struct MeetingJob {
     pub cancelled: bool,
     /// Only for Enhance and Summarize.
     pub step: Option<MeetingStep>,
+    /// It stands in line for the language model, and nothing of it runs.
+    pub waits: bool,
+}
+
+/// What the person can start for many meetings at once.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum MeetingWork {
+    Transcribe,
+    /// Also a new summary.
+    Enhance,
+    Summarize,
+    /// Only for a meeting without a title, or with the name of a file.
+    Title,
+}
+
+/// The meetings of a folder that still need this work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct FolderWork {
+    pub work: MeetingWork,
+    /// They can start now.
+    pub ready: i64,
+    /// The sound is deleted, or there is no language model.
+    pub blocked: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum BatchOf {
+    /// Those of the folder, and of the folders in it, that still need it.
+    Folder { id: String },
+    /// These, also when they are done already.
+    Meetings { ids: Vec<String> },
+}
+
+/// Why a meeting did not get the work.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum BatchSkip {
+    Gone,
+    Busy,
+    NotNeeded,
+    NoSound,
+    NoTranscript,
+    NoSummary,
+    NoModel,
+    Refused,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct BatchSkipped {
+    pub reason: BatchSkip,
+    pub meetings: u32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct BatchFailed {
+    /// The kind of the fault, as in a run. `run_failed` or `partly_done` when there is none.
+    pub kind: String,
+    pub meetings: u32,
+}
+
+/// The work on many meetings, one after the other. It is only in memory: after the end of the app, the
+/// folder shows what is left.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct MeetingBatch {
+    /// Another number for each batch. 0: there was none yet.
+    pub number: u32,
+    pub active: bool,
+    pub total: u32,
+    pub done: u32,
+    pub cancelled: u32,
+    pub skipped: Vec<BatchSkipped>,
+    pub failed: Vec<BatchFailed>,
+    /// The id of the meeting that gets it now.
+    pub current: Option<String>,
+    pub work: Option<MeetingWork>,
+    /// Those that wait, in their order.
+    pub waiting: Vec<String>,
 }
 
 impl MeetingJob {
@@ -609,6 +685,7 @@ impl MeetingJob {
             failed: 0,
             cancelled: false,
             step: None,
+            waits: false,
         }
     }
 }

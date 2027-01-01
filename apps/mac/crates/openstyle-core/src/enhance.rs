@@ -31,7 +31,7 @@ use openstyle_meetings::{
 use openstyle_model::*;
 use openstyle_providers::{
     format::Format,
-    gateway::{Answer, Halt, Record, Run, Target, Unit as Question},
+    gateway::{Answer, Halt, Place, Record, Run, Target, Unit as Question},
     js, local,
     profile::{Profile, Registry},
     sampling::{self, Task},
@@ -117,6 +117,9 @@ impl Run for Flow {
     }
     fn starts(&self, key: &str) {
         let _ = self.core.db().start_attempt(&self.id, key);
+    }
+    fn place(&self, place: Place, on: bool) {
+        self.job.place(place, on);
     }
     fn ends(&self, r: Record) -> Option<(i64, i64)> {
         let heard = r.heard.unwrap_or_default();
@@ -1636,7 +1639,7 @@ fn run_state(state: &str) -> MeetingRunState {
 
 impl Core {
     /// `slot`: the place that the work before this one had.
-    fn start_run(
+    pub(crate) fn start_run(
         self: &Arc<Self>,
         id: &str,
         enhance: bool,
@@ -1732,7 +1735,12 @@ impl Core {
 
     /// Writes a new title from the summary, over the title that is there. Gives it back. When nobody waits for
     /// it any more, it ends.
-    async fn new_title(self: Arc<Self>, id: String) -> Result<String, CoreError> {
+    /// `force`: also over a title that somebody gave.
+    pub(crate) async fn new_title(
+        self: Arc<Self>,
+        id: String,
+        force: bool,
+    ) -> Result<String, CoreError> {
         let (facts, overview, model) = {
             let db = self.db();
             let facts = db.enhance_facts(&id).map_err(database)?;
@@ -1770,7 +1778,7 @@ impl Core {
                 let settings = flow.core.db().settings().unwrap_or_default();
                 let models = flow.models(&settings).await?;
                 let target = flow.target(&models.summarize)?;
-                Ok::<_, Stop>(flow.title(&target, &facts, &overview, true).await)
+                Ok::<_, Stop>(flow.title(&target, &facts, &overview, force).await)
             };
             let cancel = async {
                 tokio::select! {
@@ -1965,7 +1973,7 @@ impl OpenstyleCore {
 
     /// Writes a new title from the summary, over the one that is there. `cancel_meeting_job` ends it too.
     pub async fn new_meeting_title(&self, id: String) -> Result<String, CoreError> {
-        self.0.clone().new_title(id).await
+        self.0.clone().new_title(id, true).await
     }
 
     pub fn meeting_notes(&self, id: String) -> Result<MeetingNotes, CoreError> {
