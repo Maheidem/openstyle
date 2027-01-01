@@ -109,7 +109,11 @@ globalThis.fetch = async (url, init) => {
       : new Response("no", { status: 404 });
   }
   if (answer === "down") throw new TypeError("fetch failed");
-  if (`${url}`.endsWith("/v1/completions") && answer.status === 200) {
+  if (
+    `${url}`.endsWith("/v1/completions") &&
+    answer.status === 200 &&
+    answer.body.id
+  ) {
     const [first] = answer.body.choices ?? [];
     const choice = {
       text: first?.message.content ?? "",
@@ -216,6 +220,8 @@ const served = (model) =>
     model.toUpperCase(),
     `${model}-20260101`,
     `${model}-x`,
+    `${model.replace("-latest", "")}-2603`,
+    `${model.replace("-latest", "")}-20260301`,
     "",
     undefined,
   ]);
@@ -436,7 +442,22 @@ while (cases.length < count) {
         status: 200,
         body: random(60)
           ? reply(provider, model, name)
-          : pick(["no JSON", {}, { choices: [] }]),
+          : pick([
+              "no JSON",
+              {},
+              {
+                id: "x",
+                object: "chat.completion",
+                created: 1,
+                model,
+                choices: [],
+                usage: {
+                  prompt_tokens: 1,
+                  completion_tokens: 1,
+                  total_tokens: 2,
+                },
+              },
+            ]),
       }
     : random(8)
       ? refusal()

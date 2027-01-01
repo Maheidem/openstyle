@@ -236,7 +236,7 @@ fn the_same_calls_as_the_electron_app() {
             let good = answer["body"].is_object() && status == Some(200);
             let mut body = answer["body"].clone();
             if raw && good {
-                let first = body["choices"][0].take();
+                let first = body.pointer("/choices/0").cloned().unwrap_or_default();
                 let choice = json!({ "text": first["message"]["content"], "finish_reason": first["finish_reason"] });
                 body["choices"] = json!([choice]);
                 body = structured::completion_answer(body);
@@ -255,7 +255,7 @@ fn the_same_calls_as_the_electron_app() {
                 });
                 structured::judge(&profile, mode, &wire, &ask, heard, again, raw)
             } else if status == Some(200) {
-                Err(structured::unreadable(&profile, good.then_some(&body), again).into())
+                Err(structured::unreadable(&profile, good.then_some(&body), again, raw).into())
             } else {
                 let body = match &answer["body"] {
                     Value::String(text) => text.clone(),

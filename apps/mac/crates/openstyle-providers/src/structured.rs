@@ -743,7 +743,8 @@ pub fn completion_body(chat: &Value, prompt: &str) -> Value {
 
 /// The answer to a raw completion in the form of a chat.
 pub fn completion_answer(mut answer: Value) -> Value {
-    let first = answer["choices"][0].take();
+    // Only reading: a place that is not there would stop the app when something is put there.
+    let first = answer.pointer("/choices/0").cloned().unwrap_or_default();
     let text = first["text"].as_str().unwrap_or_default();
     let message = json!({ "role": "assistant", "content": text });
     if !answer.is_object() {
@@ -955,8 +956,9 @@ pub fn unreachable(again: bool) -> Fault {
 }
 
 /// The server said that all is well, but this is not the answer of a language model.
-pub fn unreadable(profile: &Profile, answer: Option<&Value>, again: bool) -> Fault {
+pub fn unreadable(profile: &Profile, answer: Option<&Value>, again: bool, raw: bool) -> Fault {
     match answer {
+        _ if raw => unreachable(again),
         Some(answer) if profile.provider != "anthropic" && answer["choices"].is_array() => {
             unreachable(again)
         }
@@ -1174,4 +1176,45 @@ pub fn refusal(
 /// The provider does not take the format in this way.
 pub fn is_about_format(body: &str) -> bool {
     re!(r"response_format|json_schema|schema", "i").test(body)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A server can answer anything.
+    #[test]
+    fn a_completion_without_its_parts() {
+        for answer in [
+            json!(null),
+            json!([]),
+            json!("x"),
+            json!({}),
+            json!({ "choices": [] }),
+            json!({ "choices": null }),
+            json!({ "choices": [5] }),
+        ] {
+            let chat = completion_answer(answer);
+            let heard = hear("server", Mode::JsonSchemaStrict, "m", &chat).unwrap();
+            assert_eq!((&*heard.text, heard.finish), ("", "other"));
+        }
+    }
+
+    #[test]
+    fn when_to_come_again() {
+        let wait = |name: &'static str, value: &str| {
+            let value = value.to_owned();
+            retry_after(move |n| (n == name).then(|| value.clone()))
+        };
+        assert_eq!(wait("retry-after", "2"), Some(2000.0));
+        assert_eq!(wait("retry-after-ms", "15.5"), Some(15.5));
+        assert_eq!(wait("retry-after", "-1"), None);
+        assert_eq!(
+            wait("retry-after", "Wed, 21 Oct 2015 07:28:00 GMT"),
+            Some(0.0)
+        );
+        let later = std::time::SystemTime::now() + Duration::from_secs(30);
+        let ms = wait("retry-after", &httpdate::fmt_http_date(later)).unwrap();
+        assert!((28_000.0..=30_000.0).contains(&ms), "{ms}");
+    }
 }
