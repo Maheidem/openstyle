@@ -543,7 +543,7 @@ impl Flow {
         let prepared = Prepared {
             language: facts.language,
             title: facts.title,
-            with_folder: with_folder.or(facts.context.clone()),
+            with_folder,
             context: facts.context,
             terms,
             guests: guests.map(Into::into).collect(),
@@ -1707,13 +1707,12 @@ impl Core {
             },
         )?;
         let changed = "The app changed since this run started. Start again.";
-        let own = run.graph_version == i64::from(state::VERSION);
         let point = self
             .db()
             .checkpoint(&run.id, state::VERSION)
             .map_err(database)?;
         let state = match point {
-            Checkpoint::Own(state) if own => serde_json::from_value::<State>(state).ok(),
+            Checkpoint::Own(state) => serde_json::from_value::<State>(state).ok(),
             _ => None,
         };
         let Some(state) = state else {

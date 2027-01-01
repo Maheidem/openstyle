@@ -1655,7 +1655,7 @@ async fn a_wish_in_the_moment_of_a_cancel() {
 #[tokio::test]
 async fn enhance_starts_by_itself() {
     let case = Case::new();
-    let sound = talk(&[(4_000, 900), (3_000, 700)], 5);
+    let sound = talk(&[(4_003, 900), (3_007, 711), (5_011, 801), (6_101, 640)], 5);
     for (id, on, llm, wanted) in [
         ("a", "false", true, false),
         ("b", "true", false, false),
