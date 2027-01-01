@@ -323,6 +323,96 @@ import XCTest
         try view.picture("meetings-interrupted")
     }
 
+    /// From the question to the result, with what is left out and why.
+    func testTheWorkOnAFolder() async throws {
+        try fill()
+        let text = { (id: String) in "INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, status) VALUES ('s-\(id)', '\(id)', 'mic', 0, 0, 4000, 'We send the offer on Friday.', 'ok');" }
+        try sql(["review", "plan"].map(text).joined())
+        let work = try XCTUnwrap(model.folders.first { $0.name == "Work" })
+        model.show(folder: work.id)
+        says("STILL TO DO")
+        says("wait for an AI model")
+        try view.picture("folder-work-no-model")
+        try screen.use(.llm, "silent")
+        model.load()
+        says("1 meeting needs it")
+        try view.picture("folder-work")
+        try small("folder-work")
+        view.press("Start: Summarize")
+        says("Summarize: 1 meeting?")
+        try view.picture("folder-work-question")
+        try small("folder-work-question")
+        view.press("Cancel")
+        XCTAssertFalse(core.meetingBatch().active, "a cancel starts nothing")
+
+        view.press("Choose")
+        let order = ["review", "plan", "offer", "price"]
+        model.choose("plan", range: false, in: order)
+        model.choose("price", range: true, in: order)
+        XCTAssertEqual(model.chosen, ["plan", "offer", "price"])
+        model.choose("offer", range: false, in: order)
+        XCTAssertEqual(model.chosen, ["plan", "price"])
+        eachControlHasAName("choice")
+        try view.picture("folder-choice")
+        try small("folder-choice")
+        // The same, scrolled down to the bar of the choice.
+        let window = screen.app.window!, size = window.contentView!.frame.size
+        window.setContentSize(NSSize(width: 760, height: 480))
+        view.settle()
+        func scrolls(_ view: NSView) -> [NSScrollView] { [view as? NSScrollView].compactMap { $0 } + view.subviews.flatMap(scrolls) }
+        let scroll = try XCTUnwrap(scrolls(view).max { $0.frame.width < $1.frame.width })
+        scroll.contentView.scroll(to: NSPoint(x: 0, y: 330))
+        scroll.reflectScrolledClipView(scroll.contentView)
+        try view.picture("folder-choice-scrolled-small")
+        window.setContentSize(size)
+        view.settle()
+        view.press("All")
+        XCTAssertEqual(model.chosen.count, 4)
+        view.press("Start")
+        says("It also runs on meetings that are done")
+        view.press("Start") // the one of the question
+        await screen.until("at work") { self.model.batch?.current != nil && self.model.jobs["review"] != nil || { self.model.load(); return false }() }
+        XCTAssertFalse(model.chooses)
+        says("Summarizing · 0 of 4")
+        eachControlHasAName("batch")
+        try view.picture("folder-batch")
+        try small("folder-batch")
+        window.setContentSize(NSSize(width: 760, height: 480))
+        says("Summarizing · 0 of 4") // also in one column, where the list is not there
+        XCTAssertEqual(view.voices.filter { $0.label == "Cancel" && $0.isControl }.count, 1)
+        window.setContentSize(size)
+        XCTAssertEqual(view.voices.filter { $0.label == "Cancel" && $0.isControl }.count, 1, "only in the list")
+        model.cancelBatch()
+        await screen.until("the end") { self.model.batch?.active == false }
+        says("0 of 4 done")
+        says("4 cancelled")
+        try view.picture("folder-batch-cancelled")
+        view.press("Close the result")
+        XCTAssertNil(model.shownBatch)
+
+        try screen.use(.llm, "refused")
+        model.startBatch(.init(work: .summarize, of: .meetings(ids: ["plan", "offer", "talk"]), count: 3))
+        await screen.until("the end") { self.model.batch?.active == false }
+        says("1 failed: the key was refused")
+        says("2 left out: no transcript")
+        try view.picture("folder-batch-result")
+        try small("folder-batch-result")
+        window.setContentSize(NSSize(width: 760, height: 480))
+        says("1 failed: the key was refused")
+        window.setContentSize(size)
+        view.settle()
+        model.show(meeting: "talk")
+        XCTAssertNotNil(model.shownBatch, "the result stays on other pages")
+
+        // No meeting of the batch is in the list. It is watched to its end all the same.
+        model.back()
+        for id in model.expanded { model.toggle(id) }
+        model.startBatch(.init(work: .summarize, of: .meetings(ids: ["plan"]), count: 1))
+        XCTAssertNotNil(model.watch)
+        XCTAssertTrue(model.jobs.isEmpty, "only the batch keeps the watch")
+        await screen.until("its end") { self.model.batch?.active == false && self.model.watch == nil }
+    }
+
     func testANewFolder() throws {
         try fill()
         view.press("New folder")
@@ -339,7 +429,7 @@ import XCTest
         let travel = try XCTUnwrap(model.folders.first { $0.name == "Travel" })
         XCTAssertEqual(model.open, .folder(travel.id))
         try view.picture("folder-empty")
-        XCTAssertFalse(labels().contains { $0.contains("0:00") }, "no length of nothing")
+        XCTAssertTrue(labels().contains("0 meetings"), "no length of nothing: \(labels())")
         model.add(in: travel.id)
         model.save(name: "Lisbon")
         XCTAssertEqual(model.inside(travel.id).map(\.name), ["Lisbon"])
@@ -347,10 +437,15 @@ import XCTest
     }
 
     /// Without the mode of VoiceOver: with it, SwiftUI leaves the keyboard focus where it is.
-    func testThePersonCanTypeAtOnce() throws {
+    func testThePersonCanTypeAtOnce() async throws {
         try fill()
         Voice.turn(on: false)
-        view.settle()
+        // Real time, and not `settle`: in an async test it blocks the main queue, and then SwiftUI sometimes loses the cursor. That never happens in the app.
+        func cursor(_ name: String) async throws -> NSTextView {
+            await screen.until("the cursor: \(name)") { self.screen.app.window?.firstResponder is NSTextView }
+            return try XCTUnwrap(screen.app.window?.firstResponder as? NSTextView, name)
+        }
+        try await Task.sleep(for: .milliseconds(300))
         let work = try XCTUnwrap(model.folders.first { $0.name == "Work" })
         let steps: [(String, String, () -> Void)] = [
             ("folder-new", "", { self.model.add(in: nil) }),
@@ -366,19 +461,24 @@ import XCTest
         ]
         for (name, text, open) in steps {
             open()
-            view.settle()
-            let editor = try XCTUnwrap(screen.app.window?.firstResponder as? NSTextView, name)
+            let editor = try await cursor(name)
             XCTAssertEqual(editor.string, text, name)
             try view.picture(name)
-            if ["folder-description", "meeting-move-many"].contains(name) { try small(name) }
+            if ["folder-description", "meeting-move-many"].contains(name) {
+                let window = screen.app.window!, size = window.contentView!.frame.size
+                window.setContentSize(NSSize(width: 760, height: 480))
+                try await Task.sleep(for: .milliseconds(200))
+                try view.picture(name + "-small")
+                window.setContentSize(size)
+            }
+            try await Task.sleep(for: .milliseconds(200)) // a picture blocks the main queue
             (model.naming, model.describes, model.moves) = (nil, nil, nil)
-            view.settle()
-            view.settle() // the last form leaves
+            await screen.until("the end of \(name)") { !(self.screen.app.window?.firstResponder is NSTextView) }
+            try await Task.sleep(for: .milliseconds(300)) // the form fades out
         }
         // Return saves what the person typed.
         model.add(in: nil)
-        view.settle()
-        let editor = try XCTUnwrap(screen.app.window?.firstResponder as? NSTextView)
+        let editor = try await cursor("the last one")
         editor.insertText("Typed", replacementRange: NSRange(location: 0, length: 0))
         editor.insertNewline(nil)
         view.settle()
@@ -562,16 +662,45 @@ import XCTest
         override func moveMeetingFolder(id: String, parent: String?) throws { calls.append("move folder") }
         override func moveMeetings(ids: [String], folder: String?) throws { calls.append("move meetings") }
         override func deleteMeetingFolder(id: String) throws { calls.append("delete folder") }
+        override func folderWork(folder: String) throws -> [FolderWork] { calls.append("left"); return [] }
+        override func meetingBatch() -> MeetingBatch { calls.append("batch"); return Self.none }
+        override func startMeetingBatch(work: MeetingWork, of: BatchOf) throws -> MeetingBatch { calls.append("start batch"); return Self.none }
+        override func cancelMeetingBatch() -> MeetingBatch { calls.append("cancel batch"); return Self.none }
+        static let none = MeetingBatch(number: 0, active: false, total: 0, done: 0, cancelled: 0, skipped: [], failed: [], current: nil, work: nil, waiting: [])
         override func deleteMeeting(id: String) async throws { calls.append("delete meeting") }
         override func meetings(within: MeetingsIn, limit: UInt32, offset: UInt32) throws -> MeetingPage { calls.append("meetings"); return MeetingPage(items: [Self.one], total: 1) }
         override func meeting(id: String) throws -> Meeting { calls.append("meeting"); return Self.one }
-        override func meetingJob(id: String) -> MeetingJob? { calls.append("job"); return MeetingJob(kind: .transcribe, findsSpeakers: false, done: 0, total: 2, failed: 0, cancelled: false, step: nil) }
+        override func meetingJob(id: String) -> MeetingJob? { calls.append("job"); return MeetingJob(kind: .transcribe, findsSpeakers: false, done: 0, total: 2, failed: 0, cancelled: false, step: nil, waits: false) }
         override func meetingDevices(microphone: String?) async throws -> MeetingDevices? { calls.append("devices"); return nil }
         override func startMeeting(options: MeetingOptions, listener: MeetingListener) async throws -> MeetingStart {
             calls.append("start")
             self.listener = listener
             return try await withCheckedThrowingContinuation { answer = $0 }
         }
+        override func transcript(id: String) throws -> Transcript {
+            calls.append("transcript")
+            let voices = ["1", "2"].map { MeetingSpeaker(label: $0, texts: 1, quote: nil, name: nil, mergedInto: nil, suggested: nil) }
+            return Transcript(lines: [TranscriptLine(id: "l", isMe: false, speaker: "1", name: nil, startMs: 0, endMs: 1, text: "Hi.", enhanced: nil)], speakers: voices, failed: 0, language: nil, lostNames: [])
+        }
+        override func meetingNotes(id: String) throws -> MeetingNotes { calls.append("notes"); return MeetingNotes(summary: nil, tags: [], run: nil, canGoOn: false, oldNames: false) }
+        override func summaryVersions(id: String) throws -> [SummaryVersion] { calls.append("versions"); return [] }
+        override func meetingSound(id: String) throws -> MeetingSound? { calls.append("sound"); return nil }
+        override func defaultModel(kind: ModelKind) throws -> ModelChoice? { calls.append("model"); return nil }
+        override func meetingTags() throws -> [MeetingTag] { calls.append("all tags"); return [] }
+        override func setMeetingTags(id: String, tags: [String]) throws -> [String] { calls.append("tags"); return tags }
+        override func transcribeMeeting(id: String) throws { calls.append("transcribe") }
+        override func retryFailed(id: String) throws -> UInt32 { calls.append("retry"); return 0 }
+        override func enhanceMeeting(id: String) throws { calls.append("enhance") }
+        override func summarizeMeeting(id: String) throws { calls.append("summarize") }
+        override func resumeMeeting(id: String) throws { calls.append("go on") }
+        override func cancelMeetingJob(id: String) -> Bool { calls.append("cancel"); return true }
+        override func identifySpeakers(id: String) async throws -> Bool { calls.append("find speakers"); return true }
+        override func newMeetingTitle(id: String) async throws -> String { calls.append("new title"); return "" }
+        override func setMeetingContext(id: String, text: String) throws { calls.append("context") }
+        override func setMeetingLanguage(id: String, language: String?) throws { calls.append("language") }
+        override func languages() -> [Language] { calls.append("languages"); return [] }
+        override func nameSpeaker(id: String, label: String, name: String?) throws { calls.append("name speaker") }
+        override func mergeSpeaker(id: String, label: String, into: String?) throws { calls.append("merge speaker") }
         static let folder = MeetingFolder(id: "f", name: "Work", description: nil, color: nil, parent: nil, folders: 0, meetings: 0, firstAt: nil, lastAt: nil, durationMs: 0)
         static let one = Meeting(id: "a", title: "Talk", startedAt: 1, endedAt: 2, durationMs: 1, state: .recorded, hasAudio: true, error: nil, folder: nil, event: nil, language: nil, context: nil, enhanced: false, partial: false, tags: [])
     }
@@ -591,7 +720,21 @@ import XCTest
         let (folder, meeting) = (CountingCore.folder, CountingCore.one)
         model.load()
         model.show(meeting: "a")
+        if let page = model.page {
+            page.load(meeting)
+            for step in [page.transcribe, page.retry, page.enhance, page.summarize, page.goOn, page.cancel, page.findSpeakers, page.newTitle, page.openTags] { step() }
+            page.add(tag: "x")
+            page.remove(tag: "x")
+            page.set(context: "")
+            page.set(language: nil)
+            _ = page.languages
+            page.save(name: "Ana", for: "1")
+            page.merge("1", into: "2")
+            try await Task.sleep(for: .milliseconds(30))
+        }
         model.show(folder: "f")
+        model.startBatch(.init(work: .summarize, of: .folder(id: "f"), count: 1))
+        model.cancelBatch()
         model.toggle("f")
         model.more(nil)
         for naming in [MeetingsModel.Naming.meeting("a"), .rename("f"), .new(parent: nil), .new(parent: "f")] {
@@ -627,7 +770,7 @@ import XCTest
         core.listener?.ended(meeting: CountingCore.one)
         await screen.until("idle") { flow.phase == .idle }
         await screen.until("devices") { core.calls.contains("devices") }
-        let all: Set = ["folders", "meetings", "meeting", "job", "add", "rename folder", "rename meeting", "color", "describe", "move folder", "move meetings", "delete folder", "delete meeting", "pause", "resume", "woke", "stop", "devices"]
+        let all: Set = ["folders", "meetings", "meeting", "job", "add", "rename folder", "rename meeting", "color", "describe", "move folder", "move meetings", "delete folder", "delete meeting", "left", "batch", "start batch", "cancel batch", "transcript", "notes", "versions", "sound", "model", "all tags", "tags", "transcribe", "retry", "enhance", "summarize", "go on", "cancel", "find speakers", "new title", "context", "language", "languages", "name speaker", "merge speaker", "pause", "resume", "woke", "stop", "devices"]
         XCTAssertEqual(all.subtracting(core.calls), [])
         model.close()
         flow.close()
@@ -641,6 +784,8 @@ import XCTest
             flow.onChanged = { changes += 1; model.load() }
             flow.onAttention = { questions += 1 }
             XCTAssertNotNil(model.watch, "a job runs")
+            model.show(meeting: "a")
+            XCTAssertNotNil(model.page, "its page is open at the end")
             flow.start(in: nil)
             await screen.until("asked") { core.answer != nil }
             XCTAssertTrue(Set(core.calls).isSuperset(of: ["folders", "meetings", "job", "start"]), "\(core.calls)")
@@ -663,9 +808,16 @@ import XCTest
             }
             XCTAssertEqual(flow.phase, before)
 
+            let page = try XCTUnwrap(model.page)
+            page.findSpeakers()
+            page.newTitle()
             model.close()
             flow.close()
             (core.calls, changes) = ([], 0)
+            XCTAssertNil(model.page)
+            XCTAssertNil(model.meeting)
+            XCTAssertEqual(model.open, .nothing)
+            XCTAssertEqual([page.transcript == nil, page.notes == nil, page.versions.isEmpty, !page.opens, !page.plays, page.length == nil, page.form == nil], Array(repeating: true, count: 7))
             // At once, and without an `ended`.
             func isOver(_ when: String) {
                 XCTAssertEqual(flow.phase, .idle, "\(late) \(when)")
@@ -688,6 +840,16 @@ import XCTest
             core.listener?.ended(meeting: Meeting(id: "a", title: nil, startedAt: 1, endedAt: 2, durationMs: 1, state: .failed, hasAudio: true, error: "late", folder: nil, event: nil, language: nil, context: nil, enhanced: false, partial: false, tags: []))
             try await everything(model, flow)
             model.load()
+            page.load(CountingCore.one)
+            for step in [page.transcribe, page.retry, page.enhance, page.summarize, page.goOn, page.cancel, page.findSpeakers, page.newTitle, page.openTags, page.toggleSound] { step() }
+            page.save(name: "Ana", for: "1")
+            page.merge("1", into: "2")
+            page.set(context: "x")
+            page.set(language: "en")
+            page.add(tag: "x")
+            XCTAssertNil(page.transcript, "nothing comes back")
+            XCTAssertNil(page.news)
+            XCTAssertNil(page.fault)
             flow.look()
             flow.start(in: nil)
             try await Task.sleep(for: .milliseconds(1_200)) // longer than one look at a job

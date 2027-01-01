@@ -44,12 +44,23 @@ import OpenstyleDesignSystem
     @ObservationIgnored var changed: () -> Void = {}
     @ObservationIgnored private var watch: Task<Void, Never>?
     @ObservationIgnored private(set) var check: Task<Void, Never>?
-    private let core: OpenstyleCore
+    /// It is gone after `close`, so nothing can call it any more.
+    @ObservationIgnored private var core: OpenstyleCore?
 
     init(_ core: OpenstyleCore) { self.core = core; load() }
 
+    /// The app ends.
+    func close() {
+        core = nil
+        changed = {}
+        watch?.cancel()
+        check?.cancel()
+        (watch, checking) = (nil, false)
+    }
+
     /// True when it asks the servers, because a key can be read again.
     @discardableResult func load() -> Bool {
+        guard let core else { return false }
         entries = (try? core.models()) ?? []
         chosen = [:]
         for kind in [ModelKind.voice, .llm] { chosen[kind] = (try? core.defaultModel(kind: kind)) ?? nil }
@@ -96,15 +107,17 @@ import OpenstyleDesignSystem
     /// Asks each server for its models, but not one whose key cannot be read: `load` finds out when it can.
     func askServers() async {
         for server in servers where server.fault == nil {
+            guard let core else { return }
             var answer: ServerCheck?, fault: String?
             do { answer = try await core.serverModels(id: server.id) } catch { fault = DictationFlow.words(error) }
-            guard let i = servers.firstIndex(where: { $0.id == server.id }) else { continue }
+            guard self.core != nil, let i = servers.firstIndex(where: { $0.id == server.id }) else { continue }
             servers[i] = Server(id: server.id, address: server.address, hasKey: servers[i].hasKey, check: answer, fault: fault)
         }
     }
 
-    private func change(_ work: () throws -> Void) {
-        do { try work(); fault = nil } catch { fault = DictationFlow.words(error) }
+    private func change(_ work: (OpenstyleCore) throws -> Void) {
+        guard let core else { return }
+        do { try work(core); fault = nil } catch { fault = DictationFlow.words(error) }
         load()
         changed()
     }
@@ -166,16 +179,16 @@ import OpenstyleDesignSystem
     // MARK: what the person does
 
     func use(_ line: Line, _ kind: ModelKind) {
-        change { try core.setDefaultModel(kind: kind, model: line.choice) }
+        change { try $0.setDefaultModel(kind: kind, model: line.choice) }
         if fault == nil { picks = nil }
     }
-    func download(_ line: Line) { change { try core.downloadModel(provider: line.choice.provider, id: line.choice.id) } }
+    func download(_ line: Line) { change { try $0.downloadModel(provider: line.choice.provider, id: line.choice.id) } }
     /// Ends the download, or closes its error.
-    func cancel(_ line: Line) { change { _ = core.cancelDownload(provider: line.choice.provider, id: line.choice.id) } }
+    func cancel(_ line: Line) { change { _ = $0.cancelDownload(provider: line.choice.provider, id: line.choice.id) } }
 
     func keep(_ kind: ModelKind, _ minutes: Double) {
         let text = minutes >= Self.forever ? "-1" : String(Int(minutes))
-        change {
+        change { core in
             try core.setSetting(key: kind == .voice ? "mlx_asr_keep_alive_minutes" : "mlx_llm_keep_alive_minutes", value: text)
             // Whisper has no "always".
             if kind == .voice { try core.setSetting(key: "whisper_keep_alive_minutes", value: String(Int(min(minutes, 10)))) }
@@ -194,9 +207,11 @@ import OpenstyleDesignSystem
 
     /// Asks the provider or the server first. `anyway`: the person saves a key that nobody could check.
     func saveForm(anyway: Bool = false) {
-        guard let form, !checking else { return }
+        guard let form, !checking, core != nil else { return }
         checking = true
-        check = Task { [core] in
+        check = Task {
+            // The form or the app can close before this starts, and while an answer is on its way.
+            guard !Task.isCancelled, let core else { return }
             let (secret, address) = (secret, address)
             var problem: String?
             switch form {
@@ -245,7 +260,7 @@ import OpenstyleDesignSystem
     }
 
     func remove(_ what: Removal) {
-        change {
+        change { core in
             switch what {
             case .key(let provider): try core.setApiKey(provider: provider, key: nil)
             case .server(let id, _): _ = try core.removeServer(id: id)

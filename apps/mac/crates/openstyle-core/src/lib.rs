@@ -1,5 +1,6 @@
 //! What Swift can ask from the core.
 
+mod batch;
 mod dictation;
 mod enhance;
 mod helpers;
@@ -70,6 +71,7 @@ struct Core {
     running: Mutex<Option<Vec<Weak<Cancel>>>>,
     meetings: meetings::Meetings,
     jobs: transcripts::Jobs,
+    batch: Mutex<batch::Batch>,
 }
 
 impl Core {
@@ -213,6 +215,7 @@ impl OpenstyleCore {
             running: Mutex::new(Some(vec![])),
             meetings,
             jobs: transcripts::Jobs::new(quick),
+            batch: Mutex::default(),
         });
         core.go_on();
         Ok(Arc::new(Self(core)))
@@ -292,6 +295,7 @@ impl OpenstyleCore {
             .for_each(|c| c.cancel());
         // In this order, so that no job can start unseen.
         self.0.meetings.refuse();
+        self.0.batch().leave();
         self.0.jobs.stop();
         self.0.models.stop();
         RT.block_on(async {

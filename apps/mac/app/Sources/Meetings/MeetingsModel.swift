@@ -28,6 +28,8 @@ import OpenstyleDesignSystem
     private(set) var fault: String?
     /// The open meeting as it is now.
     private(set) var meeting: Meeting?
+    /// Its page.
+    private(set) var page: MeetingPageModel?
     /// The folders that show their meetings. `nil`: the meetings without a folder.
     private(set) var expanded: Set<String?> = [nil]
     private(set) var open = Open.nothing
@@ -41,6 +43,19 @@ import OpenstyleDesignSystem
     var moves: Moves?
     /// The folder whose description the person writes.
     var describes: MeetingFolder?
+    // The same work on many meetings.
+    private(set) var batch: MeetingBatch?
+    /// The person closed the result of this one.
+    private var closedBatch: UInt32 = 0
+    /// What is left in the open folder.
+    private(set) var left: [FolderWork] = []
+    /// What the person wants to start. It asks first.
+    struct Wish: Equatable { let work: MeetingWork, of: BatchOf, count: Int }
+    var wish: Wish?
+    /// The person chooses meetings in the open folder.
+    var chooses = false { didSet { if !chooses { (chosen, lastChosen) = ([], nil) } } }
+    private(set) var chosen: Set<String> = []
+    private var lastChosen: String?
     /// A meeting goes away now, which can need a moment.
     private(set) var deletes: Set<String> = []
 
@@ -49,7 +64,9 @@ import OpenstyleDesignSystem
     /// `nil`: no job is watched.
     @ObservationIgnored private(set) var watch: Task<Void, Never>?
 
-    init(_ core: OpenstyleCore) { self.core = core; load() }
+    @ObservationIgnored private let player: @MainActor () -> SoundPlayer
+
+    init(_ core: OpenstyleCore, player: @escaping @MainActor () -> SoundPlayer = { MacPlayer() }) { (self.core, self.player) = (core, player); load() }
 
     // MARK: reading
 
@@ -67,9 +84,23 @@ import OpenstyleDesignSystem
             total = Int(try core.meetings(within: .all, limit: 1, offset: 0).total)
             if case let .meeting(id) = open { meeting = try? core.meeting(id: id) } else { meeting = nil }
             if case .meeting = open, meeting == nil { open = .nothing }
+            turnPage()
+            if case let .folder(id) = open { left = try core.folderWork(folder: id) } else { left = [] }
+            if !chosen.isEmpty { chosen.formIntersection(groups.values.flatMap { $0.items.map(\.id) }) }
             fault = nil
         } catch { fault = DictationFlow.words(error) }
         look()
+    }
+
+    /// Another meeting gets another page, and the old one stops its sound.
+    private func turnPage() {
+        if let meeting, page?.id == meeting.id { page?.load(meeting); return }
+        page?.close()
+        page = nil
+        guard let meeting, let core else { return }
+        let new = MeetingPageModel(core, meeting, player())
+        new.onChanged = { [weak self] in self?.load() }
+        page = new
     }
 
     /// How many meetings of a folder the person wants to see.
@@ -144,11 +175,13 @@ import OpenstyleDesignSystem
         let now = Dictionary(uniqueKeysWithValues: all.compactMap { id in core.meetingJob(id: id).map { (id, $0) } })
         let done = Set(jobs.keys).subtracting(now.keys)
         if jobs != now { jobs = now }
+        let many = core.meetingBatch()
+        if batch != many { batch = many }
         watch?.cancel()
         watch = nil
         // An end changes the state of its meeting.
         if !done.isEmpty { return load() }
-        guard !now.isEmpty else { return }
+        guard !now.isEmpty || batch?.active == true else { return }
         watch = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             if !Task.isCancelled { self?.look() }
@@ -158,6 +191,8 @@ import OpenstyleDesignSystem
     /// The app ends: from now on nothing here asks the core.
     func close() {
         core = nil
+        page?.close()
+        (page, meeting, open) = (nil, nil, .nothing)
         watch?.cancel()
         watch = nil
     }
@@ -169,7 +204,7 @@ import OpenstyleDesignSystem
         load()
     }
 
-    func show(folder id: String) { (open, naming) = (.folder(id), nil); expanded.insert(id); load() }
+    func show(folder id: String) { chooses = false; (open, naming) = (.folder(id), nil); expanded.insert(id); load() }
 
     /// Its folder opens too, so that the row is in sight.
     func show(meeting id: String) {
@@ -178,7 +213,7 @@ import OpenstyleDesignSystem
         load()
     }
 
-    func back() { (open, naming) = (.nothing, nil) }
+    func back() { (open, naming, meeting) = (.nothing, nil, nil); turnPage() }
 
     private func expand(_ id: String?) {
         expanded.insert(id)
@@ -193,6 +228,33 @@ import OpenstyleDesignSystem
         case .meeting: meeting?.folder
         }
     }
+
+    // MARK: work on many meetings
+
+    /// The batch that runs, or its result until the person closes it.
+    var shownBatch: MeetingBatch? { batch.flatMap { $0.number > 0 && ($0.active || $0.number != closedBatch) ? $0 : nil } }
+    func closeBatch() { closedBatch = batch?.number ?? 0 }
+    func startBatch(_ wish: Wish) {
+        guard let core else { return }
+        do {
+            batch = try core.startMeetingBatch(work: wish.work, of: wish.of)
+            if case .meetings = wish.of { chooses = false }
+            load()
+        } catch { fault = DictationFlow.words(error) }
+    }
+    func cancelBatch() {
+        guard let core else { return }
+        batch = core.cancelMeetingBatch()
+        load()
+    }
+    /// `range`: all from the last click to this one.
+    func choose(_ id: String, range: Bool, in order: [String]) {
+        if range, let from = lastChosen.flatMap(order.firstIndex(of:)), let to = order.firstIndex(of: id) {
+            chosen.formUnion(order[min(from, to) ... max(from, to)])
+        } else if chosen.remove(id) == nil { chosen.insert(id) }
+        lastChosen = id
+    }
+    func chooseAll(_ ids: [String]) { chosen = Set(ids) }
 
     // MARK: changes
 

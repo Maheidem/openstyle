@@ -24,6 +24,21 @@ final class Fake {
     }
 }
 
+/// Plays nothing. The test moves the place.
+@MainActor final class FalsePlayer: SoundPlayer {
+    var onChange: (Double, Bool) -> Void = { _, _ in }
+    private(set) var files: [URL] = [], calls: [String] = [], closed = false
+    var length: Double? = 7_420
+    private var now = 0.0, plays = false
+
+    func open(_ files: [URL]) async -> Double? { self.files = files; return length }
+    func play(rate: Double) { calls.append("play \(rate)"); plays = true; onChange(now, true) }
+    func pause() { calls.append("pause"); plays = false; onChange(now, false) }
+    func seek(to seconds: Double) { calls.append("seek \(seconds)"); now = seconds; onChange(now, plays) }
+    func close() { closed = true; plays = false; onChange = { _, _ in } }
+    func move(to seconds: Double) { now = seconds; onChange(now, plays) }
+}
+
 /// A Mac that does what the test says. Nothing here opens a microphone, presses a key, uses the clipboard of the person or shows a question of macOS.
 @MainActor final class FalseMac {
     var microphoneAllowed: Bool? = true, accessibilityAllowed = true, pasteFails = false, app: String? = "Notes"
@@ -31,6 +46,7 @@ final class Fake {
     var takes = 0
     /// How often the app began to listen to a hotkey.
     var listens = 0
+    var players: [FalsePlayer] = []
     var tone = Tone(), hotkeys: [String: HotkeyListener] = [:], escape: (() -> Void)?
     /// What the app did, in its order.
     var done: [String] = []
@@ -39,6 +55,7 @@ final class Fake {
     var devices: Devices {
         Devices(
             microphone: { self.takes += 1; self.tone = Tone(); self.tone.error = self.microphoneError; return self.tone },
+            player: { let new = FalsePlayer(); self.players.append(new); return new },
             microphoneAllowed: { self.microphoneAllowed },
             askForMicrophone: { self.done.append("ask"); self.microphoneAllowed = true; return true },
             accessibilityAllowed: { self.accessibilityAllowed },
@@ -144,7 +161,10 @@ extension Screen {
     static func all(_ root: AnyObject) -> [Voice] {
         if root is NSScroller { return [] } // its buttons are of macOS
         // SwiftUI makes its elements only for an app that VoiceOver looks at.
-        let children = (root.accessibilityChildren?() ?? nil) ?? []
+        // The rows and cells of a table of AppKit give what is in them only through the older interface, which VoiceOver uses.
+        let old = NSSelectorFromString("accessibilityAttributeValue:")
+        let kind = String(describing: type(of: root)), isOld = (kind.contains("TableRow") || kind.contains("TableViewCell")) && root.responds(to: old)
+        let children = (isOld ? root.perform(old, with: NSAccessibility.Attribute.children.rawValue)?.takeUnretainedValue() as? [Any] : root.accessibilityChildren?() ?? nil) ?? []
         return [Voice(element: root)] + children.flatMap { all($0 as AnyObject) }
     }
     static let controls: Set<NSAccessibility.Role> = [.button, .textField, .checkBox, .popUpButton, .menuButton, .link, .slider, .radioButton]

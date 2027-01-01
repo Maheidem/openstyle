@@ -9,7 +9,7 @@ import SwiftUI
     private(set) var window: NSWindow?
     private(set) var pill: PillPanel!
     private(set) var tray: Tray!
-    private var watch: Timer?
+    private(set) var watch: Timer?
     /// Of the last window, for the next one.
     private var frame: NSRect?
 
@@ -31,7 +31,11 @@ import SwiftUI
         NSApp.mainMenu = Menus.make(self)
         tray.addToMenuBar()
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.model?.meeting.woke() } }
-        // macOS does not tell when the person gives a permission.
+        watchPermissions()
+    }
+
+    /// macOS does not tell when the person gives a permission.
+    func watchPermissions() {
         watch = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in MainActor.assumeIsolated {
             if let model = self?.model, !model.ready { model.refresh() }
         } }
@@ -52,6 +56,8 @@ import SwiftUI
 
     /// A field gives its text to the model when it loses the focus. Then the model saves, and all processes stop: a local model holds gigabytes, and the Whisper server does not see that the app is gone.
     func end() async {
+        watch?.invalidate()
+        watch = nil
         window?.makeFirstResponder(nil)
         await model.stop()
         let core = core!
@@ -97,6 +103,7 @@ import SwiftUI
     func windowWillClose(_ notification: Notification) {
         guard let closed = notification.object as? NSWindow, closed === window else { return }
         closed.makeFirstResponder(nil) // a field gives its text to the model
+        model.meetings.page?.quiet() // without the window, nobody could stop it
         frame = closed.frame
         closed.contentView = NSView()
         window = nil

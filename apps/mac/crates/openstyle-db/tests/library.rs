@@ -3,7 +3,7 @@
 
 use openstyle_db::{
     Db, Error, Event,
-    library::{COLORS, Within},
+    library::{COLORS, Stage, Within},
 };
 use serde_json::{Value, json};
 use std::{
@@ -497,5 +497,103 @@ fn a_color_stays_and_a_meeting_goes() {
         let sql = format!("SELECT count(*) FROM {table} WHERE meeting_id = 'm1'");
         let count: i64 = db.conn.query_row(&sql, [], |r| r.get(0)).unwrap();
         assert_eq!(count, 0, "{table}");
+    }
+}
+
+/// Each meeting has its own folder, so the counts of the Electron app say what each one needs.
+#[test]
+fn what_is_left_to_do_as_in_the_electron_app() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(dir.path());
+    let mut random = Random(0x0057_A6E5);
+    let count = 400;
+    let mut all = String::from("BEGIN;");
+    for n in 0..count {
+        let states = [
+            "recording",
+            "interrupted",
+            "recorded",
+            "transcribing",
+            "transcribed",
+            "summarized",
+            "failed",
+        ];
+        let state = random.pick(&states);
+        let source = random.pick(&[
+            "NULL",
+            "'default'",
+            "'file'",
+            "'user'",
+            "'ai'",
+            "'calendar'",
+        ]);
+        let sound = random.pick(&["NULL", "'/x'"]);
+        let enhanced = random.pick(&["NULL", "NULL", "5"]);
+        all += &format!(
+            "INSERT INTO meeting_folders (id, name, created_at, updated_at) VALUES ('f{n}', 'F {n}', 1, 1);
+             INSERT INTO meetings (id, status, title_source, audio_dir, enhanced_at, folder_id, started_at, created_at)
+               VALUES ('m{n}', '{state}', {source}, {sound}, {enhanced}, 'f{n}', {n}, {n});"
+        );
+        for i in 0..random.below(3) {
+            let text = random.pick(&["NULL", "''", "'hi'", "'hi'"]);
+            let better = random.pick(&["NULL", "NULL", "''", "'Hi.'"]);
+            let status = random.pick(&["ok", "ok", "failed", "empty"]);
+            all += &format!(
+                "INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, status, enhanced_text) VALUES ('s{n}-{i}', 'm{n}', 'mic', {i}, 0, 1, {text}, '{status}', {better});"
+            );
+        }
+        if random.below(2) == 0 {
+            let (json, markdown) = (
+                random.pick(&["NULL", "''", "'{}'"]),
+                random.pick(&["NULL", "''", "'x'"]),
+            );
+            let partial = random.pick(&["NULL", "0", "1"]);
+            all += &format!(
+                "INSERT INTO meeting_summaries (meeting_id, summary_json, markdown, partial, created_at) VALUES ('m{n}', {json}, {markdown}, {partial}, 1);"
+            );
+        }
+    }
+    all += "COMMIT;";
+    db.conn.execute_batch(&all).unwrap();
+    for model in [false, true] {
+        if model {
+            db.conn.execute_batch("INSERT INTO model_configs (provider, model_id, model_name, type, is_default) VALUES ('openai', 'gpt', 'gpt', 'llm', 1)").unwrap();
+        }
+        let copy = dir.path().join(format!("electron-{model}.sqlite"));
+        db.conn
+            .execute("VACUUM INTO ?1", [copy.to_str().unwrap()])
+            .unwrap();
+        let answer = routes(&copy, &[json!(["GET", "/folders", null])]).remove(0);
+        let folders = answer[1]["items"].as_array().unwrap().clone();
+        assert_eq!(folders.len(), count);
+        let mut sums = HashMap::new();
+        for folder in folders {
+            let id = folder["id"].as_str().unwrap();
+            for (stage, name) in [
+                (Stage::Transcribe, "transcribe"),
+                (Stage::Enhance, "enhance"),
+                (Stage::Summarize, "summarize"),
+                (Stage::Title, "title"),
+            ] {
+                let theirs = &folder["stage_counts"][name];
+                let (ready, blocked) = (
+                    theirs["ready"].as_i64().unwrap(),
+                    theirs["blocked"].as_i64().unwrap(),
+                );
+                let (all, silent) = db.count_needing(id, stage).unwrap();
+                assert_eq!(all, ready + blocked, "{id} {name}");
+                if stage == Stage::Transcribe {
+                    assert_eq!(silent, blocked, "{id}");
+                }
+                let meeting = id.replace('f', "m");
+                assert_eq!(db.needs(&meeting, stage).unwrap(), all == 1, "{id} {name}");
+                assert_eq!(db.needing(id, stage).unwrap().len() as i64, all);
+                *sums.entry(stage).or_insert(0) += all;
+            }
+        }
+        assert!(
+            sums.len() == 4 && sums.values().all(|n| (10..390).contains(n)),
+            "all rules are at work: {sums:?}"
+        );
     }
 }

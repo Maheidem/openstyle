@@ -31,6 +31,8 @@ import OpenstyleDesignSystem
     var runs: Bool { phase == .recording || phase == .paused }
 
     @ObservationIgnored var onShow: (Bool) -> Void = { _ in }
+    /// Before the microphone opens.
+    @ObservationIgnored var onStart: () -> Void = {}
     /// The list of the meetings changed: a start, or an end.
     @ObservationIgnored var onChanged: () -> Void = {}
     /// The window has to show a question, or why nothing started. The panel of the menu bar is closed then.
@@ -73,6 +75,7 @@ import OpenstyleDesignSystem
         (fault, problem, noPermission) = (nil, nil, false)
         // With no answer yet, macOS asks when the recording opens the microphone.
         guard mic() != false else { return refused() }
+        onStart()
         phase = .starting
         let listener = Listener { [weak self] in self?.heard($0) } ended: { [weak self] in self?.ended($0) }
         let options = MeetingOptions(folder: folder, confirmed: confirmed)

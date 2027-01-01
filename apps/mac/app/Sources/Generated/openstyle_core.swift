@@ -2046,6 +2046,23 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func vocabulary(search: String, limit: UInt32, offset: UInt32) throws  -> VocabularyPage
     
     /**
+     * Those that wait stay as they are, and the work on the current one is cancelled.
+     */
+    func cancelMeetingBatch()  -> MeetingBatch
+    
+    /**
+     * What is left to do in a folder, and in the folders in it.
+     */
+    func folderWork(folder: String) throws  -> [FolderWork]
+    
+    func meetingBatch()  -> MeetingBatch
+    
+    /**
+     * Starts the work on many meetings, or adds them to the work that runs. Nobody gets the same work twice.
+     */
+    func startMeetingBatch(work: MeetingWork, of: BatchOf) throws  -> MeetingBatch
+    
+    /**
      * Corrects words, looks for the names of the voices, and writes a summary, tags and a title. It returns
      * at once: ask `meeting_job` for its progress.
      */
@@ -2631,6 +2648,54 @@ open func vocabulary(search: String, limit: UInt32, offset: UInt32)throws  -> Vo
         FfiConverterString.lower(search),
         FfiConverterUInt32.lower(limit),
         FfiConverterUInt32.lower(offset),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Those that wait stay as they are, and the work on the current one is cancelled.
+     */
+open func cancelMeetingBatch() -> MeetingBatch  {
+    return try!  FfiConverterTypeMeetingBatch_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_cancel_meeting_batch(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What is left to do in a folder, and in the folders in it.
+     */
+open func folderWork(folder: String)throws  -> [FolderWork]  {
+    return try  FfiConverterSequenceTypeFolderWork.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_folder_work(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(folder),uniffiCallStatus
+    )
+})
+}
+    
+open func meetingBatch() -> MeetingBatch  {
+    return try!  FfiConverterTypeMeetingBatch_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_meeting_batch(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Starts the work on many meetings, or adds them to the work that runs. Nobody gets the same work twice.
+     */
+open func startMeetingBatch(work: MeetingWork, of: BatchOf)throws  -> MeetingBatch  {
+    return try  FfiConverterTypeMeetingBatch_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_start_meeting_batch(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeMeetingWork_lower(work),
+        FfiConverterTypeBatchOf_lower(of),uniffiCallStatus
     )
 })
 }
@@ -4202,6 +4267,31 @@ fileprivate struct FfiConverterSequenceTypeDictationHotkey: FfiConverterRustBuff
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFolderWork: FfiConverterRustBuffer {
+    typealias SwiftType = [FolderWork]
+
+    public static func write(_ value: [FolderWork], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFolderWork.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FolderWork] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FolderWork]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFolderWork.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeLanguage: FfiConverterRustBuffer {
     typealias SwiftType = [Language]
 
@@ -4564,6 +4654,18 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_vocabulary() != 59968) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_meeting_batch() != 42412) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_folder_work() != 23143) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_meeting_batch() != 1534) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_start_meeting_batch() != 40750) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_enhance_meeting() != 60979) {

@@ -62,6 +62,8 @@ pub struct Speaker {
     pub quote: Option<String>,
     pub name: Option<String>,
     pub merged_into: Option<String>,
+    /// A model thinks that it is this person. Nobody confirmed it.
+    pub suggested: Option<String>,
 }
 
 fn speaker_row(r: &Row) -> rusqlite::Result<SpeakerRow> {
@@ -300,7 +302,7 @@ impl Db {
                  SELECT substr(COALESCE(q.enhanced_text, q.text), 1, 140) FROM meeting_segments q
                  WHERE q.meeting_id = ?1 AND q.source = 'system' AND q.speaker_label = s.speaker_label
                  ORDER BY length(COALESCE(q.enhanced_text, q.text)) DESC LIMIT 1),
-               n.display_name, n.merged_into
+               n.display_name, n.merged_into, n.suggested_name
              FROM meeting_segments s LEFT JOIN meeting_speakers n
                ON n.meeting_id = s.meeting_id AND n.speaker_label = s.speaker_label
              WHERE s.meeting_id = ?1 AND s.source = 'system' AND s.speaker_label IS NOT NULL
@@ -313,9 +315,21 @@ impl Db {
                 quote: r.get(2)?,
                 name: r.get(3)?,
                 merged_into: r.get(4)?,
+                suggested: r.get(5)?,
             })
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The person confirmed a name after the summary was written, so it can have older names.
+    pub fn summary_has_old_names(&self, meeting: &str) -> Result<bool, Error> {
+        let sql = "SELECT 1 FROM meeting_summaries m WHERE m.meeting_id = ?1 AND COALESCE(m.markdown, '') <> ''
+               AND m.created_at < (SELECT MAX(s.confirmed_at) FROM meeting_speakers s WHERE s.meeting_id = ?1)";
+        let found: Option<i64> = self
+            .conn
+            .query_row(sql, [meeting], |r| r.get(0))
+            .optional()?;
+        Ok(found.is_some())
     }
 
     /// The person names a voice. `None` takes the name away.

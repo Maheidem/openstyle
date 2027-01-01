@@ -18,6 +18,7 @@ use openstyle_model::*;
 use openstyle_providers::{
     bias::{self, Hint},
     data::DATA,
+    gateway::Place,
     http::{Endpoint, Error},
     js,
     language::stored_languages,
@@ -28,7 +29,7 @@ use std::{
     collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex, MutexGuard},
+    sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::{Duration, Instant},
 };
 use tokio::sync::watch;
@@ -60,22 +61,74 @@ enum Wanted {
 
 pub(crate) struct Job {
     now: Mutex<MeetingJob>,
+    /// How many of its questions stand in line, and how many run.
+    places: Mutex<(usize, usize)>,
     cancel: watch::Sender<bool>,
     work: Mutex<Option<tokio::task::AbortHandle>>,
+    /// The transcription came to its end, and whether the person cancelled it. Enhance can go on in this job.
+    heard: OnceLock<bool>,
 }
 
 impl Job {
+    pub(crate) fn new(kind: MeetingJobKind) -> Arc<Self> {
+        Arc::new(Self {
+            now: Mutex::new(MeetingJob::new(kind)),
+            places: Mutex::default(),
+            cancel: watch::Sender::new(false),
+            work: Mutex::default(),
+            heard: OnceLock::new(),
+        })
+    }
+
     pub(crate) fn now(&self) -> MutexGuard<'_, MeetingJob> {
         self.now.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    pub(crate) fn place(&self, place: Place, on: bool) {
+        let mut places = self.places.lock().unwrap_or_else(|e| e.into_inner());
+        let count = match place {
+            Place::Line => &mut places.0,
+            Place::Works => &mut places.1,
+        };
+        *count = if on { *count + 1 } else { *count - 1 };
+    }
+
+    /// As the person sees it.
+    fn shown(&self) -> MeetingJob {
+        let (line, works) = *self.places.lock().unwrap_or_else(|e| e.into_inner());
+        MeetingJob {
+            waits: line > 0 && works == 0,
+            ..*self.now()
+        }
     }
 
     pub(crate) fn cancelled(&self) -> bool {
         *self.cancel.borrow()
     }
 
-    fn cancel(&self) {
+    pub(crate) fn cancel(&self) {
         self.cancel.send_replace(true);
         self.now().cancelled = true;
+    }
+
+    /// Only as long as it transcribes. What comes after that in this job goes on.
+    pub(crate) fn cancel_transcription(&self) {
+        let mut now = self.now();
+        if self.heard.get().is_none() {
+            self.cancel.send_replace(true);
+            now.cancelled = true;
+        }
+    }
+
+    /// Under the same lock as the cancel, so that one of both is first. True: it was cancelled.
+    pub(crate) fn ends_transcription(&self) -> bool {
+        let now = self.now();
+        *self.heard.get_or_init(|| now.cancelled)
+    }
+
+    /// `None`: it still transcribes.
+    pub(crate) fn heard(&self) -> Option<bool> {
+        self.heard.get().copied()
     }
 
     pub(crate) async fn cancel_comes(&self) {
@@ -146,8 +199,25 @@ impl Jobs {
         self.idle
     }
 
+    /// A meeting that is transcribed now.
+    pub fn transcribes(&self) -> Option<String> {
+        let kinds = [MeetingJobKind::Transcribe, MeetingJobKind::Retry];
+        let running = self.running();
+        let mut all = running
+            .iter()
+            .filter(|(_, j)| kinds.contains(&j.now().kind));
+        all.next().map(|(id, _)| id.clone())
+    }
+
     pub fn is_free(&self, meeting: &str) -> bool {
         !self.running().contains_key(meeting)
+    }
+
+    /// This job, and not a later one of the same meeting.
+    pub(crate) fn runs(&self, meeting: &str, job: &Arc<Job>) -> bool {
+        self.running()
+            .get(meeting)
+            .is_some_and(|j| Arc::ptr_eq(j, job))
     }
 
     pub fn cancel(&self, meeting: &str) -> bool {
@@ -367,11 +437,7 @@ impl Core {
                 MeetingJobKind::Delete => "This meeting is deleted now.",
             }));
         }
-        let job = Arc::new(Job {
-            now: Mutex::new(MeetingJob::new(kind)),
-            cancel: watch::Sender::new(false),
-            work: Mutex::default(),
-        });
+        let job = Job::new(kind);
         // `Jobs::stop` waits for this lock, so it sees each job that has its place.
         let hold = self.meetings.hold()?;
         running.insert(id.into(), job.clone());
@@ -945,7 +1011,7 @@ impl Core {
         }
     }
 
-    pub(crate) fn start_transcription(self: &Arc<Self>, id: &str) -> Result<(), CoreError> {
+    pub(crate) fn start_transcription(self: &Arc<Self>, id: &str) -> Result<Arc<Job>, CoreError> {
         let slot = self.slot(id, MeetingJobKind::Transcribe)?;
         let folder = self.sound_of(id)?;
         let old = {
@@ -961,19 +1027,21 @@ impl Core {
             // texts that are there.
             let write = end.is_ok();
             let error = end.unwrap_or_else(|e| Some(e.to_string()));
-            let good = error.is_none() && !slot.job.cancelled();
+            let good = error.is_none();
             if let Some(error) = error {
                 let _ = core.db().end_transcript(&slot.id, false, Some(&error));
             }
             if write {
                 core.write_markdown(&slot.id, &folder);
             }
-            if good {
+            // All of it is saved now.
+            let cancelled = slot.job.ends_transcription();
+            if good && !cancelled {
                 core.enhance_alone(slot);
             }
         });
         *job.work.lock().unwrap_or_else(|e| e.into_inner()) = Some(work.abort_handle());
-        Ok(())
+        Ok(job)
     }
 
     pub(crate) fn start_retry(self: &Arc<Self>, id: &str) -> Result<u32, CoreError> {
@@ -1085,7 +1153,7 @@ impl OpenstyleCore {
     /// Starts the transcription, also again. It returns at once: ask `meeting_job` for its progress. A new
     /// run replaces the old transcript, and keeps the names of the voices that are clearly the same.
     pub fn transcribe_meeting(&self, id: String) -> Result<(), CoreError> {
-        self.0.start_transcription(&id)
+        self.0.start_transcription(&id).map(|_| ())
     }
 
     /// Tries the pieces again that failed, with the model of that run. Gives their number.
@@ -1100,7 +1168,7 @@ impl OpenstyleCore {
 
     /// `None`: nothing works on this meeting.
     pub fn meeting_job(&self, id: String) -> Option<MeetingJob> {
-        self.0.jobs.running().get(&id).map(|j| *j.now())
+        self.0.jobs.running().get(&id).map(|j| j.shown())
     }
 
     /// Looks for the voices again. The names of the voices go away, because the numbers are new. False: the
@@ -1139,6 +1207,7 @@ impl OpenstyleCore {
                     quote: s.quote,
                     name: s.name,
                     merged_into: s.merged_into,
+                    suggested: s.suggested,
                 })
                 .collect(),
             failed: failed.iter().filter(|s| s.status == "failed").count() as u32,
@@ -1185,5 +1254,29 @@ impl OpenstyleCore {
             .db()
             .set_meeting_language(&id, language)
             .map_err(database)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A cloud takes several questions at once, so one can run while the others stand in line.
+    #[test]
+    fn a_job_waits_only_when_nothing_of_it_runs() {
+        let job = Job::new(MeetingJobKind::Enhance);
+        let steps = [
+            (Place::Line, true, true),
+            (Place::Line, true, true),
+            (Place::Works, true, false),
+            (Place::Line, false, false),
+            (Place::Works, false, true),
+            (Place::Line, false, false),
+        ];
+        assert!(!job.shown().waits);
+        for (at, (place, on, waits)) in steps.into_iter().enumerate() {
+            job.place(place, on);
+            assert_eq!(job.shown().waits, waits, "step {at}");
+        }
     }
 }

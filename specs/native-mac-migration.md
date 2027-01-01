@@ -688,3 +688,37 @@ The first screens of the meetings, with `OpenstyleDesignSystem` 1.5.1. The order
 **Not proven:** a real recording, a drag with the mouse (the tests call the drop itself), and the wake of the Mac. The app bundle has no recorder yet: the helpers come in phase 2B-4.
 
 **Not here:** the search and the overview of a folder (phase 3); the transcript, the summary and the work on a whole folder (2B-3); import, calendar and the settings of the meetings (2B-4).
+
+## 22. Phase 2B-3 Evidence: One Meeting, and the Same Work on Many (2027-01-01)
+
+The page of a meeting, with `OpenstyleDesignSystem` 1.5.4.
+
+| What | File in `app/Sources` |
+|---|---|
+| The transcript: a table of AppKit with TextKit 1 | `HotPath/TranscriptTable.swift` |
+| The state of the page: sound, speakers, tags, work | `Meetings/MeetingPageModel.swift` |
+| The views, the editors and the forms | `Meetings/MeetingScreen.swift` |
+| Both tracks at the same time, also faster | `System/SoundPlayer.swift` |
+| The work on a folder or on chosen meetings | `Meetings/MeetingsView.swift`, `openstyle-core/src/batch.rs` |
+
+- **The long transcript:** the table makes only the rows in sight. With 2,000 turns on the Mac of the development: about 1 ms for a step of a scroll, 2 ms at most in 200 steps, and 0.16 s for the first picture. A row is as high as `OSTranscriptRow` (at most half a point more or less for each line).
+- **The head goes away with the text, the bar with the tabs stays at the top, and the player at the bottom.** In the smallest window the text has at least half of the height. VoiceOver goes through the rows to the name, the time and the text.
+- **Sound:** a click on a time plays from there, and only the turn that is heard is marked. Another page stops the sound.
+- **Speakers:** the editor at a name has the focus at once and closes when the row goes out of sight. While it is open, no turn is marked. "The same person as" can be undone.
+- **What takes something away asks first:** a new transcript, and a new search for the speakers when there are names.
+- **Many meetings:** one after the other, in Rust, so it goes on without the page. It is only in memory. A folder leaves out what is done; what the person chose runs again. The rule of what is left is that of the Electron app: equal for 400 random meetings (`what_is_left_to_do_as_in_the_electron_app`).
+- **The batch holds what it started:** the exact job and run. A later run of the same meeting does not count for it, and a cancel does not reach it. A batch of transcriptions ends with the transcriptions: Enhance, which can follow by itself, goes on and is not cancelled.
+- **Titles for many meetings** are only for a meeting without one, also when the person chose it. A model that refuses is a failure with its reason.
+- **The keyboard:** Tab goes in, through each name and time, and out again. AppKit alone stays in the first row. A click takes no focus. Behind a modal nothing takes the focus.
+- **The place of the text:** each scroll stays, also one of VoiceOver. Only the layout of AppKit before the first scroll goes back to the start.
+- **The sound** pauses when the person leaves Meetings and when a recording starts.
+- **A queued job** says so: none of its questions runs, and one stands in line for the model.
+- **A summary from an older version** is only a text, without the fields. It shows too.
+
+**Different from the Electron app:** the sound plays on after a turn and does not stop at its end; the primary button asks for Enhance only when the meeting was never enhanced; titles for many meetings wait for their place like all other work.
+
+**Not proven:** real sound through the speaker (the tests open two files and read their length), and the real cloud.
+
+**Not here:** the page with the model calls, import, calendar and the settings of the meetings (2B-4); Ask, search, the overview of a folder and the persons (phase 3).
+
+**CI:** the Rust build cache comes from `main` (`cache-warm.yml`), and a pull request only restores it.

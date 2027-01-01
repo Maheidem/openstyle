@@ -331,6 +331,78 @@ import XCTest
         view.press("Show again")
         XCTAssertEqual(screen.model.setup, .welcome)
     }
+
+    private final class Counting: OpenstyleCore {
+        var calls = 0, answer: CheckedContinuation<String?, Never>?
+        init() { super.init(noHandle: NoHandle()) }
+        required init(unsafeFromHandle handle: UInt64) { fatalError("only in this test") }
+        override func models() throws -> [ModelEntry] { calls += 1; return [] }
+        override func defaultModel(kind: ModelKind) throws -> ModelChoice? { calls += 1; return nil }
+        override func setDefaultModel(kind: ModelKind, model: ModelChoice) throws { calls += 1 }
+        override func servers() throws -> [OwnServer] { calls += 1; return [OwnServer(id: "1", address: "http://127.0.0.1:1", hasKey: false, keyFault: nil)] }
+        override func apiKeys() throws -> [ApiKey] { calls += 1; return [] }
+        override func setting(key: String) throws -> String? { calls += 1; return nil }
+        override func setSetting(key: String, value: String?) throws { calls += 1 }
+        override func serverModels(id: String) async throws -> ServerCheck { calls += 1; return ServerCheck(answer: .omlx, models: []) }
+        override func checkApiKey(provider: String, key: String) async -> String? { calls += 1; return await withCheckedContinuation { answer = $0 } }
+        override func setApiKey(provider: String, key: String?) throws { calls += 1 }
+        override func checkServer(address: String, key: String?) async -> ServerCheck { calls += 1; return ServerCheck(answer: .omlx, models: []) }
+        override func addServer(address: String, key: String?) throws -> String { calls += 1; return "1" }
+    }
+
+    /// A key that the provider checks while the app ends is not saved, and nothing asks the core any more.
+    func testNoCallToTheCoreAfterTheEnd() async throws {
+        let core = Counting(), models = ModelsModel(core)
+        var changes = 0
+        models.changed = { changes += 1 }
+        models.form = .key(provider: "groq")
+        models.secret = "a-key"
+        models.saveForm()
+        await screen.until("asked") { core.answer != nil }
+        models.close()
+        XCTAssertFalse(models.checking)
+        (core.calls, changes) = (0, 0)
+        core.answer?.resume(returning: nil)
+        try await Task.sleep(for: .milliseconds(50))
+        models.load()
+        models.askKeychainAgain()
+        await models.askServers()
+        await models.open()
+        models.keep(.voice, 5)
+        models.remove(.key(provider: "groq"))
+        models.saveForm()
+        XCTAssertEqual([core.calls, changes], [0, 0])
+    }
+
+    /// The app ends in the same moment, before the work of the form began.
+    func testAFormThatIsSavedAtTheEnd() async throws {
+        for form in [ModelsModel.Form.key(provider: "groq"), .server] {
+            let core = Counting(), models = ModelsModel(core)
+            models.form = form
+            (models.secret, models.address) = ("a-key", "http://127.0.0.1:1")
+            models.saveForm()
+            models.close()
+            core.calls = 0
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(core.calls, 0, "\(form)")
+            XCTAssertNil(core.answer)
+        }
+    }
+
+    /// The clock that looks for a permission ends with the app.
+    func testTheClockOfThePermissionsEnds() async throws {
+        screen.app.watchPermissions()
+        let clock = try XCTUnwrap(screen.app.watch)
+        XCTAssertTrue(clock.isValid)
+        await screen.app.end()
+        XCTAssertFalse(clock.isValid)
+        XCTAssertNil(screen.app.watch)
+        screen.mac.accessibilityAllowed.toggle()
+        let before = screen.model.accessibilityAllowed
+        screen.model.comeBack()
+        XCTAssertEqual(screen.model.accessibilityAllowed, before, "nothing is read after the end")
+    }
 }
 
-private extension MemorySecrets { func set2(_ name: String, _ value: String) { try? set(name: name, value: value) } }
+private extension MemorySecrets { func set2(_ name: String, _ value: String) { try? set(name: name, value: value) }
+}

@@ -682,6 +682,120 @@ public func FfiConverterTypeApiKey_lift(_ buf: RustBuffer) throws -> ApiKey {
 }
 
 
+public struct BatchFailed: Equatable, Hashable {
+    /**
+     * The kind of the fault, as in a run. `run_failed` or `partly_done` when there is none.
+     */
+    public var kind: String
+    public var meetings: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The kind of the fault, as in a run. `run_failed` or `partly_done` when there is none.
+         */kind: String, meetings: UInt32) {
+        self.kind = kind
+        self.meetings = meetings
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension BatchFailed: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBatchFailed: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BatchFailed {
+        return
+            try BatchFailed(
+                kind: FfiConverterString.read(from: &buf), 
+                meetings: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: BatchFailed, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.kind, into: &buf)
+        FfiConverterUInt32.write(value.meetings, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBatchFailed_lift(_ buf: RustBuffer) throws -> BatchFailed {
+    return try FfiConverterTypeBatchFailed.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeBatchFailed_lower(_ value: BatchFailed) -> RustBuffer {
+    return FfiConverterTypeBatchFailed.lower(value)
+}
+
+
+public struct BatchSkipped: Equatable, Hashable {
+    public var reason: BatchSkip
+    public var meetings: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(reason: BatchSkip, meetings: UInt32) {
+        self.reason = reason
+        self.meetings = meetings
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension BatchSkipped: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBatchSkipped: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BatchSkipped {
+        return
+            try BatchSkipped(
+                reason: FfiConverterTypeBatchSkip.read(from: &buf), 
+                meetings: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: BatchSkipped, into buf: inout [UInt8]) {
+        FfiConverterTypeBatchSkip.write(value.reason, into: &buf)
+        FfiConverterUInt32.write(value.meetings, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBatchSkipped_lift(_ buf: RustBuffer) throws -> BatchSkipped {
+    return try FfiConverterTypeBatchSkipped.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeBatchSkipped_lower(_ value: BatchSkipped) -> RustBuffer {
+    return FfiConverterTypeBatchSkipped.lower(value)
+}
+
+
 /**
  * One finished dictation.
  */
@@ -1018,6 +1132,79 @@ public func FfiConverterTypeDictationStatus_lift(_ buf: RustBuffer) throws -> Di
 #endif
 @Sendable public func FfiConverterTypeDictationStatus_lower(_ value: DictationStatus) -> RustBuffer {
     return FfiConverterTypeDictationStatus.lower(value)
+}
+
+
+/**
+ * The meetings of a folder that still need this work.
+ */
+public struct FolderWork: Equatable, Hashable {
+    public var work: MeetingWork
+    /**
+     * They can start now.
+     */
+    public var ready: Int64
+    /**
+     * The sound is deleted, or there is no language model.
+     */
+    public var blocked: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(work: MeetingWork, 
+        /**
+         * They can start now.
+         */ready: Int64, 
+        /**
+         * The sound is deleted, or there is no language model.
+         */blocked: Int64) {
+        self.work = work
+        self.ready = ready
+        self.blocked = blocked
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension FolderWork: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFolderWork: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FolderWork {
+        return
+            try FolderWork(
+                work: FfiConverterTypeMeetingWork.read(from: &buf), 
+                ready: FfiConverterInt64.read(from: &buf), 
+                blocked: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FolderWork, into buf: inout [UInt8]) {
+        FfiConverterTypeMeetingWork.write(value.work, into: &buf)
+        FfiConverterInt64.write(value.ready, into: &buf)
+        FfiConverterInt64.write(value.blocked, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFolderWork_lift(_ buf: RustBuffer) throws -> FolderWork {
+    return try FfiConverterTypeFolderWork.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeFolderWork_lower(_ value: FolderWork) -> RustBuffer {
+    return FfiConverterTypeFolderWork.lower(value)
 }
 
 
@@ -2240,6 +2427,114 @@ public func FfiConverterTypeMeeting_lift(_ buf: RustBuffer) throws -> Meeting {
 
 
 /**
+ * The work on many meetings, one after the other. It is only in memory: after the end of the app, the
+ * folder shows what is left.
+ */
+public struct MeetingBatch: Equatable, Hashable {
+    /**
+     * Another number for each batch. 0: there was none yet.
+     */
+    public var number: UInt32
+    public var active: Bool
+    public var total: UInt32
+    public var done: UInt32
+    public var cancelled: UInt32
+    public var skipped: [BatchSkipped]
+    public var failed: [BatchFailed]
+    /**
+     * The id of the meeting that gets it now.
+     */
+    public var current: String?
+    public var work: MeetingWork?
+    /**
+     * Those that wait, in their order.
+     */
+    public var waiting: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Another number for each batch. 0: there was none yet.
+         */number: UInt32, active: Bool, total: UInt32, done: UInt32, cancelled: UInt32, skipped: [BatchSkipped], failed: [BatchFailed], 
+        /**
+         * The id of the meeting that gets it now.
+         */current: String?, work: MeetingWork?, 
+        /**
+         * Those that wait, in their order.
+         */waiting: [String]) {
+        self.number = number
+        self.active = active
+        self.total = total
+        self.done = done
+        self.cancelled = cancelled
+        self.skipped = skipped
+        self.failed = failed
+        self.current = current
+        self.work = work
+        self.waiting = waiting
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension MeetingBatch: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMeetingBatch: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MeetingBatch {
+        return
+            try MeetingBatch(
+                number: FfiConverterUInt32.read(from: &buf), 
+                active: FfiConverterBool.read(from: &buf), 
+                total: FfiConverterUInt32.read(from: &buf), 
+                done: FfiConverterUInt32.read(from: &buf), 
+                cancelled: FfiConverterUInt32.read(from: &buf), 
+                skipped: FfiConverterSequenceTypeBatchSkipped.read(from: &buf), 
+                failed: FfiConverterSequenceTypeBatchFailed.read(from: &buf), 
+                current: FfiConverterOptionString.read(from: &buf), 
+                work: FfiConverterOptionTypeMeetingWork.read(from: &buf), 
+                waiting: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: MeetingBatch, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.number, into: &buf)
+        FfiConverterBool.write(value.active, into: &buf)
+        FfiConverterUInt32.write(value.total, into: &buf)
+        FfiConverterUInt32.write(value.done, into: &buf)
+        FfiConverterUInt32.write(value.cancelled, into: &buf)
+        FfiConverterSequenceTypeBatchSkipped.write(value.skipped, into: &buf)
+        FfiConverterSequenceTypeBatchFailed.write(value.failed, into: &buf)
+        FfiConverterOptionString.write(value.current, into: &buf)
+        FfiConverterOptionTypeMeetingWork.write(value.work, into: &buf)
+        FfiConverterSequenceString.write(value.waiting, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMeetingBatch_lift(_ buf: RustBuffer) throws -> MeetingBatch {
+    return try FfiConverterTypeMeetingBatch.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMeetingBatch_lower(_ value: MeetingBatch) -> RustBuffer {
+    return FfiConverterTypeMeetingBatch.lower(value)
+}
+
+
+/**
  * The devices of the next recording.
  */
 public struct MeetingDevices: Equatable, Hashable {
@@ -2597,6 +2892,10 @@ public struct MeetingJob: Equatable, Hashable {
      * Only for Enhance and Summarize.
      */
     public var step: MeetingStep?
+    /**
+     * It stands in line for the language model, and nothing of it runs.
+     */
+    public var waits: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -2612,7 +2911,10 @@ public struct MeetingJob: Equatable, Hashable {
          */cancelled: Bool, 
         /**
          * Only for Enhance and Summarize.
-         */step: MeetingStep?) {
+         */step: MeetingStep?, 
+        /**
+         * It stands in line for the language model, and nothing of it runs.
+         */waits: Bool) {
         self.kind = kind
         self.findsSpeakers = findsSpeakers
         self.done = done
@@ -2620,6 +2922,7 @@ public struct MeetingJob: Equatable, Hashable {
         self.failed = failed
         self.cancelled = cancelled
         self.step = step
+        self.waits = waits
     }
 
     
@@ -2644,7 +2947,8 @@ public struct FfiConverterTypeMeetingJob: FfiConverterRustBuffer {
                 total: FfiConverterUInt32.read(from: &buf), 
                 failed: FfiConverterUInt32.read(from: &buf), 
                 cancelled: FfiConverterBool.read(from: &buf), 
-                step: FfiConverterOptionTypeMeetingStep.read(from: &buf)
+                step: FfiConverterOptionTypeMeetingStep.read(from: &buf), 
+                waits: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -2656,6 +2960,7 @@ public struct FfiConverterTypeMeetingJob: FfiConverterRustBuffer {
         FfiConverterUInt32.write(value.failed, into: &buf)
         FfiConverterBool.write(value.cancelled, into: &buf)
         FfiConverterOptionTypeMeetingStep.write(value.step, into: &buf)
+        FfiConverterBool.write(value.waits, into: &buf)
     }
 }
 
@@ -2686,17 +2991,25 @@ public struct MeetingNotes: Equatable, Hashable {
      * The end of the app interrupted a run, maybe an older one than `run`. `resume_meeting` goes on with it.
      */
     public var canGoOn: Bool
+    /**
+     * The person confirmed a name after this summary.
+     */
+    public var oldNames: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
     public init(summary: MeetingSummary?, tags: [String], run: MeetingRun?, 
         /**
          * The end of the app interrupted a run, maybe an older one than `run`. `resume_meeting` goes on with it.
-         */canGoOn: Bool) {
+         */canGoOn: Bool, 
+        /**
+         * The person confirmed a name after this summary.
+         */oldNames: Bool) {
         self.summary = summary
         self.tags = tags
         self.run = run
         self.canGoOn = canGoOn
+        self.oldNames = oldNames
     }
 
     
@@ -2718,7 +3031,8 @@ public struct FfiConverterTypeMeetingNotes: FfiConverterRustBuffer {
                 summary: FfiConverterOptionTypeMeetingSummary.read(from: &buf), 
                 tags: FfiConverterSequenceString.read(from: &buf), 
                 run: FfiConverterOptionTypeMeetingRun.read(from: &buf), 
-                canGoOn: FfiConverterBool.read(from: &buf)
+                canGoOn: FfiConverterBool.read(from: &buf), 
+                oldNames: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -2727,6 +3041,7 @@ public struct FfiConverterTypeMeetingNotes: FfiConverterRustBuffer {
         FfiConverterSequenceString.write(value.tags, into: &buf)
         FfiConverterOptionTypeMeetingRun.write(value.run, into: &buf)
         FfiConverterBool.write(value.canGoOn, into: &buf)
+        FfiConverterBool.write(value.oldNames, into: &buf)
     }
 }
 
@@ -3055,6 +3370,10 @@ public struct MeetingSpeaker: Equatable, Hashable {
      * The person said that this voice is the same as another one.
      */
     public var mergedInto: String?
+    /**
+     * A model thinks that it is this person. Nobody confirmed it.
+     */
+    public var suggested: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -3067,12 +3386,16 @@ public struct MeetingSpeaker: Equatable, Hashable {
          */quote: String?, name: String?, 
         /**
          * The person said that this voice is the same as another one.
-         */mergedInto: String?) {
+         */mergedInto: String?, 
+        /**
+         * A model thinks that it is this person. Nobody confirmed it.
+         */suggested: String?) {
         self.label = label
         self.texts = texts
         self.quote = quote
         self.name = name
         self.mergedInto = mergedInto
+        self.suggested = suggested
     }
 
     
@@ -3095,7 +3418,8 @@ public struct FfiConverterTypeMeetingSpeaker: FfiConverterRustBuffer {
                 texts: FfiConverterUInt32.read(from: &buf), 
                 quote: FfiConverterOptionString.read(from: &buf), 
                 name: FfiConverterOptionString.read(from: &buf), 
-                mergedInto: FfiConverterOptionString.read(from: &buf)
+                mergedInto: FfiConverterOptionString.read(from: &buf), 
+                suggested: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -3105,6 +3429,7 @@ public struct FfiConverterTypeMeetingSpeaker: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.quote, into: &buf)
         FfiConverterOptionString.write(value.name, into: &buf)
         FfiConverterOptionString.write(value.mergedInto, into: &buf)
+        FfiConverterOptionString.write(value.suggested, into: &buf)
     }
 }
 
@@ -3925,6 +4250,7 @@ public func FfiConverterTypeServerModel_lift(_ buf: RustBuffer) throws -> Server
 public struct SummaryVersion: Equatable, Hashable {
     public var id: Int64
     public var markdown: String
+    public var provider: String?
     public var model: String?
     public var createdAt: Int64?
     public var replacedAt: Int64
@@ -3932,9 +4258,10 @@ public struct SummaryVersion: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(id: Int64, markdown: String, model: String?, createdAt: Int64?, replacedAt: Int64, partial: Bool) {
+    public init(id: Int64, markdown: String, provider: String?, model: String?, createdAt: Int64?, replacedAt: Int64, partial: Bool) {
         self.id = id
         self.markdown = markdown
+        self.provider = provider
         self.model = model
         self.createdAt = createdAt
         self.replacedAt = replacedAt
@@ -3959,6 +4286,7 @@ public struct FfiConverterTypeSummaryVersion: FfiConverterRustBuffer {
             try SummaryVersion(
                 id: FfiConverterInt64.read(from: &buf), 
                 markdown: FfiConverterString.read(from: &buf), 
+                provider: FfiConverterOptionString.read(from: &buf), 
                 model: FfiConverterOptionString.read(from: &buf), 
                 createdAt: FfiConverterOptionInt64.read(from: &buf), 
                 replacedAt: FfiConverterInt64.read(from: &buf), 
@@ -3969,6 +4297,7 @@ public struct FfiConverterTypeSummaryVersion: FfiConverterRustBuffer {
     public static func write(_ value: SummaryVersion, into buf: inout [UInt8]) {
         FfiConverterInt64.write(value.id, into: &buf)
         FfiConverterString.write(value.markdown, into: &buf)
+        FfiConverterOptionString.write(value.provider, into: &buf)
         FfiConverterOptionString.write(value.model, into: &buf)
         FfiConverterOptionInt64.write(value.createdAt, into: &buf)
         FfiConverterInt64.write(value.replacedAt, into: &buf)
@@ -4370,6 +4699,195 @@ public func FfiConverterTypeVocabularyPage_lift(_ buf: RustBuffer) throws -> Voc
 @Sendable public func FfiConverterTypeVocabularyPage_lower(_ value: VocabularyPage) -> RustBuffer {
     return FfiConverterTypeVocabularyPage.lower(value)
 }
+
+
+
+public enum BatchOf: Equatable, Hashable {
+    
+    /**
+     * Those of the folder, and of the folders in it, that still need it.
+     */
+    case folder(id: String
+    )
+    /**
+     * These, also when they are done already.
+     */
+    case meetings(ids: [String]
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension BatchOf: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBatchOf: FfiConverterRustBuffer {
+    typealias SwiftType = BatchOf
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BatchOf {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .folder(id: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .meetings(ids: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: BatchOf, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .folder(id):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(id, into: &buf)
+            
+        
+        case let .meetings(ids):
+            writeInt(&buf, Int32(2))
+            FfiConverterSequenceString.write(ids, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBatchOf_lift(_ buf: RustBuffer) throws -> BatchOf {
+    return try FfiConverterTypeBatchOf.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeBatchOf_lower(_ value: BatchOf) -> RustBuffer {
+    return FfiConverterTypeBatchOf.lower(value)
+}
+
+
+
+/**
+ * Why a meeting did not get the work.
+ */
+
+public enum BatchSkip: Equatable, Hashable {
+    
+    case gone
+    case busy
+    case notNeeded
+    case noSound
+    case noTranscript
+    case noSummary
+    case noModel
+    case refused
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension BatchSkip: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeBatchSkip: FfiConverterRustBuffer {
+    typealias SwiftType = BatchSkip
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> BatchSkip {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .gone
+        
+        case 2: return .busy
+        
+        case 3: return .notNeeded
+        
+        case 4: return .noSound
+        
+        case 5: return .noTranscript
+        
+        case 6: return .noSummary
+        
+        case 7: return .noModel
+        
+        case 8: return .refused
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: BatchSkip, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .gone:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .busy:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .notNeeded:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .noSound:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .noTranscript:
+            writeInt(&buf, Int32(5))
+        
+        
+        case .noSummary:
+            writeInt(&buf, Int32(6))
+        
+        
+        case .noModel:
+            writeInt(&buf, Int32(7))
+        
+        
+        case .refused:
+            writeInt(&buf, Int32(8))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeBatchSkip_lift(_ buf: RustBuffer) throws -> BatchSkip {
+    return try FfiConverterTypeBatchSkip.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeBatchSkip_lower(_ value: BatchSkip) -> RustBuffer {
+    return FfiConverterTypeBatchSkip.lower(value)
+}
+
 
 
 /**
@@ -5330,6 +5848,95 @@ public func FfiConverterTypeMeetingStep_lift(_ buf: RustBuffer) throws -> Meetin
 
 
 /**
+ * What the person can start for many meetings at once.
+ */
+
+public enum MeetingWork: Equatable, Hashable {
+    
+    case transcribe
+    /**
+     * Also a new summary.
+     */
+    case enhance
+    case summarize
+    /**
+     * Only for a meeting without a title, or with the name of a file.
+     */
+    case title
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension MeetingWork: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeMeetingWork: FfiConverterRustBuffer {
+    typealias SwiftType = MeetingWork
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> MeetingWork {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .transcribe
+        
+        case 2: return .enhance
+        
+        case 3: return .summarize
+        
+        case 4: return .title
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: MeetingWork, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .transcribe:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .enhance:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .summarize:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .title:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeMeetingWork_lift(_ buf: RustBuffer) throws -> MeetingWork {
+    return try FfiConverterTypeMeetingWork.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeMeetingWork_lower(_ value: MeetingWork) -> RustBuffer {
+    return FfiConverterTypeMeetingWork.lower(value)
+}
+
+
+
+/**
  * Which meetings a list has.
  */
 
@@ -6085,6 +6692,30 @@ fileprivate struct FfiConverterOptionTypeMeetingStep: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeMeetingWork: FfiConverterRustBuffer {
+    typealias SwiftType = MeetingWork?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeMeetingWork.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeMeetingWork.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
     typealias SwiftType = [String]
 
@@ -6102,6 +6733,56 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterString.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeBatchFailed: FfiConverterRustBuffer {
+    typealias SwiftType = [BatchFailed]
+
+    public static func write(_ value: [BatchFailed], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeBatchFailed.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [BatchFailed] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [BatchFailed]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeBatchFailed.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeBatchSkipped: FfiConverterRustBuffer {
+    typealias SwiftType = [BatchSkipped]
+
+    public static func write(_ value: [BatchSkipped], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeBatchSkipped.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [BatchSkipped] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [BatchSkipped]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeBatchSkipped.read(from: &buf))
         }
         return seq
     }

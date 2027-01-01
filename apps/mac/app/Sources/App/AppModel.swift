@@ -13,7 +13,8 @@ enum Page: Int, CaseIterable {
 @MainActor @Observable final class AppModel {
     let core: OpenstyleCore, devices: Devices, output: TextOutput, flow: DictationFlow, meeting: MeetingFlow
     let dictations: DictationsModel, vocabulary: VocabularyModel, tone: ToneModel, settings: SettingsModel, models: ModelsModel, meetings: MeetingsModel
-    var page = Page.home
+    /// The sound of a meeting does not go on without its page.
+    var page = Page.home { didSet { if page != .meetings { meetings.page?.quiet() } } }
     /// The step of the first run. `nil`: the normal window.
     var setup: SetupView.Step?
     private(set) var hotkeys: [DictationHotkey] = []
@@ -32,13 +33,14 @@ enum Page: Int, CaseIterable {
         output = TextOutput(devices.board, press: devices.paste)
         flow = DictationFlow(core, devices, output)
         meeting = MeetingFlow(core, microphoneAllowed: devices.microphoneAllowed)
-        meetings = MeetingsModel(core)
+        meetings = MeetingsModel(core, player: devices.player)
         (dictations, vocabulary) = (DictationsModel(core), VocabularyModel(core))
         (tone, settings, models) = (ToneModel(core, devices), SettingsModel(core), ModelsModel(core))
         setup = ((try? core.setting(key: "native_setup_done")) ?? nil) == "true" ? nil : .welcome
         models.changed = { [weak self] in self?.refresh(); self?.tone.load() }
         settings.changed = { [weak self] in self?.settingsChanged() }
         meeting.onChanged = { [weak self] in self?.meetings.load() }
+        meeting.onStart = { [weak self] in self?.meetings.page?.quiet() }
         meeting.onAttention = { [weak self] in self?.open(.meetings) }
         flow.onSaved = { [weak self] in self?.dictations.load() }
         refresh()
@@ -49,6 +51,7 @@ enum Page: Int, CaseIterable {
 
     /// Reads what can change outside this app or in the settings. The app calls it when it comes to the front.
     func refresh() {
+        if stopped { return }
         (microphoneAllowed, accessibilityAllowed) = (devices.microphoneAllowed(), devices.accessibilityAllowed())
         hasVoiceModel = ((try? core.defaultModel(kind: .voice)) ?? nil) != nil
         hotkeys = (try? core.dictationHotkeys()) ?? []
@@ -122,6 +125,7 @@ enum Page: Int, CaseIterable {
         rearm?.cancel()
         meeting.close()
         meetings.close()
+        models.close()
         vocabulary.saveDraft()
         tone.savePrompt()
         await flow.stop()

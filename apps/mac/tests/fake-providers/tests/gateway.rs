@@ -43,6 +43,7 @@ impl Run for Book {
     fn stop(&self, kind: &'static str) {
         *self.stopped.lock().unwrap() = Some(kind);
     }
+    fn place(&self, _: openstyle_providers::gateway::Place, _: bool) {}
     fn starts(&self, key: &str) {
         self.starts.lock().unwrap().push(key.into());
     }

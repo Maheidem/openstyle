@@ -1250,3 +1250,344 @@ async fn a_meeting_in_its_folder() {
     );
     assert!(core.summary_versions("a".into()).unwrap().is_empty());
 }
+
+async fn batch_ends(case: &Case) -> MeetingBatch {
+    case.until("the batch ends", || !case.core.meeting_batch().active)
+        .await;
+    case.core.meeting_batch()
+}
+
+/// One after the other, each with its own end. What is done is left out of a folder, and runs again when the
+/// person chose it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_work_on_a_folder() {
+    let case = Case::new();
+    let core = &case.core;
+    let work = core
+        .add_meeting_folder("Work".into(), None, None, None)
+        .unwrap();
+    for id in ["a", "b", "done", "empty", "busy"] {
+        let texts = short(&talk(5, 60));
+        case.meeting(id, if id == "empty" { &[] } else { &texts });
+    }
+    let ids = ["a", "b", "done", "empty", "busy"].map(String::from);
+    core.move_meetings(ids.to_vec(), Some(work.clone()))
+        .unwrap();
+    case.sql("UPDATE meetings SET started_at = CASE id WHEN 'b' THEN 1 ELSE 2 END");
+    core.summarize_meeting("done".into()).unwrap();
+    case.wait("done").await;
+    let left = |kind| {
+        let all = core.folder_work(work.clone()).unwrap();
+        let one = all.into_iter().find(|w| w.work == kind).unwrap();
+        (one.ready, one.blocked)
+    };
+    assert_eq!(left(MeetingWork::Summarize), (3, 0));
+    assert_eq!(left(MeetingWork::Transcribe), (0, 0));
+
+    let of = BatchOf::Folder { id: work.clone() };
+    let first = core
+        .start_meeting_batch(MeetingWork::Summarize, of.clone())
+        .unwrap();
+    assert_eq!((first.number, first.active, first.total), (1, true, 3));
+    // The same again adds nothing.
+    let again = core
+        .start_meeting_batch(MeetingWork::Summarize, of.clone())
+        .unwrap();
+    assert_eq!((again.number, again.total), (1, 3));
+    let (mut order, mut most) = (vec![], 0);
+    while core.meeting_batch().active {
+        let now = core.meeting_batch();
+        if let Some(id) = now.current.filter(|id| order.last() != Some(id)) {
+            order.push(id);
+        }
+        let jobs = ids
+            .iter()
+            .filter(|id| core.meeting_job((*id).clone()).is_some());
+        most = most.max(jobs.count());
+        tokio::time::sleep(Duration::from_millis(1)).await;
+    }
+    assert_eq!(order, ["b", "a", "busy"], "the oldest first");
+    assert_eq!(most, 1, "one at a time");
+    let end = core.meeting_batch();
+    assert_eq!((end.done, end.cancelled, end.total), (3, 0, 3), "{end:?}");
+    assert!(end.skipped.is_empty() && end.failed.is_empty(), "{end:?}");
+    assert_eq!(left(MeetingWork::Summarize), (0, 0));
+
+    // What the person chose runs also when it is done. The others say why they did not run.
+    let of = BatchOf::Meetings {
+        ids: ["done", "empty", "gone", "done"].map(String::from).to_vec(),
+    };
+    let before = case
+        .sql("SELECT id FROM llm_runs WHERE scope_id = 'done'")
+        .len();
+    core.start_meeting_batch(MeetingWork::Summarize, of)
+        .unwrap();
+    let end = batch_ends(&case).await;
+    assert_eq!((end.number, end.total, end.done), (2, 3, 1), "{end:?}");
+    let mut skipped = end.skipped.iter().map(|s| (s.reason, s.meetings));
+    assert_eq!(skipped.next(), Some((BatchSkip::NoTranscript, 1)));
+    assert_eq!(skipped.next(), Some((BatchSkip::Gone, 1)));
+    let after = case
+        .sql("SELECT id FROM llm_runs WHERE scope_id = 'done'")
+        .len();
+    assert_eq!(after, before + 1);
+}
+
+/// A run that fails counts as failed, with its reason, and the next meeting still gets its turn. A title that
+/// the person gave stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_ends_of_a_batch() {
+    let case = Case::new();
+    let core = &case.core;
+    for id in ["a", "b"] {
+        case.meeting(id, &short(&talk(5, 60)));
+    }
+    let both = || BatchOf::Meetings {
+        ids: vec!["a".into(), "b".into()],
+    };
+    case.model("refused");
+    core.start_meeting_batch(MeetingWork::Summarize, both())
+        .unwrap();
+    let end = batch_ends(&case).await;
+    assert_eq!((end.done, end.failed.len()), (0, 1), "{end:?}");
+    assert_eq!(end.failed[0].meetings, 2);
+    assert!(end.failed[0].kind != "run_failed", "{end:?}");
+
+    case.sql("DELETE FROM model_configs WHERE type = 'llm'");
+    core.start_meeting_batch(MeetingWork::Enhance, both())
+        .unwrap();
+    let end = batch_ends(&case).await;
+    let none = BatchSkipped {
+        reason: BatchSkip::NoModel,
+        meetings: 2,
+    };
+    assert_eq!(end.skipped, [none], "{end:?}");
+    core.start_meeting_batch(MeetingWork::Title, both())
+        .unwrap();
+    let end = batch_ends(&case).await;
+    assert_eq!(end.skipped[0].reason, BatchSkip::NoSummary);
+    case.sql("UPDATE meetings SET audio_dir = NULL WHERE id = 'a'; UPDATE meetings SET status = 'recording' WHERE id = 'b'");
+    core.start_meeting_batch(MeetingWork::Transcribe, both())
+        .unwrap();
+    let end = batch_ends(&case).await;
+    let reasons: Vec<_> = end.skipped.iter().map(|s| s.reason).collect();
+    assert_eq!(reasons, [BatchSkip::NoSound, BatchSkip::Busy]);
+}
+
+/// Only a meeting without a title gets one, also when the person chose it. A model that refuses is a failure
+/// with its reason, and not a meeting that was left out.
+#[tokio::test(flavor = "multi_thread")]
+async fn titles_for_many_meetings() {
+    let case = Case::new();
+    let core = &case.core;
+    let ids = ["new", "file", "user", "ai", "calendar"];
+    for id in ids {
+        case.meeting(id, &short(&talk(5, 60)));
+        core.summarize_meeting(id.into()).unwrap();
+        case.wait(id).await;
+    }
+    case.sql("UPDATE meetings SET title = 'Own ' || id, title_source = CASE id WHEN 'new' THEN 'default' ELSE id END");
+    case.model("refused");
+    let asked = || {
+        case.sql("SELECT id FROM llm_calls WHERE node = 'suggestTitle'")
+            .len()
+    };
+    let before = asked();
+    let all = || BatchOf::Meetings {
+        ids: ids.map(String::from).to_vec(),
+    };
+    core.start_meeting_batch(MeetingWork::Title, all()).unwrap();
+    let end = batch_ends(&case).await;
+    let done = BatchSkipped {
+        reason: BatchSkip::NotNeeded,
+        meetings: 3,
+    };
+    assert_eq!(
+        (end.done, &*end.skipped),
+        (0, &[done.clone()][..]),
+        "{end:?}"
+    );
+    assert_eq!(end.failed.len(), 1, "{end:?}");
+    assert_eq!(
+        (&*end.failed[0].kind, end.failed[0].meetings),
+        ("provider_auth", 2)
+    );
+    assert!(asked() > before);
+
+    case.model("notes");
+    let before = asked();
+    core.start_meeting_batch(MeetingWork::Title, all()).unwrap();
+    let end = batch_ends(&case).await;
+    assert_eq!((end.done, &*end.skipped), (2, &[done][..]), "{end:?}");
+    assert_eq!(asked(), before + 2, "nobody asks for the others");
+    for id in ["user", "ai", "calendar"] {
+        let title = core.meeting(id.into()).unwrap().title;
+        assert_eq!(title, Some(format!("Own {id}")));
+    }
+
+    // A cancel reaches the title that is written now.
+    case.sql("UPDATE meetings SET title_source = 'file'");
+    case.model("silent");
+    let before = case.asked();
+    core.start_meeting_batch(MeetingWork::Title, all()).unwrap();
+    case.until("it asks", || case.asked() > before).await;
+    core.cancel_meeting_batch();
+    let end = batch_ends(&case).await;
+    assert_eq!((end.done, end.cancelled), (0, 5), "{end:?}");
+}
+
+/// A folder or a meeting that is gone says so, and nothing starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_gone_is_not_empty() {
+    let case = Case::new();
+    let of = BatchOf::Folder { id: "gone".into() };
+    let error = case.core.start_meeting_batch(MeetingWork::Summarize, of);
+    assert_eq!(
+        error.unwrap_err().to_string(),
+        "This folder is not there any more."
+    );
+    assert_eq!(case.core.meeting_batch().number, 0);
+    let error = case.core.summary_versions("gone".into()).unwrap_err();
+    assert_eq!(error.to_string(), "This meeting is not there any more.");
+}
+
+/// The person deletes the meeting, or cancels it and starts it again. The batch tells the end of its own run.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_batch_knows_its_own_run() {
+    let case = Case::new();
+    let core = &case.core;
+    for id in ["a", "b"] {
+        case.meeting(id, &short(&talk(5, 60)));
+    }
+    let one = |id: &str| BatchOf::Meetings {
+        ids: vec![id.into()],
+    };
+    case.model("silent");
+    core.start_meeting_batch(MeetingWork::Summarize, one("a"))
+        .unwrap();
+    case.until("it asks", || case.asked() > 0).await;
+    // A newer run of the same kind, which went well.
+    case.sql("INSERT INTO llm_runs (id, scope, scope_id, meeting_id, kind, started_by, status, graph_version, resume_count, lost_records, started_at, updated_at) VALUES ('later', 'meeting', 'a', 'a', 'summarize', 'button', 'succeeded', 1, 0, 0, 99999999999999, 1)");
+    core.cancel_meeting_job("a".into());
+    let end = batch_ends(&case).await;
+    assert_eq!((end.done, end.cancelled), (0, 1), "{end:?}");
+
+    let before = case.asked();
+    core.start_meeting_batch(MeetingWork::Summarize, one("b"))
+        .unwrap();
+    case.until("it asks", || case.asked() > before).await;
+    core.delete_meeting("b".into()).await.unwrap();
+    let end = batch_ends(&case).await;
+    assert_eq!(
+        (end.done, end.cancelled, end.failed.len()),
+        (0, 1, 0),
+        "{end:?}"
+    );
+}
+
+/// A cancel ends the current one and leaves out the rest. So does the end of the app.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_batch_that_ends_early() {
+    let case = Case::new();
+    let core = &case.core;
+    for id in ["a", "b", "c"] {
+        case.meeting(id, &short(&talk(5, 60)));
+    }
+    let all = || BatchOf::Meetings {
+        ids: ["a", "b", "c"].map(String::from).to_vec(),
+    };
+    case.model("silent");
+    core.start_meeting_batch(MeetingWork::Summarize, all())
+        .unwrap();
+    case.until("the first one asks", || case.asked() > 0).await;
+    let now = core.meeting_batch();
+    assert_eq!(now.current.as_deref(), Some("a"));
+    assert_eq!(now.waiting, ["b", "c"]);
+    core.cancel_meeting_batch();
+    let end = batch_ends(&case).await;
+    assert_eq!((end.done, end.cancelled), (0, 3), "{end:?}");
+
+    core.start_meeting_batch(MeetingWork::Summarize, all())
+        .unwrap();
+    case.until("again", || core.meeting_job("a".into()).is_some())
+        .await;
+    let (began, other) = (Instant::now(), core.clone());
+    tokio::task::spawn_blocking(move || other.stop())
+        .await
+        .unwrap();
+    assert!(began.elapsed() < Duration::from_secs(5));
+    assert!(!core.meeting_batch().active);
+    assert!(
+        core.start_meeting_batch(MeetingWork::Summarize, all())
+            .is_err()
+    );
+}
+
+/// The person does it on the page while it still waits in the batch. Then the folder leaves it out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_meeting_that_is_done_before_its_turn() {
+    let case = Case::new();
+    let core = &case.core;
+    let folder = core
+        .add_meeting_folder("Work".into(), None, None, None)
+        .unwrap();
+    for id in ["a", "b"] {
+        case.meeting(id, &short(&talk(5, 60)));
+    }
+    case.sql("UPDATE meetings SET started_at = CASE id WHEN 'a' THEN 1 ELSE 2 END");
+    core.move_meetings(vec!["a".into(), "b".into()], Some(folder.clone()))
+        .unwrap();
+    case.model("silent");
+    core.start_meeting_batch(MeetingWork::Summarize, BatchOf::Folder { id: folder })
+        .unwrap();
+    case.until("the first one asks", || case.asked() > 0).await;
+    case.sql("UPDATE meetings SET status = 'summarized' WHERE id = 'b'");
+    // Only this meeting, and not the batch.
+    core.cancel_meeting_job("a".into());
+    let end = batch_ends(&case).await;
+    let done = BatchSkipped {
+        reason: BatchSkip::NotNeeded,
+        meetings: 1,
+    };
+    assert_eq!((end.cancelled, &*end.skipped), (1, &[done][..]), "{end:?}");
+}
+
+/// One question of the run is at work, and the next ones stand in line behind it. The meeting does not wait.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_job_works_while_its_parts_wait() {
+    let case = Case::new();
+    case.meeting("a", &short(&talk(400, 60)));
+    case.model("silent");
+    let job = || case.core.meeting_job("a".into());
+    case.core.enhance_meeting("a".into()).unwrap();
+    case.until("it asks", || case.asked() > 0).await;
+    for _ in 0..40 {
+        assert!(job().is_some_and(|j| !j.waits), "{:?}", job());
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    case.core.cancel_meeting_job("a".into());
+    case.until("the end", || job().is_none()).await;
+}
+
+/// A server of the person answers one question at a time. The second meeting stands in line and says so.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_job_that_stands_in_line() {
+    let case = Case::new();
+    for id in ["a", "b"] {
+        case.meeting(id, &short(&talk(5, 60)));
+    }
+    case.model("silent");
+    let waits = |id: &str| case.core.meeting_job(id.into()).is_some_and(|j| j.waits);
+    case.core.summarize_meeting("a".into()).unwrap();
+    case.until("the first one asks", || case.asked() > 0).await;
+    assert!(!waits("a"));
+    case.core.summarize_meeting("b".into()).unwrap();
+    case.until("the second one waits", || waits("b")).await;
+    assert!(!waits("a"));
+    case.core.cancel_meeting_job("a".into());
+    case.until("its turn", || !waits("b")).await;
+    assert!(case.core.meeting_job("b".into()).is_some());
+    case.core.cancel_meeting_job("b".into());
+    case.until("the end", || case.core.meeting_job("b".into()).is_none())
+        .await;
+}

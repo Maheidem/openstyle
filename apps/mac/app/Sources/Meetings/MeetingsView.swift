@@ -16,18 +16,26 @@ struct MeetingsView: View {
                 HStack(spacing: 0) {
                     list.frame(width: Self.column)
                     Rectangle().fill(OSColor.Neutral.border).frame(width: OSSize.hairline)
-                    OSPage { detail(back: false) }.id(model.open)
+                    side(back: false)
                 }
             } else if model.open == .nothing || model.naming != nil { // the field for a name is in the list
                 list
             } else {
-                OSPage { detail(back: true) }.id(model.open)
+                side(back: true)
             }
         }
         .onAppear { model.load(); flow.look() }
     }
 
     private var list: some View { MeetingList(app: app, model: model, flow: flow) }
+
+    @ViewBuilder private func side(back: Bool) -> some View {
+        if case .meeting = model.open, let page = model.page {
+            MeetingScreen(app: app, list: model, flow: flow, page: page, back: back).id(page.id)
+        } else {
+            OSPage { detail(back: back) }.id(model.open)
+        }
+    }
 
     @ViewBuilder private func detail(back: Bool) -> some View {
         VStack(alignment: .leading, spacing: OSSpace.space5) {
@@ -39,8 +47,12 @@ struct MeetingsView: View {
                 } else {
                     OSEmptyState("No meeting is open", note: "Choose a meeting or a folder in the list.", symbol: .meetings)
                 }
-            case let .folder(id): if let folder = model.folder(id) { FolderPage(model: model, flow: flow, folder: folder) }
-            case .meeting: if let meeting = model.meeting { MeetingDetail(model: model, flow: flow, meeting: meeting) }
+            case let .folder(id): if let folder = model.folder(id) {
+                // In one column, the list with these is not there.
+                if back { BatchNews(model: model) }
+                FolderPage(model: model, flow: flow, folder: folder)
+            }
+            case .meeting: EmptyView()
             }
         }
     }
@@ -58,7 +70,7 @@ private struct MeetingList: View {
                 VStack(alignment: .leading, spacing: OSSpace.space4) {
                     Text("Meetings").osText(.sectionTitle, OSColor.Neutral.foreground).accessibilityAddTraits(.isHeader)
                     MeetingRecorder(app: app, model: model, flow: flow)
-                    if let fault = model.fault { OSNotice(fault, tone: .destructive) }
+                    BatchNews(model: model)
                     MeetingFolders(model: model, flow: flow)
                 }
                 .padding(OSSpace.space4)
@@ -243,7 +255,7 @@ struct MeetingBadge: View {
             default: OSJobBadge("Saving")
             }
         } else if let job = model.jobs[meeting.id] {
-            OSJobBadge(job.words, progress: job.cancelled || job.total == 0 ? nil : Double(job.done) / Double(job.total))
+            OSJobBadge(job.words, progress: job.cancelled || job.total == 0 ? nil : Double(job.done) / Double(job.total), waits: job.waits && !job.cancelled)
         } else {
             switch meeting.state {
             case .recording: OSJobBadge("Saving")
@@ -306,15 +318,14 @@ struct FolderPage: View {
         if folder.meetings == 0 {
             OSEmptyState("This folder is empty", note: "Start a recording while it is open, or drag a meeting onto it.", symbol: .folder)
         } else {
-            ForEach(groups, id: \.folder.id) { group in
-                VStack(alignment: .leading, spacing: OSSpace.space2) {
-                    OSEyebrow(group.folder.id == folder.id ? "Meetings" : group.folder.name).accessibilityAddTraits(.isHeader)
-                    LazyVStack(alignment: .leading, spacing: OSSpace.space05) {
-                        ForEach(group.meetings) { meeting in
-                            OSMeetingRow(meeting.name, details: meeting.facts, selected: false) { model.show(meeting: meeting.id) } badges: { MeetingBadge(model: model, flow: flow, meeting: meeting) }
-                                .contextMenu { MeetingItems(model: model, flow: flow, meeting: meeting) }
-                        }
-                    }
+            let left = model.left.filter { $0.ready + $0.blocked > 0 }
+            if !left.isEmpty { OSSection("Still to do") { OSList { ForEach(left, id: \.work) { row($0) } } } }
+            if model.chooses { ChoiceBar(model: model, all: order) }
+            ForEach(Array(groups.enumerated()), id: \.element.folder.id) { at, group in
+                OSSection(group.folder.id == folder.id ? "Meetings" : group.folder.name) {
+                    LazyVStack(alignment: .leading, spacing: OSSpace.space05) { ForEach(group.meetings) { meetingRow($0) } }
+                } actions: {
+                    if at == 0 { OSButton(model.chooses ? "Done" : "Choose", symbol: model.chooses ? nil : .selectSeveral, kind: .ghost, size: .xs) { model.chooses.toggle() } }
                 }
             }
             if let all = model.groups[folder.id], all.total > all.items.count {
@@ -323,6 +334,23 @@ struct FolderPage: View {
         }
     }
 
+    private func row(_ left: FolderWork) -> some View {
+        let needs = left.ready == 0 ? nil : left.ready == 1 ? "1 meeting needs it" : "\(left.ready) meetings need it"
+        let blocked = left.blocked == 0 ? nil : left.work == .transcribe ? "\(left.blocked) without sound" : left.blocked == 1 ? "1 waits for an AI model" : "\(left.blocked) wait for an AI model"
+        return OSRow(left.work.title, note: [needs, blocked].compactMap { $0 }.joined(separator: " · ")) { EmptyView() } trailing: {
+            OSButton("Start", size: .sm) { model.wish = .init(work: left.work, of: .folder(id: folder.id), count: Int(left.ready)) }
+                .accessibilityLabel("Start: \(left.work.title)")
+                .disabled(left.ready == 0)
+        }
+    }
+
+    private func meetingRow(_ meeting: Meeting) -> some View {
+        let check = OSRowCheck("Choose \(meeting.name)", on: model.chosen.contains(meeting.id)) { model.choose(meeting.id, range: $0, in: order) }
+        return OSMeetingRow(meeting.name, details: meeting.facts, selected: false, check: model.chooses ? check : nil) { model.show(meeting: meeting.id) } badges: { MeetingBadge(model: model, flow: flow, meeting: meeting) }
+            .contextMenu { MeetingItems(model: model, flow: flow, meeting: meeting) }
+    }
+
+    private var order: [String] { groups.flatMap { $0.meetings.map(\.id) } }
     /// Its own meetings first, then those of each folder in it.
     private var groups: [(folder: MeetingFolder, meetings: [Meeting])] {
         let all = model.groups[folder.id]?.items ?? []
@@ -330,19 +358,120 @@ struct FolderPage: View {
     }
 }
 
-/// The head of one meeting.
-struct MeetingDetail: View {
-    let model: MeetingsModel, flow: MeetingFlow, meeting: Meeting
+/// What to do with the meetings that the person chose.
+private struct ChoiceBar: View {
+    let model: MeetingsModel, all: [String]
+    @State private var work = MeetingWork.summarize
 
     var body: some View {
-        OSMeetingHeader(meeting.name, details: meeting.facts) {
-            if let folder = model.folder(meeting.folder) { HStack(spacing: OSSpace.space1) { OSFolderDot(folder.shown); Text(model.path(folder.id) ?? folder.name).osText(.label, OSColor.Neutral.foreground).lineLimit(1) } }
-            MeetingBadge(model: model, flow: flow, meeting: meeting)
-        } actions: {
-            OSMenuButton("Actions for this meeting") { MeetingItems(model: model, flow: flow, meeting: meeting) }
+        // In a small window the buttons go below.
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: OSSpace.space2) { choice; Spacer(minLength: 0); start }
+            VStack(alignment: .leading, spacing: OSSpace.space2) { HStack(spacing: OSSpace.space2) { choice }; HStack(spacing: OSSpace.space2) { start } }
         }
-        if meeting.state == .interrupted { OSNotice("The app closed while it recorded. The sound up to then is saved.", tone: .warning) }
-        if let error = meeting.error, meeting.state != .recording { OSNotice(error, tone: .destructive) }
+        .osCard()
+    }
+
+    @ViewBuilder private var choice: some View {
+        Text(model.chosen.isEmpty ? "Choose meetings" : "\(model.chosen.count) chosen").osText(.label, OSColor.Neutral.foreground).fixedSize()
+        if model.chosen.count < all.count { OSButton("All", kind: .ghost, size: .xs) { model.chooseAll(all) } }
+        if !model.chosen.isEmpty { OSButton("None", kind: .ghost, size: .xs) { model.chooseAll([]) } }
+    }
+    @ViewBuilder private var start: some View {
+        OSSelect("What to do", selection: $work, options: MeetingWork.all.map { (value: $0, title: $0.title) }).fixedSize()
+        OSButton("Start", kind: .primary, size: .sm) { model.wish = .init(work: work, of: .meetings(ids: all.filter(model.chosen.contains)), count: model.chosen.count) }.disabled(model.chosen.isEmpty)
+    }
+}
+
+/// The work on many meetings, and what did not work in the list.
+private struct BatchNews: View {
+    let model: MeetingsModel
+
+    var body: some View {
+        if let batch = model.shownBatch { BatchCard(model: model, batch: batch) }
+        if let fault = model.fault { OSNotice(fault, tone: .destructive) }
+    }
+}
+
+/// The work on many meetings while it runs, and its result after that.
+private struct BatchCard: View {
+    let model: MeetingsModel, batch: MeetingBatch
+
+    private var ended: Int { Int(batch.done + batch.cancelled) + batch.skipped.reduce(0) { $0 + Int($1.meetings) } + batch.failed.reduce(0) { $0 + Int($1.meetings) } }
+
+    var body: some View {
+        if batch.active {
+            OSJobCard("\(batch.work?.running ?? "Working") · \(ended) of \(batch.total)", progress: batch.total == 0 ? nil : Double(ended) / Double(batch.total), cancel: "Cancel") { model.cancelBatch() }
+        } else {
+            OSNotice(result, tone: batch.failed.isEmpty ? .neutral : .warning) { OSIconButton("Close the result", symbol: .close, size: .xs) { model.closeBatch() } }
+        }
+    }
+
+    private var result: String {
+        let skipped = batch.skipped.map { "\($0.meetings) left out: \($0.reason.words)" }
+        let failed = batch.failed.map { "\($0.meetings) failed\($0.words.map { ": \($0)" } ?? "")" }
+        return (["\(batch.done) of \(batch.total) done"] + failed + skipped + (batch.cancelled == 0 ? [] : ["\(batch.cancelled) cancelled"])).joined(separator: " · ") + "."
+    }
+}
+
+extension MeetingWork {
+    static let all: [Self] = [.transcribe, .enhance, .summarize, .title]
+    var title: String {
+        switch self {
+        case .transcribe: "Transcribe"
+        case .enhance: "Enhance"
+        case .summarize: "Summarize"
+        case .title: "Write titles"
+        }
+    }
+    var running: String {
+        switch self {
+        case .transcribe: "Transcribing"
+        case .enhance: "Enhancing"
+        case .summarize: "Summarizing"
+        case .title: "Writing titles"
+        }
+    }
+    /// What it changes, for the question before.
+    func changes(chosen: Bool) -> String {
+        let what = switch self {
+        case .transcribe: "A new transcript replaces the old one. A name of a speaker stays when the voice is clearly the same."
+        case .enhance: "Enhance corrects the transcript and writes a new summary. The old summary stays under Older summaries."
+        case .summarize: "A new summary replaces the old one, which stays under Older summaries."
+        case .title: "Only a meeting without a title, or with the name of a file, gets one."
+        }
+        return what + (chosen && self != .title ? " It also runs on meetings that are done." : "") + " One meeting comes after the other. If you quit Openstyle, the rest does not start."
+    }
+}
+
+extension BatchSkip {
+    var words: String {
+        switch self {
+        case .gone: "deleted"
+        case .busy: "busy"
+        case .notNeeded: "done already"
+        case .noSound: "no sound"
+        case .noTranscript: "no transcript"
+        case .noSummary: "no summary"
+        case .noModel: "no AI model"
+        case .refused: "could not start"
+        }
+    }
+}
+
+extension BatchFailed {
+    /// `nil`: the page of the meeting says more.
+    var words: String? {
+        switch kind {
+        case "partly_done": "done in part"
+        case "provider_auth": "the key was refused"
+        case "provider_timeout", "deadline_exceeded": "no answer in time"
+        case "provider_rate_limited": "too many requests"
+        case "provider_unavailable": "the AI server did not answer"
+        case "model_missing", "model_unavailable": "the model is not there"
+        case "length": "the answer was too long"
+        default: nil
+        }
     }
 }
 
@@ -433,6 +562,7 @@ extension OSFolderColor {
 extension MeetingJob {
     var words: String {
         if cancelled { return "Cancelling" }
+        if waits { return "Queued" }
         if findsSpeakers { return "Finding speakers" }
         return switch kind {
         case .transcribe: "Transcribing"

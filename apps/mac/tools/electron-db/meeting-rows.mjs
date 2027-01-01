@@ -172,4 +172,5 @@ for await (const line of createInterface({ input: process.stdin })) {
   ids.push(json.id);
   process.stdout.write(`${JSON.stringify([answer.status, json])}\n`);
 }
-process.exit();
+// A long answer is still on its way.
+process.stdout.write("", () => process.exit());

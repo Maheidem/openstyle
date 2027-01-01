@@ -8,6 +8,7 @@ struct OpenApp: Hashable { let name: String, url: URL? }
 /// All that touches the Mac outside this app. The tests put their own functions here, so they never open a microphone, press a key, or show a question of macOS.
 @MainActor struct Devices {
     var microphone: () -> AudioSource
+    var player: @MainActor () -> SoundPlayer
     /// `nil`: macOS has not asked the person yet.
     var microphoneAllowed: () -> Bool?
     var askForMicrophone: () async -> Bool
@@ -34,6 +35,7 @@ struct OpenApp: Hashable { let name: String, url: URL? }
         let cues = Cues()
         return Devices(
             microphone: { Microphone() },
+            player: { MacPlayer() },
             microphoneAllowed: {
                 switch AVCaptureDevice.authorizationStatus(for: .audio) {
                 case .authorized: true

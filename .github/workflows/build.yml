@@ -124,7 +124,7 @@ jobs:
             esac
 
             case "$file" in
-              apps/mac/*|.github/workflows/build.yml|apps/server/src/lib/schema.ts|apps/server/src/lib/db.ts|apps/server/src/lib/search/*|apps/server/src/lib/dictation/*|apps/server/src/lib/editor/*|apps/server/src/lib/streaming/*|apps/server/src/lib/meetings/*|apps/server/src/lib/audio/*|apps/server/src/lib/language.ts|apps/server/src/lib/vocabulary*.ts|apps/server/src/lib/post-process.ts|apps/server/src/lib/fixes.ts|apps/server/src/lib/cloud-models.ts|apps/server/src/lib/llm/registry.ts|apps/server/src/lib/llm/task-profiles.ts|apps/server/src/lib/llm/profile-links.ts|apps/server/src/lib/server-models.ts|apps/server/src/lib/setting-validators.ts|apps/server/src/lib/llm/token-budget.ts|apps/server/src/lib/*/constants.ts|packages/stt/*|packages/validations/src/*|apps/electron/native/macos-*.swift|apps/server/src/routes/meetings*.ts|apps/electron/src/main/meeting-*.ts|apps/electron/src/main/calendar.ts|apps/electron/src/main/key-listener.ts|apps/electron/src/main/hotkey-utils.ts)
+              apps/mac/*|.github/workflows/build.yml|.github/workflows/cache-warm.yml|apps/server/src/lib/schema.ts|apps/server/src/lib/db.ts|apps/server/src/lib/search/*|apps/server/src/lib/dictation/*|apps/server/src/lib/editor/*|apps/server/src/lib/streaming/*|apps/server/src/lib/meetings/*|apps/server/src/lib/audio/*|apps/server/src/lib/language.ts|apps/server/src/lib/vocabulary*.ts|apps/server/src/lib/post-process.ts|apps/server/src/lib/fixes.ts|apps/server/src/lib/cloud-models.ts|apps/server/src/lib/llm/registry.ts|apps/server/src/lib/llm/task-profiles.ts|apps/server/src/lib/llm/profile-links.ts|apps/server/src/lib/server-models.ts|apps/server/src/lib/setting-validators.ts|apps/server/src/lib/llm/token-budget.ts|apps/server/src/lib/*/constants.ts|packages/stt/*|packages/validations/src/*|apps/electron/native/macos-*.swift|apps/server/src/routes/meetings*.ts|apps/electron/src/main/meeting-*.ts|apps/electron/src/main/calendar.ts|apps/electron/src/main/key-listener.ts|apps/electron/src/main/hotkey-utils.ts)
                 native=true ;;
             esac
 
@@ -323,10 +323,13 @@ jobs:
     needs: [changes]
     if: needs.changes.outputs.native == 'true'
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     defaults:
       run:
         working-directory: apps/mac
+    env:
+      # As scripts/core. With another value, cargo compiles SQLite and what uses it again, also with a cache.
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
     steps:
       - uses: actions/checkout@v4
 
@@ -339,13 +342,15 @@ jobs:
       - name: Install XcodeGen and nextest
         run: brew install --quiet xcodegen cargo-nextest
 
-      - name: Cache Rust build
-        uses: actions/cache@v4
+      # Only restore: cache-warm.yml saves it on main. A cache of a PR is 1.3 GB that no other PR can use.
+      - name: Restore Rust build
+        uses: actions/cache/restore@v4
         with:
           path: |
             ~/.cargo/registry
             apps/mac/target
           key: ${{ runner.os }}-${{ runner.arch }}-native-mac-${{ hashFiles('apps/mac/Cargo.lock', 'apps/mac/rust-toolchain.toml') }}
+          restore-keys: ${{ runner.os }}-${{ runner.arch }}-native-mac-
 
       - name: Check Rust format
         run: cargo fmt --check
@@ -755,6 +760,14 @@ jobs:
           # would let auto-merge take the same commit before the full run has started.
           if [ "$DRAFT" = true ]; then
             echo "::error::Draft: not validated. Mark the PR ready for review to start the full run."
+            exit 1
+          fi
+          set -euo pipefail
+          # Each job must be there with a result. Without this, an empty list would pass.
+          if ! echo "$NEEDS" | jq -e '
+            type == "object" and all("changes", "checks", "app-macos", "native-mac", "worker", "package"; . as $job
+              | $needs[$job].result | type == "string" and length > 0)' --argjson needs "$NEEDS" > /dev/null; then
+            echo "::error::The results of the jobs are missing or damaged."
             exit 1
           fi
           echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
