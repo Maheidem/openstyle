@@ -62,9 +62,14 @@ impl Programs {
 
     /// True when all files of the model are in the Hugging Face folder.
     pub fn has_model(&self, hf_id: &str) -> bool {
+        self.has_version(hf_id, None)
+    }
+
+    /// The same for one commit. `None`: any.
+    pub fn has_version(&self, hf_id: &str, revision: Option<&str>) -> bool {
         let name = format!("models--{}", hf_id.replace('/', "--"));
         self.hub_folder()
-            .is_some_and(|h| crate::models::complete(&h.join(name)))
+            .is_some_and(|h| crate::models::complete(&h.join(name), revision))
     }
 
     /// No test waits for a real pause.

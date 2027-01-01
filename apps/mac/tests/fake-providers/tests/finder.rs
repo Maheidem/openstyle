@@ -1,0 +1,220 @@
+//! The two small models of the search: their download at one commit, their programs, and what goes wrong.
+
+mod common;
+
+use common::{Fake, pids, worker};
+use openstyle_providers::{
+    data::DATA,
+    finder::{BATCH, Finder, Kind, model},
+    http::{Error, Http},
+    local::Programs,
+    models::{Models, State},
+};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+    time::Duration,
+};
+
+const EMBED: (&str, &str) = ("local-mlx-embed", "embeddinggemma-2-bf16-text");
+
+struct Case {
+    dir: tempfile::TempDir,
+    fake: Fake,
+    worker: PathBuf,
+    programs: Programs,
+}
+
+impl Case {
+    fn new() -> Self {
+        let (dir, fake, worker) = (tempfile::tempdir().unwrap(), Fake::start(), worker());
+        let programs = Programs {
+            mlx: Some(worker.clone()),
+            models: Some(dir.path().into()),
+            hub: Some(fake.url.clone()),
+            ..Programs::default()
+        };
+        Self {
+            dir,
+            fake,
+            worker,
+            programs,
+        }
+    }
+
+    async fn load(&self, models: &Arc<Models>, (provider, id): (&str, &str)) -> State {
+        models.download(provider, id).unwrap();
+        for _ in 0..4_000 {
+            match models.state(provider, id).unwrap() {
+                State::Downloading { .. } => tokio::time::sleep(Duration::from_millis(5)).await,
+                end => return end,
+            }
+        }
+        panic!("no end")
+    }
+
+    async fn ready(&self) -> Finder {
+        let models = Arc::new(Models::new(self.programs.clone()));
+        let rerank = ("local-mlx-rerank", &*DATA.rerank_model.id);
+        assert_eq!(self.load(&models, EMBED).await, State::Ready);
+        assert_eq!(self.load(&models, rerank).await, State::Ready);
+        Finder::new(Http::new(Duration::ZERO), self.programs.clone())
+    }
+
+    fn mode(&self, mode: &str) {
+        std::fs::write(self.worker.with_file_name("finder.mode"), mode).unwrap();
+    }
+
+    fn calls(&self) -> Vec<String> {
+        let calls = std::fs::read_to_string(self.worker.with_file_name("finder.calls"));
+        calls.unwrap_or_default().lines().map(Into::into).collect()
+    }
+
+    fn repo(&self) -> PathBuf {
+        let name = DATA.embed_models[0].hf_id.replace('/', "--");
+        self.dir.path().join(format!("hub/models--{name}"))
+    }
+}
+
+fn texts(all: &[&str]) -> Vec<String> {
+    all.iter().map(|t| t.to_string()).collect()
+}
+
+#[tokio::test]
+async fn a_download_of_one_commit() {
+    let case = Case::new();
+    let models = Arc::new(Models::new(case.programs.clone()));
+    let own = model(EMBED.1).unwrap();
+    assert_eq!(models.state(EMBED.0, EMBED.1), Some(State::Missing));
+
+    // Another commit in the folder is not this model, although it is complete.
+    let other = case
+        .repo()
+        .join("snapshots/0123456789abcdef0123456789abcdef01234567");
+    std::fs::create_dir_all(&other).unwrap();
+    std::fs::create_dir_all(case.repo().join("refs")).unwrap();
+    std::fs::write(other.join("model.safetensors"), "x").unwrap();
+    std::fs::write(case.repo().join("refs/main"), "0123").unwrap();
+    assert!(case.programs.has_model(&own.hf_id));
+    assert_eq!(models.state(EMBED.0, EMBED.1), Some(State::Missing));
+
+    case.fake.hub("other-commit");
+    assert!(matches!(case.load(&models, EMBED).await, State::Failed(_)));
+    models.cancel(EMBED.0, EMBED.1);
+    case.fake.hub("ok");
+    assert_eq!(case.load(&models, EMBED).await, State::Ready);
+    let names = |folder: &Path| {
+        let all = std::fs::read_dir(folder).unwrap();
+        let mut all: Vec<String> = all
+            .map(|e| e.unwrap().file_name().into_string().unwrap())
+            .collect();
+        all.sort();
+        all
+    };
+    let version = case.repo().join("snapshots").join(&own.revision);
+    assert_eq!(
+        names(&version),
+        ["config.json", "model.safetensors"],
+        "only what the model needs"
+    );
+    let main = std::fs::read_to_string(case.repo().join("refs/main")).unwrap();
+    assert_eq!(main, "0123", "an old commit is not `main`");
+    assert!(other.join("model.safetensors").exists());
+    assert!(models.state("local-mlx-embed", "no such model").is_none());
+}
+
+#[tokio::test]
+async fn vectors_and_scores() {
+    let case = Case::new();
+    let finder = case.ready().await;
+    let own = model(EMBED.1).unwrap();
+    let many: Vec<String> = (0..BATCH * 2 + 3)
+        .map(|i| format!("text number {i}"))
+        .collect();
+    let vectors = finder.embed(own, Kind::Document, &many).await.unwrap();
+    assert_eq!(vectors.len(), many.len());
+    // Each vector is that of its text, whatever the order of the answer is.
+    for i in [0, 15, 16, 34] {
+        let one = finder.embed(own, Kind::Query, &many[i..=i]).await.unwrap();
+        assert_eq!(one[0], vectors[i], "{i}");
+    }
+    assert_ne!(vectors[0], vectors[1]);
+    let calls = case.calls();
+    let counts: Vec<&str> = calls
+        .iter()
+        .take(3)
+        .map(|c| c.split(' ').nth(1).unwrap())
+        .collect();
+    assert_eq!(counts, ["16", "16", "3"]);
+    assert!(
+        calls[0].ends_with("title: none | text: text number 0"),
+        "{}",
+        calls[0]
+    );
+    assert!(
+        calls[3].ends_with("task: search result | query: text number 0"),
+        "{}",
+        calls[3]
+    );
+    assert_eq!(
+        finder.embed(own, Kind::Document, &[]).await.unwrap().len(),
+        0
+    );
+
+    let found = texts(&["the price of the lamp", "nothing", "the lamp"]);
+    let scores = finder.rerank("lamp price", &found).await.unwrap();
+    assert_eq!(scores, [1.0, 0.0, 0.5]);
+    assert_eq!(finder.rerank("lamp", &[]).await.unwrap(), [0.0; 0]);
+    assert_eq!(pids(&case.worker).len(), 2, "one program for each");
+    finder.stop().await;
+    assert_eq!(pids(&case.worker).len(), 0);
+}
+
+/// Never a part of the vectors, and never a wrong one in the index.
+#[tokio::test]
+async fn what_goes_wrong() {
+    let case = Case::new();
+    let own = model(EMBED.1).unwrap();
+    let text = texts(&["one", "two"]);
+    let none = Finder::new(Http::new(Duration::ZERO), case.programs.clone());
+    assert!(!none.has(own) && !none.can_rerank());
+    let missing = none.embed(own, Kind::Query, &text).await;
+    assert!(matches!(missing, Err(Error::Missing(id)) if id == EMBED.1));
+    assert!(matches!(
+        none.rerank("a", &text).await,
+        Err(Error::Missing(_))
+    ));
+    assert!(
+        case.calls().is_empty() && pids(&case.worker).is_empty(),
+        "no program starts"
+    );
+
+    let finder = case.ready().await;
+    assert!(finder.has(own) && finder.can_rerank());
+    for mode in ["short", "missing", "null", "refuse"] {
+        case.mode(mode);
+        let wrong = finder.embed(own, Kind::Document, &text).await;
+        assert!(
+            matches!(wrong, Err(Error::Answer(_) | Error::Refused(..))),
+            "{mode}: {wrong:?}"
+        );
+    }
+    for mode in ["missing", "refuse"] {
+        case.mode(mode);
+        assert!(finder.rerank("a", &text).await.is_err(), "{mode}");
+    }
+    // A program that dies is a new one the next time.
+    case.mode("crash");
+    assert!(finder.embed(own, Kind::Document, &text).await.is_err());
+    case.mode("");
+    assert_eq!(
+        finder
+            .embed(own, Kind::Document, &text)
+            .await
+            .unwrap()
+            .len(),
+        2
+    );
+    finder.warm(own).await.unwrap();
+    finder.stop().await;
+}

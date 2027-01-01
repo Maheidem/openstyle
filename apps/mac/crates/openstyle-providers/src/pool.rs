@@ -80,6 +80,10 @@ static RAM: LazyLock<u64> = LazyLock::new(|| {
     bytes.unwrap_or(8 << 30)
 });
 
+pub fn ram() -> u64 {
+    *RAM
+}
+
 fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
     of.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -297,7 +301,7 @@ impl Pool {
             })
             .collect();
         let mut limit = budget(
-            self.programs.ram.unwrap_or_else(|| *RAM),
+            self.programs.ram.unwrap_or_else(ram),
             self.speech.state() != State::Stopped,
         );
         let gpu = self.gpu.load(Relaxed);

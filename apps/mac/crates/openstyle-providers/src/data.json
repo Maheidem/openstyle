@@ -790,6 +790,37 @@
       "recommended": false
     }
   ],
+  "embed_models": [
+    {
+      "id": "embeddinggemma-2-bf16-text",
+      "hf_id": "jayyun98/embeddinggemma-2-text-270m-mlx-bf16",
+      "revision": "186ecf2d29e743e0e9de0da677b13d54f76de6b3",
+      "files": ["*.json", "model*.safetensors", "tokenizer.model"],
+      "dims": 768,
+      "name": "EmbeddingGemma 2",
+      "size": 578960922,
+      "legacy": false,
+      "recommended": false
+    }
+  ],
+  "rerank_model": {
+    "id": "qwen3-reranker-0.6b",
+    "hf_id": "Qwen/Qwen3-Reranker-0.6B",
+    "revision": "e61197ed45024b0ed8a2d74b80b4d909f1255473",
+    "files": [
+      "config.json",
+      "generation_config.json",
+      "tokenizer.json",
+      "tokenizer_config.json",
+      "vocab.json",
+      "merges.txt",
+      "model.safetensors"
+    ],
+    "name": "Qwen3 Reranker 0.6B",
+    "size": 1207470267,
+    "legacy": false,
+    "recommended": false
+  },
   "retired_models": {
     "anthropic/claude-opus-4-1-20250805": "claude-opus-5-5",
     "anthropic/claude-opus-4-20250514": "claude-opus-5-5",

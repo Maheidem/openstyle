@@ -50,6 +50,8 @@ async function data() {
   const language = await server("language.ts");
   const asr = await server("mlx-asr/constants.ts");
   const llm = await server("mlx-llm/constants.ts");
+  const embed = await server("mlx-embed/constants.ts");
+  const rerank = await server("mlx-rerank/constants.ts");
   const whisper = await server("whisper/constants.ts");
   const cloud = await server("cloud-models.ts");
   const coreml = await server("coreml-asr/constants.ts");
@@ -136,6 +138,24 @@ async function data() {
       draft_hf_id: m.draftHfId,
       ...card(m),
     })),
+    // For the search. Each has one pinned version: another one would give other numbers.
+    embed_models: embed.MLX_EMBED_MODELS.map((m) => ({
+      id: m.id,
+      hf_id: m.hfId,
+      revision: m.revision,
+      files: embed.MLX_EMBED_ALLOW_PATTERNS,
+      dims: m.dims,
+      ...card(m),
+    })),
+    rerank_model: [rerank.getMlxRerankModel(rerank.MLX_RERANK_MODEL_ID)].map(
+      (m) => ({
+        id: m.id,
+        hf_id: m.hfId,
+        revision: m.revision,
+        files: rerank.MLX_RERANK_ALLOW_PATTERNS,
+        ...card(m),
+      }),
+    )[0],
     // The list itself is private, so its keys come from the source text.
     retired_models: Object.fromEntries(
       [

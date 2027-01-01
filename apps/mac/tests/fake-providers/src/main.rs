@@ -10,6 +10,7 @@
 //! The name of the model says what goes wrong: see `fault`.
 
 mod capture;
+mod finder;
 mod hub;
 mod notes;
 
@@ -706,6 +707,11 @@ async fn main() {
     let address = listener.local_addr().expect("address");
     if port.is_none() {
         println!("http://{address}");
+    } else if std::env::args().any(|a| a == "--embed" || a == "--rerank") {
+        println!(
+            "{}",
+            json!({ "type": "ready", "port": address.port(), "dims": 768 })
+        );
     } else if std::env::args().any(|a| a == "--llm") {
         // A test can say how much memory the models may take: in a file beside the program.
         let program = std::env::args().next().unwrap_or_default();
@@ -733,6 +739,8 @@ async fn main() {
         .route("/v1/transcribe-websocket", get(live))
         .route("/v1/realtime", get(live))
         .route("/inference", post(speech))
+        .route("/v1/embeddings", post(finder::embed))
+        .route("/v1/rerank", post(finder::rerank))
         .route("/v1/chat/completions", post(chat))
         .route("/apply-template", post(template))
         .route("/upstream/{model}/apply-template", post(template))

@@ -3,6 +3,7 @@ pub mod budget;
 pub mod cleanup;
 pub mod data;
 mod diff;
+pub mod finder;
 pub mod format;
 pub mod gateway;
 pub mod http;
