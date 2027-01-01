@@ -479,6 +479,25 @@ import XCTest
         }
     }
 
+    /// The field for the next folder is empty, however fast the person is: it is not the field of the last one. macOS 15 kept its text.
+    func testEachNameStartsNew() async throws {
+        try fill()
+        Voice.turn(on: false)
+        let window = screen.app.window!
+        for (wait, name) in [(0, "One"), (20, "Two"), (120, "Three"), (400, "Four")] {
+            model.add(in: nil)
+            await screen.until("the cursor for \(name)") { window.firstResponder is NSTextView }
+            try await Task.sleep(for: .milliseconds(100))
+            let editor = try XCTUnwrap(window.firstResponder as? NSTextView)
+            XCTAssertEqual(editor.string, "", name)
+            editor.insertText(name, replacementRange: NSRange(location: 0, length: 0))
+            try await Task.sleep(for: .milliseconds(50))
+            editor.insertNewline(nil)
+            XCTAssertTrue(model.folders.contains { $0.name == name }, name)
+            try await Task.sleep(for: .milliseconds(wait))
+        }
+    }
+
     /// What the change of the window did: the first wish for the cursor goes lost. This one finds it each time.
     func testAFormAsksAgainForTheCursor() async throws {
         struct Form: View {

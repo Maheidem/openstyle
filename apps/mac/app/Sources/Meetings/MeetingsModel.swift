@@ -33,7 +33,9 @@ import OpenstyleDesignSystem
     /// The folders that show their meetings. `nil`: the meetings without a folder.
     private(set) var expanded: Set<String?> = [nil]
     private(set) var open = Open.nothing
-    var naming: Naming? { didSet { nameFault = nil; if naming != oldValue { reveal() } } }
+    var naming: Naming? { didSet { nameFault = nil; if naming != oldValue { namings += 1; reveal() } } }
+    /// Each field for a name is a new one. With the same identity, macOS 15 gave the next field the text of the last one.
+    private var namings = 0
     /// Why the name does not work.
     private(set) var nameFault: String?
     var toDelete: Meeting?
@@ -175,7 +177,7 @@ import OpenstyleDesignSystem
     /// The list from the top to the bottom. A flat list, so that SwiftUI makes only the rows in sight.
     var lines: [Line] {
         var all: [Line] = []
-        func name(_ id: String, _ level: Int, _ label: String, _ text: String = "") { all.append(Line(id: "name " + id, level: level, what: .name(label, text))) }
+        func name(_ id: String, _ level: Int, _ label: String, _ text: String = "") { all.append(Line(id: "name \(namings) " + id, level: level, what: .name(label, text))) }
         func meetings(_ folder: String?, _ level: Int, _ empty: String) {
             let (own, key) = (own(folder), folder ?? "")
             for meeting in own {
@@ -299,8 +301,8 @@ import OpenstyleDesignSystem
     /// The row of the field for a name. The list scrolls to it.
     var namingLine: String? {
         switch naming {
-        case .new: "name new"
-        case let .rename(id), let .meeting(id): "name " + id
+        case .new: "name \(namings) new"
+        case let .rename(id), let .meeting(id): "name \(namings) " + id
         case nil: nil
         }
     }

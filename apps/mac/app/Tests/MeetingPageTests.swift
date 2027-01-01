@@ -233,11 +233,15 @@ import XCTest
         try meeting()
         await open()
         let window = screen.app.window!
-        window.setContentSize(NSSize(width: 1_080, height: 1_000))
+        window.setContentSize(NSSize(width: 1_080, height: 560))
         Voice.turn(on: false)
         view.settle()
         func all(_ view: NSView) -> [RowButton] { [view as? RowButton].compactMap { $0 } + view.subviews.flatMap(all) }
-        let name = try XCTUnwrap(all(view).first { $0.accessibilityLabel() == "Correct the name of Them 3" })
+        func find() -> RowButton? { all(view).first { $0.accessibilityLabel() == "Correct the name of Them 3" } }
+        // The screen of the CI is small, and the table makes only the rows in sight.
+        let row = try XCTUnwrap(page.turns.firstIndex { $0.name == "Them 3" }), list = try XCTUnwrap(table)
+        await screen.until("the name in sight") { list.scrollRowToVisible(row + TranscriptEngine.before); return find() != nil }
+        let name = try XCTUnwrap(find())
         for end in ["escape", "save"] {
             XCTAssertTrue(window.makeFirstResponder(name))
             name.press()

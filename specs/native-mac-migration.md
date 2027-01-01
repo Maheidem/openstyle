@@ -755,6 +755,8 @@ With `OpenstyleDesignSystem` 1.5.5.
 
 **At the end of the app:** `AppModel.stop()` closes each model. The settings, the vocabulary and the cleanup save first what the person typed (a name, a term, an own prompt), and then they let the core go. This order is on purpose. After it, no model calls the core (`testTheOtherPagesAfterTheEnd`, `testNoCallToTheCoreAfterTheEnd`).
 
+**Found by the CI on macOS 15, and corrected:** after a person made one folder, the field for the next one had the old name in it. Each field for a name has an identity of its own now. macOS 27 does not show the fault, so only the CI can prove the correction (`testEachNameStartsNew`, `testThePersonCanTypeAtOnce`). That SwiftUI kept the state of the old row is the probable cause, and not a proven one.
+
 **Waits for design system 1.5.6:** `OSNameField` can lose the cursor in the same way, in about the same few cases.
 
 **Tests on a Mac of the development:** run `scripts/screens` from a folder outside `~/Documents`. Inside it, each failed check needed more than a minute, because the test app waited to open files of its own build.
