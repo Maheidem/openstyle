@@ -168,7 +168,7 @@ struct EventForm: View {
                         VStack(alignment: .leading, spacing: OSSpace.space05) {
                             ForEach(events) { choice in
                                 OSMeetingRow(choice.event.name, details: [choice.event.time, choice.event.people].compactMap { $0 }, selected: model.chosen == choice.id) { model.chosen = choice.id } badges: {
-                                    if choice.matches { OSBadge("Like the file name") }
+                                    if choice.matches { OSBadge("Matches the file name") }
                                 }
                             }
                         }

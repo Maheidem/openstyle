@@ -234,7 +234,17 @@ struct LlmParameters {
         guard let all = json.flatMap({ try? JSONSerialization.jsonObject(with: Data($0.utf8)) }) as? [String: Any] else { return nil }
         for part in ["topLevel", "extraBody"] { sent += Self.flat(all[part] as? [String: Any] ?? [:], "") }
         for one in all["dropped"] as? [[String: Any]] ?? [] {
-            dropped.append((one["name"] as? String ?? "", [one["value"].map(Self.text), one["reason"] as? String].compactMap { $0 }.joined(separator: " · ")))
+            dropped.append((one["name"] as? String ?? "", [one["value"].map(Self.text), Self.why(one["reason"] as? String)].compactMap { $0 }.joined(separator: " · ")))
+        }
+    }
+
+    private static func why(_ reason: String?) -> String {
+        switch reason {
+        case "sdk_unsupported": "This provider does not take it"
+        case "no_reasoning_control": "This model has no switch for it"
+        case "denylist": "Openstyle sets it itself"
+        case "not_in_safe_subset": "It is not known for this provider"
+        default: "No reason is saved"
         }
     }
 

@@ -157,7 +157,7 @@ import XCTest
         XCTAssertEqual(picker.events?.map(\.matches), [true, false])
         XCTAssertNil(picker.chosen, "the person chooses")
         says("Which meeting is this?")
-        says("Like the file name")
+        says("Matches the file name")
         eachControlHasAName("event")
         try view.picture("import-event")
         try small("import-event")
@@ -312,7 +312,16 @@ import XCTest
         inspector.go(.step(run: "good", key: "chunk:0"))
         XCTAssertEqual(inspector.call?.id, 2, "the last try")
         screen.app.window!.setContentSize(NSSize(width: 1_080, height: 2_200))
-        for text in ["Another model answered: gemma-4-e4b.", "IT CHANGED 1 TEXT", "We send the offer on Friday.", "Before: We send the offer on Fryday.", "Only the format is different.", "chat_template_kwargs.enable_thinking", "40 · sdk_unsupported", "0.2", "false", "1,234", "2.5 s"] { says(text) }
+        says("It changed 1 text")
+        XCTAssertFalse(labels().contains { $0.contains("sdk_") || $0.contains("This provider does not take it") || $0.contains("Correct the words.") }, "these parts are closed at first")
+        try view.picture("inspector-call-first")
+        for part in ["Not used", "Question", "Parameters"] {
+            let row = try XCTUnwrap(view.voices.first { $0.role == .disclosureTriangle && $0.label.hasPrefix(part) }, part)
+            XCTAssertFalse(row.expanded)
+            XCTAssertTrue(row.press())
+            view.settle()
+        }
+        for text in ["Another model answered: gemma-4-e4b.", "Correct the words. Change nothing else.", "We send the offer on Friday.", "Before: We send the offer on Fryday.", "Only the format is different.", "chat_template_kwargs.enable_thinking", "40 · This provider does not take it", "0.2", "false", "1,234", "2.5 s"] { says(text) }
         eachControlHasAName("call")
         try view.picture("inspector-call")
         view.press("Copy the answer")

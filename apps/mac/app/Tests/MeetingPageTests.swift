@@ -228,6 +228,29 @@ import XCTest
         XCTAssertNil(none)
     }
 
+    /// The keyboard opened the editor, so the focus is at the same name again after it.
+    func testTheFocusAfterTheEditor() async throws {
+        try meeting()
+        await open()
+        let window = screen.app.window!
+        window.setContentSize(NSSize(width: 1_080, height: 1_000))
+        Voice.turn(on: false)
+        view.settle()
+        func all(_ view: NSView) -> [RowButton] { [view as? RowButton].compactMap { $0 } + view.subviews.flatMap(all) }
+        let name = try XCTUnwrap(all(view).first { $0.accessibilityLabel() == "Correct the name of Them 3" })
+        for end in ["escape", "save"] {
+            XCTAssertTrue(window.makeFirstResponder(name))
+            name.press()
+            await screen.until("the editor") { NSApp.windows.contains { $0.isVisible && $0.firstResponder is NSTextView && $0 !== window } }
+            XCTAssertNotNil(page.editingAt)
+            if end == "save" { page.save(name: "Ana Souza", for: "3") } else { page.stopEditing() }
+            await screen.until("closed") { !NSApp.windows.contains { $0.isVisible && $0.firstResponder is NSTextView && $0 !== window } }
+            view.settle()
+            XCTAssertTrue(window.firstResponder === name, "\(end): \(String(describing: window.firstResponder))")
+        }
+        XCTAssertEqual(name.accessibilityLabel(), "Correct the name of Ana Souza")
+    }
+
     func testTheNameOfASpeaker() async throws {
         try meeting()
         await open()

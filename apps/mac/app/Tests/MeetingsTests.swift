@@ -775,6 +775,8 @@ import XCTest
         await screen.until("idle") { flow.phase == .idle }
         await screen.until("devices") { core.calls.contains("devices") }
         let all: Set = ["folders", "meetings", "meeting", "job", "add", "rename folder", "rename meeting", "color", "describe", "move folder", "move meetings", "delete folder", "delete meeting", "left", "batch", "start batch", "cancel batch", "transcript", "notes", "versions", "sound", "model", "all tags", "tags", "transcribe", "retry", "enhance", "summarize", "go on", "cancel", "find speakers", "new title", "context", "language", "languages", "name speaker", "merge speaker", "import", "cancel import", "setting", "event", "events", "runs", "run", "calls", "pause", "resume", "woke", "stop", "devices"]
+        // Some calls come from a task of their own, a moment later.
+        await screen.until("all calls") { all.isSubset(of: core.calls) }
         XCTAssertEqual(all.subtracting(core.calls), [])
         model.close()
         flow.close()

@@ -111,7 +111,8 @@ struct InspectorView: View {
 /// One question and its answer.
 private struct CallView: View {
     let app: AppModel, model: InspectorModel, page: MeetingPageModel, call: LlmCall
-    @State private var showsSchema = false
+    private enum Part { case overview, changed, refused, question, answer, parsed, parameters, schema }
+    @State private var open: Set<Part> = [.overview, .changed, .answer]
 
     private var changed: [LlmLink] { call.links.filter { $0.target == "segment" && $0.applied == true } }
     private var refused: [LlmLink] { call.links.filter { $0.target == "segment" && $0.applied == false } }
@@ -127,50 +128,57 @@ private struct CallView: View {
                     OSRunRow("Try \(attempt.attempt)", status: attempt.errorKind == nil ? "Done" : "Failed", tone: attempt.errorKind == nil ? .success : .destructive, details: [attempt.finish, attempt.latencyMs.map(LlmCall.time)].compactMap { $0 }, problem: LlmWords.fault(attempt.errorKind), selected: attempt.id == call.id) { model.turn(to: attempt.id) }
                 } } }
             }
-            OSSection("Overview") { OSFacts(overview) }
-            if !changed.isEmpty {
-                OSSection(changed.count == 1 ? "It changed 1 text" : "It changed \(changed.count) texts") { OSList { ForEach(changed, id: \.id) { link in
-                    OSRow(link.text ?? "", note: line(link).map { "Before: \($0.text)" }) { EmptyView() } trailing: { EmptyView() }
-                } } }
-            }
-            if !refused.isEmpty {
-                OSSection("Not used") { OSList { ForEach(refused, id: \.id) { link in
-                    OSRow(line(link)?.text ?? "A line that is not there", note: LlmWords.verdict(link.reason)) { EmptyView() } trailing: { EmptyView() }
-                } } }
-            }
-            OSSection("Question") {
-                VStack(alignment: .leading, spacing: OSSpace.space3) {
-                    ForEach(text.messages.indices, id: \.self) { i in
-                        let role = ["system": "System", "user": "User", "assistant": "Assistant"][text.messages[i].role] ?? text.messages[i].role
-                        VStack(alignment: .leading, spacing: OSSpace.space1) {
-                            Text(role).osText(.caption, OSColor.Neutral.mutedForeground)
-                            OSCodeBlock("Question, \(role)", text: text.messages[i].content)
+            OSList {
+                part(.overview, "Overview") { OSFacts(overview) }
+                if !changed.isEmpty { part(.changed, changed.count == 1 ? "It changed 1 text" : "It changed \(changed.count) texts") { lines(changed) { ($0.text ?? "", line($0).map { "Before: \($0.text)" }) } } }
+                if !refused.isEmpty { part(.refused, "Not used", refused.count == 1 ? "1 text" : "\(refused.count) texts") { lines(refused) { (line($0)?.text ?? "A line that is not there", LlmWords.verdict($0.reason)) } } }
+                part(.question, "Question") {
+                    VStack(alignment: .leading, spacing: OSSpace.space3) {
+                        ForEach(text.messages.indices, id: \.self) { i in
+                            let role = ["system": "System", "user": "User", "assistant": "Assistant"][text.messages[i].role] ?? text.messages[i].role
+                            code(role, "Copy the question, \(role)", text.messages[i].content)
                         }
                     }
                 }
-            } actions: { copy("Copy the question", text.messages.map { "\($0.role):\n\($0.content)" }.joined(separator: "\n\n")) }
-            OSSection("Answer") {
-                if let raw = text.raw { OSCodeBlock("Answer", text: raw) } else { Text("There is no answer.").osText(.body, OSColor.Neutral.mutedForeground) }
-            } actions: { if let raw = text.raw { copy("Copy the answer", raw) } }
-            if let parsed = text.parsed?.prettyJSON { OSSection("What Openstyle read") { OSCodeBlock("What Openstyle read", text: parsed) } actions: { copy("Copy what Openstyle read", parsed) } }
-            OSSection("Parameters") {
-                if let all = LlmParameters(text.params) {
-                    VStack(alignment: .leading, spacing: OSSpace.space3) {
-                        OSFacts(all.sent)
-                        if !all.dropped.isEmpty {
-                            Text("Not sent").osText(.caption, OSColor.Neutral.mutedForeground)
-                            OSFacts(all.dropped)
+                part(.answer, "Answer") { if let raw = text.raw { code("As the model wrote it", "Copy the answer", raw) } else { Text("There is no answer.").osText(.body, OSColor.Neutral.mutedForeground) } }
+                if let parsed = text.parsed?.prettyJSON { part(.parsed, "What Openstyle read") { code("JSON", "Copy what Openstyle read", parsed) } }
+                part(.parameters, "Parameters") {
+                    if let all = LlmParameters(text.params) {
+                        VStack(alignment: .leading, spacing: OSSpace.space3) {
+                            OSFacts(all.sent)
+                            if !all.dropped.isEmpty {
+                                Text("Not sent").osText(.caption, OSColor.Neutral.mutedForeground)
+                                OSFacts(all.dropped)
+                            }
                         }
-                    }
-                } else { Text("They are not saved.").osText(.body, OSColor.Neutral.mutedForeground) }
-            }
-            if let schema = text.schema?.prettyJSON {
-                OSList { OSDisclosure("Form of the answer", note: "\(text.schemaName), version \(text.schemaVersion)", isOpen: $showsSchema) { OSCodeBlock("Form of the answer", text: schema) } }
+                    } else { Text("They are not saved.").osText(.body, OSColor.Neutral.mutedForeground) }
+                }
+                if let schema = text.schema?.prettyJSON { part(.schema, "Form of the answer", "\(text.schemaName), version \(text.schemaVersion)") { code("JSON", "Copy the form of the answer", schema) } }
             }
         }
     }
 
-    private func copy(_ label: String, _ text: String) -> some View { OSCopyButton(label, done: "Copied") { app.output.copy(text) } }
+    private func part(_ part: Part, _ title: String, _ note: String? = nil, @ViewBuilder content: () -> some View) -> some View {
+        OSDisclosure(title, note: note, isOpen: Binding { open.contains(part) } set: { if $0 { open.insert(part) } else { open.remove(part) } }, content: content)
+    }
+    private func lines(_ links: [LlmLink], _ words: @escaping (LlmLink) -> (String, String?)) -> some View {
+        VStack(alignment: .leading, spacing: OSSpace.space3) {
+            ForEach(links, id: \.id) { link in
+                VStack(alignment: .leading, spacing: OSSpace.space05) {
+                    Text(words(link).0).osText(.body, OSColor.Neutral.foreground)
+                    if let note = words(link).1 { Text(note).osText(.caption, OSColor.Neutral.mutedForeground) }
+                }
+                .textSelection(.enabled)
+                .accessibilityElement(children: .combine)
+            }
+        }
+    }
+    private func code(_ caption: String, _ label: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: OSSpace.space1) {
+            HStack { Text(caption).osText(.caption, OSColor.Neutral.mutedForeground); Spacer(minLength: 0); OSCopyButton(label, done: "Copied") { app.output.copy(text) } }
+            OSCodeBlock(caption, text: text)
+        }
+    }
 
     private var overview: [(name: String, value: String)] {
         let finish = call.finishRaw.map { raw in call.finish == nil || call.finish == raw ? raw : "\(call.finish!) (\(raw))" } ?? call.finish
