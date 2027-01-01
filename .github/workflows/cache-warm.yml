@@ -1,4 +1,4 @@
-# Saves the native-helper cache on main. A PR run can restore caches of its
+# Saves the native-helper cache and the Rust build cache of apps/mac on main. A PR run can restore caches of its
 # own branch and of main only, and build.yml does not run on main. Without
 # this job, each new PR compiles the helpers again (~2 min).
 # No tests, no checks, no package. It is not a required check.
@@ -42,3 +42,35 @@ jobs:
         run: |
           sudo xcode-select -s /Applications/Xcode_16.2.app
           pnpm run compile:native
+
+  # The key, the paths and the environment must stay equal to the job
+  # native-mac in build.yml, which only restores this cache.
+  native-mac:
+    name: Save Rust build cache
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: apps/mac
+    env:
+      MACOSX_DEPLOYMENT_TARGET: "15.0"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Rust build
+        id: rust
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            apps/mac/target
+          key: ${{ runner.os }}-${{ runner.arch }}-native-mac-${{ hashFiles('apps/mac/Cargo.lock', 'apps/mac/rust-toolchain.toml') }}
+
+      # What the job native-mac builds: clippy, the tests, and the library with its bridge.
+      - name: Build
+        if: steps.rust.outputs.cache-hit != 'true'
+        run: |
+          sudo xcode-select -s /Applications/Xcode_26.3.app
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked --no-run
+          scripts/core debug
