@@ -1655,7 +1655,15 @@ async fn a_wish_in_the_moment_of_a_cancel() {
 #[tokio::test]
 async fn enhance_starts_by_itself() {
     let case = Case::new();
-    let sound = talk(&[(4_003, 900), (3_007, 711), (5_011, 801), (6_101, 640)], 5);
+    let parts: Vec<(u32, u32)> = (0..14)
+        .map(|n| {
+            (
+                400 + (n * 1_733 + 577) % 9_000,
+                300 + (n * 2_111 + 991) % 6_500,
+            )
+        })
+        .collect();
+    let sound = talk(&parts, 11);
     for (id, on, llm, wanted) in [
         ("a", "false", true, false),
         ("b", "true", false, false),
@@ -1677,6 +1685,7 @@ async fn enhance_starts_by_itself() {
         case.meeting(id, &sound, &[]);
         case.run(id).await;
         assert!([MeetingState::Transcribed, MeetingState::Summarized].contains(&case.state(id).0));
+        assert!(!case.transcript(id).lines.is_empty());
         if wanted {
             let run = || case.core.meeting_notes(id.into()).unwrap().run;
             case.until("it starts", || run().is_some()).await;
