@@ -565,7 +565,7 @@ import XCTest
         override func deleteMeeting(id: String) async throws { calls.append("delete meeting") }
         override func meetings(within: MeetingsIn, limit: UInt32, offset: UInt32) throws -> MeetingPage { calls.append("meetings"); return MeetingPage(items: [Self.one], total: 1) }
         override func meeting(id: String) throws -> Meeting { calls.append("meeting"); return Self.one }
-        override func meetingJob(id: String) -> MeetingJob? { calls.append("job"); return MeetingJob(kind: .transcribe, findsSpeakers: false, done: 0, total: 2, failed: 0, cancelled: false, step: nil) }
+        override func meetingJob(id: String) -> MeetingJob? { calls.append("job"); return MeetingJob(kind: .transcribe, findsSpeakers: false, done: 0, total: 2, failed: 0, cancelled: false, step: nil, waits: false) }
         override func meetingDevices(microphone: String?) async throws -> MeetingDevices? { calls.append("devices"); return nil }
         override func startMeeting(options: MeetingOptions, listener: MeetingListener) async throws -> MeetingStart {
             calls.append("start")

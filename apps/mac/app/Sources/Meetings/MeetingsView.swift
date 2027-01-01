@@ -243,7 +243,7 @@ struct MeetingBadge: View {
             default: OSJobBadge("Saving")
             }
         } else if let job = model.jobs[meeting.id] {
-            OSJobBadge(job.words, progress: job.cancelled || job.total == 0 ? nil : Double(job.done) / Double(job.total))
+            OSJobBadge(job.words, progress: job.cancelled || job.total == 0 ? nil : Double(job.done) / Double(job.total), waits: job.waits && !job.cancelled)
         } else {
             switch meeting.state {
             case .recording: OSJobBadge("Saving")
@@ -433,6 +433,7 @@ extension OSFolderColor {
 extension MeetingJob {
     var words: String {
         if cancelled { return "Cancelling" }
+        if waits { return "Queued" }
         if findsSpeakers { return "Finding speakers" }
         return switch kind {
         case .transcribe: "Transcribing"
