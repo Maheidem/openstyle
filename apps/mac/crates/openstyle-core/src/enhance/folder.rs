@@ -6,7 +6,6 @@ use super::*;
 use crate::overview::Folder;
 use openstyle_db::overview::Standing;
 use openstyle_meetings::standing::{self, Part};
-use std::collections::HashSet;
 
 /// Runs of folders that stay in the record.
 const KEPT: i64 = 50;
@@ -28,7 +27,7 @@ pub struct Folders {
     waits: Mutex<HashMap<String, u64>>,
     /// One text at a time for each folder.
     turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    writes: Mutex<HashSet<String>>,
+    writes: Mutex<HashMap<String, Arc<Job>>>,
     /// Some summaries often come one after the other.
     wait: Duration,
 }
@@ -45,7 +44,7 @@ impl Folders {
     }
 
     pub fn writes(&self, folder: &str) -> bool {
-        lock(&self.writes).contains(folder)
+        lock(&self.writes).contains_key(folder)
     }
 
     fn turn(&self, folder: &str) -> Arc<tokio::sync::Mutex<()>> {
@@ -57,8 +56,8 @@ impl Folders {
 struct Writes<'c>(&'c Folders, String);
 
 impl<'c> Writes<'c> {
-    fn new(all: &'c Folders, folder: &str) -> Self {
-        lock(&all.writes).insert(folder.into());
+    fn new(all: &'c Folders, folder: &str, job: &Arc<Job>) -> Self {
+        lock(&all.writes).insert(folder.into(), job.clone());
         Self(all, folder.into())
     }
 }
@@ -270,7 +269,7 @@ impl Core {
         let (mut tell, done) = tokio::sync::oneshot::channel();
         let work = move || async move {
             let _hold = hold;
-            let writes = Writes::new(&flow.core.folders, &folder.id);
+            let writes = Writes::new(&flow.core.folders, &folder.id, &flow.job);
             let write = async {
                 let settings = flow.core.db().settings().unwrap_or_default();
                 let models = flow.models(&settings).await?;
@@ -288,6 +287,7 @@ impl Core {
             };
             let cancel = async {
                 tokio::select! {
+                    () = flow.job.cancel_comes() => {}
                     () = tell.closed() => {}
                     () = flow.core.meetings.stops() => {}
                 }
@@ -410,6 +410,13 @@ impl OpenstyleCore {
         lock(&self.0.folders.waits).remove(&id);
         let written = self.0.clone().write_standing(id, "button").await?;
         written.ok_or_else(|| invalid("This folder has no open task, decision or question yet."))
+    }
+
+    /// Also when it started by itself. What was written before stays.
+    pub fn cancel_folder_text(&self, id: String) {
+        if let Some(job) = lock(&self.0.folders.writes).get(&id) {
+            job.cancel();
+        }
     }
 
     /// A description of the folder from its summaries. Nothing is saved: the person can change it first.

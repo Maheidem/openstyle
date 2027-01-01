@@ -366,7 +366,13 @@ struct FolderPage: View {
             OSIconButton("Edit description", symbol: .edit, size: .xs) { model.describes = folder }
         }
         OSFolderColorPicker("Color", selection: Binding { folder.shown } set: { if $0 != folder.shown { model.color(folder, $0) } }, none: "No color") { $0.name }
-        if folder.meetings == 0 {
+        if folder.meetings > 0, let about = model.about {
+            OSSegments("Show", selection: Binding { about.tab } set: { about.chosenTab = $0 }, options: [(.overview, "Overview"), (.meetings, "Meetings")]).fixedSize()
+                .task(id: folder.id) { await about.watch() }
+        }
+        if folder.meetings > 0, let about = model.about, about.tab == .overview {
+            FolderOverviewView(model: about) { model.show(meeting: $0) }
+        } else if folder.meetings == 0 {
             OSEmptyState("This folder is empty", note: "Start a recording while it is open, or drag a meeting onto it.", symbol: .folder)
         } else {
             let left = model.left.filter { $0.ready + $0.blocked > 0 }
@@ -577,6 +583,8 @@ struct MoveForm: View {
 struct DescriptionForm: View {
     let model: MeetingsModel, folder: MeetingFolder
     @State private var text: String
+    @State private var asks = false
+    @State private var fault: String?
     @FocusState private var focused: Bool
 
     init(model: MeetingsModel, folder: MeetingFolder) {
@@ -587,14 +595,28 @@ struct DescriptionForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: OSSpace.space3) {
             Text("Description of \(folder.name)").osText(.sectionTitle, OSColor.Neutral.foreground).lineLimit(2).accessibilityAddTraits(.isHeader)
-            OSTextArea("Description", text: $text, prompt: "What these meetings are about").focused($focused).frame(height: 120)
+            OSTextArea("Description", text: $text, prompt: "What these meetings are about").focused($focused).frame(height: 120).disabled(asks)
+            if let fault { OSNotice(fault, tone: .destructive) }
             HStack(spacing: OSSpace.space2) {
+                if folder.meetings > 0 { OSButton(asks ? "Writing…" : "Suggest", symbol: .sparkles, kind: .ghost) { suggest() }.disabled(asks) }
                 Spacer(minLength: 0)
                 OSButton("Cancel") { model.describes = nil }.keyboardShortcut(.cancelAction)
                 OSButton("Save", kind: .primary) { model.describes = nil; model.describe(folder, text) }
             }
         }
         .takesFocus($focused)
+    }
+
+    /// The person can change it before it is saved.
+    private func suggest() {
+        (asks, fault) = (true, nil)
+        Task {
+            switch await model.suggestDescription(folder) {
+            case let .success(new): text = new
+            case let .failure(f): fault = f.words
+            }
+            asks = false
+        }
     }
 }
 
@@ -631,10 +653,12 @@ extension Meeting {
     var name: String { title.flatMap { $0.isEmpty ? nil : $0 } ?? "Untitled meeting" }
     /// "21 Dec at 10:00" and "42:10". The year shows only when the day alone could be another one, so that the duration has its place.
     var facts: [String] {
-        let day = startedAt.map { Date(timeIntervalSince1970: Double($0) / 1_000) }
-        let recent = day.map { abs($0.timeIntervalSinceNow) < 300 * 86_400 } ?? true
+        [startedAt.map(Self.day), durationMs.map(Self.length)].compactMap { $0 }
+    }
+    static func day(_ ms: Int64) -> String {
+        let day = Date(timeIntervalSince1970: Double(ms) / 1_000)
         let style = Date.FormatStyle.dateTime.month(.abbreviated).day()
-        return [day?.formatted(recent ? style.hour().minute() : style.year()), durationMs.map(Self.length)].compactMap { $0 }
+        return day.formatted(abs(day.timeIntervalSinceNow) < 300 * 86_400 ? style.hour().minute() : style.year())
     }
     static func length(_ ms: Int64) -> String {
         let (hours, minutes, seconds) = (ms / 3_600_000, ms / 60_000 % 60, ms / 1_000 % 60)

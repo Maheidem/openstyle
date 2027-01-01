@@ -30,6 +30,8 @@ import OpenstyleDesignSystem
     private(set) var meeting: Meeting?
     /// Its page.
     private(set) var page: MeetingPageModel?
+    /// What the meetings of the open folder say together.
+    private(set) var about: FolderModel?
     /// The folders that show their meetings. `nil`: the meetings without a folder.
     private(set) var expanded: Set<String?> = [nil]
     private(set) var open = Open.nothing
@@ -130,6 +132,10 @@ import OpenstyleDesignSystem
 
     /// Another meeting gets another page, and the old one stops its sound.
     private func turnPage() {
+        if case let .folder(id) = open, let core {
+            if about?.id != id { about?.close(); about = FolderModel(core, id) }
+            about?.load()
+        } else { about?.close(); about = nil }
         if let meeting, page?.id == meeting.id { page?.load(meeting); return }
         page?.close()
         page = nil
@@ -234,7 +240,8 @@ import OpenstyleDesignSystem
         (picker, naming, nameFault, toDelete, folderToDelete, moves, describes, wish) = (nil, nil, nil, nil, nil, nil, nil, nil)
         (chooses, batch, left, jobs, deletes) = (false, nil, [], [:], [])
         page?.close()
-        (page, meeting, open) = (nil, nil, .nothing)
+        about?.close()
+        (page, about, meeting, open) = (nil, nil, nil, .nothing)
         watch?.cancel()
         watch = nil
     }
@@ -375,6 +382,13 @@ import OpenstyleDesignSystem
         let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
         change { try $0.describeMeetingFolder(id: folder.id, text: text.isEmpty ? nil : text) }
     }
+
+    /// From the summaries, for the person to change.
+    func suggestDescription(_ folder: MeetingFolder) async -> Result<String, Fault> {
+        guard let core else { return .failure(Fault(words: "")) }
+        do { return .success(try await core.suggestFolderDescription(id: folder.id)) } catch { return .failure(Fault(words: DictationFlow.words(error))) }
+    }
+    struct Fault: Error { let words: String }
 
     /// The places for a folder: the top, and each other folder there. None for a folder that has folders, because there are only two levels.
     func places(for folder: MeetingFolder) -> [MeetingFolder?] {

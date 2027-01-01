@@ -2086,6 +2086,11 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func summarizeMeeting(id: String) throws 
     
     /**
+     * Also when it started by itself. What was written before stays.
+     */
+    func cancelFolderText(id: String) 
+    
+    /**
      * A description of the folder from its summaries. Nothing is saved: the person can change it first.
      */
     func suggestFolderDescription(id: String) async throws  -> String
@@ -2809,6 +2814,18 @@ open func resumeMeeting(id: String)throws   {try rustCallWithError(FfiConverterT
 open func summarizeMeeting(id: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
     uniffi_openstyle_core_fn_method_openstylecore_summarize_meeting(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Also when it started by itself. What was written before stays.
+     */
+open func cancelFolderText(id: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_cancel_folder_text(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(id),uniffiCallStatus
     )
@@ -4939,6 +4956,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_summarize_meeting() != 14610) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_folder_text() != 51808) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_suggest_folder_description() != 41009) {

@@ -542,6 +542,20 @@ async fn a_text_that_comes_by_itself() {
             .standing
             .is_none()
     );
+    // The person cancels.
+    let (text, ()) = tokio::join!(case.core.write_folder_standing("home".into()), async {
+        tokio::time::sleep(wait).await;
+        assert!(
+            case.core
+                .folder_overview("home".into())
+                .await
+                .unwrap()
+                .is_writing
+        );
+        case.core.cancel_folder_text("home".into());
+    });
+    assert!(matches!(text, Err(CoreError::Cancelled)), "{text:?}");
+    assert_eq!(until(4).await[3]["status"], "cancelled");
     sql(&case.file, "DELETE FROM model_configs;");
     let text = case.core.write_folder_standing("home".into()).await;
     assert!(matches!(text, Err(CoreError::Setup { .. })));
