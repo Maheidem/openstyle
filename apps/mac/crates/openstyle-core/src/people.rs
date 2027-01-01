@@ -54,8 +54,20 @@ fn owner(db: &Db, persons: &[Row]) -> Result<(Option<String>, Vec<String>), Erro
     ))
 }
 
+/// The name of the person at this Mac, and the other names of this person.
+pub(crate) fn owner_names(
+    db: &Db,
+    persons: &[Row],
+) -> Result<(Option<String>, Vec<String>), Error> {
+    let (id, mut names) = owner(db, persons)?;
+    let Some(person) = persons.iter().find(|p| Some(&p.id) == id.as_ref()) else {
+        return Ok((names.pop(), vec![]));
+    };
+    Ok((Some(person.name.clone()), voices::aliases(&person.aliases)))
+}
+
 /// The simple forms of all names of a person.
-fn all_names(p: &Row) -> HashSet<String> {
+pub(crate) fn all_names(p: &Row) -> HashSet<String> {
     let aliases = voices::aliases(&p.aliases);
     let all = std::iter::once(normalize(&p.name)).chain(aliases.iter().map(|a| normalize(a)));
     all.filter(|n| !n.is_empty()).collect()

@@ -2,6 +2,7 @@
 //! title. After each step there is a save point, so that a run goes on after the app stopped.
 
 pub(crate) mod folder;
+mod person;
 
 use crate::{
     Core, OpenstyleCore, RT, database,
@@ -1153,6 +1154,7 @@ impl Flow {
                     if let Some(folder) = facts.ok().flatten().and_then(|f| f.folder_id) {
                         self.core.folder_changed(&folder);
                     }
+                    self.core.persons_changed(&self.meeting);
                 }
                 Err(true) => {
                     return Saved {

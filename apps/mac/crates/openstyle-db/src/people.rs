@@ -56,6 +56,47 @@ pub struct Unknown {
     pub voice: VoiceRow,
 }
 
+/// What a model wrote about a person, and the notes of the person at this Mac: a row of `person_dossiers`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Profile {
+    pub input_hash: String,
+    pub role: String,
+    /// JSON: what the person knows, the style, and what is to do for both.
+    pub sections: [String; 4],
+    pub notes: String,
+    /// JSON: the keys of the items that went away.
+    pub gone: String,
+    pub meetings: i64,
+    /// `None`: no model wrote yet.
+    pub written_at: Option<i64>,
+}
+
+impl Default for Profile {
+    fn default() -> Self {
+        let none = || String::from("[]");
+        Self {
+            input_hash: String::new(),
+            role: String::new(),
+            sections: [none(), none(), none(), none()],
+            notes: String::new(),
+            gone: none(),
+            meetings: 0,
+            written_at: None,
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
+pub struct NamedVoice {
+    pub meeting: String,
+    pub label: String,
+    pub name: String,
+    pub title: Option<String>,
+    pub started_at: i64,
+    pub folder: Option<String>,
+    pub summary: Option<String>,
+}
+
 const PERSON: &str = "id, display_name, name_norm, aliases_json, COALESCE(is_owner, 0) AS is_owner, embedding, sample_count,
     total_speech_ms, updated_at, created_at";
 
@@ -543,5 +584,78 @@ impl Db {
         let done = work(self)?;
         tx.commit()?;
         Ok(done)
+    }
+
+    pub fn profile(&self, person: &str) -> Result<Option<Profile>, Error> {
+        let sql = "SELECT input_hash, role_summary, expertise_json, style_json, open_loops_theirs_json, open_loops_yours_json,
+              user_notes, dismissed_keys_json, meeting_count_processed, generated_at FROM person_dossiers WHERE voiceprint_id = ?1";
+        let row = |r: &Row| {
+            Ok(Profile {
+                input_hash: r.get(0)?,
+                role: r.get(1)?,
+                sections: [r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?],
+                notes: r.get(6)?,
+                gone: r.get(7)?,
+                meetings: r.get(8)?,
+                written_at: r.get(9)?,
+            })
+        };
+        Ok(self.conn.query_row(sql, [person], row).optional()?)
+    }
+
+    /// All but the time. Nothing when the person is gone.
+    pub fn save_profile(&self, person: &str, p: &Profile, now: i64) -> Result<(), Error> {
+        let [expertise, style, theirs, yours] = &p.sections;
+        self.conn.execute(
+            "INSERT INTO person_dossiers (voiceprint_id, input_hash, role_summary, expertise_json, style_json,
+               open_loops_theirs_json, open_loops_yours_json, user_notes, dismissed_keys_json, meeting_count_processed,
+               generated_at, updated_at)
+             SELECT id, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12 FROM speaker_voiceprints WHERE id = ?1
+             ON CONFLICT(voiceprint_id) DO UPDATE SET input_hash = excluded.input_hash, role_summary = excluded.role_summary,
+               expertise_json = excluded.expertise_json, style_json = excluded.style_json,
+               open_loops_theirs_json = excluded.open_loops_theirs_json, open_loops_yours_json = excluded.open_loops_yours_json,
+               user_notes = excluded.user_notes, dismissed_keys_json = excluded.dismissed_keys_json,
+               meeting_count_processed = excluded.meeting_count_processed, generated_at = excluded.generated_at,
+               updated_at = excluded.updated_at",
+            params![person, p.input_hash, p.role, expertise, style, theirs, yours, p.notes, p.gone, p.meetings, p.written_at, now],
+        )?;
+        Ok(())
+    }
+
+    /// Each voice with a name, and what the meeting says. The oldest meeting first.
+    pub fn named_voices(&self) -> Result<Vec<NamedVoice>, Error> {
+        let sql = "SELECT ms.meeting_id, ms.speaker_label, ms.display_name, m.title, m.started_at, f.name, s.markdown
+            FROM meeting_speakers ms JOIN meetings m ON m.id = ms.meeting_id LEFT JOIN meeting_folders f ON f.id = m.folder_id
+            LEFT JOIN meeting_summaries s ON s.meeting_id = m.id
+            WHERE ms.display_name IS NOT NULL AND TRIM(ms.display_name) != '' ORDER BY m.started_at ASC";
+        let row = |r: &Row| {
+            Ok(NamedVoice {
+                meeting: r.get(0)?,
+                label: r.get(1)?,
+                name: r.get(2)?,
+                title: r.get(3)?,
+                started_at: r.get::<_, Option<i64>>(4)?.unwrap_or(0),
+                folder: r.get(5)?,
+                summary: r.get(6)?,
+            })
+        };
+        let mut rows = self.conn.prepare_cached(sql)?;
+        Ok(rows.query_map([], row)?.collect::<Result<_, _>>()?)
+    }
+
+    /// The longest texts of these voices.
+    pub fn quotes(
+        &self,
+        meeting: &str,
+        labels: &[String],
+        most: usize,
+    ) -> Result<Vec<String>, Error> {
+        let sql = "SELECT COALESCE(NULLIF(TRIM(enhanced_text), ''), text) FROM meeting_segments
+            WHERE meeting_id = ?1 AND speaker_label IN (SELECT value FROM json_each(?2)) AND TRIM(text) != ''
+            ORDER BY LENGTH(text) DESC LIMIT ?3";
+        let labels = serde_json::to_string(labels).unwrap_or_default();
+        let mut rows = self.conn.prepare_cached(sql)?;
+        let rows = rows.query_map(params![meeting, labels, most as i64], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 }

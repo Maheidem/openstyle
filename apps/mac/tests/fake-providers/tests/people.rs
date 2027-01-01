@@ -1,6 +1,9 @@
 //! Persons and voices through the API of Swift, against the code of the Electron app on a copy of the same database.
 //! Both do the same things in the same order. All names and voices are made.
 
+mod common;
+
+use common::Fake;
 use openstyle_core::*;
 use openstyle_meetings::{names::normalize, voices};
 use serde_json::{Value, json};
@@ -102,6 +105,10 @@ fn vector(random: &mut Random) -> String {
 
 impl Case {
     fn new(seed: u64) -> Self {
+        Self::with(seed, Programs::default())
+    }
+
+    fn with(seed: u64, programs: Programs) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let vec0 = concat!(
             env!("CARGO_MANIFEST_DIR"),
@@ -111,7 +118,7 @@ impl Case {
         let core = OpenstyleCore::new(
             data.to_string_lossy().into_owned(),
             vec0.into(),
-            Programs::default(),
+            programs,
             Arc::new(NoSecrets),
         )
         .unwrap();
@@ -531,4 +538,131 @@ fn the_same_persons_as_the_electron_app() {
     }
     println!("up to {most} persons; {done:?}");
     assert!(most >= 5 && done.len() >= 13, "{most} {done:?}");
+}
+
+const PROFILES: &str = "SELECT p.name_norm, d.input_hash, d.role_summary, d.expertise_json, d.style_json, d.open_loops_theirs_json, d.open_loops_yours_json, d.user_notes, d.dismissed_keys_json, d.meeting_count_processed, d.generated_at IS NULL AS new FROM person_dossiers d JOIN speaker_voiceprints p ON p.id = d.voiceprint_id ORDER BY 1";
+
+/// What a model writes about a person, and what the person at this Mac does with it.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_profiles_as_the_electron_app() {
+    let fake = Fake::start();
+    let (mut written, mut failed, mut hidden, mut alone, mut same) = (0, 0, 0, 0, 0);
+    for seed in 1..=6 {
+        let programs = Programs {
+            false_cloud: Some(format!("{}/v1", fake.url)),
+            ..Programs::default()
+        };
+        let case = Case::with(seed, programs);
+        let server = case.core.add_server(fake.url.clone(), None).unwrap();
+        let id = format!("server/{server}/notes");
+        case.core
+            .set_default_model(
+                ModelKind::Llm,
+                ModelChoice {
+                    provider: "server".into(),
+                    id,
+                    name: "notes".into(),
+                },
+            )
+            .unwrap();
+        let mut texts = String::new();
+        for m in 0..MEETINGS {
+            if m % 3 > 0 {
+                texts += &format!(
+                    "INSERT INTO meeting_summaries (meeting_id, markdown, created_at) VALUES ('m{m:02}', '# Talk {m}\n\n{}', 1);",
+                    "The plan  for the garden is ready. ".repeat(m)
+                );
+            }
+            texts += &format!(
+                "UPDATE meeting_segments SET text = text || ' ' || substr('{}', 1, 7 * idx), enhanced_text = CASE idx % 3 WHEN 0 THEN ' Better {m} ' END WHERE meeting_id = 'm{m:02}';",
+                "one more word and then another ".repeat(12)
+            );
+        }
+        sql(&case.file, &texts);
+        let mut random = Random(seed * 101);
+        for _ in 0..25 {
+            let _ = case.core.confirm_voice(
+                format!("m{:02}", random.below(MEETINGS)),
+                (1 + random.below(3)).to_string(),
+                (*random.pick(&NAMES)).into(),
+            );
+        }
+        fs::remove_file(&case.copy).unwrap();
+        sql(
+            &case.file,
+            &format!("VACUUM INTO '{}';", case.copy.display()),
+        );
+        let mut steps = vec![];
+        for person in case.core.people().unwrap().persons {
+            let (id, name) = (person.id, person.name);
+            let write = async || case.core.write_person_profile(id.clone()).await.is_ok();
+            written += usize::from(write().await);
+            steps.push(json!(["write", name]));
+            let profile = case.core.person_profile(id.clone()).await.unwrap();
+            failed += usize::from(profile.written_at.is_none());
+            assert!(!profile.is_writing && profile.can_write, "{profile:?}");
+            for (section, key, items) in [
+                (ProfileSection::Expertise, "expertise", &profile.expertise),
+                (ProfileSection::Style, "style", &profile.style),
+                (ProfileSection::Theirs, "openLoopsTheirs", &profile.theirs),
+                (ProfileSection::Yours, "openLoopsYours", &profile.yours),
+            ] {
+                if let [first, second, ..] = &items[..] {
+                    assert!(!first.meetings.is_empty());
+                    case.core
+                        .hide_profile_item(id.clone(), section, first.id.clone())
+                        .unwrap();
+                    steps.push(json!(["hide", name, key, first.id]));
+                    case.core
+                        .change_profile_item(
+                            id.clone(),
+                            section,
+                            second.id.clone(),
+                            "  My own   words ".into(),
+                        )
+                        .unwrap();
+                    steps.push(json!(["change", name, key, second.id, "  My own   words "]));
+                    hidden += 1;
+                }
+            }
+            case.core
+                .set_person_notes(id.clone(), "Likes tea.\n".into())
+                .unwrap();
+            steps.push(json!(["notes", name, "Likes tea.\n"]));
+            // Again: the notes stay, and what went away does not come back.
+            write().await;
+            steps.push(json!(["write", name]));
+        }
+        // The Electron app asks only once. This app asks again after a fault, so it has more profiles.
+        let results = case.electron(&steps);
+        let lost = steps
+            .iter()
+            .zip(&results)
+            .filter(|(s, r)| s[0] == "write" && *r == false);
+        let lost: std::collections::HashSet<String> = lost
+            .map(|(s, _)| normalize(s[1].as_str().unwrap()))
+            .collect();
+        alone += lost.len();
+        let rows = |file: &Path| -> Vec<Value> {
+            let all = sql(file, PROFILES).into_iter();
+            all.filter(|r| !lost.contains(r["name_norm"].as_str().unwrap()))
+                .collect()
+        };
+        let (own, theirs) = (rows(&case.file), rows(&case.copy));
+        same += own.len();
+        for (own, theirs) in own.iter().zip(&theirs) {
+            for (key, own) in own.as_object().unwrap() {
+                assert_eq!(
+                    own, &theirs[key],
+                    "{seed}: {key} of {}",
+                    theirs["name_norm"]
+                );
+            }
+        }
+        assert_eq!(own.len(), theirs.len());
+    }
+    println!(
+        "{written} written, {failed} failed, {hidden} changed sections, {alone} only here, {same} compared"
+    );
+    assert!(hidden > 15 && same > 15 && alone < same);
 }

@@ -172,12 +172,12 @@ impl Db {
         if saved == 0 { Err(GONE) } else { Ok(()) }
     }
 
-    /// Only the newest runs of folders stay in the record.
-    pub fn prune_folder_runs(&self, kept: i64) -> Result<(), Error> {
+    /// Only the newest runs about folders, or about persons, stay in the record.
+    pub fn prune_runs(&self, scope: &str, kept: i64) -> Result<(), Error> {
         self.conn.execute(
-            "DELETE FROM llm_runs WHERE scope = 'folder' AND id NOT IN
-               (SELECT id FROM llm_runs WHERE scope = 'folder' ORDER BY started_at DESC LIMIT ?1)",
-            [kept],
+            "DELETE FROM llm_runs WHERE scope = ?1 AND id NOT IN
+               (SELECT id FROM llm_runs WHERE scope = ?1 ORDER BY started_at DESC LIMIT ?2)",
+            params![scope, kept],
         )?;
         Ok(())
     }

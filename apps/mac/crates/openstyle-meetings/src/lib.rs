@@ -6,6 +6,7 @@ pub mod calendar;
 pub mod carry;
 pub mod devices;
 pub mod diarize;
+pub mod dossier;
 pub mod enhance;
 pub mod folders;
 pub mod frames;

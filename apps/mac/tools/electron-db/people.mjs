@@ -16,6 +16,7 @@ const { getDb, closeDb } = await server("db.ts");
 const voices = await server("meetings/speaker-auto-id.ts");
 const people = await server("meetings/people-insights.ts");
 const names = await server("meetings/speaker-names.ts");
+const dossier = await server("meetings/person-dossier.ts");
 const db = getDb();
 const id = (name) =>
   db
@@ -42,6 +43,17 @@ const rules = {
   different: (a, b) => people.dismissDuplicatePair(db, id(a), id(b)),
   owner: (name, on) => voices.setOwnerVoiceprint(db, id(name), on),
   forget: (name) => voices.deleteVoiceprint(db, id(name)),
+  write: (name) =>
+    dossier.generatePersonDossier(db, id(name), { force: true }).then(
+      (d) => Boolean(d),
+      () => false,
+    ),
+  notes: (name, text) =>
+    Boolean(dossier.savePersonDossierNotes(db, id(name), text)),
+  hide: (name, section, item) =>
+    Boolean(dossier.dismissPersonDossierItem(db, id(name), section, item)),
+  change: (name, section, item, text) =>
+    Boolean(dossier.editPersonDossierItem(db, id(name), section, item, text)),
   match: () => people.matchAllUnnamedMeetings(db),
   // Its route takes the spaces away.
   name: (p, name) =>

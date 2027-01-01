@@ -152,6 +152,21 @@ fn write(name: &str, system: &str, user: &str, schema: &Value) -> Value {
             let points = notes.iter().step_by(4).take(8);
             json!({ "bullets": points.collect::<Vec<_>>(), "decisions": named("Decision"), "open_questions": named("Open question") })
         }
+        // The number is from all of the question: two apps get the same answer only for the same one.
+        "person_dossier" => {
+            let n = number(&format!("{system}{user}"));
+            let item = |i: u64| {
+                let sources = match (n + i) % 5 {
+                    0 => json!([]),
+                    1 => json!(["M1", "[ m2 ]", "M99", "M1"]),
+                    2 => json!(["M01", "M0"]),
+                    _ => json!([format!("M{}", 1 + i % 3)]),
+                };
+                json!({ "text": format!("Knows  part {} of {}, and more.", i % 7, n % 1000), "sources": sources })
+            };
+            let all = |from: u64| (from..from + 9).map(item).collect::<Vec<_>>();
+            json!({ "role_summary": format!(" Leads  the work on {}. ", n % 997), "expertise": all(0), "style": all(3), "open_loops_theirs": all(6), "open_loops_yours": all(9) })
+        }
         other => panic!("no answer for {other}"),
     }
 }

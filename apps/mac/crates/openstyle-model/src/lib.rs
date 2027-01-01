@@ -1149,3 +1149,38 @@ pub struct VoicesFound {
     pub named: u32,
     pub asked: u32,
 }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ProfileSection {
+    Expertise,
+    Style,
+    /// What this person has to do.
+    Theirs,
+    /// What the person at this Mac has to do for this person.
+    Yours,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ProfileItem {
+    pub id: String,
+    pub text: String,
+    /// Where it comes from.
+    pub meetings: Vec<ItemMeeting>,
+}
+
+/// What a model wrote about a person from the meetings, and the own notes.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct PersonProfile {
+    pub role: String,
+    pub expertise: Vec<ProfileItem>,
+    pub style: Vec<ProfileItem>,
+    pub theirs: Vec<ProfileItem>,
+    pub yours: Vec<ProfileItem>,
+    pub notes: String,
+    pub written_at: Option<i64>,
+    /// Something in the meetings changed after that.
+    pub is_old: bool,
+    /// There is a meeting to write about.
+    pub can_write: bool,
+    pub is_writing: bool,
+}
