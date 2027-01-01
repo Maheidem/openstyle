@@ -10,11 +10,18 @@ import XCTest
 
     private func turns(_ count: Int) -> [TranscriptTurn] {
         let names: [(String, OSSpeaker)] = [("Me", .me), ("Søren", .voice(1)), ("Bartholomew Featherstonehaugh", .voice(2)), ("Them 3", .voice(3)), ("Ana", .voice(4)), ("Unidentified", .unknown)]
-        return (0 ..< count).map { i in
+        // In small steps: the compiler of the CI needs too long for one expression.
+        var all: [TranscriptTurn] = []
+        for i in 0 ..< count {
             let (name, speaker) = names[i * 7 % names.count]
-            let text = (0 ..< 4 + i * 37 % 90).map { Self.words[(i * 5 + $0 * 3) % Self.words.count] }.joined(separator: " ")
-            return TranscriptTurn(id: "t\(i)", name: name, speaker: speaker, nameAction: speaker == .me ? "" : "Correct \(name)", text: text + ".", startMs: Int64(i) * 3_600)
+            let length: Int = 4 + i * 37 % 90
+            var some: [String] = []
+            for n in 0 ..< length { some.append(Self.words[(i * 5 + n * 3) % Self.words.count]) }
+            let text: String = some.joined(separator: " ") + "."
+            let action: String = speaker == .me ? "" : "Correct \(name)"
+            all.append(TranscriptTurn(id: "t\(i)", name: name, speaker: speaker, nameAction: action, text: text, startMs: Int64(i) * 3_600))
         }
+        return all
     }
 
     private func long(_ turns: [TranscriptTurn], anchor: String? = nil, onAnchor: @escaping (CGRect?) -> Void = { _ in }) -> TranscriptTable<Text, Text> {
