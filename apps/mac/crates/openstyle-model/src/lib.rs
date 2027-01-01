@@ -901,6 +901,8 @@ pub struct SearchHit {
     pub started_at: Option<i64>,
     pub folder: Option<String>,
     pub place: SearchPlace,
+    /// The texts of the transcript there. Empty for a title and a summary.
+    pub segments: Vec<String>,
     /// At most 400 characters of the text there.
     pub text: String,
     /// How near it is to the question: 1 is the same.

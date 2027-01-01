@@ -755,6 +755,7 @@ impl OpenstyleCore {
                     },
                     text: core.text_of(&h.piece, SHOWN)?,
                     score: h.score,
+                    segments: serde_json::from_str(&h.piece.segments).unwrap_or_default(),
                     meeting: h.piece.meeting,
                 })
             };

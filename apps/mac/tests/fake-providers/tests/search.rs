@@ -87,6 +87,10 @@ impl Case {
             false_cloud: Some(format!("{}/v1", fake.url)),
             ..Programs::default()
         };
+        Self::of(dir, fake, worker, programs)
+    }
+
+    fn of(dir: tempfile::TempDir, fake: Fake, worker: PathBuf, programs: Programs) -> Self {
         let vec0 = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
@@ -262,7 +266,12 @@ impl Case {
         let mut child = Command::new("node")
             .args([tool, &text(file), mode])
             .env("TMPDIR", std::env::temp_dir())
-            .env("HF_HOME", self.dir.path().join("hf"))
+            .env(
+                "HF_HOME",
+                std::env::var("OPENSTYLE_REAL_HF_HOME")
+                    .map_or(self.dir.path().join("hf"), Into::into),
+            )
+            .env("HF_HUB_OFFLINE", "1")
             .env("OPENSTYLE_MLX_EMBED_WORKER", &self.worker)
             .env("OPENSTYLE_MLX_RERANK_WORKER", &self.worker)
             .stdin(Stdio::piped())
@@ -574,4 +583,193 @@ async fn a_model_that_fails() {
     // Its time has come.
     case.sql("UPDATE meeting_index_state SET indexed_at = indexed_at - 61000;");
     case.until("all", |s| s.ready == 3 && s.failed == 0).await;
+}
+
+/// The gate of phase 3-1: the 147 searches of the old chat eval with the real models, in both engines. By hand:
+///
+///   OPENSTYLE_REAL_WORKER=<program> OPENSTYLE_REAL_HF_HOME=<an own folder> \
+///   cargo nextest run -p fake-providers --test search --run-ignored only --no-capture
+///
+/// Take the GPU lock first. What is missing in that folder comes from Hugging Face: about 1.8 GB.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the real worker, real models and the GPU"]
+async fn real_searches() {
+    use openstyle_providers::{local, models};
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+    let (worker, home) = (var("OPENSTYLE_REAL_WORKER"), var("OPENSTYLE_REAL_HF_HOME"));
+    let began = std::time::Instant::now();
+    let downloads = Arc::new(models::Models::new(local::Programs {
+        models: Some(home.clone().into()),
+        ..Default::default()
+    }));
+    for (provider, id) in [
+        ("local-mlx-embed", MODEL),
+        ("local-mlx-rerank", "qwen3-reranker-0.6b"),
+    ] {
+        downloads.download(provider, id).unwrap();
+        loop {
+            match downloads.state(provider, id).unwrap() {
+                models::State::Downloading { .. } => {
+                    tokio::time::sleep(Duration::from_millis(500)).await
+                }
+                end => break assert_eq!(end, models::State::Ready, "{id}"),
+            }
+        }
+    }
+    println!("models: {:.0?}", began.elapsed());
+    let programs = Programs {
+        mlx_worker: Some(worker.clone()),
+        hf_home: Some(home),
+        ..Programs::default()
+    };
+    let case = Case::of(
+        tempfile::tempdir().unwrap(),
+        Fake::start(),
+        worker.into(),
+        programs,
+    );
+    let tool = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/electron-db/chat-corpus.mjs"
+    );
+    let out = Command::new("node")
+        .arg(tool)
+        .arg(case.file())
+        .env("TMPDIR", std::env::temp_dir())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = String::from_utf8(out.stdout).unwrap();
+    let lines = out.lines().filter_map(|l| l.strip_prefix('\u{1e}'));
+    let searches: Vec<Value> = lines.map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(searches.len(), 147);
+    let copy = case.dir.path().join("copy.db");
+    case.sql(&format!("VACUUM INTO '{}';", text(&copy)));
+    case.sql_in(
+        &copy,
+        &format!("INSERT INTO settings (key, value) VALUES ('search_embedding_model', '{MODEL}');"),
+    );
+
+    let began = std::time::Instant::now();
+    case.core
+        .use_search_model(Some(MODEL.into()))
+        .await
+        .unwrap();
+    let status = loop {
+        let status = case.core.search_status().unwrap();
+        if status.ready + status.failed == 30 {
+            break status;
+        }
+        assert!(began.elapsed() < Duration::from_secs(300), "{status:?}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    assert_eq!(status.ready, 30);
+    println!("index: {:.1?} in Rust", began.elapsed());
+    let began = std::time::Instant::now();
+    case.electron(&copy, "index", &[]);
+    println!(
+        "index: {:.1?} in the Electron code, with the start of node and of the model",
+        began.elapsed()
+    );
+    assert_eq!(case.sql(INDEX), case.sql_in(&copy, INDEX), "the same index");
+    let moved = case.dir.path().join("moved.db");
+    case.sql(&format!("VACUUM INTO '{}';", text(&moved)));
+
+    let day = |date: &Value, after: i64| {
+        let days = date
+            .as_str()?
+            .splitn(3, '-')
+            .map(|n| n.parse().unwrap())
+            .collect::<Vec<i64>>();
+        // The corpus is from August to October 2026. The number is its 1 September.
+        let before = [(8, -31), (9, 0), (10, 30)]
+            .iter()
+            .find(|(m, _)| *m == days[1])
+            .expect("its month")
+            .1;
+        Some(1_788_220_800_000 + (before + days[2] - 1 + after) * 86_400_000)
+    };
+    let ways = [
+        ("near", json!({"mode": "dense"}), Way::Near),
+        (
+            "and words",
+            json!({"mode": "hybrid"}),
+            Way::NearAndWords { answers: 0 },
+        ),
+        (
+            "and the second model",
+            json!({"mode": "hybrid", "rerank": {"candidates": 30}}),
+            Way::NearAndWords { answers: 30 },
+        ),
+    ];
+    for (name, mode, way) in ways {
+        let scopes = searches.iter().map(|s| Scope {
+            time: day(&s["dateFrom"], 0).zip(day(&s["dateTo"], 1)),
+            ..Scope::default()
+        });
+        let scopes: Vec<Scope> = scopes.collect();
+        let question = |(s, scope): (&Value, &Scope)| {
+            let mut question = mode.clone();
+            question["query"] = json!({"kind": "text", "text": s["text"]});
+            question["scope"] = json!({"kind": "all"});
+            question["k"] = json!(10);
+            if let Some((from, to)) = scope.time {
+                question["dateRange"] = json!({"fromMs": from, "toMs": to});
+            }
+            question
+        };
+        let questions: Vec<Value> = searches.iter().zip(&scopes).map(question).collect();
+        let theirs = case.electron(&moved, "ask", &questions);
+        let (mut same, mut places, mut first, mut ten, mut largest) = (0, 0, 0, 0, 0_f64);
+        let began = std::time::Instant::now();
+        let mut other = vec![];
+        for ((search, scope), theirs) in searches.iter().zip(&scopes).zip(&theirs) {
+            let ask = Ask::Text(search["text"].as_str().unwrap());
+            let own = case.core.find_places(ask, scope, way, 10).await.unwrap();
+            let own_places: Vec<Value> = own
+                .iter()
+                .map(|(h, _)| json!([h.piece.meeting, h.piece.ordinal]))
+                .collect();
+            let theirs = theirs.as_array().unwrap();
+            let their_places: Vec<Value> = theirs.iter().map(|h| json!([h[0], h[1]])).collect();
+            places += own_places.len();
+            match own_places == their_places {
+                true => same += 1,
+                false => other.push(format!(
+                    "{}: {own_places:?}\n{their_places:?}",
+                    search["id"]
+                )),
+            }
+            for ((h, _), theirs) in own.iter().zip(theirs) {
+                largest = largest.max((h.score - theirs[4].as_f64().unwrap()).abs());
+            }
+            let good = |(h, _): &(openstyle_core::search::Hit, String)| {
+                let inside: Vec<Value> = serde_json::from_str(&h.piece.segments).unwrap();
+                search["good"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|g| inside.contains(g))
+            };
+            first += usize::from(own.first().is_some_and(good));
+            ten += usize::from(own.iter().any(good));
+        }
+        println!(
+            "{name}: {same} of 147 searches equal, {places} places, largest difference of a score {largest:.1e}; right at the first place {first}, in the first ten {ten}; {:.0?} for each in Rust",
+            began.elapsed() / 147
+        );
+        assert!(
+            other.is_empty(),
+            "{}",
+            other[..other.len().min(3)].join("\n\n")
+        );
+    }
+    let core = case.core.clone();
+    tokio::task::spawn_blocking(move || core.stop())
+        .await
+        .unwrap();
 }

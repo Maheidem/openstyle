@@ -4147,6 +4147,10 @@ public struct SearchHit: Equatable, Hashable {
     public var folder: String?
     public var place: SearchPlace
     /**
+     * The texts of the transcript there. Empty for a title and a summary.
+     */
+    public var segments: [String]
+    /**
      * At most 400 characters of the text there.
      */
     public var text: String
@@ -4159,6 +4163,9 @@ public struct SearchHit: Equatable, Hashable {
     // declare one manually.
     public init(id: Int64, meeting: String, title: String?, startedAt: Int64?, folder: String?, place: SearchPlace, 
         /**
+         * The texts of the transcript there. Empty for a title and a summary.
+         */segments: [String], 
+        /**
          * At most 400 characters of the text there.
          */text: String, 
         /**
@@ -4170,6 +4177,7 @@ public struct SearchHit: Equatable, Hashable {
         self.startedAt = startedAt
         self.folder = folder
         self.place = place
+        self.segments = segments
         self.text = text
         self.score = score
     }
@@ -4196,6 +4204,7 @@ public struct FfiConverterTypeSearchHit: FfiConverterRustBuffer {
                 startedAt: FfiConverterOptionInt64.read(from: &buf), 
                 folder: FfiConverterOptionString.read(from: &buf), 
                 place: FfiConverterTypeSearchPlace.read(from: &buf), 
+                segments: FfiConverterSequenceString.read(from: &buf), 
                 text: FfiConverterString.read(from: &buf), 
                 score: FfiConverterDouble.read(from: &buf)
         )
@@ -4208,6 +4217,7 @@ public struct FfiConverterTypeSearchHit: FfiConverterRustBuffer {
         FfiConverterOptionInt64.write(value.startedAt, into: &buf)
         FfiConverterOptionString.write(value.folder, into: &buf)
         FfiConverterTypeSearchPlace.write(value.place, into: &buf)
+        FfiConverterSequenceString.write(value.segments, into: &buf)
         FfiConverterString.write(value.text, into: &buf)
         FfiConverterDouble.write(value.score, into: &buf)
     }

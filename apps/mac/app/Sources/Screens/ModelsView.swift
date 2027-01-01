@@ -11,6 +11,7 @@ struct ModelsView: View {
             OSList {
                 chosen(.voice, "Voice", "No model yet. A dictation gives no text without one.")
                 chosen(.llm, "Language, for the cleanup", "No model. You get the words as you said them.")
+                if let finder = model.finder { self.finder(finder) }
             }
             OSSection("API keys") {
                 OSList {
@@ -58,6 +59,26 @@ struct ModelsView: View {
             if let problem { OSStatus(problem, tone: .warning) }
             OSButton(model.chosen[kind] == nil ? "Choose" : "Change", kind: kind == .voice && model.chosen[kind] == nil ? .primary : .outline, size: .sm) { model.picks = kind }
                 .accessibilityLabel(kind == .voice ? "Choose the voice model" : "Choose the language model")
+        }
+    }
+
+    /// There is only one, so it needs no list.
+    private func finder(_ finder: SearchModel) -> some View {
+        let size = Int64(finder.sizeBytes).formatted(.byteCount(style: .file).locale(Locale(identifier: "en")))
+        return OSRow(finder.name, note: finder.chosen ? "Search in your meetings" : "Search in your meetings · \(size). It finds a place by its meaning, and it works on this Mac.", symbol: .search) {
+            switch finder.state {
+            case let .downloading(done, total, _): OSProgress("Download of \(finder.name)", value: total == 0 ? 0 : Double(done) / Double(total))
+            case let .failed(text): OSStatus(text, tone: .destructive)
+            default: EmptyView()
+            }
+        } trailing: {
+            switch finder.state {
+            case .ready:
+                if finder.chosen { OSActiveBadge("In use"); OSButton("Turn off", size: .sm) { model.stopFinder() }.accessibilityLabel("Turn off the search model") } else { OSButton("Use", size: .sm, loading: model.startsFinder) { model.useFinder() }.accessibilityLabel("Use the search model") }
+            case .downloading: OSButton("Cancel", size: .sm) { model.cancelFinder() }.accessibilityLabel("Cancel the download of the search model")
+            case .failed: OSButton("Try again", size: .sm) { model.downloadFinder() }.accessibilityLabel("Download the search model again")
+            case .notDownloaded, .needsKey: OSButton("Download", size: .sm) { model.downloadFinder() }.accessibilityLabel("Download the search model")
+            }
         }
     }
 

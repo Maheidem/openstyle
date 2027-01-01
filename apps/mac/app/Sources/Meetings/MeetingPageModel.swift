@@ -36,6 +36,8 @@ import OpenstyleDesignSystem
     private(set) var plays = false
     private(set) var opens = false
     var rate = 1.0 { didSet { if plays { player.play(rate: rate) } } }
+    /// The turn that a search found, and how often one was shown: the same one can come again.
+    private(set) var found: (id: String, number: Int)?
     /// The turn that is heard now. It changes more seldom than the position.
     private(set) var heard: String?
 
@@ -77,7 +79,7 @@ import OpenstyleDesignSystem
         player.close()
         (plays, opens, length, heard) = (false, false, nil, nil)
         (transcript, notes, versions) = (nil, nil, [])
-        (question, form, editsTags) = (nil, nil, false)
+        (question, form, editsTags, found) = (nil, nil, false, nil)
         stopEditing()
     }
 
@@ -95,6 +97,25 @@ import OpenstyleDesignSystem
         } catch { fault = DictationFlow.words(error) }
         openSound()
         inspector?.load()
+    }
+
+    /// Goes to the place that a search found.
+    func show(_ hit: SearchHit, for question: String) {
+        guard core != nil else { return }
+        closeInspector()
+        switch hit.place {
+        case .title: return
+        case .summary: (tab, version) = (.summary, nil)
+        case let .transcript(start, _):
+            (tab, corrected) = (.transcript, true)
+            let there = lines.filter { hit.segments.contains($0.id) }
+            // A place is some texts long. The best one has the most words of the question.
+            let words = Set(question.lowercased().split { !$0.isLetter && !$0.isNumber }.filter { $0.count > 2 })
+            func count(_ line: TranscriptLine) -> Int { let own = text(line).lowercased(); return words.filter { own.contains($0) }.count }
+            let best = there.reduce(nil as TranscriptLine?) { best, line in best.map { count($0) >= count(line) } ?? false ? best : line }
+            guard let line = best ?? lines.last(where: { $0.startMs <= start }) else { return }
+            found = (line.id, (found?.number ?? 0) + 1)
+        }
     }
 
     func inspect(_ place: InspectorModel.Place) {
@@ -137,7 +158,7 @@ import OpenstyleDesignSystem
                 selected: editingAt == line.id,
                 text: text(line),
                 startMs: line.startMs,
-                state: !quiet && plays && heard == line.id ? .playing : .normal
+                state: quiet ? .normal : plays && heard == line.id ? .playing : found?.id == line.id ? .found : .normal
             )
         }
     }
