@@ -70,7 +70,9 @@ import XCTest
                 host.displayIfNeeded()
             })
         }
+        scroll.contentView.scroll(to: table.rect(ofRow: 1_000).origin)
         let resize = clock.measure { w.setContentSize(NSSize(width: 620, height: 700)); host.layoutSubtreeIfNeeded(); host.displayIfNeeded() }
+        XCTAssertEqual(table.row(at: NSPoint(x: 0, y: scroll.contentView.bounds.minY + 1)), 1_000, "the same turn is at the top after a resize")
         var changed = all
         changed[1_990].state = .playing
         let play = clock.measure { host.rootView = TranscriptTable(turns: changed, plays: true, onName: { _, _ in }, onTime: { _ in }); host.layoutSubtreeIfNeeded(); host.displayIfNeeded() }

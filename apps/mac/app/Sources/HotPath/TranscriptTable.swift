@@ -94,7 +94,8 @@ extension TranscriptTable {
         @objc private func resized() {
             let new = scroll.contentView.bounds.width
             guard new > 0, new != width else { return }
-            let top = table.row(at: NSPoint(x: 0, y: scroll.contentView.bounds.minY))
+            // At the first layout there is no place to keep.
+            let top = heights.isEmpty || scroll.contentView.bounds.minY <= 0 ? 0 : table.row(at: NSPoint(x: 0, y: scroll.contentView.bounds.minY))
             heights = []
             measure()
             table.noteHeightOfRows(withIndexesChanged: IndexSet(turns.indices))
