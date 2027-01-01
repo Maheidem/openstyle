@@ -15,6 +15,11 @@ use std::{
     sync::Arc,
 };
 
+/// The steps come one after the other.
+fn now<T>(work: impl Future<Output = T>) -> T {
+    tokio::task::block_in_place(|| tokio::runtime::Handle::current().block_on(work))
+}
+
 struct NoSecrets;
 impl SecretStore for NoSecrets {
     fn get(&self, _: String) -> Result<Option<String>, CoreError> {
@@ -294,8 +299,7 @@ impl Case {
         let own: Vec<VoicePlace> = places.iter().map(|(m, l)| Self::place(m, l)).collect();
         // Who is the person at this Mac stays with the one who is left. The Electron app loses it.
         let owner = |name: &str| {
-            self.core
-                .people()
+            now(self.core.people())
                 .unwrap()
                 .persons
                 .iter()
@@ -359,7 +363,7 @@ impl Case {
                 json!(["same", a, b.1])
             }
             _ => {
-                core.find_known_voices().unwrap();
+                now(core.find_known_voices()).unwrap();
                 json!(["match"])
             }
         }
@@ -389,7 +393,7 @@ impl Case {
             }
             assert_eq!(own.len(), theirs.len(), "{when}");
         }
-        let own = self.core.people().unwrap();
+        let own = now(self.core.people()).unwrap();
         let mut steps = vec![json!(["overview"])];
         steps.extend(own.persons.iter().map(|p| json!(["detail", p.name])));
         let theirs = self.electron(&steps);
@@ -398,7 +402,7 @@ impl Case {
             assert_eq!(own, &other[key], "{when}: {key}");
         }
         for (person, theirs) in own.persons.iter().zip(&theirs[1..]) {
-            let own = detail_as_electron(&self.core.person(person.id.clone()).unwrap());
+            let own = detail_as_electron(&now(self.core.person(person.id.clone())).unwrap());
             let theirs = clean_detail(theirs);
             for (key, own) in own.as_object().unwrap() {
                 assert_eq!(
@@ -581,7 +585,7 @@ async fn the_same_samples_as_the_electron_app() {
                 steps.push(json!(["sample", format!("m{m:02}"), label]));
             }
         }
-        for person in case.core.people().unwrap().persons {
+        for person in now(case.core.people()).unwrap().persons {
             own.push(case.core.person_sample(person.id).await.unwrap());
             steps.push(json!(["personSample", person.name]));
         }
@@ -619,8 +623,8 @@ fn base64(bytes: &[u8]) -> String {
     bytes.chunks(3).map(one).collect()
 }
 
-#[test]
-fn the_same_persons_as_the_electron_app() {
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_persons_as_the_electron_app() {
     let (mut most, mut done) = (0, std::collections::BTreeMap::<String, usize>::new());
     for seed in 1..=12 {
         let case = Case::new(seed);
@@ -693,7 +697,7 @@ async fn the_same_profiles_as_the_electron_app() {
             &format!("VACUUM INTO '{}';", case.copy.display()),
         );
         let mut steps = vec![];
-        for person in case.core.people().unwrap().persons {
+        for person in now(case.core.people()).unwrap().persons {
             let (id, name) = (person.id, person.name);
             let write = async || case.core.write_person_profile(id.clone()).await.is_ok();
             written += usize::from(write().await);
@@ -767,4 +771,87 @@ async fn the_same_profiles_as_the_electron_app() {
         "{written} written, {failed} failed, {hidden} changed sections, {alone} only here, {same} compared"
     );
     assert!(hidden > 15 && same > 15 && alone < same);
+}
+
+/// After a new summary, a model writes about the persons who were there. Only when something changed, and only when the
+/// person at this Mac wants it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_profile_that_comes_by_itself() {
+    let fake = Fake::start();
+    let programs = Programs {
+        false_cloud: Some(format!("{}/v1", fake.url)),
+        ..Programs::default()
+    };
+    let case = Case::with(2, programs);
+    let server = case.core.add_server(fake.url.clone(), None).unwrap();
+    let id = format!("server/{server}/notes");
+    case.core
+        .set_default_model(
+            ModelKind::Llm,
+            ModelChoice {
+                provider: "server".into(),
+                id,
+                name: "notes".into(),
+            },
+        )
+        .unwrap();
+    sql(
+        &case.file,
+        "DELETE FROM speaker_voiceprints; DELETE FROM meeting_speakers; DELETE FROM speaker_voiceprint_rejections; UPDATE meetings SET status = 'transcribed', folder_id = NULL; UPDATE meeting_speaker_embeddings SET speech_ms = 40000;",
+    );
+    let voices = sql(
+        &case.file,
+        "SELECT meeting_id, speaker_label FROM meeting_speaker_embeddings ORDER BY 1, 2",
+    );
+    let place = |at: usize| {
+        (
+            voices[at]["meeting_id"].as_str().unwrap().to_owned(),
+            voices[at]["speaker_label"].as_str().unwrap().to_owned(),
+        )
+    };
+    let (here, other) = (
+        place(0),
+        (1..).map(place).find(|p| p.0 != place(0).0).unwrap(),
+    );
+    for ((meeting, label), name) in [(&here, "Ana Souza"), (&other, "Zoe")] {
+        assert_eq!(
+            case.core
+                .confirm_voice(meeting.clone(), label.clone(), name.into())
+                .unwrap(),
+            VoiceLearned::Learned
+        );
+    }
+    let runs = || {
+        sql(
+            &case.file,
+            "SELECT p.display_name, r.started_by, r.status FROM llm_runs r JOIN speaker_voiceprints p ON p.id = r.scope_id WHERE r.scope = 'person' ORDER BY r.rowid",
+        )
+    };
+    let summarize = async || {
+        case.core.summarize_meeting(here.0.clone()).unwrap();
+        while case.core.meeting_job(here.0.clone()).is_some() {
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(1_500)).await;
+    };
+    case.core
+        .set_setting("people_dossier_auto_enabled".into(), Some("false".into()))
+        .unwrap();
+    summarize().await;
+    assert!(runs().is_empty(), "the person does not want it");
+    case.core
+        .set_setting("people_dossier_auto_enabled".into(), None)
+        .unwrap();
+    summarize().await;
+    let first = runs();
+    assert_eq!(first.len(), 1, "{first:?}");
+    assert_eq!(
+        (&first[0]["display_name"], &first[0]["started_by"]),
+        (&json!("Ana Souza"), &json!("auto")),
+        "only who was there"
+    );
+    let done = first[0]["status"] == "succeeded";
+    summarize().await;
+    // The false model gives the same summary again, so nothing changed for a profile that is there.
+    assert_eq!(runs().len(), if done { 1 } else { 2 }, "{:?}", runs());
 }

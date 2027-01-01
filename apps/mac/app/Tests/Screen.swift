@@ -39,6 +39,13 @@ final class Fake {
     func move(to seconds: Double) { now = seconds; onChange(now, plays) }
 }
 
+@MainActor final class FalseSamples: SamplePlayer {
+    private(set) var played: [Int] = [], ended: (() -> Void)?
+    var works = true
+    func play(_ wav: Data, ended: @escaping () -> Void) -> Bool { played.append(wav.count); self.ended = ended; return works }
+    func stop() { ended = nil }
+}
+
 /// A Mac that does what the test says. Nothing here opens a microphone, presses a key, uses the clipboard of the person or shows a question of macOS.
 @MainActor final class FalseMac {
     var microphoneAllowed: Bool? = true, accessibilityAllowed = true, pasteFails = false, app: String? = "Notes"
@@ -47,6 +54,7 @@ final class Fake {
     /// How often the app began to listen to a hotkey.
     var listens = 0
     var players: [FalsePlayer] = []
+    let samples = FalseSamples()
     var tone = Tone(), hotkeys: [String: HotkeyListener] = [:], escape: (() -> Void)?
     /// What the app did, in its order.
     var done: [String] = []
@@ -56,6 +64,7 @@ final class Fake {
         Devices(
             microphone: { self.takes += 1; self.tone = Tone(); self.tone.error = self.microphoneError; return self.tone },
             player: { let new = FalsePlayer(); self.players.append(new); return new },
+            samples: { self.samples },
             microphoneAllowed: { self.microphoneAllowed },
             askForMicrophone: { self.done.append("ask"); self.microphoneAllowed = true; return true },
             accessibilityAllowed: { self.accessibilityAllowed },

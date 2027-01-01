@@ -2288,7 +2288,7 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     /**
      * Looks for the known persons in all meetings with a voice that has no name.
      */
-    func findKnownVoices() throws  -> VoicesFound
+    func findKnownVoices() async throws  -> VoicesFound
     
     /**
      * The app forgets all voices of persons.
@@ -2308,9 +2308,9 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     /**
      * All persons, and what waits for an answer.
      */
-    func people() throws  -> People
+    func people() async throws  -> People
     
-    func person(id: String) throws  -> PersonDetail
+    func person(id: String) async throws  -> PersonDetail
     
     /**
      * They only sound alike.
@@ -3556,13 +3556,20 @@ open func confirmVoices(places: [VoicePlace], name: String)throws  -> UInt32  {
     /**
      * Looks for the known persons in all meetings with a voice that has no name.
      */
-open func findKnownVoices()throws  -> VoicesFound  {
-    return try  FfiConverterTypeVoicesFound_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
-        uniffiCallStatus in
-    uniffi_openstyle_core_fn_method_openstylecore_find_known_voices(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
+open func findKnownVoices()async throws  -> VoicesFound  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_find_known_voices(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeVoicesFound_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
 }
     
     /**
@@ -3604,23 +3611,36 @@ open func mergePersons(from: String, into: String)throws   {try rustCallWithErro
     /**
      * All persons, and what waits for an answer.
      */
-open func people()throws  -> People  {
-    return try  FfiConverterTypePeople_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
-        uniffiCallStatus in
-    uniffi_openstyle_core_fn_method_openstylecore_people(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-})
+open func people()async throws  -> People  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_people(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypePeople_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
 }
     
-open func person(id: String)throws  -> PersonDetail  {
-    return try  FfiConverterTypePersonDetail_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
-        uniffiCallStatus in
-    uniffi_openstyle_core_fn_method_openstylecore_person(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(id),uniffiCallStatus
-    )
-})
+open func person(id: String)async throws  -> PersonDetail  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_person(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(id)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypePersonDetail_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
 }
     
     /**
@@ -5611,7 +5631,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_confirm_voices() != 27058) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_find_known_voices() != 39106) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_find_known_voices() != 2655) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_forget_all_persons() != 56978) {
@@ -5623,10 +5643,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_merge_persons() != 48595) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_people() != 10688) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_people() != 46817) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_person() != 334) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_person() != 13058) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_persons_are_different() != 59216) {

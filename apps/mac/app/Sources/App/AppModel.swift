@@ -3,18 +3,18 @@ import Observation
 import OpenstyleDesignSystem
 
 enum Page: Int, CaseIterable {
-    case home, dictations, meetings, vocabulary, tone, models, settings
+    case home, dictations, meetings, people, vocabulary, tone, models, settings
 
-    var title: String { ["Home", "Dictations", "Meetings", "Vocabulary", "Cleanup", "Models", "Settings"][rawValue] }
-    var symbol: OSSymbol { [.home, .mic, .meetings, .vocabulary, .tone, .models, .settings][rawValue] }
+    var title: String { ["Home", "Dictations", "Meetings", "People", "Vocabulary", "Cleanup", "Models", "Settings"][rawValue] }
+    var symbol: OSSymbol { [.home, .mic, .meetings, .people, .vocabulary, .tone, .models, .settings][rawValue] }
 }
 
 /// The state of the app. The windows only show it, so it stays when they close.
 @MainActor @Observable final class AppModel {
     let core: OpenstyleCore, devices: Devices, output: TextOutput, flow: DictationFlow, meeting: MeetingFlow
-    let dictations: DictationsModel, vocabulary: VocabularyModel, tone: ToneModel, settings: SettingsModel, models: ModelsModel, meetings: MeetingsModel
+    let dictations: DictationsModel, vocabulary: VocabularyModel, tone: ToneModel, settings: SettingsModel, models: ModelsModel, meetings: MeetingsModel, people: PeopleModel
     /// The sound of a meeting does not go on without its page.
-    var page = Page.home { didSet { if page != .meetings { meetings.page?.quiet() } } }
+    var page = Page.home { didSet { if page != .meetings { meetings.page?.quiet() }; if page != .people { people.quiet() } } }
     /// The step of the first run. `nil`: the normal window.
     var setup: SetupView.Step?
     private(set) var hotkeys: [DictationHotkey] = []
@@ -34,6 +34,7 @@ enum Page: Int, CaseIterable {
         flow = DictationFlow(core, devices, output)
         meeting = MeetingFlow(core, microphoneAllowed: devices.microphoneAllowed)
         meetings = MeetingsModel(core, player: devices.player)
+        people = PeopleModel(core, player: devices.samples())
         (dictations, vocabulary) = (DictationsModel(core), VocabularyModel(core))
         (tone, settings, models) = (ToneModel(core, devices), SettingsModel(core), ModelsModel(core))
         setup = ((try? core.setting(key: "native_setup_done")) ?? nil) == "true" ? nil : .welcome
@@ -41,7 +42,8 @@ enum Page: Int, CaseIterable {
         settings.changed = { [weak self] in self?.settingsChanged() }
         meetings.inSight = { [weak self] in self?.page == .meetings }
         meeting.onChanged = { [weak self] in self?.meetings.load() }
-        meeting.onStart = { [weak self] in self?.meetings.page?.quiet() }
+        people.onChanged = { [weak self] in self?.meetings.load() }
+        meeting.onStart = { [weak self] in self?.meetings.page?.quiet(); self?.people.quiet() }
         meeting.onAttention = { [weak self] in self?.open(.meetings) }
         flow.onSaved = { [weak self] in self?.dictations.load() }
         refresh()
@@ -107,6 +109,9 @@ enum Page: Int, CaseIterable {
         (setup, page) = (nil, .home)
     }
 
+    /// From another page, with its way to the meeting.
+    func show(meeting id: String) { page = .meetings; meetings.show(meeting: id) }
+
     func open(_ page: Page) {
         self.page = page
         openWindow()
@@ -128,6 +133,7 @@ enum Page: Int, CaseIterable {
         meeting.close()
         meetings.close()
         models.close()
+        people.close()
         // These save first what the person typed.
         settings.close()
         vocabulary.close()

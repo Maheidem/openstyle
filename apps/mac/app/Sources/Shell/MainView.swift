@@ -38,6 +38,11 @@ struct MainView: View {
         }
         .osModal(isPresented: shown(app.meetings, \.moves)) { if let what = app.meetings.moves { MoveForm(model: app.meetings, what: what) } }
         .osModal(isPresented: shown(app.meetings, \.describes)) { if let folder = app.meetings.describes { DescriptionForm(model: app.meetings, folder: folder) } }
+        .osModal(isPresented: shown(app.people, \.naming)) { if let naming = app.people.naming { NamingForm(model: app.people, naming: naming) } }
+        .osModal(isPresented: shown(app.people, \.merging)) { if let merging = app.people.merging { MergePersonsForm(model: app.people, merging: merging) } }
+        .osDialog(forgets.title, isPresented: shown(app.people, \.toRemove), message: forgets.message, confirm: "Forget", cancel: "Cancel", destructive: true) { [what = app.people.toRemove] in
+            if let what { app.people.remove(what) }
+        }
         .osModal(isPresented: shown(app.models, \.picks), size: .wide) { if let kind = app.models.picks { ModelPicker(model: app.models, kind: kind) } }
         .osModal(isPresented: shown(app.models, \.form)) { if let form = app.models.form { ModelForm(model: app.models, form: form) } }
         .osModal(isPresented: shown(app.vocabulary, \.draft)) { VocabularyForm(model: app.vocabulary) }
@@ -58,11 +63,11 @@ struct MainView: View {
                     OSNavItem(page.title, symbol: page.symbol, selected: app.page == page, shortcut: "⌘\(page.rawValue + 1)") { app.page = page }
                 }
             }
-            if app.page == .meetings { MeetingsView(app: app, model: app.meetings, flow: app.meeting) } else { OSPage {
+            if app.page == .meetings { MeetingsView(app: app, model: app.meetings, flow: app.meeting) } else if app.page == .people { PeopleView(app: app, model: app.people) } else { OSPage {
                 switch app.page {
                 case .home: HomeView(app: app)
                 case .dictations: DictationsView(app: app, model: app.dictations)
-                case .meetings: EmptyView()
+                case .meetings, .people: EmptyView()
                 case .vocabulary: VocabularyView(model: app.vocabulary)
                 case .tone: ToneView(model: app.tone)
                 case .models: ModelsView(model: app.models)
@@ -73,6 +78,14 @@ struct MainView: View {
         }
     }
 
+    private var forgets: (title: String, message: String) {
+        let after = "The names in the meetings stay. You cannot get the voice and the profile back."
+        return switch app.people.toRemove {
+        case let .person(person): ("Forget the voice of \(person.name)?", after)
+        case let .all(count): (count == 1 ? "Forget the voice of 1 person?" : "Forget the voices of \(count) people?", after)
+        case nil: ("", "")
+        }
+    }
     private func leaves(_ count: Int) -> String {
         count == 1 ? "1 dictation leaves this Mac now. You cannot get it back." : "\(count) dictations leave this Mac now. You cannot get them back."
     }

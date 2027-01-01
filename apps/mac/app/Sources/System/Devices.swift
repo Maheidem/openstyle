@@ -10,6 +10,7 @@ struct OpenApp: Hashable { let name: String, url: URL? }
 @MainActor struct Devices {
     var microphone: () -> AudioSource
     var player: @MainActor () -> SoundPlayer
+    var samples: @MainActor () -> SamplePlayer
     /// `nil`: macOS has not asked the person yet.
     var microphoneAllowed: () -> Bool?
     var askForMicrophone: () async -> Bool
@@ -40,6 +41,7 @@ struct OpenApp: Hashable { let name: String, url: URL? }
         return Devices(
             microphone: { Microphone() },
             player: { MacPlayer() },
+            samples: { MacSamplePlayer() },
             microphoneAllowed: {
                 switch AVCaptureDevice.authorizationStatus(for: .audio) {
                 case .authorized: true

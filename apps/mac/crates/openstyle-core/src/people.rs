@@ -1,7 +1,7 @@
 //! Persons and their voices (`speaker-auto-id.ts`, `people-insights.ts`). Each action is one transaction. A name that
 //! the person at this Mac confirmed never changes by itself.
 
-use crate::{Core, OpenstyleCore, database, transcripts::invalid};
+use crate::{Core, OpenstyleCore, RT, database, transcripts::invalid};
 use openstyle_db::{
     Db, Error,
     people::{Appearance, Person as Row, VoiceRow},
@@ -685,22 +685,32 @@ impl Core {
 #[uniffi::export]
 impl OpenstyleCore {
     /// All persons, and what waits for an answer.
-    pub fn people(&self) -> Result<People, CoreError> {
-        let all = people(&self.0.db()).map_err(database)?;
-        Ok(People {
-            not_looked_at: self.0.not_looked_at()?.len() as u32,
-            ..all
-        })
+    pub async fn people(&self) -> Result<People, CoreError> {
+        let core = self.0.clone();
+        let work = RT.spawn_blocking(move || {
+            let all = people(&core.db()).map_err(database)?;
+            Ok(People {
+                not_looked_at: core.not_looked_at()?.len() as u32,
+                ..all
+            })
+        });
+        work.await.unwrap_or(Err(CoreError::Cancelled))
     }
 
-    pub fn person(&self, id: String) -> Result<PersonDetail, CoreError> {
-        let found = detail(&self.0.db(), &id).map_err(database)?;
-        found.ok_or_else(|| database(GONE))
+    pub async fn person(&self, id: String) -> Result<PersonDetail, CoreError> {
+        let core = self.0.clone();
+        let work = RT.spawn_blocking(move || {
+            let found = detail(&core.db(), &id).map_err(database)?;
+            found.ok_or_else(|| database(GONE))
+        });
+        work.await.unwrap_or(Err(CoreError::Cancelled))
     }
 
     /// Looks for the known persons in all meetings with a voice that has no name.
-    pub fn find_known_voices(&self) -> Result<VoicesFound, CoreError> {
-        self.0.find_known()
+    pub async fn find_known_voices(&self) -> Result<VoicesFound, CoreError> {
+        let core = self.0.clone();
+        let work = RT.spawn_blocking(move || core.find_known());
+        work.await.unwrap_or(Err(CoreError::Cancelled))
     }
 
     /// Who this voice is. The app learns it, and finds the person in other meetings.
