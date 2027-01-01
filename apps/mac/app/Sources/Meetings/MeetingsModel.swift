@@ -61,6 +61,10 @@ import OpenstyleDesignSystem
     let imports: MeetingImport
     /// A meeting goes away now, which can need a moment.
     private(set) var deletes: Set<String> = []
+    /// The page of the meetings is in sight.
+    @ObservationIgnored var inSight: () -> Bool = { true }
+    /// What was open when the import began.
+    @ObservationIgnored private var importedFrom = Open.nothing
 
     /// It is gone after `close`, so nothing can call it any more.
     @ObservationIgnored private var core: OpenstyleCore?
@@ -72,14 +76,23 @@ import OpenstyleDesignSystem
     init(_ core: OpenstyleCore, player: @escaping @MainActor () -> SoundPlayer = { MacPlayer() }) {
         (self.core, self.player, imports) = (core, player, MeetingImport(core))
         imports.ask = { [weak self] in self?.picker = $0 }
+        imports.onStart = { [weak self] in if let self { importedFrom = open } }
         imports.onImported = { [weak self] in self?.imported($0) }
         load()
     }
 
-    /// Its page opens, and its transcription starts.
+    /// Its transcription starts. Its page opens only when the person still waits for it: an import can take minutes, and what the person writes in the meantime stays.
     private func imported(_ id: String) {
-        show(meeting: id)
-        page?.transcribe()
+        if inSight(), open == importedFrom, !isBusy { show(meeting: id) }
+        // A fault shows where the person looks.
+        if let page, page.id == id { page.transcribe() } else { change { try $0.transcribeMeeting(id: id) } }
+    }
+
+    /// A form, a question, an editor or the calls of the models are open.
+    private var isBusy: Bool {
+        if naming != nil || moves != nil || describes != nil || toDelete != nil || folderToDelete != nil || wish != nil || picker != nil || chooses { return true }
+        guard let page else { return false }
+        return page.form != nil || page.question != nil || page.editing != nil || page.editsTags || page.inspector != nil
     }
 
     /// The person chooses the event of this meeting, first from its day.
@@ -213,7 +226,9 @@ import OpenstyleDesignSystem
     func close() {
         core = nil
         imports.close()
-        picker = nil
+        picker?.close()
+        (picker, naming, nameFault, toDelete, folderToDelete, moves, describes, wish) = (nil, nil, nil, nil, nil, nil, nil, nil)
+        (chooses, batch, left, jobs, deletes) = (false, nil, [], [:], [])
         page?.close()
         (page, meeting, open) = (nil, nil, .nothing)
         watch?.cancel()

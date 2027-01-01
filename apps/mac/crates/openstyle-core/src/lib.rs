@@ -94,11 +94,21 @@ pub struct Cancel(Mutex<CancelState>);
 struct CancelState {
     cancelled: bool,
     work: Option<tokio::task::AbortHandle>,
+    /// For a work that ends by itself, because it must take something away first.
+    tell: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
 impl Cancel {
     fn state(&self) -> MutexGuard<'_, CancelState> {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Ends with the cancel. `None`: somebody cancelled already, also before the work began.
+    fn told(&self) -> Option<tokio::sync::oneshot::Receiver<()>> {
+        let (tell, told) = tokio::sync::oneshot::channel();
+        let mut state = self.state();
+        state.tell = Some(tell);
+        (!state.cancelled).then_some(told)
     }
 
     /// Runs `write` only when nobody cancelled. A cancel waits for its end, so after a cancel
@@ -122,6 +132,7 @@ impl Cancel {
         if let Some(work) = state.work.take() {
             work.abort();
         }
+        state.tell = None;
     }
 }
 

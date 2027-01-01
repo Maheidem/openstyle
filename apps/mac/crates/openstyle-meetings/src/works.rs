@@ -29,6 +29,15 @@ impl Works {
         (!self.stopped()).then_some(hold)
     }
 
+    /// The same end of the app, and a count of its own: `ended` waits only for what this value runs. Keep a
+    /// `Hold` of the first one as long.
+    pub fn apart(&self) -> Self {
+        Self {
+            stop: self.stop.clone(),
+            running: Arc::default(),
+        }
+    }
+
     pub fn stopped(&self) -> bool {
         *self.stop.borrow()
     }

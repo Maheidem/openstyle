@@ -2185,20 +2185,16 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func calendarAccess(question: Bool) async  -> CalendarAccess?
     
     /**
-     * The events between two times, by their start, without those of a whole day. Empty when the
-     * calendar is off or macOS does not allow it.
+     * The events between two times, by their start, without those of a whole day. No event is another
+     * answer than a calendar that cannot be read.
      */
-    func calendarEvents(from: Int64, to: Int64) async  -> [MeetingEvent]
+    func calendarEvents(from: Int64, to: Int64) async throws  -> [MeetingEvent]
     
     /**
-     * Stops the import that runs. It leaves nothing. Swift cannot cancel a call.
+     * Makes a meeting of a sound or video file. The file stays as it is. A cancel leaves nothing, also when
+     * it comes before the call.
      */
-    func cancelImport() 
-    
-    /**
-     * Makes a meeting of a sound or video file. The file stays as it is. A cancel leaves nothing.
-     */
-    func importMeeting(file: String, options: MeetingOptions) async throws  -> Meeting
+    func importMeeting(file: String, options: MeetingOptions, cancel: Cancel) async throws  -> Meeting
     
     func meeting(id: String) throws  -> Meeting
     
@@ -3050,12 +3046,12 @@ open func calendarAccess(question: Bool)async  -> CalendarAccess?  {
 }
     
     /**
-     * The events between two times, by their start, without those of a whole day. Empty when the
-     * calendar is off or macOS does not allow it.
+     * The events between two times, by their start, without those of a whole day. No event is another
+     * answer than a calendar that cannot be read.
      */
-open func calendarEvents(from: Int64, to: Int64)async  -> [MeetingEvent]  {
+open func calendarEvents(from: Int64, to: Int64)async throws  -> [MeetingEvent]  {
     return
-        try!  await uniffiRustCallAsync(
+        try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_openstyle_core_fn_method_openstylecore_calendar_events(
                         self.uniffiCloneHandle(),FfiConverterInt64.lower(from),FfiConverterInt64.lower(to)
@@ -3065,31 +3061,20 @@ open func calendarEvents(from: Int64, to: Int64)async  -> [MeetingEvent]  {
             completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
             freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
             liftFunc: FfiConverterSequenceTypeMeetingEvent.lift,
-            errorHandler: nil
-            
+            errorHandler: FfiConverterTypeCoreError_lift
         )
 }
     
     /**
-     * Stops the import that runs. It leaves nothing. Swift cannot cancel a call.
+     * Makes a meeting of a sound or video file. The file stays as it is. A cancel leaves nothing, also when
+     * it comes before the call.
      */
-open func cancelImport()  {try! rustCall() {
-        uniffiCallStatus in
-    uniffi_openstyle_core_fn_method_openstylecore_cancel_import(
-            self.uniffiCloneHandle(),uniffiCallStatus
-    )
-}
-}
-    
-    /**
-     * Makes a meeting of a sound or video file. The file stays as it is. A cancel leaves nothing.
-     */
-open func importMeeting(file: String, options: MeetingOptions)async throws  -> Meeting  {
+open func importMeeting(file: String, options: MeetingOptions, cancel: Cancel)async throws  -> Meeting  {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
                 uniffi_openstyle_core_fn_method_openstylecore_import_meeting(
-                        self.uniffiCloneHandle(),FfiConverterString.lower(file),FfiConverterTypeMeetingOptions_lower(options)
+                        self.uniffiCloneHandle(),FfiConverterString.lower(file),FfiConverterTypeMeetingOptions_lower(options),FfiConverterTypeCancel_lower(cancel)
                 )
             },
             pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
@@ -4759,13 +4744,10 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_calendar_access() != 9287) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_calendar_events() != 49826) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_calendar_events() != 14572) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_import() != 28532) {
-        return InitializationResult.apiChecksumMismatch
-    }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_import_meeting() != 60686) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_import_meeting() != 62205) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_meeting() != 14014) {

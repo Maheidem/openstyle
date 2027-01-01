@@ -340,7 +340,9 @@ pub fn repair_system(folder: &Path) -> io::Result<Option<Mismatch>> {
             {
                 let fault = json!({ "message": e.to_string(), "at": now_ms() });
                 journal.insert("repairError".into(), fault);
-                let _ = write_journal(folder, &journal);
+                if let Err(e) = write_journal(folder, &journal) {
+                    eprintln!("The fault of a repair was not saved: {e}");
+                }
             }
             Err(e)
         }
@@ -415,12 +417,14 @@ pub fn sync(folder: &Path) -> Option<Sync> {
     })
 }
 
-/// Never half a file: a new one takes the place of the old one.
+/// Never half a file: a new one takes the place of the old one, and only when it is really on the disk.
 pub fn write_journal(folder: &Path, journal: &impl serde::Serialize) -> io::Result<()> {
     let new = folder.join("sync.json.new");
     let text = serde_json::to_string_pretty(journal)?;
     let _ = fs::remove_file(&new); // of a crash, or a link
-    File::create_new(&new)?.write_all((text + "\n").as_bytes())?;
+    let mut file = File::create_new(&new)?;
+    file.write_all((text + "\n").as_bytes())?;
+    file.sync_all()?;
     fs::rename(new, folder.join(SYNC))
 }
 

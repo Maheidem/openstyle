@@ -29,7 +29,7 @@ jobs:
           path: |
             apps/electron/resources/bin/darwin-arm64
             apps/electron/resources/models
-          key: ${{ runner.os }}-${{ runner.arch }}-native-${{ hashFiles('apps/electron/native/**', 'apps/electron/scripts/compile-native.js') }}
+          key: ${{ runner.os }}-${{ runner.arch }}-native-${{ hashFiles('apps/electron/native/**', 'apps/electron/scripts/compile-native.js', 'apps/electron/scripts/download-ffmpeg.mjs') }}
 
       - uses: ./.github/actions/setup
         if: steps.native-cache.outputs.cache-hit != 'true'

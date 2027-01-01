@@ -139,6 +139,99 @@ import XCTest
         await screen.until("the next one") { self.model.total == 2 }
     }
 
+    /// The cancel comes before the core begins with the file.
+    func testACancelAtOnce() async throws {
+        try meeting()
+        for calendar in ["false", "true"] {
+            try core.setSetting(key: "calendar_enabled", value: calendar)
+            try self.calendar("fullAccess")
+            model.imports.take(try file("second.wav"), in: nil)
+            model.imports.cancel()
+            await screen.until("the end") { self.model.imports.file == nil }
+            try await Task.sleep(for: .milliseconds(200))
+            XCTAssertEqual([model.total, folders.count], [1, 0])
+            XCTAssertNil(model.picker)
+            XCTAssertNil(model.imports.fault)
+        }
+    }
+
+    /// The import can take minutes. What the person does in the meantime stays, and the transcription starts all the same.
+    func testTheEndOfAnImportDisturbsNobody() async throws {
+        try meeting()
+        let work = try core.addMeetingFolder(name: "Work", description: nil, color: nil, parent: nil)
+        model.load()
+        let folder = try XCTUnwrap(model.folder(work))
+        let others: [(String, () -> Void, () -> Bool)] = [
+            ("another meeting", { self.model.show(meeting: "review") }, { self.model.open == .meeting("review") }),
+            ("another page", { self.screen.model.page = .tone }, { self.screen.model.page == .tone && self.model.open == .nothing }),
+            ("a form", { self.model.describes = folder }, { self.model.describes == folder && self.model.open == .nothing }),
+            ("a name", { self.model.naming = .new(parent: nil) }, { self.model.naming == .new(parent: nil) && self.model.open == .nothing }),
+            ("a question", { self.model.folderToDelete = folder }, { self.model.folderToDelete == folder && self.model.open == .nothing }),
+        ]
+        for (i, (name, act, stays)) in others.enumerated() {
+            model.back()
+            screen.model.page = .meetings
+            model.imports.take(try file("\(name).wav"), in: nil)
+            act()
+            await screen.until("the import: \(name)") { self.model.imports.file == nil }
+            XCTAssertEqual(model.total, i + 2)
+            XCTAssertTrue(stays(), name)
+            await screen.until("its transcript: \(name)") { self.model.load(); return self.model.own(nil).first { $0.title == name }?.state == .transcribed }
+            (model.describes, model.naming, model.folderToDelete) = (nil, nil, nil)
+        }
+        // An editor, a form and the calls in the page of a meeting that was open all the time.
+        screen.model.page = .meetings
+        try core.setSetting(key: "advanced_mode", value: "true")
+        let editors: [(String, (MeetingPageModel) -> Void, (MeetingPageModel) -> Bool)] = [
+            ("the tags", { $0.openTags() }, { $0.editsTags }), ("the context", { $0.form = .context }, { $0.form == .context }), ("the calls", { $0.inspect(.runs) }, { $0.inspector != nil }),
+        ]
+        for (name, act, stays) in editors {
+            model.back()
+            model.show(meeting: "review")
+            let page = try XCTUnwrap(model.page)
+            model.imports.take(try file("\(name).wav"), in: nil)
+            act(page)
+            await screen.until("the import: \(name)") { self.model.imports.file == nil }
+            XCTAssertTrue(model.page === page && stays(page), name)
+        }
+        // Nothing is open any more: the new meeting comes.
+        model.page?.closeInspector()
+        model.imports.take(try file("last.wav"), in: nil)
+        await screen.until("the last one") { self.model.meeting?.title == "last" }
+    }
+
+    /// In one column the list is not there, so what is open tells about the import.
+    func testAnImportInASmallWindow() async throws {
+        try meeting("INSERT INTO meeting_folders (id, name, created_at, updated_at) VALUES ('work', 'Work', 1, 1);")
+        let window = screen.app.window!
+        for (name, open) in [("folder", { self.model.show(folder: "work") }), ("meeting", { self.model.show(meeting: "review") })] {
+            window.setContentSize(NSSize(width: 760, height: 480))
+            try put("ffmpeg.mode", Data("wait".utf8))
+            open()
+            model.imports.take(try file("A long talk with the whole team.m4a"), in: nil)
+            view.settle()
+            says("Importing A long talk with the whole team.m4a")
+            try view.picture("import-runs-in-\(name)-small")
+            view.press("Cancel")
+            await screen.until("the end") { self.model.imports.file == nil }
+            try put("ffmpeg.mode", Data("fail".utf8))
+            model.imports.take(try file("broken.mp3"), in: nil)
+            await screen.until("the end") { self.model.imports.file == nil }
+            says("This file has no sound that Openstyle can read.")
+            try view.picture("import-failed-in-\(name)-small")
+        }
+    }
+
+    /// Two columns, an empty folder and no meeting at all: the button must be in the list.
+    func testTheImportButtonNextToAnEmptyFolder() throws {
+        let id = try core.addMeetingFolder(name: "Work", description: nil, color: nil, parent: nil)
+        model.load()
+        XCTAssertEqual(labels().filter { $0 == "Import a file…" }.count, 1)
+        model.show(folder: id)
+        XCTAssertEqual(labels().filter { $0 == "Import a file…" }.count, 1)
+        try view.picture("import-empty-folder")
+    }
+
     func testAFileThatDoesNotWork() async throws {
         try meeting()
         model.imports.take(try file("Notes.txt"), in: nil)
@@ -174,6 +267,22 @@ import XCTest
         await screen.until("the next day") { self.model.picker?.events?.isEmpty == true }
         says("No events on this day.")
         try view.picture("import-event-none")
+        // A calendar that cannot be read is another thing than a day without events.
+        try put("calendar", Data("broken".utf8))
+        view.press("Next day")
+        await screen.until("the fault") { self.model.picker?.fault != nil }
+        view.settle()
+        says("Openstyle could not read the calendar. Try it again.")
+        XCTAssertFalse(labels().contains { $0.contains("No events on this day.") })
+        try view.picture("import-event-fault")
+        try calendar("denied")
+        view.press("Try again")
+        await screen.until("the other fault") { self.model.picker?.fault?.contains("macOS does not let Openstyle read your calendar.") == true }
+        try calendar("fullAccess", [])
+        view.settle()
+        view.press("Try again")
+        await screen.until("no fault") { self.model.picker?.events?.isEmpty == true && self.model.picker?.fault == nil }
+        view.press("Previous day")
         try calendar("fullAccess", [("Weekly Plan", 11, ["Ana Souza", "Søren"])])
         view.press("Previous day")
         await screen.until("the day") { self.model.picker?.events?.count == 1 }
@@ -256,7 +365,9 @@ import XCTest
     func testOnlyAPageOfTheWebOpens() {
         func link(_ url: String?) -> URL? { MeetingEvent(id: "a", title: "", start: 0, end: 0, url: url, guests: []).link }
         XCTAssertNotNil(link("https://meet.google.com/abc"))
-        for bad in ["file:///Applications/Notes.app", "ssh://server", "openstyle://x", "", nil] { XCTAssertNil(link(bad), bad ?? "nil") }
+        XCTAssertNotNil(link("HTTPS://meet.google.com/abc"), "the same in capitals")
+        XCTAssertNotNil(link("http://localhost:8080/x"))
+        for bad in ["file:///Applications/Notes.app", "ssh://server", "openstyle://x", "javascript:alert(1)", "data:text/html,x", "https://", "https:///path", "https:meet.google.com", "https://meet google.com/a", "https://meet.google.com/a b", " https://meet.google.com", "https://[::1", "meet.google.com", "//meet.google.com", "", nil] { XCTAssertNil(link(bad), bad ?? "nil") }
     }
 
     func testTitlesThatAreLikeTheFile() {
@@ -365,6 +476,7 @@ import XCTest
         XCTAssertEqual(screen.mac.board.string(forType: .string), #"{"items":[{"id":"s0","text":"We send the offer on Friday."}]}"#)
         inspector.turn(to: 1)
         says("The answer ends too early.")
+        says("Correct the words. Change nothing else.") // the parts that the person opened stay open
         try view.picture("inspector-call-failed")
         screen.app.window!.setContentSize(NSSize(width: 1_080, height: 720))
         try small("inspector-call")
@@ -387,6 +499,42 @@ import XCTest
         try view.picture("inspector-none")
         model.back()
         XCTAssertNil(model.page)
+    }
+
+    /// The person cancelled it: that is no fault, and nothing is red.
+    func testACancelledRun() throws {
+        try calls()
+        var all = run("stopped", "summarize", "cancelled", at: 1_772_200_000_000, fault: "cancelled")
+        all += step("stopped", "single", "summarize", seq: 0, "cancelled", tries: 1, fault: "cancelled", why: nil)
+        all += step("stopped", "actionItems", "summarize", seq: 1, "cancelled", tries: 0, fault: "cancelled", why: nil)
+        all += call(9, "stopped", "single", "summarize", attempt: 1, raw: nil, fault: "cancelled")
+        all += link(9, "summary", "review", applied: false)
+        try screen.sql(all)
+        try core.setSetting(key: "advanced_mode", value: "true")
+        model.load()
+        model.page!.inspect(.runs)
+        func calm(_ place: String) {
+            let all = labels()
+            XCTAssertTrue(all.contains { $0.lowercased().contains("cancelled") }, "\(place): \(all)")
+            for bad in ["The cause is not known", "WHAT FAILED"] { XCTAssertFalse(all.contains { $0.contains(bad) }, "\(place): \(bad)") }
+        }
+        calm("runs")
+        try view.picture("inspector-cancelled-runs")
+        inspector.go(.run("stopped"))
+        calm("run")
+        XCTAssertFalse(labels().contains { $0.contains("Failed") }, "\(labels())")
+        says("The run was cancelled.")
+        try view.picture("inspector-cancelled")
+        inspector.go(.step(run: "stopped", key: "actionItems"))
+        says("The run was cancelled during this step.")
+        inspector.go(.step(run: "stopped", key: "single"))
+        says("The run was cancelled during this call.")
+        XCTAssertFalse(labels().contains { $0.contains("Failed") })
+        try view.picture("inspector-cancelled-call")
+        inspector.go(.summary)
+        XCTAssertFalse(labels().contains { $0.contains("Failed") }, "\(labels())")
+        for (kind, text) in [(nil, "Done"), ("cancelled", "Cancelled"), ("schema", "Failed")] { XCTAssertEqual(LlmWords.end(kind).text, text) }
+        XCTAssertEqual([LlmWords.end("cancelled").tone, LlmWords.end("schema").tone], [.neutral, .destructive])
     }
 
     /// A new call shows while the run works, and nothing stays after the page.
@@ -436,6 +584,14 @@ import XCTest
         settings.owner = " "
         settings.saveOwner()
         XCTAssertNil(stored("owner_name"))
+        // Another switch does not take away what is in the field.
+        settings.owner = "Ana Silva"
+        view.press("Write titles")
+        view.press("Write titles")
+        XCTAssertEqual([settings.owner, stored("owner_name")], ["Ana Silva", nil])
+        settings.saveOwner()
+        XCTAssertEqual(stored("owner_name"), "Ana Silva")
+        says("If you use an online model, its provider gets the name too.")
         for label in ["Find the speakers", "Enhance by itself", "Write titles", "Advanced mode"] { view.press(label) }
         XCTAssertEqual(["meeting_diarization_enabled", "meeting_enhance_auto_run", "meeting_auto_title", "advanced_mode"].map(stored), ["false", "true", "false", "true"])
         settings.set(longestHours: 8)

@@ -1,5 +1,6 @@
 import AppKit
 import OpenstyleDesignSystem
+import SwiftUI
 import XCTest
 @testable import Openstyle
 
@@ -449,6 +450,16 @@ import XCTest
             }),
             ("folder-description", work.description ?? "", { self.model.describes = work }),
         ]
+        // Return saves what the person typed.
+        model.add(in: nil)
+        let editor = try await cursor("a typed name")
+        editor.insertText("Typed", replacementRange: NSRange(location: 0, length: 0))
+        editor.insertNewline(nil)
+        view.settle()
+        XCTAssertTrue(model.folders.contains { $0.name == "Typed" })
+        XCTAssertNil(model.naming)
+        await screen.until("the end of the name") { !(self.screen.app.window?.firstResponder is NSTextView) }
+        try await Task.sleep(for: .milliseconds(300))
         for (name, text, open) in steps {
             open()
             let editor = try await cursor(name)
@@ -466,14 +477,30 @@ import XCTest
             await screen.until("the end of \(name)") { !(self.screen.app.window?.firstResponder is NSTextView) }
             try await Task.sleep(for: .milliseconds(300)) // the form fades out
         }
-        // Return saves what the person typed.
-        model.add(in: nil)
-        let editor = try await cursor("the last one")
-        editor.insertText("Typed", replacementRange: NSRange(location: 0, length: 0))
-        editor.insertNewline(nil)
-        view.settle()
-        XCTAssertTrue(model.folders.contains { $0.name == "Typed" })
-        XCTAssertNil(model.naming)
+    }
+
+    /// What the change of the window did: the first wish for the cursor goes lost. This one finds it each time.
+    func testAFormAsksAgainForTheCursor() async throws {
+        struct Form: View {
+            @FocusState var focused: Bool
+            @State var lost = false
+            var body: some View {
+                TextField("name", text: .constant("name")).focused($focused).takesFocus($focused)
+                    .onChange(of: focused) { if focused, !lost { (lost, focused) = (true, false) } }
+            }
+        }
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 300, height: 100), styleMask: [.titled], backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.alphaValue = 0
+        defer { w.close() }
+        w.contentView = NSHostingView(rootView: Form())
+        w.orderFront(nil)
+        try await Task.sleep(for: .milliseconds(700)) // the first one came and went in this time
+        XCTAssertTrue(w.firstResponder is NSTextView, "the second wish")
+        // Later the cursor belongs to the person.
+        w.makeFirstResponder(nil)
+        try await Task.sleep(for: .milliseconds(400))
+        XCTAssertFalse(w.firstResponder is NSTextView)
     }
 
     /// The person made the window small and large again while a form was open. Before the second try of `takesFocus`, the next form came without the cursor in about 1 of 14 cases, so this test finds that fault only sometimes.
@@ -710,12 +737,32 @@ import XCTest
         override func newMeetingTitle(id: String) async throws -> String { calls.append("new title"); return "" }
         override func setMeetingContext(id: String, text: String) throws { calls.append("context") }
         override func setMeetingLanguage(id: String, language: String?) throws { calls.append("language") }
-        override func importMeeting(file: String, options: MeetingOptions) async throws -> Meeting { calls.append("import"); return Self.one }
-        override func calendarEvents(from: Int64, to: Int64) async -> [MeetingEvent] { calls.append("events"); return [] }
+        override func importMeeting(file: String, options: MeetingOptions, cancel: Cancel) async throws -> Meeting { calls.append("import"); return Self.one }
+        override func calendarEvents(from: Int64, to: Int64) async throws -> [MeetingEvent] { calls.append("events"); return [] }
         override func llmRuns(meeting: String, most: UInt32) throws -> [LlmRun] { calls.append("runs"); return [] }
         override func llmRun(meeting: String, run: String) throws -> LlmRun? { calls.append("run"); return nil }
         override func llmCalls(meeting: String, which: LlmCalls, whole: Bool, most: UInt32) throws -> [LlmCall] { calls.append("calls"); return [] }
-        override func cancelImport() { calls.append("cancel import") }
+        override func dictationHotkeys() throws -> [DictationHotkey] { calls.append("hotkeys"); return [] }
+        override func ownLanguages() throws -> [String] { calls.append("own languages"); return [] }
+        override func setOwnLanguages(codes: [String]) throws { calls.append("set languages") }
+        override func setLanguageHotkey(language: String, accelerator: String?) throws { calls.append("language hotkey") }
+        override func setSetting(key: String, value: String?) throws { calls.append("set \(key)") }
+        override func dictationsOlderThan(days: UInt32) throws -> UInt32 { calls.append("older"); return 0 }
+        override func clearHistory() throws -> UInt32 { calls.append("clear"); return 0 }
+        override func calendarAccess(question: Bool) async -> CalendarAccess? {
+            calls.append("access")
+            if waits { await withCheckedContinuation { access = $0 } }
+            return .allowed
+        }
+        var waits = false, access: CheckedContinuation<Void, Never>?
+        override func vocabulary(search: String, limit: UInt32, offset: UInt32) throws -> VocabularyPage { calls.append("vocabulary"); return VocabularyPage(items: [], total: 0) }
+        override func addVocabulary(term: String, notes: String?) throws -> Int64 { calls.append("add \(term)"); return 1 }
+        override func removeVocabulary(ids: [Int64]) throws -> UInt32 { calls.append("remove"); return 1 }
+        override func toneRules() throws -> [ToneRule] { calls.append("rules"); return [] }
+        override func setToneRules(rules: [ToneRule]) throws { calls.append("set rules") }
+        override func presetPrompt(intensity: String) -> String? { calls.append("preset"); return nil }
+        override func history(search: String, since: String?, limit: UInt32, offset: UInt32) throws -> HistoryPage { calls.append("history"); return HistoryPage(items: [], total: 0) }
+        override func removeHistory(id: Int64) throws -> Bool { calls.append("remove history"); return true }
         override func setting(key: String) throws -> String? { calls.append("setting"); return nil }
         override func setMeetingEvent(id: String, event: MeetingEvent?) throws { calls.append("event") }
         override func languages() -> [Language] { calls.append("languages"); return [] }
@@ -796,7 +843,7 @@ import XCTest
         core.listener?.ended(meeting: CountingCore.one)
         await screen.until("idle") { flow.phase == .idle }
         await screen.until("devices") { core.calls.contains("devices") }
-        let all: Set = ["folders", "meetings", "meeting", "job", "add", "rename folder", "rename meeting", "color", "describe", "move folder", "move meetings", "delete folder", "delete meeting", "left", "batch", "start batch", "cancel batch", "transcript", "notes", "versions", "sound", "model", "all tags", "tags", "transcribe", "retry", "enhance", "summarize", "go on", "cancel", "find speakers", "new title", "context", "language", "languages", "name speaker", "merge speaker", "import", "cancel import", "setting", "event", "events", "runs", "run", "calls", "pause", "resume", "woke", "stop", "devices"]
+        let all: Set = ["folders", "meetings", "meeting", "job", "add", "rename folder", "rename meeting", "color", "describe", "move folder", "move meetings", "delete folder", "delete meeting", "left", "batch", "start batch", "cancel batch", "transcript", "notes", "versions", "sound", "model", "all tags", "tags", "transcribe", "retry", "enhance", "summarize", "go on", "cancel", "find speakers", "new title", "context", "language", "languages", "name speaker", "merge speaker", "import", "setting", "event", "events", "runs", "run", "calls", "pause", "resume", "woke", "stop", "devices"]
         // Some calls come from a task of their own, a moment later.
         await screen.until("all calls") { all.isSubset(of: core.calls) }
         XCTAssertEqual(all.subtracting(core.calls), [])
@@ -890,6 +937,69 @@ import XCTest
             isOver("at the end")
             XCTAssertNil(model.watch, late)
         }
+    }
+
+    /// The other pages: what the person typed is saved at the end, and then nothing asks the core, also not an answer that comes late.
+    func testTheOtherPagesAfterTheEnd() async throws {
+        let core = CountingCore(), devices = screen.app.model.devices
+        let settings = SettingsModel(core), words = VocabularyModel(core), tone = ToneModel(core, devices), dictations = DictationsModel(core)
+        var changes = 0
+        settings.changed = { changes += 1 }
+        let entry = VocabularyEntry(id: 1, term: "a", notes: nil, createdAt: "", updatedAt: ""), picker = EventPicker(core, at: .now, title: "", note: "", confirm: "") { _ in }
+        func all() async {
+            settings.load()
+            settings.owner += "x"
+            settings.saveOwner()
+            settings.set(cues: false)
+            settings.set(retention: 7)
+            settings.set(hotkey: nil, for: "pt")
+            settings.choose("pt")
+            settings.clearHistory()
+            await settings.set(usesCalendar: true)
+            await settings.set(usesCalendar: false)
+            await settings.lookAtCalendar()
+            words.search += "x"
+            words.edit(nil)
+            words.draft?.term = "Nguyen"
+            words.save()
+            words.delete(entry)
+            tone.load()
+            tone.set(on: true)
+            tone.prompt = ""
+            tone.choose("custom")
+            tone.prompt += "x"
+            tone.savePrompt()
+            tone.tab = .work
+            tone.add(OpenApp(name: "Notes", url: nil))
+            dictations.search += "x"
+            dictations.load()
+            picker.move(1)
+            try? await Task.sleep(for: .milliseconds(30))
+        }
+        await all()
+        let ways: Set = ["hotkeys", "own languages", "set languages", "language hotkey", "set owner_name", "older", "clear", "access", "vocabulary", "add Nguyen", "remove", "rules", "set rules", "preset", "set cleanup_custom_prompt", "history", "events"]
+        XCTAssertEqual(ways.subtracting(core.calls), [], "each way leads to the core")
+
+        settings.owner = "Ana"
+        words.edit(nil)
+        words.draft?.term = "Søren"
+        tone.prompt = "Short."
+        core.waits = true
+        let late = Task { await settings.set(usesCalendar: true) }
+        await screen.until("macOS asks") { core.access != nil }
+        core.calls = []
+        settings.close()
+        words.close()
+        tone.close()
+        dictations.close()
+        picker.close()
+        for saved in ["set owner_name", "add Søren", "set cleanup_custom_prompt"] { XCTAssertTrue(core.calls.contains(saved), "\(saved) in \(core.calls)") }
+        (core.calls, changes) = ([], 0)
+        core.access?.resume()
+        await late.value
+        await all()
+        XCTAssertEqual(core.calls, [])
+        XCTAssertEqual(changes, 0)
     }
 
     /// 1,206 meetings: 200 at once, and fast enough that nobody waits.

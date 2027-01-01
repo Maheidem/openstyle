@@ -641,7 +641,9 @@ impl Work {
         self.journal.mic_samples = self.mic.samples();
         self.journal.system_samples = self.system.samples();
         // The sound counts more than this file. The next write can work.
-        let _ = tracks::write_journal(&self.setup.folder, &self.journal);
+        if let Err(e) = tracks::write_journal(&self.setup.folder, &self.journal) {
+            eprintln!("The times of a recording were not saved: {e}");
+        }
     }
 
     fn save(&mut self) -> io::Result<()> {

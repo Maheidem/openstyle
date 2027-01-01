@@ -387,14 +387,16 @@ async fn the_event_of_now() {
         json!({ "status": status, "events": [event("later", 60, 90), event("holiday", -60, 60), event("Weekly", -5, 25)] }).to_string()
     };
     case.put("calendar", answer("fullAccess"));
-    assert!(core.calendar_events(0, 9).await.is_empty());
+    assert!(
+        matches!(core.calendar_events(0, 9).await, Err(CoreError::Setup { text }) if text.contains("off"))
+    );
     assert!(
         case.calls("calendar.calls").is_empty(),
         "off: the helper does not even start"
     );
     core.set_setting("calendar_enabled".into(), Some("true".into()))
         .unwrap();
-    let events = core.calendar_events(now, now + 1).await;
+    let events = core.calendar_events(now, now + 1).await.unwrap();
     let names: Vec<_> = events.iter().map(|e| &*e.title).collect();
     assert_eq!(names, ["Weekly", "later"]);
     assert_eq!(
@@ -437,7 +439,15 @@ async fn the_event_of_now() {
         1,
         "only a yes of the person asks macOS"
     );
-    assert!(core.calendar_events(now, now + 1).await.is_empty());
+    let refused = core.calendar_events(now, now + 1).await;
+    assert!(matches!(refused, Err(CoreError::Setup { text }) if text.contains("macOS")));
+    for broken in ["no JSON", r#"{"status":"fullAccess"}"#] {
+        case.put("calendar", broken);
+        let silent = core.calendar_events(now, now + 1).await;
+        assert!(matches!(silent, Err(CoreError::Helper { .. })), "{broken}");
+    }
+    case.put("calendar", r#"{"status":"fullAccess","events":[]}"#);
+    assert_eq!(core.calendar_events(now, now + 1).await.unwrap(), []);
     // A calendar that does not answer never stops a recording.
     fs::remove_file(case.path("calendar")).unwrap();
     let began = Instant::now();
@@ -459,7 +469,11 @@ async fn an_import() {
     case.put("plain.wav", wav(16_000, 8_000));
     case.put("cd.wav", wav(44_100, 9_000));
     let import = |name: &str, options: MeetingOptions| {
-        core.import_meeting(case.path(name).to_string_lossy().into_owned(), options)
+        core.import_meeting(
+            case.path(name).to_string_lossy().into_owned(),
+            options,
+            Cancel::new(),
+        )
     };
     let before = tracks::now_ms();
     let meeting = import("Team call.M4A", MeetingOptions::default())
@@ -582,6 +596,82 @@ async fn an_import() {
     );
 }
 
+/// A cancel before the call, before its first step, and while the sound is copied or read: nothing stays,
+/// also when the app ends directly after it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancelled_import() {
+    let case = Case::new();
+    let core = case.open();
+    case.put("ffmpeg.mode", "wait");
+    case.put("talk.m4a", "not a real one");
+    // 900 MB that take no space on the disk, so the copy needs some time.
+    case.put("large.wav", &wav(16_000, 0)[..40]);
+    let size: u32 = 900 << 20;
+    let mut large = fs::File::options()
+        .append(true)
+        .open(case.path("large.wav"))
+        .unwrap();
+    std::io::Write::write_all(&mut large, &size.to_le_bytes()).unwrap();
+    large.set_len(44 + u64::from(size)).unwrap();
+    let call = |name: &str, cancel: &Arc<Cancel>| {
+        let (own, cancel) = (core.clone(), cancel.clone());
+        let file = case.path(name).to_string_lossy().into_owned();
+        async move {
+            own.import_meeting(file, MeetingOptions::default(), cancel)
+                .await
+        }
+    };
+    let nothing = |when: &str| {
+        assert_eq!((case.folders().len(), case.alive()), (0, 0), "{when}");
+        assert_eq!(
+            core.meetings(MeetingsIn::All, 9, 0).unwrap().total,
+            0,
+            "{when}"
+        );
+    };
+    for name in ["talk.m4a", "large.wav"] {
+        let cancel = Cancel::new();
+        cancel.cancel();
+        assert!(matches!(
+            call(name, &cancel).await,
+            Err(CoreError::Cancelled)
+        ));
+        nothing("before the call");
+        // The call is there, and nobody has asked for its first step.
+        let cancel = Cancel::new();
+        let waits = call(name, &cancel);
+        cancel.cancel();
+        assert!(matches!(waits.await, Err(CoreError::Cancelled)));
+        nothing("before the first step");
+        assert!(case.calls("pids").is_empty(), "no program began");
+    }
+    for name in ["talk.m4a", "large.wav", "stop"] {
+        let cancel = Cancel::new();
+        let file = if name == "stop" { "large.wav" } else { name };
+        let work = tokio::spawn(call(file, &cancel));
+        let began = Instant::now();
+        let writes =
+            |id: &String| fs::metadata(case.sound(id, "system.wav")).is_ok_and(|m| m.len() > 0);
+        while !case.folders().iter().any(writes) {
+            assert!(began.elapsed() < Duration::from_secs(5), "{name}");
+            ms(1).await;
+        }
+        match name {
+            "stop" => {
+                let own = core.clone();
+                tokio::task::spawn_blocking(move || own.stop())
+                    .await
+                    .unwrap();
+            }
+            _ => cancel.cancel(),
+        }
+        let end = work.await.unwrap();
+        assert!(matches!(end, Err(CoreError::Cancelled)), "{name}: {end:?}");
+        nothing(name);
+    }
+    assert!(case.path("large.wav").exists() && case.path("talk.m4a").exists());
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_start_after_a_crash() {
     let case = Case::new();
@@ -665,7 +755,7 @@ async fn a_real_ffmpeg() {
     for name in ["cd.wav", "a: -b?.m4a", "c.flac"] {
         let file = case.path(name).to_string_lossy().into_owned();
         let meeting = core
-            .import_meeting(file, MeetingOptions::default())
+            .import_meeting(file, MeetingOptions::default(), Cancel::new())
             .await
             .unwrap();
         let sound = tracks::open(&case.sound(&meeting.id, "system.wav")).unwrap();
@@ -678,7 +768,7 @@ async fn a_real_ffmpeg() {
     case.put("broken.mp3", "no sound");
     let broken = case.path("broken.mp3").to_string_lossy().into_owned();
     assert!(
-        core.import_meeting(broken, MeetingOptions::default())
+        core.import_meeting(broken, MeetingOptions::default(), Cancel::new())
             .await
             .is_err()
     );
@@ -740,7 +830,7 @@ async fn the_end_of_the_app_waits_for_all() {
         let work = tokio::spawn(async move {
             let options = MeetingOptions::default();
             match what {
-                "import" => own.import_meeting(file, options).await.err(),
+                "import" => own.import_meeting(file, options, Cancel::new()).await.err(),
                 "calendar" => own.calendar_access(true).await.map(|a| panic!("{a:?}")),
                 "again" => None,
                 "copy" => Some(CoreError::Cancelled),
@@ -777,13 +867,18 @@ async fn the_end_of_the_app_waits_for_all() {
         // Nothing new starts, and no program runs.
         let count = case.calls("pids").len();
         let file = case.path("cd.wav").to_string_lossy().into_owned();
-        let late = core.import_meeting(file, MeetingOptions::default()).await;
+        let late = core
+            .import_meeting(file, MeetingOptions::default(), Cancel::new())
+            .await;
         assert!(matches!(late, Err(CoreError::Cancelled)));
         let late = core.start_meeting(MeetingOptions::default(), quiet()).await;
         assert!(matches!(late, Err(CoreError::Cancelled)));
         assert_eq!(core.calendar_access(false).await, None);
         assert_eq!(core.meeting_devices(None).await.unwrap(), None);
-        assert!(core.calendar_events(0, 9).await.is_empty());
+        assert!(matches!(
+            core.calendar_events(0, 9).await,
+            Err(CoreError::Cancelled)
+        ));
         assert_eq!(case.calls("pids").len(), count, "{what}");
         assert_eq!(
             core.meetings(MeetingsIn::All, 9, 0).unwrap().total as usize,
@@ -968,7 +1063,7 @@ async fn links_lead_nowhere() {
     case.put("plain.wav", wav(16_000, 8_000));
     let file = case.path("plain.wav").to_string_lossy().into_owned();
     assert!(
-        core.import_meeting(file, MeetingOptions::default())
+        core.import_meeting(file, MeetingOptions::default(), Cancel::new())
             .await
             .is_err()
     );

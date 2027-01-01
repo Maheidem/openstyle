@@ -10,14 +10,14 @@ struct InspectorView: View {
             VStack(alignment: .leading, spacing: OSSpace.space5) {
                 VStack(alignment: .leading, spacing: OSSpace.space2) {
                     HStack { OSButton(model.path.count > 1 ? "Back" : "Back to the meeting", symbol: .chevronLeft, kind: .ghost, size: .sm) { if !model.back() { page.closeInspector() } } }
-                    Text(title).osText(.title, OSColor.Neutral.foreground).accessibilityAddTraits(.isHeader)
+                    Text(title).osText(.documentTitle, OSColor.Neutral.foreground).accessibilityAddTraits(.isHeader)
                     Text(page.meeting.name).osText(.body, OSColor.Neutral.mutedForeground).lineLimit(1)
                 }
                 if let fault = model.fault { OSNotice(fault, tone: .destructive) }
                 content
             }
         }
-        .id(model.path)
+        .id(model.visit)
     }
 
     private var title: String {
@@ -31,17 +31,22 @@ struct InspectorView: View {
     }
 
     @ViewBuilder private var content: some View {
+        // One place for the call of a step and for another try of it: else its open parts would close.
+        if let call = model.call { CallView(app: app, model: model, page: page, call: call) } else { withoutCall }
+    }
+
+    @ViewBuilder private var withoutCall: some View {
         switch model.place {
         case .runs: runs
         case .run: if let run = model.run { self.run(run) } else { nothing }
-        case let .step(run, _):
-            if let call = model.call { CallView(app: app, model: model, page: page, call: call) } else if let step = model.step { withoutCall(step) } else if run.isEmpty || model.run == nil { nothing }
-        case .call: if let call = model.call { CallView(app: app, model: model, page: page, call: call) } else { nothing }
+        case .step: if let step = model.step { withoutCall(step) } else if model.run == nil { nothing }
+        case .call: nothing
         case let .speaker(label): speaker(label)
         case .summary:
             if model.calls.isEmpty { nothing } else {
                 OSList { ForEach(model.calls, id: \.id) { call in
-                    OSRunRow(LlmStep.part(call.step, of: "summarize") ?? "Summary", status: call.errorKind == nil ? "Done" : "Failed", tone: call.errorKind == nil ? .success : .destructive, details: call.facts, problem: LlmWords.fault(call.errorKind)) { model.go(.call(call.id)) }
+                    let end = LlmWords.end(call.errorKind)
+                    OSRunRow(LlmStep.part(call.step, of: "summarize") ?? "Summary", status: end.text, tone: end.tone, details: call.facts, problem: LlmWords.fault(call.errorKind)) { model.go(.call(call.id)) }
                 } }
             }
         }
@@ -70,7 +75,7 @@ struct InspectorView: View {
     }
 
     @ViewBuilder private func run(_ run: LlmRun) -> some View {
-        if let fault = LlmWords.fault(run.errorKind) { OSNotice(fault, tone: .destructive) }
+        if let fault = LlmWords.fault(run.errorKind) { OSNotice(fault, tone: .destructive) } else if run.errorKind == LlmWords.cancelled { OSNotice("The run was cancelled.", tone: .neutral) }
         if run.lost > 0 { OSNotice(run.lost == 1 ? "1 call of this run could not be saved." : "\(run.lost) calls of this run could not be saved.", tone: .warning) }
         OSFacts([("State", LlmWords.state(run.state).text), ("Started", run.facts[0]), ("Started by", run.byButton ? "You" : "Openstyle"), ("Calls", "\(run.calls)"), ("Input tokens", LlmWords.number(run.inputTokens)), ("Output tokens", LlmWords.number(run.outputTokens)), ("Reasoning tokens", LlmWords.number(run.reasoningTokens))])
         OSSection("Steps") { OSList { ForEach(run.steps, id: \.key) { row($0, in: run.id) } } }
@@ -85,7 +90,7 @@ struct InspectorView: View {
         if let why = step.whySkipped { OSNotice(why, tone: .neutral) } else if let fault = LlmWords.fault(step.errorKind) {
             OSNotice(fault, tone: .destructive)
             if let text = step.error { OSCodeBlock("The fault", text: text) }
-        } else { OSNotice("This step asked no model, or its call was not saved.", tone: .neutral) }
+        } else if step.errorKind == LlmWords.cancelled { OSNotice("The run was cancelled during this step.", tone: .neutral) } else { OSNotice("This step asked no model, or its call was not saved.", tone: .neutral) }
     }
 
     // MARK: the names
@@ -119,13 +124,14 @@ private struct CallView: View {
     private func line(_ link: LlmLink) -> TranscriptLine? { page.lines.first { $0.id == link.targetId } }
 
     var body: some View {
-        if let fault = LlmWords.fault(call.errorKind) { OSNotice([fault, call.error].compactMap { $0 }.joined(separator: " "), tone: .destructive) }
+        if let fault = LlmWords.fault(call.errorKind) { OSNotice([fault, call.error].compactMap { $0 }.joined(separator: " "), tone: .destructive) } else if call.errorKind == LlmWords.cancelled { OSNotice("The run was cancelled during this call.", tone: .neutral) }
         if let asked = call.requested, let served = call.served, asked != served { OSNotice("Another model answered: \(served).", tone: .warning) }
         if let missing = model.step?.missing, missing > 0 { OSNotice(missing == 1 ? "1 call of this step was not saved." : "\(missing) calls of this step were not saved.", tone: .warning) }
         if let text = call.text {
             if text.attempts.count > 1 {
                 OSSection("Tries") { OSList { ForEach(text.attempts, id: \.id) { attempt in
-                    OSRunRow("Try \(attempt.attempt)", status: attempt.errorKind == nil ? "Done" : "Failed", tone: attempt.errorKind == nil ? .success : .destructive, details: [attempt.finish, attempt.latencyMs.map(LlmCall.time)].compactMap { $0 }, problem: LlmWords.fault(attempt.errorKind), selected: attempt.id == call.id) { model.turn(to: attempt.id) }
+                    let end = LlmWords.end(attempt.errorKind)
+                    OSRunRow("Try \(attempt.attempt)", status: end.text, tone: end.tone, details: [attempt.finish, attempt.latencyMs.map(LlmCall.time)].compactMap { $0 }, problem: LlmWords.fault(attempt.errorKind), selected: attempt.id == call.id) { model.turn(to: attempt.id) }
                 } } }
             }
             OSList {

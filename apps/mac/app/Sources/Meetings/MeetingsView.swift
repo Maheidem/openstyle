@@ -50,7 +50,7 @@ struct MeetingsView: View {
                 }
             case let .folder(id): if let folder = model.folder(id) {
                 // In one column, the list with these is not there.
-                if back { BatchNews(model: model) }
+                if back { ImportNews(model: model); BatchNews(model: model) }
                 FolderPage(model: model, flow: flow, folder: folder)
             }
             case .meeting: EmptyView()
@@ -72,7 +72,7 @@ private struct MeetingList: View {
                 VStack(alignment: .leading, spacing: OSSpace.space4) {
                     Text("Meetings").osText(.sectionTitle, OSColor.Neutral.foreground).accessibilityAddTraits(.isHeader)
                     MeetingRecorder(app: app, model: model, flow: flow)
-                    ImportCard(app: app, model: model, button: alone || model.total > 0)
+                    ImportCard(app: app, model: model, button: alone || model.total > 0 || model.open != .nothing)
                     BatchNews(model: model)
                     MeetingFolders(model: model, flow: flow)
                 }
@@ -108,9 +108,19 @@ private struct ImportCard: View {
     let button: Bool
 
     var body: some View {
+        if model.imports.file == nil, button { ImportButton(app: app, model: model) }
+        ImportNews(model: model)
+    }
+}
+
+/// The import that runs, or why it did not work. In one column it is also above what is open.
+struct ImportNews: View {
+    let model: MeetingsModel
+
+    var body: some View {
         if let file = model.imports.file {
             OSJobCard(model.imports.cancelled ? "Cancelling" : "Importing \(file)", progress: nil, cancel: "Cancel", canCancel: !model.imports.cancelled) { model.imports.cancel() }
-        } else if button { ImportButton(app: app, model: model) }
+        }
         if let fault = model.imports.fault { OSNotice(fault, tone: .destructive) }
     }
 }

@@ -1,6 +1,6 @@
 //! The recording and the import of meetings for Swift.
 
-use crate::{Core, OpenstyleCore, RT, database};
+use crate::{Cancel, Core, OpenstyleCore, RT, database};
 use openstyle_db::{self as db, Db, NewMeeting, State, library::Within};
 use openstyle_meetings::{
     calendar::{self, Access, Guest},
@@ -49,8 +49,6 @@ pub struct Meetings {
     busy: Arc<AtomicBool>,
     now: Mutex<Option<Arc<Live>>>,
     works: Works,
-    /// The person stops an import.
-    no_import: tokio::sync::Notify,
 }
 
 /// The recorder, and the sign that its row is written.
@@ -104,7 +102,6 @@ impl Meetings {
             busy: Arc::default(),
             now: Mutex::default(),
             works,
-            no_import: Default::default(),
         }
     }
 
@@ -573,41 +570,43 @@ impl Core {
 
     async fn import_meeting(
         self: Arc<Self>,
-        file: PathBuf,
+        from: PathBuf,
         options: MeetingOptions,
+        cancel: Arc<Cancel>,
     ) -> Result<Meeting, CoreError> {
-        let _hold = self.meetings.hold()?;
-        tokio::select! {
-            biased;
-            () = self.meetings.works.stops() => Err(CoreError::Cancelled),
-            () = self.meetings.no_import.notified() => Err(CoreError::Cancelled),
-            done = self.import(&file, options) => done,
-        }
-    }
-
-    async fn import(&self, from: &Path, options: MeetingOptions) -> Result<Meeting, CoreError> {
         let meetings = &self.meetings;
+        let _hold = meetings.hold()?;
+        let told = cancel.told().ok_or(CoreError::Cancelled)?;
         let id = self.db().new_meeting_id().map_err(database)?;
         // It goes away again after an error, a cancel or a crash.
         let folder = meetings.folders.create(&id).map_err(file)?;
+        let works = meetings.works.apart();
         let ffmpeg = meetings.ffmpeg.as_deref();
-        let ms = import::import(&meetings.works, ffmpeg, from, folder.path()).await;
-        let ms = ms.map_err(|e| CoreError::Invalid {
-            text: e.to_string(),
-        })?;
+        let sound = tokio::select! {
+            biased;
+            () = works.stops() => Err(CoreError::Cancelled),
+            _ = told => Err(CoreError::Cancelled),
+            ms = import::import(&works, ffmpeg, &from, folder.path()) => ms.map_err(|e| CoreError::Invalid {
+                text: e.to_string(),
+            }),
+        };
+        // Nothing writes into the folder any more when it goes away.
+        works.ended().await;
         let event = options.event.map(row_event);
         let start = options.started_at.or(event.as_ref().map(|e| e.start));
         let new = NewMeeting {
             id: id.clone(),
             title: options.title,
-            file: import::title(from),
+            file: import::title(&from),
             event,
             folder: options.folder,
             audio_dir: meetings.folders.path(&id).to_string_lossy().into_owned(),
             started_at: start.unwrap_or_else(tracks::now_ms),
-            duration_ms: Some(ms),
+            duration_ms: Some(sound?),
         };
-        self.db().add_meeting(&new).map_err(database)?;
+        // A cancel comes before the row or after it, and never between.
+        let added = cancel.unless_cancelled(|| self.db().add_meeting(&new));
+        added.ok_or(CoreError::Cancelled)?.map_err(database)?;
         folder.keep();
         self.row(&id)
     }
@@ -693,18 +692,15 @@ impl OpenstyleCore {
         }
     }
 
-    /// Stops the import that runs. It leaves nothing. Swift cannot cancel a call.
-    pub fn cancel_import(&self) {
-        self.0.meetings.no_import.notify_waiters();
-    }
-
-    /// Makes a meeting of a sound or video file. The file stays as it is. A cancel leaves nothing.
+    /// Makes a meeting of a sound or video file. The file stays as it is. A cancel leaves nothing, also when
+    /// it comes before the call.
     pub async fn import_meeting(
         &self,
         file: String,
         options: MeetingOptions,
+        cancel: Arc<Cancel>,
     ) -> Result<Meeting, CoreError> {
-        run(self.0.clone().import_meeting(file.into(), options)).await
+        run(self.0.clone().import_meeting(file.into(), options, cancel)).await
     }
 
     /// The newest first.
@@ -744,18 +740,28 @@ impl OpenstyleCore {
         })
     }
 
-    /// The events between two times, by their start, without those of a whole day. Empty when the
-    /// calendar is off or macOS does not allow it.
-    pub async fn calendar_events(&self, from: i64, to: i64) -> Vec<MeetingEvent> {
-        let Some(helper) = self.0.calendar() else {
-            return vec![];
-        };
+    /// The events between two times, by their start, without those of a whole day. No event is another
+    /// answer than a calendar that cannot be read.
+    pub async fn calendar_events(
+        &self,
+        from: i64,
+        to: i64,
+    ) -> Result<Vec<MeetingEvent>, CoreError> {
         let works = self.0.meetings.works.clone();
+        if works.stopped() {
+            return Err(CoreError::Cancelled);
+        }
+        let off = || setup("The calendar is off. Turn it on in Settings.");
+        let helper = self.0.calendar().ok_or_else(off)?;
         let events = run(async move { calendar::events(&works, &helper, from, to).await }).await;
-        events
-            .unwrap_or_default()
-            .into_iter()
-            .map(own_event)
-            .collect()
+        match events {
+            Ok(events) => Ok(events.into_iter().map(own_event).collect()),
+            Err(calendar::Fault::Refused) => Err(setup(
+                "macOS does not let Openstyle read your calendar. Allow full access in System Settings.",
+            )),
+            Err(calendar::Fault::Silent) => Err(CoreError::Helper {
+                text: "Openstyle could not read the calendar. Try it again.".into(),
+            }),
+        }
     }
 }

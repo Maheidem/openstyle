@@ -73,7 +73,7 @@ struct SettingsView: View {
     }
 
     @ViewBuilder private var meetings: some View {
-        OSSettingRow("Your name", note: "Openstyle writes it correctly in the transcript. It stays on this Mac.") {
+        OSSettingRow("Your name", note: "Openstyle writes it correctly in the transcript. If you use an online model, its provider gets the name too.") {
             OSTextField("Your name", text: Binding { model.owner } set: { model.owner = $0 }, prompt: "For example: Ana Silva").frame(width: 220)
                 .focused($writesName)
                 .onSubmit { model.saveOwner() }

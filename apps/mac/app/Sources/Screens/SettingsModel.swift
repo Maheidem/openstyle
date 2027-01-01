@@ -23,7 +23,9 @@ import OpenstyleDesignSystem
     private(set) var retention = 0
     private(set) var theme = Theme.system
     // The meetings.
+    /// What is in the field. It is stored when the person leaves it.
     var owner = ""
+    @ObservationIgnored private var storedOwner = ""
     private(set) var findsSpeakers = true
     private(set) var enhances = false
     private(set) var writesTitles = true
@@ -50,7 +52,8 @@ import OpenstyleDesignSystem
     static let mostLanguages = 5
     /// The other parts of the app read their settings again.
     @ObservationIgnored var changed: () -> Void = {}
-    private let core: OpenstyleCore
+    /// It is gone after `close`, so nothing can call it any more.
+    @ObservationIgnored private var core: OpenstyleCore?
 
     init(_ core: OpenstyleCore) {
         self.core = core
@@ -58,8 +61,17 @@ import OpenstyleDesignSystem
         load()
     }
 
+    /// The app ends: a name in the field is saved, and then nothing here asks the core.
+    func close() {
+        saveOwner()
+        core = nil
+        changed = {}
+        (shorter, shorterSound, asksToClear, asksCalendar) = (nil, nil, false, false)
+    }
+
     func load() {
-        let text = { [core] (key: String) in (try? core.setting(key: key)) ?? nil }
+        guard let core else { return }
+        let text = { (key: String) in (try? core.setting(key: key)) ?? nil }
         let all = (try? core.dictationHotkeys()) ?? []
         hotkey = all.first.flatMap { OSHotkey(accelerator: $0.accelerator) }
         languageHotkeys = all.reduce(into: [:]) { found, one in
@@ -75,7 +87,10 @@ import OpenstyleDesignSystem
         paused = text("history_paused") == "true"
         retention = text("history_retention_days").flatMap { Int($0.trimmingCharacters(in: .whitespaces)) } ?? 0
         theme = text("theme").flatMap(Theme.init) ?? .system
-        owner = text("owner_name") ?? ""
+        // Another switch must not take away what the person types.
+        let name = text("owner_name") ?? ""
+        if owner == storedOwner { owner = name }
+        storedOwner = name
         findsSpeakers = text("meeting_diarization_enabled") != "false"
         enhances = text("meeting_enhance_auto_run") == "true"
         writesTitles = text("meeting_auto_title") != "false"
@@ -90,19 +105,20 @@ import OpenstyleDesignSystem
 
     private static func number(_ text: String, _ most: Int) -> Int? { text.allSatisfy { $0.isASCII && $0.isNumber } ? Int(text).flatMap { (1 ... most).contains($0) ? $0 : nil } : nil }
 
-    private func change(_ work: () throws -> Void) {
-        do { try work(); fault = nil } catch { fault = DictationFlow.words(error) }
+    private func change(_ work: (OpenstyleCore) throws -> Void) {
+        guard let core else { return }
+        do { try work(core); fault = nil } catch { fault = DictationFlow.words(error) }
         cleared = nil
         load()
         changed()
     }
 
     private func set(_ values: [String: String?]) {
-        change { for (key, value) in values { try core.setSetting(key: key, value: value) } }
+        change { for (key, value) in values { try $0.setSetting(key: key, value: value) } }
     }
 
     func set(hotkey: OSHotkey?) { if let hotkey { set(["hotkey": hotkey.accelerator]) } }
-    func set(hotkey: OSHotkey?, for language: String) { change { try core.setLanguageHotkey(language: language, accelerator: hotkey?.accelerator) } }
+    func set(hotkey: OSHotkey?, for language: String) { change { try $0.setLanguageHotkey(language: language, accelerator: hotkey?.accelerator) } }
     func set(toggles: Bool) { set(["hotkey_mode": toggles ? "toggle" : "hold"]) }
     func set(translates: Bool) { set(["translate_mode": String(translates)]) }
     func set(pastes: Bool) { set(["output_mode": pastes ? "paste" : "clipboard"]) }
@@ -111,6 +127,8 @@ import OpenstyleDesignSystem
     func set(paused: Bool) { set(["history_paused": String(paused)]) }
     /// Asks first when dictations go away at once.
     func set(retention: Int) {
+        guard let core else { return }
+        fault = nil
         do {
             let count = retention == 0 ? 0 : try core.dictationsOlderThan(days: UInt32(retention))
             if count > 0 { shorter = (retention, Int(count)) } else { store(retention) }
@@ -126,14 +144,15 @@ import OpenstyleDesignSystem
     /// Adds the language, or takes it away.
     func choose(_ language: String) {
         let next = languages.contains(language) ? languages.filter { $0 != language } : languages + [language]
-        change { try core.setOwnLanguages(codes: next) }
+        change { try $0.setOwnLanguages(codes: next) }
     }
 
     // MARK: the meetings
 
     func saveOwner() {
         let name = owner.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard name != ((try? core.setting(key: "owner_name")) ?? nil) ?? "" else { return owner = name }
+        owner = name
+        guard core != nil, name != storedOwner else { return }
         set(["owner_name": name.isEmpty ? nil : name])
     }
     func set(findsSpeakers: Bool) { set(["meeting_diarization_enabled": String(findsSpeakers)]) }
@@ -147,6 +166,7 @@ import OpenstyleDesignSystem
 
     /// macOS asks the person the first time. Without its yes, the calendar stays off.
     func set(usesCalendar on: Bool) async {
+        guard let core else { return }
         calendarFault = nil
         guard on else { return set(["calendar_enabled": "false"]) }
         asksCalendar = true
@@ -159,9 +179,9 @@ import OpenstyleDesignSystem
 
     /// The person can take the permission away in macOS later.
     func lookAtCalendar() async {
-        guard usesCalendar else { return }
+        guard usesCalendar, let core else { return }
         let access = await core.calendarAccess(question: false)
-        if usesCalendar { calendarFault = access == .allowed ? nil : Self.words(access) }
+        if usesCalendar, self.core != nil { calendarFault = access == .allowed ? nil : Self.words(access) }
     }
 
     private static func words(_ access: CalendarAccess?) -> (String, Bool) {
@@ -175,8 +195,8 @@ import OpenstyleDesignSystem
 
     func clearHistory() {
         var count: UInt32 = 0
-        change { count = try core.clearHistory() }
-        if fault == nil { cleared = count == 1 ? "1 dictation deleted" : "\(count) dictations deleted" }
+        change { count = try $0.clearHistory() }
+        if core != nil, fault == nil { cleared = count == 1 ? "1 dictation deleted" : "\(count) dictations deleted" }
     }
 
     func name(_ language: String) -> String { allLanguages.first { $0.code == language }?.name ?? language }

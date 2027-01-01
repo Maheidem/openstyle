@@ -36,6 +36,7 @@ targets:
           - "$(SRCROOT)/../../electron/native/macos-media-control.swift"
           - "$(SRCROOT)/../../electron/native/macos-meeting-capture.swift"
           - "$(SRCROOT)/../../electron/native/macos-calendar.swift"
+          - "$(SRCROOT)/Entitlements/Helpers.entitlements" # the last one: it makes no program
         outputFiles:
           - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-key-listener"
           - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-fast-paste"
@@ -43,8 +44,10 @@ targets:
           - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-media-control"
           - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-meeting-capture"
           - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-calendar"
+        # Without the first line, a program that does not compile would not stop the build.
         script: |
-          for i in $(seq 0 $((SCRIPT_INPUT_FILE_COUNT - 1))); do
+          set -euo pipefail
+          for i in $(seq 0 $((SCRIPT_OUTPUT_FILE_COUNT - 1))); do
             IN=SCRIPT_INPUT_FILE_$i; OUT=SCRIPT_OUTPUT_FILE_$i
             mkdir -p "$(dirname "${!OUT}")"
             xcrun swiftc -O -target "arm64-apple-macos$MACOSX_DEPLOYMENT_TARGET" "${!IN}" -o "${!OUT}"
@@ -57,13 +60,13 @@ targets:
       - name: Programs
         basedOnDependencyAnalysis: false
         script: |
-          FROM="$SRCROOT/../../electron/resources"; APP="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH"; MISSING=""
-          for p in bin/darwin-arm64/fluidaudio-diarize bin/darwin-arm64/ffmpeg models/speaker-diarization models/silero-vad; do [ -e "$FROM/$p" ] || MISSING="$MISSING $(basename "$p")"; done
-          if [ -n "$MISSING" ]; then
+          set -euo pipefail
+          FROM="$SRCROOT/../../electron/resources"; APP="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH"
+          MISSING=$("$SRCROOT/../scripts/programs" check) || {
             # A build for the tests works without them. A build for a person does not.
-            [ "$CONFIGURATION" = Debug ] && { echo "warning: without$MISSING. Run scripts/programs."; exit 0; }
-            echo "error: missing:$MISSING. Run scripts/programs."; exit 1
-          fi
+            [ "$CONFIGURATION" = Debug ] && { echo "warning: $MISSING. Run scripts/programs."; exit 0; }
+            echo "error: $MISSING. Run scripts/programs."; exit 1
+          }
           mkdir -p "$APP/Helpers" "$APP/Resources/models"
           rsync -a --delete "$FROM/models/" "$APP/Resources/models/"
           [ "$ENABLE_HARDENED_RUNTIME" = YES ] && RUNTIME="--options runtime" || RUNTIME=""
@@ -77,6 +80,7 @@ targets:
         basedOnDependencyAnalysis: false
         inputFiles: ["$(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)"]
         script: |
+          set -euo pipefail
           [ "$CONFIGURATION" = Debug ] || exit 0; P="$TARGET_BUILD_DIR/$INFOPLIST_PATH"
           /usr/libexec/PlistBuddy -c "Set :LSUIElement true" "$P" 2>/dev/null || /usr/libexec/PlistBuddy -c "Add :LSUIElement bool true" "$P"
     info:
@@ -112,11 +116,11 @@ targets:
       - name: False server
         basedOnDependencyAnalysis: false
         # A new file each time: with an overwritten one, macOS sometimes killed the server (Code Signature Invalid).
-        script: cd "$TARGET_BUILD_DIR" && mkdir -p "$UNLOCALIZED_RESOURCES_FOLDER_PATH" && rm -f "$UNLOCALIZED_RESOURCES_FOLDER_PATH/fake-providers" && cp "$SRCROOT/../target/debug/fake-providers" "$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
+        script: set -euo pipefail; cd "$TARGET_BUILD_DIR" && mkdir -p "$UNLOCALIZED_RESOURCES_FOLDER_PATH" && rm -f "$UNLOCALIZED_RESOURCES_FOLDER_PATH/fake-providers" && cp "$SRCROOT/../target/debug/fake-providers" "$UNLOCALIZED_RESOURCES_FOLDER_PATH/"
       # The library as npm gives it, with a foreign signature: the test proves that macOS refuses it.
       - name: Foreign library
         basedOnDependencyAnalysis: false
-        script: cp "$SRCROOT/../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/foreign-vec0.dylib"
+        script: set -euo pipefail; cp "$SRCROOT/../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib" "$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/foreign-vec0.dylib"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.openstyle.app.native-dev.tests

@@ -39,6 +39,7 @@ enum Page: Int, CaseIterable {
         setup = ((try? core.setting(key: "native_setup_done")) ?? nil) == "true" ? nil : .welcome
         models.changed = { [weak self] in self?.refresh(); self?.tone.load() }
         settings.changed = { [weak self] in self?.settingsChanged() }
+        meetings.inSight = { [weak self] in self?.page == .meetings }
         meeting.onChanged = { [weak self] in self?.meetings.load() }
         meeting.onStart = { [weak self] in self?.meetings.page?.quiet() }
         meeting.onAttention = { [weak self] in self?.open(.meetings) }
@@ -101,6 +102,7 @@ enum Page: Int, CaseIterable {
     }
 
     func finishSetup() {
+        if stopped { return }
         try? core.setSetting(key: "native_setup_done", value: "true")
         (setup, page) = (nil, .home)
     }
@@ -116,7 +118,7 @@ enum Page: Int, CaseIterable {
     /// The keys of the hotkey, for OSKeys.
     var caps: [String] { hotkeys.first.flatMap { OSHotkey(accelerator: $0.accelerator) }?.caps ?? [] }
     /// Press to start and press to stop, and not hold.
-    var toggles: Bool { ((try? core.setting(key: "hotkey_mode")) ?? nil) == "toggle" }
+    var toggles: Bool { !stopped && ((try? core.setting(key: "hotkey_mode")) ?? nil) == "toggle" }
     var hint: String { toggles ? "Press \(caps.joined()) to dictate" : "Hold \(caps.joined()) to dictate" }
 
     /// Before the app ends: what the person typed is saved, the other apps get their sound back, and no process stays.
@@ -126,9 +128,12 @@ enum Page: Int, CaseIterable {
         meeting.close()
         meetings.close()
         models.close()
-        vocabulary.saveDraft()
-        tone.savePrompt()
-        await flow.stop()
+        // These save first what the person typed.
+        settings.close()
+        vocabulary.close()
+        tone.close()
+        await flow.stop() // it can save a dictation
+        dictations.close()
         stops.forEach { $0() }
         (stops, listening) = ([], [])
         await output.settle()

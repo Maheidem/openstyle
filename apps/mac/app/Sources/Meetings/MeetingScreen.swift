@@ -68,7 +68,7 @@ struct MeetingScreen: View {
 
     private var head: some View {
         VStack(alignment: .leading, spacing: OSSpace.space4) {
-            if back { HStack { OSButton("All meetings", symbol: .chevronLeft, kind: .ghost, size: .sm) { list.back() } } }
+            if back { HStack { OSButton("All meetings", symbol: .chevronLeft, kind: .ghost, size: .sm) { list.back() } }; ImportNews(model: list) }
             OSMeetingHeader(page.meeting.name, details: page.meeting.facts) {
                 if let folder = list.folder(page.meeting.folder) { HStack(spacing: OSSpace.space1) { OSFolderDot(folder.shown); Text(list.path(folder.id) ?? folder.name).osText(.label, OSColor.Neutral.foreground).lineLimit(1) } }
                 MeetingBadge(model: list, flow: flow, meeting: page.meeting)

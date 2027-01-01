@@ -240,6 +240,22 @@ import XCTest
         }
     }
 
+    /// A click into a text, for example to select words, and then the Tab key: to the one stop of the table, and on from there.
+    func testTheTabKeyAfterAClickIntoAText() throws {
+        Voice.turn(on: false)
+        let host = fields(TranscriptTable(turns: turns(12), plays: true, onName: { _ in }, onTime: { _ in }, head: { Text("Head") }, bar: { Text("Bar") })), w = open(host)
+        defer { w.close() }
+        try inFront {
+            let text = try XCTUnwrap(Self.all(NSTextView.self, in: host).first { !$0.isEditable && !$0.string.isEmpty })
+            click(w.contentView!, in: w) // the first one only brings the window to the front
+            for (key, next) in [(Key.tab, "after"), (.back, "before")] {
+                click(text, in: w)
+                XCTAssertTrue(w.firstResponder === text, "a click into the text: \(String(describing: w.firstResponder))")
+                XCTAssertEqual([press(key, in: w), press(key, in: w)], ["Play from 0 seconds", next])
+            }
+        }
+    }
+
     /// Without the sound, a turn without a name has nothing for the keyboard.
     func testTheKeyboardWithoutTheSound() throws {
         Voice.turn(on: false)

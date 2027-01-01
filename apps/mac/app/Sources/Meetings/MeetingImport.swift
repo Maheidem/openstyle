@@ -16,49 +16,67 @@ import SwiftUI
     /// The question which event of the calendar it is.
     @ObservationIgnored var ask: (EventPicker) -> Void = { _ in }
     @ObservationIgnored var onImported: (String) -> Void = { _ in }
+    /// A file is taken. What is open now can be another thing at the end.
+    @ObservationIgnored var onStart: () -> Void = {}
     /// It is gone after `close`, so nothing can call it any more.
     @ObservationIgnored private var core: OpenstyleCore?
+    /// Of this import only, so a cancel works also before the core begins with it.
+    @ObservationIgnored private var stop: Cancel?
+    @ObservationIgnored private var work: Task<Void, Never>?
 
     init(_ core: OpenstyleCore) { self.core = core }
 
-    func close() { core = nil }
+    func close() {
+        core = nil
+        cancel()
+        work?.cancel()
+        (work, stop, file, cancelled, fault) = (nil, nil, nil, false, nil)
+        (ask, onImported, onStart) = ({ _ in }, { _ in }, {})
+    }
 
     /// `folder`: where the meeting goes.
     func take(_ url: URL, in folder: String?) {
-        guard let core, file == nil else { return }
-        (fault, cancelled) = (nil, false)
+        guard core != nil, file == nil else { return }
+        fault = nil
         guard Self.endings.contains(url.pathExtension.lowercased()) else { return refuse() }
-        file = url.lastPathComponent
         // The time of the meeting, when no event says it.
         let day = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .now
-        Task {
-            guard await core.calendarIsOpen(), !cancelled, self.core != nil else { return await read(url, folder, nil, day) }
-            file = nil
+        begin(url) { [weak self] in
+            guard let core = self?.core, await core.calendarIsOpen(), let self, self.core != nil, !cancelled else { await self?.read(url, folder, nil, day); return }
+            (file, stop) = (nil, nil)
             ask(EventPicker(core, at: day, title: "Which meeting is this?", note: "\(url.lastPathComponent) · \(day.formatted(.dateTime.day().month(.abbreviated).hour().minute())). The meeting gets the title, the time and the people of the event.", confirm: "Import and link", name: url.deletingPathExtension().lastPathComponent, skip: { [weak self] in self?.start(url, folder, nil, day) }) { [weak self] in self?.start(url, folder, $0, day) })
         }
     }
 
-    func refuse() { fault = "Openstyle cannot import this kind of file. It takes \(Self.endings.joined(separator: ", "))." }
+    func refuse() { if core != nil { fault = "Openstyle cannot import this kind of file. It takes \(Self.endings.joined(separator: ", "))." } }
 
     private func start(_ url: URL, _ folder: String?, _ event: MeetingEvent?, _ day: Date) {
-        guard file == nil else { return }
-        (file, cancelled) = (url.lastPathComponent, false)
-        Task { await read(url, folder, event, day) }
+        guard core != nil, file == nil else { return }
+        begin(url) { [weak self] in await self?.read(url, folder, event, day) }
+    }
+
+    private func begin(_ url: URL, _ next: @escaping @MainActor () async -> Void) {
+        (file, cancelled, stop) = (url.lastPathComponent, false, Cancel())
+        onStart()
+        work = Task { if !Task.isCancelled { await next() } }
     }
 
     private func read(_ url: URL, _ folder: String?, _ event: MeetingEvent?, _ day: Date) async {
-        defer { (file, cancelled) = (nil, false) }
-        guard let core, !cancelled else { return }
+        guard let core, let stop else { return }
+        var id: String?, words: String?
         do {
             let options = MeetingOptions(folder: folder, event: event, startedAt: event == nil ? day.ms : nil)
-            let meeting = try await core.importMeeting(file: url.path, options: options)
-            if self.core != nil { onImported(meeting.id) }
-        } catch CoreError.Cancelled {} catch { fault = DictationFlow.words(error) }
+            id = try await core.importMeeting(file: url.path, options: options, cancel: stop).id
+        } catch CoreError.Cancelled {} catch { words = DictationFlow.words(error) }
+        guard self.core != nil else { return } // `close` cleaned all
+        (file, cancelled, self.stop, fault) = (nil, false, nil, words)
+        if let id { onImported(id) }
     }
 
     func cancel() {
+        guard file != nil else { return }
         cancelled = true
-        core?.cancelImport()
+        stop?.cancel()
     }
 }
 
@@ -77,8 +95,12 @@ import SwiftUI
     private(set) var day: Date
     /// `nil`: the calendar is asked now.
     private(set) var events: [Choice]?
+    /// The calendar could not be read. That is not a day without events.
+    private(set) var fault: String?
     var chosen: String?
-    private let core: OpenstyleCore, name: String?
+    private let name: String?
+    /// It is gone after `close`, so nothing can call it any more.
+    @ObservationIgnored private var core: OpenstyleCore?
     @ObservationIgnored private var asks: Task<Void, Never>?
 
     /// - name: that of a file. The events with a similar title come first.
@@ -93,17 +115,23 @@ import SwiftUI
         look()
     }
 
-    func close() { asks?.cancel() }
+    func close() {
+        core = nil
+        asks?.cancel()
+    }
 
     var event: MeetingEvent? { events?.first { $0.id == chosen }?.event }
 
-    private func look() {
-        (events, chosen) = (nil, nil)
+    func look() {
+        (events, chosen, fault) = (nil, nil, nil)
         asks?.cancel()
         let end = Calendar.current.date(byAdding: .day, value: 1, to: day) ?? day
-        asks = Task { [core, day, name] in
-            let all = await core.calendarEvents(from: day.ms, to: end.ms)
-            guard !Task.isCancelled else { return } // the person went to another day
+        asks = Task { [weak self, day, name] in
+            guard !Task.isCancelled, let core = self?.core else { return }
+            var all: [MeetingEvent] = [], words: String?
+            do { all = try await core.calendarEvents(from: day.ms, to: end.ms) } catch { words = DictationFlow.words(error) }
+            guard !Task.isCancelled, let self else { return } // the person went to another day
+            fault = words
             let choices = all.map { event in Choice(event: event, matches: name.map { Self.similar(event.title, $0) } ?? false) }
             events = choices.sorted { a, b in a.matches == b.matches ? a.event.start < b.event.start : a.matches }
         }
@@ -138,8 +166,11 @@ extension MeetingEvent {
     var name: String { title.isEmpty ? "Event without a title" : title }
     var time: String { (Date(ms: start) ..< Date(ms: max(start, end))).formatted(.interval.hour().minute()) }
     var people: String? { guests.isEmpty ? nil : guests.count == 1 ? "1 person" : "\(guests.count) people" }
-    /// Only a page of the web: the address comes from the calendar, where others can write.
-    var link: URL? { url.flatMap(URL.init(string:)).flatMap { ["https", "http"].contains($0.scheme?.lowercased()) ? $0 : nil } }
+    /// Only a page of the web: the address comes from the calendar, where others can write. HTTPS in capitals is the same (RFC 3986).
+    var link: URL? {
+        guard let url, let link = URL(string: url, encodingInvalidCharacters: false), ["https", "http"].contains(link.scheme?.lowercased()), link.host()?.isEmpty == false else { return nil }
+        return link
+    }
 }
 
 /// Which event of the calendar a meeting is. One day at a time.
@@ -161,7 +192,9 @@ struct EventForm: View {
                 OSIconButton("Next day", symbol: .chevronRight) { model.move(1) }
             }
             if let events = model.events {
-                if events.isEmpty {
+                if let fault = model.fault {
+                    OSNotice(fault, tone: .warning) { OSButton("Try again", size: .xs) { model.look() } }
+                } else if events.isEmpty {
                     Text("No events on this day.").osText(.body, OSColor.Neutral.mutedForeground).frame(maxWidth: .infinity)
                 } else {
                     OSModalScroll {

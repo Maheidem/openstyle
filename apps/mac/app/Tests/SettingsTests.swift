@@ -177,6 +177,7 @@ import XCTest
         try run("ALTER TABLE away RENAME TO transcription_history")
         settings.set(retention: 7)
         XCTAssertEqual(settings.shorter?.count, 1)
+        XCTAssertNil(settings.fault, "the old fault is gone")
         XCTAssertEqual(stored("history_retention_days"), "90")
         view.settle()
         try view.picture("settings-shorter-time")

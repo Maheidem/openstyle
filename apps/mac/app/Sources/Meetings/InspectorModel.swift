@@ -8,6 +8,8 @@ import OpenstyleDesignSystem
 
     /// From the first place to the one that shows.
     private(set) var path: [Place]
+    /// Another one for each place that the person goes to. Another try of the same question is no new place, so its open parts and its scroll stay.
+    private(set) var visit = 0
     private(set) var runs: [LlmRun] = []
     private(set) var run: LlmRun?
     private(set) var calls: [LlmCall] = []
@@ -26,13 +28,14 @@ import OpenstyleDesignSystem
     func close() { core = nil }
 
     var place: Place { path.last ?? .runs }
-    func go(_ place: Place) { path.append(place); load() }
+    func go(_ place: Place) { path.append(place); visit += 1; load() }
     /// Another try of the same question takes the place of this one.
     func turn(to call: Int64) { path[path.count - 1] = .call(call); load() }
     /// False at the first place.
     func back() -> Bool {
         guard path.count > 1 else { return false }
         path.removeLast()
+        visit += 1
         load()
         return true
     }
@@ -151,9 +154,13 @@ enum LlmWords {
         }
     }
 
+    /// How a call ended. The person cancelled it: that is no fault.
+    static func end(_ kind: String?) -> (text: String, tone: OSTone) { kind == nil ? ("Done", .success) : kind == cancelled ? state(cancelled) : ("Failed", .destructive) }
+    static let cancelled = "cancelled"
+
     static func fault(_ kind: String?) -> String? {
         switch kind {
-        case nil, "skipped": nil
+        case nil, "skipped", cancelled: nil
         case "length": "The model reached its limit for the answer."
         case "content_filter": "The provider blocked the answer."
         case "unexpected_tool_calls": "The model tried to call a tool."
@@ -177,7 +184,6 @@ enum LlmWords {
         case "interrupted_before_checkpoint": "Openstyle closed before the run saved anything."
         case "graph_changed": "Openstyle was updated while the run was stopped."
         case "transcript_changed": "The transcript changed while the run was stopped."
-        case "cancelled": "The run was cancelled."
         default: "The cause is not known."
         }
     }
