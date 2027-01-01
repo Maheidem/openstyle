@@ -41,6 +41,8 @@ const { planPoolStart } = await server("mlx-llm/pool.ts");
 const { memoryBudgetBytes } = await server("mlx-llm/fit.ts");
 const unit = await server("meetings/workflow/unit.ts");
 const faults = await server("llm/gateway-errors.ts");
+const types = await server("meetings/workflow/types.ts");
+const { inputHash } = await server("meetings/input-hash.ts");
 
 /** One question with answers from a list, through the route of the app. */
 async function route(c) {
@@ -294,6 +296,9 @@ const rules = {
     unit.fitsContext({ contextWindow }, input, most),
   route,
   breaker,
+  input_hash: inputHash,
+  run_end: types.deriveRunStatus,
+  fold: types.foldStatus,
   sample: tagging.sampleLines,
   tags: tagging.suggestedTagNames,
   title: titles.cleanTitle,

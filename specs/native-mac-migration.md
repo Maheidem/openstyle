@@ -561,3 +561,35 @@ A piece of sound can have two voices. The speech model hears it as a whole, so i
 **Secrets.** `openstyle-model/src/secrets.rs` takes keys, tokens and passwords out of each text of a server before it goes into a fault, the history, or the records `llm_runs`, `llm_run_steps` and `llm_calls`: headers, fields of JSON, parts of an address, and the known forms of keys. The settings, the questions, the formats and the answers in these records lose them too, and JSON stays JSON. A text without a secret stays letter by letter. When an answer lost a part, a run that goes on asks that question again, so that the mark `[key]` never gets into a transcript.
 
 **Real model (2026-12-31, by hand).** The shipped worker with SenseNova Loop 9B from the catalog, without network and with a made meeting of three lines, put "Kubernetes" for "cooper netties" and changed nothing else, found the decision with its quote and the task with owner and date, and wrote a title (`tests/real.rs`, `real_questions`). **Not proven yet:** a real cloud, a real llama.cpp, the quality with a real meeting. The last one comes with the eval tool in 2A-4c.
+
+## 18. Phase 2A-4b Evidence: Enhance and Summarize as One Run (2026-12-31)
+
+`OpenstyleCore` has `enhance_meeting`, `summarize_meeting`, `resume_meeting` and `meeting_notes`. `meeting_job` also shows the step of a run, and `cancel_meeting_job` ends it. No screen uses them yet: that is phase 2B.
+
+| Part | File |
+|---|---|
+| The steps of a run: read, correct, names, check, summary, save, tags, title | `openstyle-core/src/enhance.rs` |
+| What a run has done, how it ends, and the fingerprint of what it read | `openstyle-meetings/src/enhance/state.rs` |
+| The results, the tags and the save points | `openstyle-db/src/enhance.rs` |
+
+**The main proof.** `the_same_runs_as_the_electron_app` gives made meetings to the real workflow of the Electron server and to Rust. Both ask the same false model, which also gives wrong, cut and missing answers. With 72 meetings and 108 runs, all rows are equal: 2,880 texts, 1,131 questions with their prompts and answers, 1,212 steps, 2,640 links, the suggested names, the summaries with their versions, the tags, the titles and the states of the runs. The files `transcript.md` and `transcript-enhanced.md` are equal too. CI runs 24 meetings. Times, ids of rows and the order of steps that run side by side are left out. Faults that were put in by hand were found.
+
+**Save points.** After each step, and after each piece of the transcript, the state of the run is one row in `llm_checkpoints`, with its own name (`openstyle-native`) and a version. An end of the app in the middle leaves the run open. The next start goes on by itself one time, after the server of the person answers; after that the person decides. The result is the same as without the break, and at most the one question that was in the middle goes out again (`the_end_of_the_app_in_the_middle`). A summary that was written just before the break is not written twice. An interrupted run stays reachable when the person starts another kind of run in the meantime: `meeting_notes` says `can_go_on`, and `resume_meeting` goes on with it. A new run of the same kind takes its place, as in the Electron app.
+
+**The end of a run is one transaction:** its state, its open steps, the mark of the meeting and its save point change together or not at all. When that write fails, the next start of the app goes on from the save point.
+
+**From the transcription to the automatic Enhance, the meeting keeps its place**, so a cancel always reaches the work (`a_cancel_between_transcription_and_enhance`).
+
+**No secret in a save point:** the fault texts and the finish reason of a provider lose their keys before they get into it. The words of the meeting stay as they are, because the run writes them back.
+
+**A save point of the Electron app (LangGraph) is never read.** Such a run ends with `graph_changed` and the text "The app changed since this run started. Start again.". Its save point goes away, as in the Electron app after an update. All results that it wrote stay, and a new run works (`a_save_point_of_the_electron_app`). The same happens with a save point of another version, or a damaged one: another type of value, no texts, or pieces that are not there (`a_damaged_save_point`).
+
+**A cancel** ends the question at once and saves the pieces that are done. The Electron app waits up to 30 seconds for the question in the middle.
+
+**Not here yet**, because they need the search or later phases:
+
+- The memory of the folder: the Electron app gives short parts of earlier meetings of the same folder to the questions, when the search is on. Here a run has only the name and the description of the folder, and the names of its regular guests.
+- After a summary, the Electron app also renews the search index, the state of the folder and the notes about persons.
+- The record of a run has no trace for MLflow.
+
+**Not proven yet:** a real meeting with real models. That comes with the eval tool in 2A-4c.

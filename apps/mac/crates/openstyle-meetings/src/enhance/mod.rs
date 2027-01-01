@@ -8,5 +8,6 @@ pub mod prompts;
 pub mod route;
 pub mod speakers;
 pub mod spelling;
+pub mod state;
 pub mod summary;
 pub mod topics;

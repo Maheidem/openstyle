@@ -168,6 +168,20 @@ impl Meetings {
         self.works.ended().await;
     }
 
+    /// Waits for the end of the app.
+    pub async fn stops(&self) {
+        self.works.stops().await;
+    }
+
+    /// The result of the work. `None`: the app ends first.
+    pub async fn unless_stopped<T>(&self, work: impl Future<Output = T>) -> Option<T> {
+        tokio::select! {
+            biased;
+            () = self.works.stops() => None,
+            done = work => Some(done),
+        }
+    }
+
     /// A place for new work, or the error when the app ends.
     pub fn hold(&self) -> Result<Hold, CoreError> {
         self.works.hold().ok_or(CoreError::Cancelled)

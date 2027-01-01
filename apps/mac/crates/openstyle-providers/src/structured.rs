@@ -10,6 +10,7 @@ use crate::{
     re,
     sampling::Resolved,
 };
+use openstyle_model::secrets::hide;
 use serde_json::{Map, Value, json};
 use std::time::Duration;
 
@@ -91,13 +92,17 @@ pub struct Fault {
     pub sent: bool,
     /// Its row in the record, and which try of its step it was. `None` with `sent`: the record is lost.
     pub row: Option<(i64, i64)>,
+    pub usage: Usage,
+    /// The model that answered.
+    pub model: Option<String>,
 }
 
 impl Fault {
     pub fn new(kind: &'static str, message: impl Into<String>) -> Self {
         Self {
             kind,
-            message: message.into(),
+            // A provider can have written anything into it, also a key.
+            message: hide(&message.into()),
             ..Self::default()
         }
     }
@@ -1204,6 +1209,15 @@ pub fn is_about_format(body: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn no_secret_in_a_fault() {
+        let fault = Fault::new(
+            "model_mismatch",
+            "The served model is sk-hidden-123456 now.",
+        );
+        assert_eq!(fault.message, "The served model is [key] now.");
+    }
 
     /// A server can answer anything.
     #[test]

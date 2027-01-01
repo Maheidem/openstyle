@@ -166,7 +166,7 @@ async fn real_aligner() {
 async fn real_questions() {
     use openstyle_meetings::enhance::{formats, prompts, summary::Stage};
     use openstyle_providers::{
-        gateway::{Gateway, Halt, Record, Run, Target, Unit},
+        gateway::{Answer, Gateway, Halt, Record, Run, Target, Unit},
         http::Http,
         lanes::Lanes,
         local::{Local, Programs},
@@ -175,7 +175,6 @@ async fn real_questions() {
         sampling::{Stored, Task},
         structured::Turn,
     };
-    use serde_json::Value;
     use std::{sync::Mutex, time::Duration};
 
     struct Book(Mutex<Vec<Record>>);
@@ -190,7 +189,7 @@ async fn real_questions() {
             self.0.lock().unwrap().push(record);
             Some((1, 1))
         }
-        fn finished(&self, _: &str) -> Option<(Value, String, (i64, i64))> {
+        fn finished(&self, _: &str) -> Option<Answer> {
             None
         }
     }

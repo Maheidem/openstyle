@@ -10,8 +10,9 @@ use crate::{
     pool::{self, Shared},
     profile::{Mode, Profile},
     sampling::Resolved,
-    structured::{self, Ask, Change, Fault, Heard, Turn},
+    structured::{self, Ask, Change, Fault, Heard, Turn, Usage},
 };
+use openstyle_model::secrets::hide;
 use reqwest::{StatusCode, header::HeaderMap};
 use serde_json::{Value, json};
 use std::{
@@ -62,6 +63,9 @@ pub struct Answer {
     pub value: Value,
     pub finish_raw: String,
     pub row: Option<(i64, i64)>,
+    pub usage: Usage,
+    /// The model that answered.
+    pub model: String,
 }
 
 /// One request, after its end.
@@ -98,8 +102,8 @@ pub trait Run: Sync {
     fn starts(&self, key: &str);
     /// The id of the row and the number of the try. `None`: it could not be written.
     fn ends(&self, record: Record) -> Option<(i64, i64)>;
-    /// The answer that this question got before the app stopped, its last word and its row.
-    fn finished(&self, key: &str) -> Option<(Value, String, (i64, i64))>;
+    /// The answer that this question got before the app stopped.
+    fn finished(&self, key: &str) -> Option<Answer>;
 }
 
 pub struct Gateway {
@@ -214,6 +218,14 @@ impl Gateway {
         all
     }
 
+    /// The server of the person is there. Any answer counts.
+    pub async fn is_there(&self, endpoint: &Endpoint) -> bool {
+        const LIMIT: Duration = Duration::from_secs(5);
+        let url = format!("{}/models", endpoint.base);
+        let send = |c: &reqwest::Client| http::with_key(c.get(&url), endpoint.key.as_deref());
+        self.http.send("server", LIMIT, send).await.is_ok()
+    }
+
     fn mode(&self, profile: &Profile) -> Mode {
         let known = lock(&self.modes).get(&key(profile)).copied();
         let ladder = Mode::ladder(&profile.provider);
@@ -233,15 +245,10 @@ impl Gateway {
         run: &impl Run,
         halt: &watch::Receiver<Halt>,
     ) -> Result<Answer, Box<Fault>> {
-        if let Some((value, finish_raw, row)) = run.finished(unit.key)
-            && let Ok(value) = unit.format.read(&value)
+        if let Some(answer) = run.finished(unit.key)
+            && let Ok(value) = unit.format.read(&answer.value)
         {
-            let row = Some(row);
-            return Ok(Answer {
-                value,
-                finish_raw,
-                row,
-            });
+            return Ok(Answer { value, ..answer });
         }
         let first = match self.once(target, unit, run, halt, None).await {
             Err(fault) if fault.retry.is_some() && !run.stopped() => fault,
@@ -365,7 +372,7 @@ impl Gateway {
             node: unit.node.into(),
             again: before.map(|f| f.kind),
             provider: provider.into(),
-            requested: name,
+            requested: name.clone(),
             messages: messages.into(),
             schema: (unit.format.name, unit.format.version, unit.format.schema()),
             params: request.params,
@@ -378,11 +385,16 @@ impl Gateway {
             finished_at: now(),
         });
         let finish_raw = heard.as_ref().and_then(|h| h.finish_raw.clone());
+        let usage = heard.as_ref().map(|h| h.usage).unwrap_or_default();
+        let model = heard.as_ref().and_then(|h| h.served.as_deref().map(hide));
+        let model = model.unwrap_or(name);
         match result {
             Ok(value) => Ok(Answer {
                 value,
                 finish_raw: finish_raw.unwrap_or_default(),
                 row,
+                usage,
+                model,
             }),
             Err(mut fault) => {
                 // Still in its place, so that the next question of the run does not go out.
@@ -391,6 +403,8 @@ impl Gateway {
                 }
                 fault.sent = true;
                 fault.row = row;
+                fault.usage = usage;
+                fault.model = Some(model);
                 fault.finish = heard.map(|h| h.finish);
                 fault.finish_raw = finish_raw;
                 Err(fault)

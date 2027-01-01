@@ -1,6 +1,7 @@
 //! What Swift can ask from the core.
 
 mod dictation;
+mod enhance;
 mod helpers;
 mod keys;
 mod meetings;
@@ -14,8 +15,8 @@ pub use meetings::{MeetingListener, MeetingRecording, MeetingStart};
 use openstyle_db::{Db, Error, Model};
 pub use openstyle_model::*;
 use openstyle_providers::{
-    cleanup::Cleanup, http, lanes::Lanes, local, models::Models, pool::Pool, servers,
-    speech::Speech,
+    cleanup::Cleanup, gateway::Gateway, http, lanes::Lanes, local, models::Models, pool::Pool,
+    servers, speech::Speech,
 };
 use std::{
     path::PathBuf,
@@ -58,6 +59,7 @@ struct Core {
     speech: Speech,
     cleanup: Cleanup,
     pool: Arc<Pool>,
+    gateway: Gateway,
     http: http::Http,
     models: Arc<Models>,
     /// Only in tests: the address of each cloud.
@@ -171,13 +173,14 @@ impl OpenstyleCore {
             return Err(self::data_dir("it holds the data of the released app"));
         }
         std::fs::create_dir_all(&dir).map_err(self::data_dir)?;
-        let db = Db::open_or_create(&dir, vec0.as_ref()).map_err(database)?;
+        let mut db = Db::open_or_create(&dir, vec0.as_ref()).map_err(database)?;
         db.purge_history().map_err(database)?;
         let http = http::Http::new(Duration::from_secs(2));
         let cloud = programs.false_cloud.clone();
         let quick = cloud.is_some();
         let meetings = meetings::Meetings::new(&dir, &programs);
         meetings.recover(&db)?;
+        db.recover_runs().map_err(database)?;
         let programs = local::Programs {
             mlx: programs.mlx_worker.map(Into::into),
             whisper: programs.whisper_server.map(Into::into),
@@ -192,13 +195,15 @@ impl OpenstyleCore {
         let speech = Speech::new(http.clone(), programs.clone());
         let pool = Arc::new(Pool::new(programs.clone(), speech.mlx_model()));
         let lanes = Arc::<Lanes>::default();
-        Ok(Arc::new(Self(Arc::new(Core {
+        let gateway = Gateway::new(http.clone(), pool.clone(), lanes.clone(), &programs);
+        let core = Arc::new(Core {
             dir,
             db: Mutex::new(db),
             secrets,
             speech,
             models: Arc::new(Models::new(programs)),
-            cleanup: Cleanup::new(http.clone(), pool.clone(), lanes),
+            cleanup: Cleanup::new(http.clone(), pool.clone(), lanes.clone()),
+            gateway,
             pool,
             http,
             cloud,
@@ -206,7 +211,9 @@ impl OpenstyleCore {
             running: Mutex::new(Some(vec![])),
             meetings,
             jobs: transcripts::Jobs::new(quick),
-        }))))
+        });
+        core.go_on();
+        Ok(Arc::new(Self(core)))
     }
 
     pub fn foundation_status(&self) -> Result<FoundationStatus, CoreError> {

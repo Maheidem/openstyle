@@ -1,11 +1,12 @@
 //! What to do when a question or its answer does not fit (`workflow/unit.ts`): first without thoughts, then
 //! in two halves, then with more room. And when to give up on the whole run.
 
+use openstyle_model::secrets::hide;
 use openstyle_providers::{
     gateway::{Answer, Halt},
     js,
     profile::Profile,
-    structured::Fault,
+    structured::{Fault, Usage},
 };
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
@@ -46,7 +47,7 @@ impl Failure {
             raw_finish_reason: None,
             attempt: None,
             llm_call_ids: vec![],
-            message: one_line(message),
+            message: one_line(&hide(message)),
         }
     }
 
@@ -54,7 +55,7 @@ impl Failure {
         Self {
             kind: fault.kind.into(),
             finish_reason: fault.finish.map(Into::into),
-            raw_finish_reason: fault.finish_raw.clone(),
+            raw_finish_reason: fault.finish_raw.as_deref().map(hide),
             attempt: fault.row.map(|r| r.1),
             llm_call_ids: calls.to_vec(),
             ..Self::internal(node, Some(key), &fault.message)
@@ -62,12 +63,22 @@ impl Failure {
     }
 }
 
+/// An answer that the limit cut.
+#[derive(Clone, Debug)]
+pub struct Cut {
+    pub text: String,
+    pub usage: Usage,
+    pub model: Option<String>,
+    /// The row of its call.
+    pub call: Option<i64>,
+}
+
 /// How one question ended.
 #[derive(Clone, Debug)]
 pub enum End {
     Good(Answer),
-    /// With the part of an answer that the limit cut.
-    Failed(Failure, Option<String>),
+    /// `None` with the kind `length`: the question was too long, and there was no answer.
+    Failed(Failure, Option<Cut>),
     Cancelled(Failure),
     /// The run stopped before.
     Skipped,
@@ -210,7 +221,14 @@ async fn one(
                 continue;
             }
         }
-        return Ok(End::Failed(failure, fault.cut));
+        let (usage, model, call) = (fault.usage, fault.model, fault.row.map(|r| r.0));
+        let cut = fault.cut.map(|text| Cut {
+            text,
+            usage,
+            model,
+            call,
+        });
+        return Ok(End::Failed(failure, cut));
     }
 }
 

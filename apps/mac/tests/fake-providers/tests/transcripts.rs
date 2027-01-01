@@ -1650,3 +1650,123 @@ async fn a_wish_in_the_moment_of_a_cancel() {
         case.until("its end", || parts() == 0).await;
     }
 }
+
+/// When the person wants it, Enhance starts after a good transcription, and only then.
+#[tokio::test]
+async fn enhance_starts_by_itself() {
+    let case = Case::new();
+    let parts: Vec<(u32, u32)> = (0..14)
+        .map(|n| {
+            (
+                400 + (n * 1_733 + 577) % 9_000,
+                300 + (n * 2_111 + 991) % 6_500,
+            )
+        })
+        .collect();
+    let sound = talk(&parts, 11);
+    for (id, on, llm, wanted) in [
+        ("a", "false", true, false),
+        ("b", "true", false, false),
+        ("c", "true", true, true),
+    ] {
+        case.core
+            .set_setting("meeting_enhance_auto_run".into(), Some(on.into()))
+            .unwrap();
+        if llm {
+            let model = ModelChoice {
+                provider: "server".into(),
+                id: case.model_id("notes"),
+                name: "notes".into(),
+            };
+            case.core.set_default_model(ModelKind::Llm, model).unwrap();
+        } else {
+            sql(&case.data(), "DELETE FROM model_configs WHERE type = 'llm'");
+        }
+        case.meeting(id, &sound, &[]);
+        case.run(id).await;
+        assert!([MeetingState::Transcribed, MeetingState::Summarized].contains(&case.state(id).0));
+        assert!(!case.transcript(id).lines.is_empty());
+        if wanted {
+            let run = || case.core.meeting_notes(id.into()).unwrap().run;
+            case.until("it starts", || run().is_some()).await;
+            case.wait(id).await;
+            assert!(matches!(
+                run().unwrap().state,
+                MeetingRunState::Succeeded | MeetingRunState::Partial
+            ));
+            assert_eq!(
+                sql(&case.data(), "SELECT started_by FROM llm_runs").trim(),
+                r#"[{"started_by":"auto"}]"#
+            );
+        } else {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            assert!(
+                case.core.meeting_notes(id.into()).unwrap().run.is_none(),
+                "{id}"
+            );
+        }
+    }
+    // Not after a cancel.
+    case.model("sizes-400");
+    case.meeting("d", &talk(&[(4_000, 900); 12], 5), &[]);
+    case.core.transcribe_meeting("d".into()).unwrap();
+    case.until("a piece", || {
+        case.core
+            .meeting_job("d".into())
+            .is_some_and(|j| j.total > 0)
+    })
+    .await;
+    case.core.cancel_meeting_job("d".into());
+    case.wait("d").await;
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(case.core.meeting_notes("d".into()).unwrap().run.is_none());
+}
+
+/// From the transcription to Enhance, the meeting always has its place. So a cancel never goes nowhere.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_between_transcription_and_enhance() {
+    let case = Case::new();
+    case.core
+        .set_setting("meeting_enhance_auto_run".into(), Some("true".into()))
+        .unwrap();
+    let model = ModelChoice {
+        provider: "server".into(),
+        id: case.model_id("notes-100"),
+        name: "notes-100".into(),
+    };
+    case.core.set_default_model(ModelKind::Llm, model).unwrap();
+    let parts: Vec<(u32, u32)> = (0..14)
+        .map(|n| {
+            (
+                400 + (n * 1_733 + 577) % 9_000,
+                300 + (n * 2_111 + 991) % 6_500,
+            )
+        })
+        .collect();
+    let sound = talk(&parts, 11);
+    for (id, cancel) in [("a", false), ("b", true), ("c", true), ("d", true)] {
+        case.meeting(id, &sound, &[]);
+        case.core.transcribe_meeting(id.into()).unwrap();
+        let core = case.core.clone();
+        // Without a pause, so that it also sees a short gap.
+        let watch = move || {
+            let began = Instant::now();
+            loop {
+                assert!(began.elapsed() < Duration::from_secs(20));
+                let job = core.meeting_job(id.into()).expect("there is always a job");
+                if job.kind == MeetingJobKind::Enhance {
+                    return cancel && core.cancel_meeting_job(id.into());
+                }
+            }
+        };
+        let cancelled = tokio::task::spawn_blocking(watch).await.unwrap();
+        assert_eq!(cancelled, cancel);
+        case.wait(id).await;
+        let run = case.core.meeting_notes(id.into()).unwrap().run.unwrap();
+        assert_eq!(
+            run.state == MeetingRunState::Cancelled,
+            cancel,
+            "{id} {run:?}"
+        );
+    }
+}

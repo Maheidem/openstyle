@@ -11,6 +11,7 @@
 
 mod capture;
 mod hub;
+mod notes;
 
 use axum::{
     Json, Router,
@@ -308,6 +309,11 @@ async fn chat(State(seen): State<Seen>, headers: HeaderMap, Json(body): Json<Val
         .unwrap_or_default();
     if let Some((_, answer)) = say(&seen, user).await {
         return answer;
+    }
+    if let Some(wait) = model.strip_prefix("notes") {
+        let ms = wait.trim_start_matches('-').parse().unwrap_or(0);
+        tokio::time::sleep(Duration::from_millis(ms)).await;
+        return notes::answer(&body);
     }
     let words = user.split_whitespace().count();
     let (text, finish) = match model.as_str() {
