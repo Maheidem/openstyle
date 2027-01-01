@@ -133,6 +133,10 @@ extension LlmStep {
 
 /// The words of the database for a person.
 enum LlmWords {
+    /// As the texts of the app: "1,234" and "2.5 s", on each Mac.
+    static let english = Locale(identifier: "en")
+    static func number(_ n: Int64) -> String { n.formatted(.number.locale(english)) }
+
     static func state(_ state: String) -> (text: String, tone: OSTone) {
         switch state {
         case "pending": ("Waits", .neutral)
@@ -242,6 +246,8 @@ struct LlmParameters {
     }
     private static func text(_ value: Any) -> String {
         if let text = value as? String { return text }
+        // JSONSerialization writes 0.2 as 0.20000000000000001.
+        if let number = value as? NSNumber { return CFGetTypeID(number) == CFBooleanGetTypeID() ? String(number.boolValue) : number.stringValue }
         return (try? JSONSerialization.data(withJSONObject: value, options: [.fragmentsAllowed, .sortedKeys])).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 }

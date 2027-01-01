@@ -271,7 +271,7 @@ import XCTest
         }
         let run = { (id: String, kind: String, state: String, at: Int, fault: String?) in "INSERT INTO llm_runs (id, scope, scope_id, meeting_id, kind, started_by, status, graph_version, resume_count, lost_records, error_kind, started_at, updated_at, finished_at) VALUES ('\(id)', 'meeting', 'review', 'review', '\(kind)', 'user', '\(state)', 1, 0, \(fault == nil ? 0 : 1), \(fault.map { "'\($0)'" } ?? "NULL"), \(at), \(at), \(at + 65_000));" }
         let step = { (run: String, key: String, node: String, seq: Int, state: String, tries: Int, fault: String?, why: String?) in "INSERT INTO llm_run_steps (run_id, step_key, node, seq, status, attempts, error_kind, error_detail, started_at, finished_at) VALUES ('\(run)', '\(key)', '\(node)', \(seq), '\(state)', \(tries), \(fault.map { "'\($0)'" } ?? "NULL"), \(why.map { "'\($0)'" } ?? "NULL"), 1, 2);" }
-        let link = { (call: Int, target: String, id: String, outcome: String, reason: String?, text: String?, verdict: String?) in "INSERT INTO llm_call_links (call_id, scope, scope_id, target_type, target_id, seq, outcome, reason, applied_text, verdict_json, created_at) VALUES (\(call), 'meeting', 'review', '\(target)', '\(id)', 0, '\(outcome)', \(reason.map { "'\($0)'" } ?? "NULL"), \(text.map { "'\($0)'" } ?? "NULL"), \(verdict.map { "'\($0)'" } ?? "NULL"), 5);" }
+        let link = { (call: Int, target: String, id: String, outcome: String, reason: String?, text: String?, verdict: String?) in "INSERT INTO llm_call_links (call_id, scope, scope_id, target_type, target_id, seq, outcome, reason, applied_text, verdict_json, created_at) VALUES (\(call), 'meeting', 'review', '\(target)', '\(id)', \(outcome == "applied" ? 0 : 1), '\(outcome)', \(reason.map { "'\($0)'" } ?? "NULL"), \(text.map { "'\($0)'" } ?? "NULL"), \(verdict.map { "'\($0)'" } ?? "NULL"), 5);" }
         try meeting([
             "UPDATE meetings SET status = 'summarized', enhanced_at = 5;",
             text(0, "1", "We send the offer on Fryday.", "We send the offer on Friday."), text(1, "2", "Hi, this is Søren.", nil),
@@ -312,7 +312,7 @@ import XCTest
         inspector.go(.step(run: "good", key: "chunk:0"))
         XCTAssertEqual(inspector.call?.id, 2, "the last try")
         screen.app.window!.setContentSize(NSSize(width: 1_080, height: 2_200))
-        for text in ["Another model answered: gemma-4-e4b.", "IT CHANGED 1 TEXT", "We send the offer on Friday.", "Before: We send the offer on Fryday.", "Only the format is different.", "chat_template_kwargs.enable_thinking", "40 · sdk_unsupported", "1,234", "2.5 s"] { says(text) }
+        for text in ["Another model answered: gemma-4-e4b.", "IT CHANGED 1 TEXT", "We send the offer on Friday.", "Before: We send the offer on Fryday.", "Only the format is different.", "chat_template_kwargs.enable_thinking", "40 · sdk_unsupported", "0.2", "false", "1,234", "2.5 s"] { says(text) }
         eachControlHasAName("call")
         try view.picture("inspector-call")
         view.press("Copy the answer")
@@ -332,8 +332,9 @@ import XCTest
         XCTAssertNil(model.page!.inspector)
 
         model.page!.inspect(.speaker("2"))
-        for text in ["Names for", "Søren", "The speaker said their own name.", "written “Soren” by the model", "Another name has better evidence."] { says(text) }
+        for text in ["Names for", "Søren", "The speaker said their own name.", "The model wrote “Soren”.", "Another name has better evidence."] { says(text) }
         try view.picture("inspector-names")
+        try small("inspector-names")
         model.page!.closeInspector()
         model.page!.inspect(.summary)
         says("No record")

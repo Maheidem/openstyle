@@ -119,15 +119,17 @@ extension Screen {
 
     /// Changes the database next to the app.
     func sql(_ text: String) throws {
-        let p = Process(), input = Pipe()
+        let p = Process(), input = Pipe(), faults = Pipe()
         p.executableURL = URL(fileURLWithPath: "/usr/bin/sqlite3")
+        p.standardError = faults
         p.arguments = [dir.appending(path: "openstyle-native.sqlite").path]
         p.standardInput = input
         try p.run()
         input.fileHandleForWriting.write(Data((".timeout 2000\nPRAGMA trusted_schema = ON;\n" + text + ";").utf8))
         try input.fileHandleForWriting.close()
+        let fault = String(decoding: faults.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         p.waitUntilExit()
-        XCTAssertEqual(p.terminationStatus, 0)
+        XCTAssertEqual(p.terminationStatus, 0, fault)
     }
 
     /// Waits until the app is in a state. The test fails after the limit.

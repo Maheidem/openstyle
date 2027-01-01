@@ -72,7 +72,7 @@ struct InspectorView: View {
     @ViewBuilder private func run(_ run: LlmRun) -> some View {
         if let fault = LlmWords.fault(run.errorKind) { OSNotice(fault, tone: .destructive) }
         if run.lost > 0 { OSNotice(run.lost == 1 ? "1 call of this run could not be saved." : "\(run.lost) calls of this run could not be saved.", tone: .warning) }
-        OSFacts([("State", LlmWords.state(run.state).text), ("Started", run.facts[0]), ("Started by", run.byButton ? "You" : "Openstyle"), ("Calls", "\(run.calls)"), ("Input tokens", run.inputTokens.formatted()), ("Output tokens", run.outputTokens.formatted()), ("Reasoning tokens", run.reasoningTokens.formatted())])
+        OSFacts([("State", LlmWords.state(run.state).text), ("Started", run.facts[0]), ("Started by", run.byButton ? "You" : "Openstyle"), ("Calls", "\(run.calls)"), ("Input tokens", LlmWords.number(run.inputTokens)), ("Output tokens", LlmWords.number(run.outputTokens)), ("Reasoning tokens", LlmWords.number(run.reasoningTokens))])
         OSSection("Steps") { OSList { ForEach(run.steps, id: \.key) { row($0, in: run.id) } } }
     }
 
@@ -97,7 +97,11 @@ struct InspectorView: View {
                 ForEach(model.calls.flatMap { call in call.links.map { (call, $0) } }, id: \.1.id) { call, link in
                     let verdict = LlmVerdict(link.verdict), name = verdict?.finalName ?? verdict?.proposedName ?? link.text
                     let why = LlmWords.verdict(link.applied == false ? link.reason ?? verdict?.reason : verdict?.evidenceType)
-                    OSRunRow(name ?? "No name", status: link.applied == true ? "Kept" : link.applied == false ? "Not used" : "Unknown", tone: link.applied == true ? .success : .neutral, details: [why, verdict?.quote.map { "“\($0)”" }, verdict?.respelledFrom.map { "written “\($0)” by the model" }].compactMap { $0 }.filter { !$0.isEmpty }) { model.go(.call(call.id)) }
+                    let quote = verdict?.quote.flatMap { $0.isEmpty ? nil : "“\($0)”" }, written = verdict?.respelledFrom.map { "The model wrote “\($0)”." }
+                    OSRow(name ?? "No name", note: [why, quote, written].compactMap { $0 }.joined(separator: " ")) { EmptyView() } trailing: {
+                        OSBadge(link.applied == true ? "Kept" : link.applied == false ? "Not used" : "Unknown", tone: link.applied == true ? .success : .neutral)
+                        OSButton("Show call", size: .sm) { model.go(.call(call.id)) }.accessibilityLabel("Show the call for \(name ?? "No name")")
+                    }
                 }
             }
         }
@@ -170,7 +174,7 @@ private struct CallView: View {
 
     private var overview: [(name: String, value: String)] {
         let finish = call.finishRaw.map { raw in call.finish == nil || call.finish == raw ? raw : "\(call.finish!) (\(raw))" } ?? call.finish
-        let number = { (n: Int64?) in n?.formatted() ?? "–" }
+        let number = { (n: Int64?) in n.map(LlmWords.number) ?? "–" }
         return [
             ("Provider", call.provider ?? "–"), ("Model", call.requested ?? "–"), ("Model that answered", call.served ?? "–"), ("End", finish ?? "–"),
             ("Input tokens", number(call.inputTokens)), ("Output tokens", number(call.outputTokens)), ("Reasoning tokens", number(call.reasoningTokens)), ("Cached tokens", number(call.cachedTokens)),
@@ -180,6 +184,6 @@ private struct CallView: View {
 }
 
 extension LlmCall {
-    static func time(_ ms: Int64) -> String { ms < 1_000 ? "\(ms) ms" : (Double(ms) / 1_000).formatted(.number.precision(.fractionLength(1))) + " s" }
-    var facts: [String] { [attempt > 1 ? "try \(attempt)" : nil, latencyMs.map(Self.time), outputTokens.map { "\($0.formatted()) tokens" }].compactMap { $0 } }
+    static func time(_ ms: Int64) -> String { ms < 1_000 ? "\(ms) ms" : (Double(ms) / 1_000).formatted(.number.precision(.fractionLength(1)).locale(LlmWords.english)) + " s" }
+    var facts: [String] { [attempt > 1 ? "try \(attempt)" : nil, latencyMs.map(Self.time), outputTokens.map { "\(LlmWords.number($0)) tokens" }].compactMap { $0 } }
 }
