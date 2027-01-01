@@ -102,6 +102,12 @@ async fn cdn(Path((org, name, path)): Path<(String, String, String)>) -> Respons
         "html" => return ([("content-type", "text/html")], "<html>").into_response(),
         "gone" => return StatusCode::NOT_FOUND.into_response(),
         "wrong" => bytes[size - 1] ^= 1,
+        "endless" => {
+            let more = Bytes::from(vec![0; 64 << 10]);
+            let all =
+                futures_util::stream::repeat_with(move || Ok::<_, std::io::Error>(more.clone()));
+            return Body::from_stream(all).into_response();
+        }
         // Half of the file, and then nothing or an end.
         "slow" | "drops" if size > 1_000 => {
             let drops = mode() == "drops";
