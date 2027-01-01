@@ -18,7 +18,7 @@ struct MeetingsView: View {
                     Rectangle().fill(OSColor.Neutral.border).frame(width: OSSize.hairline)
                     OSPage { detail(back: false) }.id(model.open)
                 }
-            } else if model.open == .nothing {
+            } else if model.open == .nothing || model.naming != nil { // the field for a name is in the list
                 list
             } else {
                 OSPage { detail(back: true) }.id(model.open)
@@ -27,20 +27,7 @@ struct MeetingsView: View {
         .onAppear { model.load(); flow.look() }
     }
 
-    private var list: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: OSSpace.space4) {
-                Text("Meetings").osText(.sectionTitle, OSColor.Neutral.foreground).accessibilityAddTraits(.isHeader)
-                MeetingRecorder(app: app, model: model, flow: flow)
-                if let fault = model.fault { OSNotice(fault, tone: .destructive) }
-                MeetingFolders(model: model, flow: flow)
-            }
-            .padding(OSSpace.space4)
-            .padding(.top, OSSpace.space4)
-            .frame(maxWidth: .infinity, alignment: .topLeading)
-        }
-        .background { OSPaneBackground(.window) }
-    }
+    private var list: some View { MeetingList(app: app, model: model, flow: flow) }
 
     @ViewBuilder private func detail(back: Bool) -> some View {
         VStack(alignment: .leading, spacing: OSSpace.space5) {
@@ -56,6 +43,33 @@ struct MeetingsView: View {
             case .meeting: if let meeting = model.meeting { MeetingDetail(model: model, flow: flow, meeting: meeting) }
             }
         }
+    }
+}
+
+/// The left column. As in OSPage, its scroll bar stays while a modal is open: SwiftUI removes the bar of a disabled ScrollView, and then the list jumps.
+private struct MeetingList: View {
+    @Environment(\.isEnabled) private var enabled
+    let app: AppModel
+    let model: MeetingsModel, flow: MeetingFlow
+
+    var body: some View {
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: OSSpace.space4) {
+                    Text("Meetings").osText(.sectionTitle, OSColor.Neutral.foreground).accessibilityAddTraits(.isHeader)
+                    MeetingRecorder(app: app, model: model, flow: flow)
+                    if let fault = model.fault { OSNotice(fault, tone: .destructive) }
+                    MeetingFolders(model: model, flow: flow)
+                }
+                .padding(OSSpace.space4)
+                .padding(.top, OSSpace.space4)
+                .frame(maxWidth: .infinity, alignment: .topLeading)
+                .disabled(!enabled)
+            }
+            .environment(\.isEnabled, true)
+            .task(id: model.namingLine) { if let line = model.namingLine { scroll.scrollTo(line, anchor: .center) } }
+        }
+        .background { OSPaneBackground(.window) }
     }
 }
 
@@ -94,7 +108,7 @@ struct MeetingRecorder: View {
         VStack(alignment: .leading, spacing: OSSpace.space1) {
             if let folder = model.folder(model.target) {
                 HStack(spacing: OSSpace.space1) {
-                    OSFolderDot(folder.shown)
+                    OSFolderDot(folder.shown).frame(width: OSSize.iconLg)
                     Text("Goes into \(model.path(folder.id) ?? folder.name)").osText(.caption, OSColor.Neutral.mutedForeground).lineLimit(1)
                 }
             }
@@ -279,7 +293,7 @@ struct FolderPage: View {
     let model: MeetingsModel, flow: MeetingFlow, folder: MeetingFolder
 
     var body: some View {
-        OSMeetingHeader(folder.name, details: [Meeting.count(Int(folder.meetings)), Meeting.length(folder.durationMs)]) {
+        OSMeetingHeader(folder.name, details: [Meeting.count(Int(folder.meetings))] + (folder.meetings == 0 ? [] : [Meeting.length(folder.durationMs)])) {
             if let parent = model.folder(folder.parent) { HStack(spacing: OSSpace.space1) { OSFolderDot(parent.shown); Text(parent.name).osText(.label, OSColor.Neutral.foreground).lineLimit(1) } }
         } actions: {
             OSMenuButton("Actions for this folder") { FolderItems(model: model, folder: folder) }
@@ -374,7 +388,7 @@ struct MoveForm: View {
     var body: some View {
         VStack(alignment: .leading, spacing: OSSpace.space3) {
             Text("Move “\(name)” to").osText(.sectionTitle, OSColor.Neutral.foreground).lineLimit(2).accessibilityAddTraits(.isHeader)
-            OSChoiceList(search: "Search folders", clear: "Clear search", empty: "No folder has this name.", options: model.destinations, selected: []) { model.move(to: $0) }
+            OSChoiceList(search: "Search folders", clear: "Clear search", empty: "No folder has this name.", options: model.destinations, selected: [], wide: true) { model.move(to: $0) }
             HStack { Spacer(minLength: 0); OSButton("Cancel") { model.moves = nil }.keyboardShortcut(.cancelAction) }
         }
     }

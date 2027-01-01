@@ -133,7 +133,7 @@ import XCTest
         XCTAssertEqual([flow.microphone, flow.mac], [0, 0], "no level while the microphone is closed")
         says("Nothing is recorded")
         // The row of the list has its badge in one label with the title.
-        XCTAssertFalse(labels().contains { $0.contains("Recording") }, "nothing is live now: \(labels())")
+        XCTAssertFalse(labels().contains { $0.contains("Recording") || $0 == "RECORDING" }, "nothing is live now: \(labels())")
         XCTAssertTrue(labels().contains { $0.contains("Untitled meeting") && $0.contains("Paused") }, "\(labels())")
         let still = flow.seconds
         try view.picture("meetings-paused")
@@ -227,11 +227,26 @@ import XCTest
         XCTAssertEqual(screen.mac.done, ["settings microphone"])
     }
 
+    /// macOS asks while the recorder starts, and the person says no.
+    func testTheAnswerNoToTheQuestionOfMacOS() async throws {
+        screen.mac.microphoneAllowed = nil
+        try recorder("fault 0 ERR_START 1")
+        flow.start(in: nil)
+        XCTAssertEqual(flow.phase, .starting)
+        screen.mac.microphoneAllowed = false
+        await screen.until("refused") { self.flow.noPermission }
+        says("Openstyle cannot hear you")
+        view.press("Open Microphone settings")
+        XCTAssertEqual(screen.mac.done, ["settings microphone"])
+    }
+
     func testARecorderThatDoesNotStart() async throws {
         try recorder("fault 0 ERR_START 1")
         view.press("Start recording")
         await screen.until("fault") { self.flow.fault != nil }
         XCTAssertEqual([flow.phase == .idle, screen.app.pill.panel == nil], [true, true])
+        XCTAssertEqual(flow.fault, "The recording did not start. Check your microphone, then try again.")
+        XCTAssertFalse(flow.noPermission)
         try view.picture("meetings-not-started")
         try recorder("good")
         await start()
@@ -324,6 +339,7 @@ import XCTest
         let travel = try XCTUnwrap(model.folders.first { $0.name == "Travel" })
         XCTAssertEqual(model.open, .folder(travel.id))
         try view.picture("folder-empty")
+        XCTAssertFalse(labels().contains { $0.contains("0:00") }, "no length of nothing")
         model.add(in: travel.id)
         model.save(name: "Lisbon")
         XCTAssertEqual(model.inside(travel.id).map(\.name), ["Lisbon"])
@@ -341,6 +357,11 @@ import XCTest
             ("folder-new-inside", "", { self.model.add(in: work.id) }),
             ("folder-rename", "Work", { self.model.naming = .rename(work.id) }),
             ("meeting-rename", "", { self.model.naming = .meeting("talk") }),
+            ("meeting-move-many", "", {
+                for i in 1 ... 12 { _ = try! self.core.addMeetingFolder(name: "Project \(i)", description: nil, color: nil, parent: nil) }
+                self.model.load()
+                self.model.moves = .meeting(try! self.core.meeting(id: "talk"))
+            }),
             ("folder-description", work.description ?? "", { self.model.describes = work }),
         ]
         for (name, text, open) in steps {
@@ -349,9 +370,10 @@ import XCTest
             let editor = try XCTUnwrap(screen.app.window?.firstResponder as? NSTextView, name)
             XCTAssertEqual(editor.string, text, name)
             try view.picture(name)
-            if name == "folder-description" { try small(name) }
-            (model.naming, model.describes) = (nil, nil)
+            if ["folder-description", "meeting-move-many"].contains(name) { try small(name) }
+            (model.naming, model.describes, model.moves) = (nil, nil, nil)
             view.settle()
+            view.settle() // the last form leaves
         }
         // Return saves what the person typed.
         model.add(in: nil)
@@ -362,6 +384,64 @@ import XCTest
         view.settle()
         XCTAssertTrue(model.folders.contains { $0.name == "Typed" })
         XCTAssertNil(model.naming)
+    }
+
+    /// In a small window there is one column. The field is in the list, so the list comes, and then what was open.
+    func testANameInASmallWindow() throws {
+        try fill(300)
+        Voice.turn(on: false)
+        let window = screen.app.window!
+        window.setContentSize(NSSize(width: 760, height: 480))
+        let work = try XCTUnwrap(model.folders.first { $0.name == "Work" }), clients = try XCTUnwrap(model.inside(work.id).first)
+        let steps: [(String, String, MeetingsModel.Open, MeetingsModel.Naming)] = [
+            ("folder-rename", "Work", .folder(work.id), .rename(work.id)),
+            ("folder-new-inside", "", .folder(work.id), .new(parent: work.id)),
+            ("folder-rename-inside", clients.name, .folder(clients.id), .rename(clients.id)),
+            ("meeting-rename", "Price talk with Søren", .meeting("price"), .meeting("price")),
+            ("meeting-rename-far", "Meeting number 290", .meeting("many-290"), .meeting("many-290")),
+        ]
+        for (name, text, open, naming) in steps {
+            switch open {
+            case let .folder(id): model.show(folder: id)
+            case let .meeting(id): model.show(meeting: id)
+            case .nothing: break
+            }
+            // Its folder is closed.
+            for id in model.expanded { model.toggle(id) }
+            view.settle()
+            if case .new = naming { model.add(in: work.id) } else { model.naming = naming }
+            view.settle()
+            view.settle()
+            let editor = try XCTUnwrap(window.firstResponder as? NSTextView, name)
+            XCTAssertEqual(editor.string, text, name)
+            let place = editor.convert(editor.bounds, to: nil)
+            XCTAssertTrue(view.frame.contains(place), "\(name) is in sight: \(place)")
+            try view.picture(name + "-small")
+            model.naming = nil
+            view.settle()
+            XCTAssertEqual(model.open, open, name)
+            XCTAssertTrue(Self.texts(view).isEmpty, "the page of \(name) is back")
+        }
+    }
+    private static func texts(_ view: NSView) -> [NSTextField] { ((view as? NSTextField).map { [$0] } ?? []).filter(\.isEditable) + view.subviews.flatMap(texts) }
+
+    /// SwiftUI takes the scroll bar of a disabled list away. Then the list would jump behind a question.
+    func testTheListStaysBehindAQuestion() throws {
+        try fill(60)
+        screen.app.window!.setContentSize(NSSize(width: 760, height: 480))
+        view.settle()
+        let list = try XCTUnwrap(Self.scrolls(view).first { ($0.documentView?.frame.height ?? 0) > 480 })
+        list.contentView.scroll(to: NSPoint(x: 0, y: 200))
+        view.settle()
+        let before = (list.contentView.bounds, list.hasVerticalScroller, list.documentView?.frame.width)
+        for open in [{ self.model.toDelete = try? self.core.meeting(id: "talk") }, { self.model.describes = self.model.folders.first }] {
+            open()
+            view.settle()
+            XCTAssertTrue(before == (list.contentView.bounds, list.hasVerticalScroller, list.documentView?.frame.width), "\(before) \(list.contentView.bounds)")
+            XCTAssertFalse(view.voices.contains { $0.label == "Start recording" && $0.enabled }, "the list is blocked")
+            (model.toDelete, model.describes) = (nil, nil)
+            view.settle()
+        }
     }
 
     /// An older app knows eight colors. Only a choice of the person may write one.
@@ -494,18 +574,51 @@ import XCTest
         holder.contentView?.addSubview(button)
         let tray = screen.app.tray!, before = Set(NSApp.windows)
         tray.show(on: button)
+        XCTAssertEqual([button.accessibilityLabel(), button.image?.isTemplate == true ? "template" : "color"], ["Openstyle", "template"])
         tray.toggle(button)
         let content = try XCTUnwrap(NSApp.windows.first { !before.contains($0) && $0.isVisible }?.contentView)
         says("Record a meeting", in: content)
         await start()
         eachControlHasAName("tray", in: content)
         try content.picture("tray-meeting")
+        XCTAssertTrue(labels(content).contains("RECORDING"))
+        await screen.until("the icon follows") { button.accessibilityLabel() == "Openstyle, recording a meeting" }
+        XCTAssertEqual(button.image?.isTemplate, false, "coral")
         content.press("Pause the meeting")
         await screen.until("paused") { self.flow.phase == .paused }
-        XCTAssertFalse(labels(content).contains { $0.contains("Recording") })
+        await screen.until("the icon follows") { button.accessibilityLabel() == "Openstyle" }
+        XCTAssertEqual(button.image?.isTemplate, true, "nothing is recorded")
+        XCTAssertFalse(labels(content).contains("RECORDING"))
+        XCTAssertTrue(labels(content).contains("PAUSED"), "a badge has its name in capitals")
         try content.picture("tray-meeting-paused")
         content.press("Stop meeting")
         await screen.until("saved") { self.flow.phase == .idle }
         says("Record a meeting", in: content)
+        XCTAssertEqual(button.accessibilityLabel(), "Openstyle")
+    }
+
+    /// At the end of the app, nothing asks the core any more.
+    func testNothingWorksOnAfterTheEnd() async throws {
+        try screen.use(.voice, "silent")
+        await start()
+        try await Task.sleep(for: .milliseconds(1_200))
+        view.press("Stop")
+        await screen.until("at work") { !self.model.jobs.isEmpty }
+        XCTAssertNotNil(model.watch)
+        try core.setSetting(key: "meeting_stt_model", value: "")
+        await screen.until("idle") { self.flow.phase == .idle }
+        await start()
+        XCTAssertNotNil(flow.clock)
+        await screen.model.stop()
+        XCTAssertNil(flow.clock)
+        XCTAssertNil(model.watch)
+        // What still comes from the core starts nothing again.
+        model.load()
+        flow.look()
+        flow.start(in: nil)
+        await screen.app.end()
+        try await Task.sleep(for: .milliseconds(1_200))
+        XCTAssertEqual([flow.clock == nil, model.watch == nil], [true, true])
+        XCTAssertEqual(flow.phase, .idle, "the recording is saved")
     }
 }

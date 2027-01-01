@@ -661,7 +661,7 @@ Phase 2B has four parts: **2B-1** the functions that the screens need and the co
 
 ## 21. Phase 2B-2 Evidence: Recording, List and Folders (2027-01-01)
 
-The first screens of the meetings, with `OpenstyleDesignSystem` 1.5.0. The order of things is that of the Electron app 3.3.0: the recorder and the folders at the left, and what is open at the right. In a narrow window there is one column with a way back.
+The first screens of the meetings, with `OpenstyleDesignSystem` 1.5.1. The order of things is that of the Electron app 3.3.0: the recorder and the folders at the left, and what is open at the right. In a narrow window there is one column with a way back.
 
 | What | File in `app/Sources` |
 |---|---|
@@ -673,12 +673,14 @@ The first screens of the meetings, with `OpenstyleDesignSystem` 1.5.0. The order
 
 `MeetingsTests` presses the controls through the accessibility tree. The recorder is a false program, so no microphone opens. Each state has a light and a dark picture, and the pages and forms also one in the smallest window (760 x 480).
 
-- **Coral only while the recording runs.** A pause is amber, and the levels go away. A microphone that is gone has no level.
+- **Coral only while the recording runs,** also in the icon of the menu bar. A pause is amber, and the levels go away. When the microphone is gone and the sound of the Mac still comes, it stays coral with a warning, and the microphone has no level.
 - **One panel for both.** A dictation can come and go while a meeting is recorded. The panel stays until both had their last motion.
 - **Other devices** than in the last meeting need a yes. A cancel records nothing.
-- **Names:** the field has the focus at once. A refused name stays in the field with the reason.
+- **Names:** the field has the focus at once. A refused name stays in the field with the reason. The field is in the list, so its folder opens and the list scrolls to it. In a small window the list comes for this time, and then what was open.
 - **Colors:** a rename, a description or a move never writes the color of a folder, and neither does a click on the color that shows already.
 - **Delete** always asks first. Only an empty folder can go.
+- **A start that fails** says what to do. The code of the recorder is only in the log. When the person says no to the question of macOS, the page shows the button for the settings.
+- **At the end of the app**, the clock of the recording and the watch of the jobs stop before the core.
 - **Many meetings:** the list takes 200 of a folder at once and "Show more" brings the next ones. With 1,206 meetings on the Mac of the development: 2 ms to read the first 200, 10 ms to read 1,201, and at most 18 ms for one step of a scroll.
 
 **Different from the Electron app:** "Move to…" is a form with a search and not a menu in a menu, and the description is a form over the window.

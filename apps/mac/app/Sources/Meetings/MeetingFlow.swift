@@ -41,14 +41,18 @@ import OpenstyleDesignSystem
     /// The folder of the last wish, also after the question about the devices.
     @ObservationIgnored private var folder: String?
     @ObservationIgnored private var state: RecordingState?
-    @ObservationIgnored private var clock: Task<Void, Never>?
+    /// `nil`: no clock runs.
+    @ObservationIgnored private(set) var clock: Task<Void, Never>?
+    @ObservationIgnored private var looks: Task<Void, Never>?
+    @ObservationIgnored private var closed = false
 
     init(_ core: OpenstyleCore, microphoneAllowed: @escaping () -> Bool?) { (self.core, mic) = (core, microphoneAllowed) }
 
     /// Before a recording: which devices it would use. The person can change them in macOS at any time.
     func look() {
-        guard phase == .idle else { return }
-        Task { if let found = try? await core.meetingDevices(microphone: nil), phase == .idle { devices = found } }
+        guard phase == .idle, !closed else { return }
+        looks?.cancel()
+        looks = Task { if let found = try? await core.meetingDevices(microphone: nil), phase == .idle, !Task.isCancelled { devices = found } }
     }
 
     // MARK: the start
@@ -62,13 +66,10 @@ import OpenstyleDesignSystem
     }
 
     private func begin(_ confirmed: String?) {
-        guard phase == .idle else { return }
+        guard phase == .idle, !closed else { return }
         (fault, problem, noPermission) = (nil, nil, false)
         // With no answer yet, macOS asks when the recording opens the microphone.
-        guard mic() != false else {
-            (fault, noPermission) = ("Openstyle cannot hear you. Turn on the microphone for Openstyle in System Settings.", true)
-            return onAttention()
-        }
+        guard mic() != false else { return refused() }
         phase = .starting
         let listener = Listener { [weak self] in self?.heard($0) } ended: { [weak self] in self?.ended($0) }
         let options = MeetingOptions(folder: folder, confirmed: confirmed)
@@ -87,10 +88,18 @@ import OpenstyleDesignSystem
                     (phase, question, self.devices) = (.idle, devices, devices)
                 }
             } catch {
-                (phase, fault) = (.idle, DictationFlow.words(error))
+                phase = .idle
+                // The person can have said no to the question of macOS just now.
+                if mic() == false { return refused() }
+                fault = DictationFlow.words(error)
                 onAttention()
             }
         }
+    }
+
+    private func refused() {
+        (fault, noPermission) = ("Openstyle cannot hear you. Turn on the microphone for Openstyle in System Settings.", true)
+        onAttention()
     }
 
     // MARK: while it runs
@@ -118,6 +127,7 @@ import OpenstyleDesignSystem
 
     private func run() {
         clock?.cancel()
+        if closed { return clock = nil }
         clock = Task { [weak self] in
             while !Task.isCancelled {
                 self?.tick()
@@ -146,12 +156,21 @@ import OpenstyleDesignSystem
     func stop() {
         guard runs, let recording else { return }
         (phase, capsule, microphone, mac) = (.saving, .stopping, 0, 0)
-        clock?.cancel()
+        rest()
         Task { _ = try? await recording.stop() } // `ended` tells the rest
     }
 
+    private func rest() { clock?.cancel(); clock = nil }
+
+    /// The app ends. The core saves the recording, and nothing here asks any more.
+    func close() {
+        closed = true
+        rest()
+        looks?.cancel()
+    }
+
     private func ended(_ meeting: Meeting) {
-        clock?.cancel()
+        rest()
         let shown = capsule != nil
         (phase, recording, state, id, problem) = (.idle, nil, nil, nil, nil)
         (seconds, microphone, mac, changes) = (0, 0, 0, false)

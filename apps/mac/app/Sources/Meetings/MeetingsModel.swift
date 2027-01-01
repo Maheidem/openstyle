@@ -31,7 +31,7 @@ import OpenstyleDesignSystem
     /// The folders that show their meetings. `nil`: the meetings without a folder.
     private(set) var expanded: Set<String?> = [nil]
     private(set) var open = Open.nothing
-    var naming: Naming? { didSet { nameFault = nil } }
+    var naming: Naming? { didSet { nameFault = nil; if naming != oldValue { reveal() } } }
     /// Why the name does not work.
     private(set) var nameFault: String?
     var toDelete: Meeting?
@@ -45,7 +45,9 @@ import OpenstyleDesignSystem
     private(set) var deletes: Set<String> = []
 
     private let core: OpenstyleCore
-    @ObservationIgnored private var watch: Task<Void, Never>?
+    /// `nil`: no job is watched.
+    @ObservationIgnored private(set) var watch: Task<Void, Never>?
+    @ObservationIgnored private var closed = false
 
     init(_ core: OpenstyleCore) { self.core = core; load() }
 
@@ -140,13 +142,21 @@ import OpenstyleDesignSystem
         let done = Set(jobs.keys).subtracting(now.keys)
         if jobs != now { jobs = now }
         watch?.cancel()
+        watch = nil
         // An end changes the state of its meeting.
         if !done.isEmpty { return load() }
-        guard !now.isEmpty else { return }
+        guard !now.isEmpty, !closed else { return }
         watch = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
             if !Task.isCancelled { self?.look() }
         }
+    }
+
+    /// The app ends.
+    func close() {
+        closed = true
+        watch?.cancel()
+        watch = nil
     }
 
     // MARK: what is open
@@ -182,6 +192,35 @@ import OpenstyleDesignSystem
     }
 
     // MARK: changes
+
+    /// The row of the field for a name. The list scrolls to it.
+    var namingLine: String? {
+        switch naming {
+        case .new: "name new"
+        case let .rename(id), let .meeting(id): "name " + id
+        case nil: nil
+        }
+    }
+
+    /// The field is in the list, so its folder opens, and the list goes on until the meeting is in it.
+    private func reveal() {
+        switch naming {
+        case let .rename(id):
+            guard let parent = folder(id)?.parent, !expanded.contains(parent) else { return }
+            expanded.insert(parent)
+            load()
+        case let .meeting(id):
+            guard let meeting = try? core.meeting(id: id) else { return }
+            let folder = meeting.folder
+            if !expanded.contains(folder) || groups[folder] == nil { expand(folder); load() }
+            while let group = groups[folder], group.items.count < group.total, !group.items.contains(where: { $0.id == id }) {
+                let count = group.items.count
+                more(folder)
+                if groups[folder]?.items.count == count { break }
+            }
+        case .new, nil: break
+        }
+    }
 
     /// The name of the field. A refused name stays in the field, with the reason.
     func save(name: String) {

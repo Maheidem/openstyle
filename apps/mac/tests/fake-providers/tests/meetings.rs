@@ -361,7 +361,11 @@ async fn a_recording_that_ends_by_itself() {
         (meeting.state, meeting.has_audio),
         (MeetingState::Failed, true)
     );
-    assert!(meeting.error.is_some());
+    let error = meeting.error.clone().unwrap();
+    assert!(
+        error.starts_with("The recording stopped by itself."),
+        "{error}"
+    );
     assert_eq!(recording.stop().await.unwrap(), meeting);
     case.put("capture", "good");
     start(&core, MeetingOptions::default())
@@ -1050,4 +1054,24 @@ async fn a_recording_gets_its_text() {
     fs::remove_file(case.sound(&first.id, "mic.wav")).unwrap();
     fs::write(case.sound(&first.id, "system.wav"), "no sound").unwrap();
     assert_eq!(sound(), None);
+}
+
+/// The code of the helper is for the log. The person reads what to do.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_start_that_fails_speaks_to_the_person() {
+    for mode in ["fault 0 ERR_START 1", "fault 0 ERR_TAP_CREATE 5", "crash 0"] {
+        let case = Case::new();
+        case.put("capture", mode);
+        let start = case
+            .open()
+            .start_meeting(MeetingOptions::default(), Arc::new(Heard::default()))
+            .await;
+        let Err(error) = start else {
+            panic!("{mode}: it started")
+        };
+        let words = "The recording did not start. Check your microphone, then try again.";
+        // The app shows this text alone.
+        let text = words.to_string();
+        assert_eq!(error, CoreError::Helper { text }, "{mode}");
+    }
 }

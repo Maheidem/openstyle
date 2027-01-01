@@ -207,7 +207,11 @@ async fn a_helper_that_fails_starts_again() {
         let recorder = case.start().await;
         ms(2_000).await;
         let end = recorder.stop().await;
-        assert!(!end.failed && end.fault.is_some(), "{fault}: {end:?}");
+        let words = end.fault.as_deref().unwrap_or_default();
+        assert!(
+            !end.failed && words.starts_with("The recorder stopped for a moment"),
+            "{fault}: {end:?}"
+        );
         let (mic, system) = case.tracks();
         assert_eq!(runs(&mic), [101, 0, 301, 351], "{fault}");
         assert_eq!(runs(&system), [102, 0, 302, 352], "{fault}");

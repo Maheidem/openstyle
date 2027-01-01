@@ -15,7 +15,7 @@ struct TrayView: View {
                 Text(app.hint).osText(.caption, OSColor.Neutral.mutedForeground)
             }
             Spacer(minLength: 0)
-            if flow.recording { OSLiveBadge("Dictating") } else if app.meeting.phase == .recording { OSLiveBadge("Recording") } else { OSBadge(app.ready ? "Ready" : "Set up", tone: app.ready ? .neutral : .warning) }
+            if flow.recording { OSLiveBadge("Dictating") } else if app.meeting.phase == .recording { OSLiveBadge("Recording") } else if app.meeting.phase == .paused { OSBadge("Paused", tone: .warning) } else { OSBadge(app.ready ? "Ready" : "Set up", tone: app.ready ? .neutral : .warning) }
         }
         if flow.recording {
             HStack(spacing: OSSpace.space3) {

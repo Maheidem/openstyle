@@ -120,6 +120,8 @@ enum Page: Int, CaseIterable {
     func stop() async {
         stopped = true // nothing listens again while the rest ends
         rearm?.cancel()
+        meeting.close()
+        meetings.close()
         vocabulary.saveDraft()
         tone.savePrompt()
         await flow.stop()

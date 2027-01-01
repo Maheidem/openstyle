@@ -228,6 +228,9 @@ fn file(error: std::io::Error) -> CoreError {
 }
 
 fn recording(error: recorder::Error) -> CoreError {
+    if let recorder::Error::Helper(code) = &error {
+        eprintln!("The recorder did not start: {code}");
+    }
     let text = error.to_string();
     match error {
         recorder::Error::NoMic | recorder::Error::Full(_) => CoreError::Setup { text },
