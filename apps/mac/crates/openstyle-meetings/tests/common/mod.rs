@@ -63,7 +63,11 @@ pub fn ask(rule: &str, cases: &[(Vec<Value>, Value)]) -> Vec<Value> {
             .into_iter()
             .chain(values.iter().cloned())
             .collect();
-        format!("{}\n", Value::Array(all))
+        // The reader of Node also ends a line at these two signs.
+        let json = Value::Array(all).to_string();
+        json.replace('\u{2028}', "\\u2028")
+            .replace('\u{2029}', "\\u2029")
+            + "\n"
     };
     let input: String = cases.iter().map(line).collect();
     let mut stdin = child.stdin.take().unwrap();

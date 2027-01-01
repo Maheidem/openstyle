@@ -12,12 +12,14 @@ export const repo = resolve(
 registerHooks({
   load(url, context, next) {
     // Node removes types, but cannot read a field in the list of a constructor. No test here needs
-    // that field.
-    if (!url.endsWith("/server-models.ts")) return next(url, context);
+    // such a field.
+    if (!/\/(apps|packages)\/.*\.ts$/.test(url)) return next(url, context);
     const source = readFileSync(fileURLToPath(url), "utf8");
     return {
       format: "module",
-      source: stripTypeScriptTypes(source.replace("readonly code:", "code:")),
+      source: stripTypeScriptTypes(
+        source.replace(/\breadonly (\w+\??:)/g, "$1"),
+      ),
       shortCircuit: true,
     };
   },
