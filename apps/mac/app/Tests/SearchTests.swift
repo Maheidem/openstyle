@@ -135,6 +135,11 @@ import XCTest
         window.setContentSize(NSSize(width: 1_080, height: 720))
         await shown()
         XCTAssertTrue(inSight("The price of the yellow lamp"))
+        window.setContentSize(NSSize(width: 1_080, height: 440)) // the head stays as high as it was
+        await shown()
+        XCTAssertTrue(inSight("The price of the yellow lamp"))
+        window.setContentSize(NSSize(width: 1_080, height: 720))
+        await shown()
         // Who scrolls away stays away, also when the window gets another size.
         let scroll = try XCTUnwrap(transcript)
         NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)

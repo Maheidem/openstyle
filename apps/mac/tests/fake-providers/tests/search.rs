@@ -471,12 +471,17 @@ async fn the_index_stays_fresh() {
     case.core
         .rename_meeting("m01".into(), "Zebra crossing".into())
         .unwrap();
+    let began = std::time::Instant::now();
     for _ in 0..500 {
         if case.ask("zebra crossing", MeetingsIn::All).await[0].place == SearchPlace::Title {
             break;
         }
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
+    assert!(
+        began.elapsed() < Duration::from_secs(2),
+        "told at once, and not found by a look at all meetings"
+    );
     let first = &case.ask("zebra crossing", MeetingsIn::All).await[0];
     assert_eq!(
         (&*first.meeting, first.place, &*first.text),
@@ -509,7 +514,7 @@ async fn the_index_stays_fresh() {
                 .iter()
                 .all(|h| inner(h) || h.folder.as_deref() == Some("work"))
     );
-    tokio::time::sleep(Duration::from_millis(1_500)).await; // a look at all meetings
+    tokio::time::sleep(Duration::from_millis(4_500)).await; // a look at all meetings
     assert_eq!(case.embedded(), Vec::<String>::new());
 
     // A tag, and a meeting that is gone.

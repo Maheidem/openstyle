@@ -47,7 +47,7 @@ pub struct Search {
 impl Search {
     /// `quick`: in a test nobody waits so long.
     pub fn new(quick: bool) -> Self {
-        let (gate, round) = if quick { (20, 1_000) } else { (2_000, 300_000) };
+        let (gate, round) = if quick { (20, 4_000) } else { (2_000, 300_000) };
         Self {
             hints: Mutex::default(),
             wake: Default::default(),

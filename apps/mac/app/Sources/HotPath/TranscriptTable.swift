@@ -156,7 +156,7 @@ extension TranscriptEngine {
         placeBar()
         tell()
     }
-    @objc private func scrollsByHand() { (moved, wanted) = (true, nil) }
+    @objc private func scrollsByHand() { moved = true }
     private func tell() {
         guard let anchor, let row = turns.firstIndex(where: { $0.id == anchor }) else { return }
         let view = table.view(atColumn: 0, row: row + Self.before, makeIfNecessary: false) as? TurnView

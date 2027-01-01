@@ -99,7 +99,12 @@ async fn a_download_of_one_commit() {
     assert_eq!(models.state(EMBED.0, EMBED.1), Some(State::Missing));
 
     case.fake.hub("other-commit");
-    assert!(matches!(case.load(&models, EMBED).await, State::Failed(_)));
+    let refused = case.load(&models, EMBED).await;
+    assert!(
+        matches!(&refused, State::Failed(text) if text.contains("is not valid")),
+        "{refused:?}"
+    );
+    assert!(!case.repo().join("blobs").exists(), "no file came");
     models.cancel(EMBED.0, EMBED.1);
     case.fake.hub("ok");
     assert_eq!(case.load(&models, EMBED).await, State::Ready);
