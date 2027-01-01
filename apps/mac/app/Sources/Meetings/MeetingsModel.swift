@@ -135,9 +135,9 @@ import OpenstyleDesignSystem
 
     // MARK: work in the background
 
-    /// Each second, as long as something works on a meeting in the list.
+    /// Each second, as long as something works on a meeting in the list, or on the open one: its folder can be closed.
     private func look() {
-        let all = Set(groups.values.flatMap { $0.items.map(\.id) })
+        let all = Set(groups.values.flatMap { $0.items.map(\.id) } + [meeting?.id].compactMap { $0 })
         let now = Dictionary(uniqueKeysWithValues: all.compactMap { id in core.meetingJob(id: id).map { (id, $0) } })
         let done = Set(jobs.keys).subtracting(now.keys)
         if jobs != now { jobs = now }

@@ -438,10 +438,17 @@ import XCTest
             open()
             view.settle()
             XCTAssertTrue(before == (list.contentView.bounds, list.hasVerticalScroller, list.documentView?.frame.width), "\(before) \(list.contentView.bounds)")
-            XCTAssertFalse(view.voices.contains { $0.label == "Start recording" && $0.enabled }, "the list is blocked")
             (model.toDelete, model.describes) = (nil, nil)
             view.settle()
         }
+        // The controls behind the question are off. A field is a view of AppKit, so it can say so.
+        model.add(in: nil)
+        view.settle()
+        let field = try XCTUnwrap(Self.texts(view).first)
+        XCTAssertTrue(field.isEnabled)
+        model.toDelete = try core.meeting(id: "talk")
+        view.settle()
+        XCTAssertFalse(field.isEnabled)
     }
 
     /// An older app knows eight colors. Only a choice of the person may write one.
@@ -599,16 +606,17 @@ import XCTest
 
     /// At the end of the app, nothing asks the core any more.
     func testNothingWorksOnAfterTheEnd() async throws {
-        try screen.use(.voice, "silent")
-        await start()
-        try await Task.sleep(for: .milliseconds(1_200))
-        view.press("Stop")
-        await screen.until("at work") { !self.model.jobs.isEmpty }
-        XCTAssertNotNil(model.watch)
-        try core.setSetting(key: "meeting_stt_model", value: "")
-        await screen.until("idle") { self.flow.phase == .idle }
+        try fill()
+        try screen.use(.llm, "silent") // it never answers, so the summary goes on
+        try sql("INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, status) VALUES ('s', 'plan', 'mic', 0, 0, 4000, 'We send the offer on Friday.', 'ok')")
+        try core.summarizeMeeting(id: "plan")
+        model.show(meeting: "plan")
+        for id in model.expanded { model.toggle(id) }
+        XCTAssertTrue(model.own(model.meeting?.folder).isEmpty, "its folder is closed")
+        XCTAssertNotNil(model.jobs["plan"])
         await start()
         XCTAssertNotNil(flow.clock)
+        XCTAssertNotNil(model.watch, "a meeting is still at work: \(model.jobs)")
         await screen.model.stop()
         XCTAssertNil(flow.clock)
         XCTAssertNil(model.watch)
