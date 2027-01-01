@@ -1231,6 +1231,7 @@ impl OpenstyleCore {
     ) -> Result<(), CoreError> {
         let named = self.0.db().name_speaker(&id, &label, name.as_deref());
         named.map_err(database)?;
+        self.0.learn_voice(&id, &label);
         self.0.renamed(&id)
     }
 
@@ -1243,6 +1244,7 @@ impl OpenstyleCore {
     ) -> Result<(), CoreError> {
         let merged = self.0.db().merge_speaker(&id, &label, into.as_deref());
         merged.map_err(database)?;
+        self.0.learn_voice(&id, &label);
         self.0.renamed(&id)
     }
 

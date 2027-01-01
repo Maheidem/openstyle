@@ -1,0 +1,534 @@
+//! Persons and voices through the API of Swift, against the code of the Electron app on a copy of the same database.
+//! Both do the same things in the same order. All names and voices are made.
+
+use openstyle_core::*;
+use openstyle_meetings::{names::normalize, voices};
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::Write,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::Arc,
+};
+
+struct NoSecrets;
+impl SecretStore for NoSecrets {
+    fn get(&self, _: String) -> Result<Option<String>, CoreError> {
+        Ok(None)
+    }
+    fn set(&self, _: String, _: Option<String>) -> Result<(), CoreError> {
+        Ok(())
+    }
+}
+
+struct Random(u64);
+impl Random {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % n as u64) as usize
+    }
+    fn pick<'t, T>(&mut self, from: &'t [T]) -> &'t T {
+        &from[self.below(from.len())]
+    }
+}
+
+const NAMES: [&str; 11] = [
+    "Ana Souza",
+    "ana souza",
+    "Ana",
+    "Søren Lind",
+    "Søren",
+    "Zoe",
+    "Bartholomew",
+    "Candidate",
+    "Dora Lind",
+    " Émile ",
+    "Dora",
+];
+const MEETINGS: usize = 16;
+
+fn pipe(mut command: Command, input: &str) -> String {
+    let child = command
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn();
+    let mut child = child.unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(input.as_bytes())
+        .unwrap();
+    let out = child.wait_with_output().unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    String::from_utf8(out.stdout).unwrap()
+}
+
+fn sql(file: &Path, sql: &str) -> Vec<Value> {
+    let mut command = Command::new("/usr/bin/sqlite3");
+    command.args(["-json", "-cmd", ".timeout 5000"]).arg(file);
+    let out = pipe(
+        command,
+        &format!("PRAGMA trusted_schema = ON; PRAGMA foreign_keys = ON;\n{sql}"),
+    );
+    serde_json::from_str(&out).unwrap_or_default()
+}
+
+struct Case {
+    dir: tempfile::TempDir,
+    core: Arc<OpenstyleCore>,
+    file: PathBuf,
+    copy: PathBuf,
+}
+
+/// A voice near one of five.
+fn vector(random: &mut Random) -> String {
+    let (center, noise) = (random.below(5), [0.05, 0.15, 0.3, 0.5][random.below(4)]);
+    let all = (0..20).map(|i| {
+        let own = if i % 5 == center { 1.0 } else { 0.1 };
+        own + noise * (random.below(2001) as f64 / 1000.0 - 1.0)
+    });
+    let bytes = voices::to_bytes(&voices::unit(all).unwrap());
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+impl Case {
+    fn new(seed: u64) -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let vec0 = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
+        );
+        let data = dir.path().join("data");
+        let core = OpenstyleCore::new(
+            data.to_string_lossy().into_owned(),
+            vec0.into(),
+            Programs::default(),
+            Arc::new(NoSecrets),
+        )
+        .unwrap();
+        let (file, copy) = (
+            data.join("openstyle-native.sqlite"),
+            dir.path().join("copy.db"),
+        );
+        let case = Self {
+            dir,
+            core,
+            file,
+            copy,
+        };
+        case.fill(&mut Random(seed * 7919));
+        sql(
+            &case.file,
+            &format!("VACUUM INTO '{}';", case.copy.display()),
+        );
+        case
+    }
+
+    fn fill(&self, random: &mut Random) {
+        let mut all = String::from(
+            "BEGIN; INSERT INTO meeting_folders (id, name, created_at, updated_at) VALUES ('f1', 'Work', 1, 1), ('f2', 'art', 1, 1), ('f3', 'Álbum', 1, 1);",
+        );
+        if random.below(2) == 0 {
+            all += "INSERT INTO settings (key, value) VALUES ('owner_name', 'Dora Lind');";
+        }
+        for m in 0..MEETINGS {
+            let sound = self.dir.path().join(format!("sound{m}"));
+            let kind = random.below(4);
+            if kind > 0 {
+                fs::create_dir_all(&sound).unwrap();
+                fs::write(sound.join("system.wav"), "x").unwrap();
+                if kind > 1 {
+                    fs::write(sound.join("mic.wav"), "x").unwrap();
+                }
+            }
+            let folder = ["NULL", "'f1'", "'f2'", "'f3'"][random.below(4)];
+            let title = [
+                "NULL",
+                "''",
+                "'Weekly plan'",
+                "'Interview with Ana'",
+                "'Entrevista'",
+            ][random.below(5)];
+            let guests: Vec<Value> = (0..random.below(4))
+                .map(|_| json!({"name": random.pick(&NAMES), "email": "x@example.com"}))
+                .collect();
+            let status = ["transcribed", "summarized", "recorded"][random.below(3)];
+            all += &format!(
+                "INSERT INTO meetings (id, title, calendar_title, status, audio_dir, folder_id, started_at, duration_ms, created_at, calendar_attendees) VALUES ('m{m:02}', {title}, {}, '{status}', '{}', {folder}, {}, 3600000, 1, '{}');\n",
+                ["NULL", "'Screening'", "'Ana and Dora'"][random.below(3)],
+                sound.display(),
+                1000 + m * 10,
+                json!(guests)
+            );
+            for label in 1..=1 + random.below(3) {
+                for s in 0..1 + random.below(3) {
+                    all += &format!(
+                        "INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, status, speaker_label) VALUES ('m{m}-{label}-{s}', 'm{m:02}', 'system', {}, {}, {}, 'Hello.', 'ok', '{label}');\n",
+                        label * 10 + s,
+                        s * 9000,
+                        s * 9000 + 1000 + random.below(7000)
+                    );
+                }
+                if random.below(8) > 0 {
+                    let ms = [4_000, 9_000, 12_000, 31_000, 200_000, 900_000][random.below(6)];
+                    all += &format!(
+                        "INSERT INTO meeting_speaker_embeddings (meeting_id, speaker_label, embedding, speech_ms, created_at) VALUES ('m{m:02}', '{label}', X'{}', {ms}, 1);\n",
+                        vector(random)
+                    );
+                }
+                let name = random.pick(&NAMES);
+                match random.below(6) {
+                    0 => {
+                        all += &format!(
+                            "INSERT INTO meeting_speakers (meeting_id, speaker_label, display_name, updated_at, confirmed_at) VALUES ('m{m:02}', '{label}', '{name}', 1, 1);\n"
+                        )
+                    }
+                    1 => {
+                        all += &format!(
+                            "INSERT INTO meeting_speakers (meeting_id, speaker_label, suggested_name, suggested_kind, auto_confidence, updated_at) VALUES ('m{m:02}', '{label}', '{name}', 'name', 0.{}, 1);\n",
+                            60 + random.below(30)
+                        )
+                    }
+                    _ => {}
+                }
+            }
+        }
+        sql(&self.file, &(all + "COMMIT;"));
+    }
+
+    fn electron(&self, steps: &[Value]) -> Vec<Value> {
+        let mut command = Command::new("node");
+        command
+            .arg(concat!(
+                env!("CARGO_MANIFEST_DIR"),
+                "/../../tools/electron-db/people.mjs"
+            ))
+            .arg(&self.copy)
+            .env("TMPDIR", std::env::temp_dir());
+        let steps: String = steps.iter().map(|s| format!("{s}\n")).collect();
+        let out = pipe(command, &steps);
+        let lines = out.lines().filter_map(|l| l.strip_prefix('\u{1e}'));
+        lines.map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+
+    fn id(&self, name: &str) -> String {
+        let all = sql(&self.file, "SELECT id, name_norm FROM speaker_voiceprints");
+        let found = all.iter().find(|p| p["name_norm"] == normalize(name));
+        found.map_or("gone".into(), |p| p["id"].as_str().unwrap().into())
+    }
+
+    fn place(meeting: &str, label: &str) -> VoicePlace {
+        VoicePlace {
+            meeting: meeting.into(),
+            title: None,
+            started_at: None,
+            folder: None,
+            label: label.into(),
+            speech_ms: 0,
+            has_sound: false,
+        }
+    }
+
+    /// One thing that a person can do, in this app. Gives the same for the Electron app.
+    fn act(&self, random: &mut Random) -> Value {
+        let core = &self.core;
+        let mut somewhere = || {
+            (
+                format!("m{:02}", random.below(MEETINGS)),
+                (1 + random.below(3)).to_string(),
+            )
+        };
+        let (a, b, c) = (somewhere(), somewhere(), somewhere());
+        let (name, other) = (*random.pick(&NAMES), *random.pick(&NAMES));
+        let places = [a.clone(), b.clone(), c.clone()];
+        let own: Vec<VoicePlace> = places.iter().map(|(m, l)| Self::place(m, l)).collect();
+        // Who is the person at this Mac stays with the one who is left. The Electron app loses it.
+        let owner = |name: &str| {
+            self.core
+                .people()
+                .unwrap()
+                .persons
+                .iter()
+                .any(|p| p.is_owner && p.id == self.id(name))
+        };
+        match random.below(17) {
+            0..=3 => {
+                let _ = core.confirm_voice(a.0.clone(), a.1.clone(), name.into());
+                json!(["confirm", a, name])
+            }
+            4 => {
+                core.confirm_voices(own, name.into()).unwrap();
+                json!(["confirmAll", places, name])
+            }
+            5 => {
+                core.refuse_voice(a.0.clone(), a.1.clone()).unwrap();
+                json!(["refuse", a])
+            }
+            6 => {
+                core.refuse_question(a.0.clone(), a.1.clone()).unwrap();
+                json!(["refuseQuestion", a])
+            }
+            7 if random.below(3) == 0 => {
+                core.voices_are_noise(own[..2].to_vec()).unwrap();
+                json!(["noise", places[..2]])
+            }
+            8 => {
+                let _ = core.rename_person(self.id(name), other.into());
+                json!(["rename", name, other])
+            }
+            9 => {
+                let _ = core.set_person_aliases(
+                    self.id(name),
+                    vec![other.into(), "Annie".into(), "annie ".into()],
+                );
+                json!(["aliases", name, [other, "Annie", "annie "]])
+            }
+            10 if !owner(name) => {
+                let _ = core.merge_persons(self.id(name), self.id(other));
+                json!(["merge", name, other])
+            }
+            11 if self.id(name) != "gone" && self.id(other) != "gone" => {
+                core.persons_are_different(self.id(name), self.id(other))
+                    .unwrap();
+                json!(["different", name, other])
+            }
+            12 => {
+                let _ = core.set_owner(Some(self.id(name)));
+                json!(["owner", name, true])
+            }
+            13 if random.below(4) == 0 => {
+                core.forget_person(self.id(name)).unwrap();
+                json!(["forget", name])
+            }
+            14 => {
+                let _ = core.name_speaker(a.0.clone(), a.1.clone(), Some(name.into()));
+                json!(["name", a, name])
+            }
+            15 => {
+                let _ = core.merge_speaker(a.0.clone(), a.1.clone(), Some(b.1.clone()));
+                json!(["same", a, b.1])
+            }
+            _ => {
+                core.find_known_voices().unwrap();
+                json!(["match"])
+            }
+        }
+    }
+
+    /// Without the ids and the times of this run.
+    fn tables(file: &Path) -> Vec<Value> {
+        const ALL: [&str; 6] = [
+            "SELECT display_name, name_norm, aliases_json, is_owner, hex(embedding) AS vector, sample_count, total_speech_ms FROM speaker_voiceprints ORDER BY name_norm",
+            "SELECT meeting_id, speaker_label, display_name, suggested_name, suggested_evidence, suggested_kind, merged_into, confirmed_at IS NULL AS open, auto_assigned, auto_source, auto_confidence FROM meeting_speakers ORDER BY 1, 2",
+            "SELECT meeting_id, speaker_label, hex(embedding) AS vector, speech_ms, enrolled_at IS NULL AS new FROM meeting_speaker_embeddings ORDER BY 1, 2",
+            "SELECT meeting_id, speaker_label FROM meeting_speaker_noise ORDER BY 1, 2",
+            "SELECT r.meeting_id, r.speaker_label, p.name_norm FROM speaker_voiceprint_rejections r JOIN speaker_voiceprints p ON p.id = r.voiceprint_id ORDER BY 1, 2, 3",
+            "SELECT min(a.name_norm, b.name_norm) AS x, max(a.name_norm, b.name_norm) AS y FROM voiceprint_pair_dismissals d JOIN speaker_voiceprints a ON a.id = d.vp_a JOIN speaker_voiceprints b ON b.id = d.vp_b ORDER BY 1, 2",
+        ];
+        ALL.iter().map(|q| json!(sql(file, q))).collect()
+    }
+
+    fn compare(&self, when: &str) -> usize {
+        for (own, theirs) in Self::tables(&self.file)
+            .iter()
+            .zip(Self::tables(&self.copy))
+        {
+            let (own, theirs) = (own.as_array().unwrap(), theirs.as_array().unwrap());
+            for (own, theirs) in own.iter().zip(theirs) {
+                assert_eq!(own, theirs, "{when}");
+            }
+            assert_eq!(own.len(), theirs.len(), "{when}");
+        }
+        let own = self.core.people().unwrap();
+        let mut steps = vec![json!(["overview"])];
+        steps.extend(own.persons.iter().map(|p| json!(["detail", p.name])));
+        let theirs = self.electron(&steps);
+        let (views, other) = (plain(&as_electron(&own)), plain(&clean(&theirs[0])));
+        for (key, own) in views.as_object().unwrap() {
+            assert_eq!(own, &other[key], "{when}: {key}");
+        }
+        for (person, theirs) in own.persons.iter().zip(&theirs[1..]) {
+            let own = detail_as_electron(&self.core.person(person.id.clone()).unwrap());
+            let theirs = clean_detail(theirs);
+            for (key, own) in own.as_object().unwrap() {
+                assert_eq!(
+                    plain(own),
+                    plain(&theirs[key]),
+                    "{when}: {key} of {}",
+                    person.name
+                );
+            }
+        }
+        own.persons.len()
+    }
+}
+
+/// 1 and 1.0 are the same number.
+fn plain(value: &Value) -> Value {
+    match value {
+        Value::Number(n) => json!(n.as_f64()),
+        Value::Array(all) => all.iter().map(plain).collect(),
+        Value::Object(all) => {
+            Value::Object(all.iter().map(|(k, v)| (k.clone(), plain(v))).collect())
+        }
+        other => other.clone(),
+    }
+}
+
+fn strength(s: VoiceStrength) -> &'static str {
+    match s {
+        VoiceStrength::Weak => "weak",
+        VoiceStrength::Good => "good",
+        VoiceStrength::Strong => "strong",
+    }
+}
+
+fn person_as_electron(p: &Person) -> Value {
+    json!({
+        "displayName": p.name, "aliases": p.aliases, "isOwner": p.is_owner, "sampleCount": p.samples, "totalSpeechMs": p.speech_ms,
+        "meetingCount": p.meetings, "strength": strength(p.strength), "hasAudioSample": p.has_sound, "lastSeenAt": p.last_seen_at,
+    })
+}
+
+fn place_as_electron(p: &VoicePlace) -> Value {
+    json!({
+        "meetingId": p.meeting, "meetingTitle": p.title.clone().unwrap_or("Untitled meeting".into()), "startedAt": p.started_at,
+        "folderName": p.folder, "speakerLabel": p.label, "hasAudio": p.has_sound,
+    })
+}
+
+/// The two persons of a pair in the order of their names.
+fn sorted_pair(a: &str, b: &str, likeness: f64, kind: &str) -> Value {
+    json!([a.min(b), a.max(b), likeness, kind])
+}
+
+fn kind(same: bool) -> &'static str {
+    if same {
+        "likely_duplicate"
+    } else {
+        "similar_voice"
+    }
+}
+
+fn sorted(mut all: Vec<Value>) -> Value {
+    all.sort_by_key(|v| v.to_string());
+    json!(all)
+}
+
+fn as_electron(p: &People) -> Value {
+    let persons = p.persons.iter().map(|p| {
+        let mut all = person_as_electron(p);
+        all["folderNames"] = json!(p.folders);
+        all
+    });
+    let questions = p.questions.iter().map(|q| {
+        let mut all = place_as_electron(&q.place);
+        all["suggestedName"] = json!(q.name);
+        all["confidence"] = json!(q.likeness);
+        all
+    });
+    let unknown = p.unknown.iter().map(|u| {
+        let places = u.places.iter().map(|p| {
+            let mut all = place_as_electron(p);
+            all["speechMs"] = json!(p.speech_ms);
+            all
+        });
+        json!({"meetingCount": u.places.len(), "totalSpeechMs": u.speech_ms, "folderNames": u.folders, "appearances": places.collect::<Vec<_>>()})
+    });
+    json!({
+        "voiceprints": sorted(persons.collect()),
+        "similarPairs": sorted(p.pairs.iter().map(|p| sorted_pair(&p.first_name, &p.second_name, p.likeness, kind(p.is_same))).collect()),
+        "pendingSuggestions": questions.collect::<Vec<_>>(),
+        "recurringUnknowns": unknown.collect::<Vec<_>>(),
+        "unindexedMeetingCount": p.not_looked_at,
+    })
+}
+
+fn without(value: &Value, keys: &[&str]) -> Value {
+    let mut all = value.as_object().unwrap().clone();
+    keys.iter().for_each(|k| _ = all.shift_remove(*k));
+    json!(all)
+}
+
+fn clean(o: &Value) -> Value {
+    let list = |key: &str| o[key].as_array().unwrap().clone();
+    let pairs = list("similarPairs").into_iter().map(|p| {
+        sorted_pair(
+            p["sourceName"].as_str().unwrap(),
+            p["targetName"].as_str().unwrap(),
+            p["similarity"].as_f64().unwrap(),
+            p["kind"].as_str().unwrap(),
+        )
+    });
+    json!({
+        "voiceprints": sorted(list("voiceprints").iter().map(|p| without(p, &["id", "updatedAt", "createdAt"])).collect()),
+        "similarPairs": sorted(pairs.collect()),
+        "pendingSuggestions": list("pendingSuggestions").iter().map(|p| without(p, &["source"])).collect::<Vec<_>>(),
+        "recurringUnknowns": list("recurringUnknowns").iter().map(|p| without(p, &["clusterId"])).collect::<Vec<_>>(),
+        "unindexedMeetingCount": o["unindexedMeetingCount"],
+    })
+}
+
+fn detail_as_electron(d: &PersonDetail) -> Value {
+    let meetings = d.meetings.iter().map(|m| {
+        json!({
+            "id": m.place.meeting, "title": m.place.title.clone().unwrap_or("Untitled meeting".into()), "startedAt": m.place.started_at,
+            "durationMs": m.duration_ms, "folderName": m.place.folder, "speakerLabel": m.place.label, "hasAudio": m.place.has_sound,
+            "speechMs": m.place.speech_ms, "sharePct": m.share, "confidence": m.likeness,
+            "status": match m.state { NameState::Confirmed => "confirmed", NameState::Found => "auto", NameState::Asked => "suggested" },
+        })
+    });
+    let mut all = person_as_electron(&d.person);
+    all["firstSeenAt"] = json!(d.first_seen_at);
+    all["avgSharePct"] = json!(d.average_share);
+    all["folders"] = sorted(
+        d.folders
+            .iter()
+            .map(|f| json!({"name": f.name, "meetingCount": f.meetings}))
+            .collect(),
+    );
+    all["meetings"] = meetings.collect();
+    all["similarPeople"] = sorted(d.similar.iter().map(|s| json!({"displayName": s.second_name, "similarity": s.likeness, "kind": kind(s.is_same)})).collect());
+    all
+}
+
+fn clean_detail(d: &Value) -> Value {
+    let mut all = d.clone();
+    let list = |key: &str| d[key].as_array().unwrap().iter();
+    all["folders"] = sorted(list("folders").map(|f| without(f, &["id"])).collect());
+    all["meetings"] = list("meetings")
+        .map(|m| without(m, &["folderId", "source"]))
+        .collect();
+    all["similarPeople"] = sorted(list("similarPeople").map(|s| without(s, &["id"])).collect());
+    all
+}
+
+#[test]
+fn the_same_persons_as_the_electron_app() {
+    let (mut most, mut done) = (0, std::collections::BTreeMap::<String, usize>::new());
+    for seed in 1..=12 {
+        let case = Case::new(seed);
+        case.compare(&format!("{seed}: new"));
+        let mut random = Random(seed * 31);
+        for round in 0..6 {
+            let steps: Vec<Value> = (0..8).map(|_| case.act(&mut random)).collect();
+            case.electron(&steps);
+            for s in &steps {
+                *done.entry(s[0].as_str().unwrap().into()).or_default() += 1;
+            }
+            most =
+                most.max(case.compare(&format!("{seed}, round {round}, after {}", json!(steps))));
+        }
+    }
+    println!("up to {most} persons; {done:?}");
+    assert!(most >= 5 && done.len() >= 13, "{most} {done:?}");
+}

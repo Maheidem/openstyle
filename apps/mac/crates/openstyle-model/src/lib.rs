@@ -1140,3 +1140,12 @@ pub enum VoiceLearned {
     /// It does not sound like this person. The name stays, but the voice is not learned.
     OtherVoice,
 }
+
+/// What a look for the known persons found.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct VoicesFound {
+    pub meetings: u32,
+    /// Voices with a name now, and voices with a question for the person.
+    pub named: u32,
+    pub asked: u32,
+}

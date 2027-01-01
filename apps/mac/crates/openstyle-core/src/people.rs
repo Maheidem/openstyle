@@ -216,7 +216,7 @@ pub(crate) fn find_persons(db: &Db, meeting: &str, now: i64) -> Result<(usize, u
     if labels.is_empty() {
         return Ok((0, 0));
     }
-    let persons = db.persons()?;
+    let persons = db.persons_by_row()?;
     let guests: Value = facts
         .attendees
         .as_deref()
@@ -605,9 +605,18 @@ impl Core {
         self.db().together(work).map_err(database)
     }
 
-    /// The person gave a voice this name on the page of the meeting. A fault here does not take the name away.
-    pub(crate) fn learn_voice(&self, meeting: &str, label: &str, name: &str) {
-        let learned = self.together(|db| learn(db, meeting, label, name, now_ms()));
+    /// The person gave a voice its name on the page of the meeting. A fault here does not take the name away.
+    pub(crate) fn learn_voice(&self, meeting: &str, label: &str) {
+        let learned = self.together(|db| {
+            let rows = db.speaker_rows(meeting)?;
+            let row = rows
+                .into_iter()
+                .find(|r| r.label == label && r.merged_into.is_none());
+            match row.and_then(|r| r.name).filter(|n| !n.is_empty()) {
+                Some(name) => learn(db, meeting, label, &name, now_ms()).map(|_| ()),
+                None => Ok(()),
+            }
+        });
         if learned.is_err() {
             eprintln!("A voice was not learned.");
         }
@@ -624,6 +633,20 @@ impl OpenstyleCore {
     pub fn person(&self, id: String) -> Result<PersonDetail, CoreError> {
         let found = detail(&self.0.db(), &id).map_err(database)?;
         found.ok_or_else(|| database(GONE))
+    }
+
+    /// Looks for the known persons in all meetings with a voice that has no name.
+    pub fn find_known_voices(&self) -> Result<VoicesFound, CoreError> {
+        self.0.together(|db| {
+            let mut all = VoicesFound::default();
+            for meeting in db.with_open_voices()? {
+                let (named, asked) = find_persons(db, &meeting, now_ms())?;
+                all.meetings += 1;
+                all.named += named as u32;
+                all.asked += asked as u32;
+            }
+            Ok(all)
+        })
     }
 
     /// Who this voice is. The app learns it, and finds the person in other meetings.
@@ -659,7 +682,10 @@ impl OpenstyleCore {
             let Some((name, suggested, confirmed)) = db.voice_names(&meeting, &label)? else {
                 return Ok(());
             };
-            let person = with_name(&db.persons()?, name.as_deref().or(suggested.as_deref()));
+            let person = with_name(
+                &db.persons_by_row()?,
+                name.as_deref().or(suggested.as_deref()),
+            );
             db.forget_voice(&meeting, &label, now)?;
             if let Some(person) = person {
                 db.reject(&meeting, &label, &person, now)?;
@@ -678,7 +704,7 @@ impl OpenstyleCore {
                 .voice_names(&meeting, &label)?
                 .filter(|(.., confirmed)| confirmed.is_none());
             let suggested = names.and_then(|(_, suggested, _)| suggested);
-            if let Some(person) = with_name(&db.persons()?, suggested.as_deref()) {
+            if let Some(person) = with_name(&db.persons_by_row()?, suggested.as_deref()) {
                 db.reject(&meeting, &label, &person, now_ms())?;
             }
             db.forget_suggestion(&meeting, &label, now_ms()).map(|_| ())
@@ -688,7 +714,7 @@ impl OpenstyleCore {
     /// These are no voices, but a noise. The app never looks at them again.
     pub fn voices_are_noise(&self, places: Vec<VoicePlace>) -> Result<(), CoreError> {
         self.0.together(|db| {
-            let (now, persons, mut changed) = (now_ms(), db.persons()?, vec![]);
+            let (now, persons, mut changed) = (now_ms(), db.persons_by_row()?, vec![]);
             for p in &places {
                 let names = db.voice_names(&p.meeting, &p.label)?;
                 let name =
