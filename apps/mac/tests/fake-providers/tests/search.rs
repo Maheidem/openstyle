@@ -659,6 +659,8 @@ async fn real_searches() {
         .use_search_model(Some(MODEL.into()))
         .await
         .unwrap();
+    println!("start of the model: {:.1?}", began.elapsed());
+    let began = std::time::Instant::now();
     let status = loop {
         let status = case.core.search_status().unwrap();
         if status.ready + status.failed == 30 {

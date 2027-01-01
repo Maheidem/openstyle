@@ -765,3 +765,34 @@ With `OpenstyleDesignSystem` 1.5.5.
 
 **Not proven:** a real recording with its permissions, a real calendar, and a file that a person drags with the mouse. The tests use false programs and call the same functions.
 
+## 24. Phase 3-1 Evidence: The Search in the Meetings (2027-01-01)
+
+With `OpenstyleDesignSystem` 1.5.6.
+
+| What | File |
+|---|---|
+| Cuts the texts into pieces, and the words of a question | `crates/openstyle-search` |
+| The rows, the words (FTS5) and the vectors (`vec0`) | `crates/openstyle-db/src/index.rs` |
+| The two models, each in its own program and at one commit | `crates/openstyle-providers/src/finder.rs` |
+| The question, and the task that keeps the index fresh | `crates/openstyle-core/src/search.rs` |
+| The field, the results, and the place in the meeting | `app/Sources/Meetings/MeetingSearch.swift` |
+| The model in Models | `app/Sources/Screens/ModelsView.swift` |
+
+**Gate: no difference.** The corpus and the 147 searches of the old chat eval come from the history of git (`5f1a5103~1`, `tools/electron-db/chat-corpus.mjs`): 30 made meetings with 2,689 texts. Both engines made their index and answered with the real models. Each search ran in three ways, and each gave ten places:
+
+| Way | Equal | The right place is first | It is in the first ten |
+|---|---|---|---|
+| Only the meaning (the search page) | 147 of 147 | 42 | 85 |
+| And the words | 147 of 147 | 32 | 101 |
+| And the second model, for Ask | 147 of 147 | 58 | 128 |
+
+The places, their order and their scores are the same. The index has the same rows, and the Electron code finds nothing to do in an index that Rust made. So the index of a person can stay after the move. `tests/fake-providers/tests/search.rs` does the same in each run of the tests with false models, also with folders, tags, times and left out meetings.
+
+- **The same cuts:** the Electron app cuts long texts with the rules of ICU. `icu_segmenter` gives the same sentences as ICU 74 (Electron 39) and ICU 79 in 4,000 made texts of 8 languages. Words differ in Japanese and Chinese, but they count only inside one sentence of more than 400 tokens. Such a meeting gets a new index by itself.
+- **The index:** one task, one meeting at a time, the newest first. It waits for a dictation and for the work on meetings. Only a new text goes to the model. All rows of a meeting change at once. A move takes the vectors along at once.
+- **Different from the Electron app:** it looks at all texts again every five minutes and not one meeting each second, because each change inside the app tells it directly.
+- **Speed** (M5 Max): the model starts in 1.5 s, the index of the 30 meetings needs 2.0 s, and a search 9 ms. With the second model, 30 texts need about 0.6 s.
+- **The page:** the field is above the list, for all meetings or for the open folder. A click on a result opens the meeting at the text with the most words of the question, and marks it. Words that say nothing, for example "the", are not marked.
+- **The model:** one row in Models. One click loads it, and then it is in use. The second model has no row: it comes with Ask in phase 3-4.
+
+**Not proven:** real meetings of a person, and the time of a first index for hundreds of meetings.
