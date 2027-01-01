@@ -51,7 +51,7 @@ import XCTest
         for (i, turn) in some.enumerated() {
             let row = OSTranscriptRow(turn.text, seconds: 0, playLabel: "Play", onPlay: {}) { OSSpeakerBadge(turn.name, speaker: turn.speaker) }
             let wanted = NSHostingView(rootView: row.frame(width: scroll.contentView.bounds.width)).fittingSize.height
-            XCTAssertEqual(table.delegate?.tableView?(table, heightOfRow: i) ?? 0, wanted, accuracy: 1, turn.text)
+            XCTAssertEqual(table.delegate?.tableView?(table, heightOfRow: i) ?? 0, wanted, accuracy: wanted / OSTextStyle.prose.lineHeight / 2, turn.text) // SwiftUI rounds each line
         }
     }
 

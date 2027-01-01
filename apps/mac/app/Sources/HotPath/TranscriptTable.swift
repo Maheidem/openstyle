@@ -152,7 +152,7 @@ extension TranscriptTable {
             (lines, glyph) = (lines + 1, NSMaxRange(line))
         }
         if layout.extraLineFragmentTextContainer != nil { lines += 1 }
-        return CGFloat(max(lines, 1)) * OSTextStyle.prose.lineHeight
+        return CGFloat(max(lines, 1)) * OSTextStyle.prose.lineHeight - TurnView.slack
     }
 }
 
@@ -163,6 +163,9 @@ extension TranscriptTable {
     private var turn: TranscriptTurn?
 
     override var isFlipped: Bool { true }
+
+    /// The space of a line that is more than its font. SwiftUI puts it only between lines, and AppKit half of it above the first and half below the last.
+    static let slack: CGFloat = 2 * ((OSTextStyle.prose.attributes(OSColor.Neutral.foreground)[.baselineOffset] as? CGFloat) ?? 0)
 
     static func textWidth(_ row: CGFloat) -> CGFloat { max(OSSize.controlXs, row - OSTranscript.speakerColumn - OSTranscript.timeColumn - 2 * OSTranscript.columnGap - 2 * OSTranscript.textInset.width) }
 
@@ -211,7 +214,8 @@ extension TranscriptTable {
         super.layout()
         let size = min(name.wanted, OSTranscript.speakerColumn)
         name.frame = NSRect(x: OSTranscript.speakerColumn - size, y: OSTranscript.sideInset, width: size, height: OSSize.controlXs)
-        text.frame = textBox.insetBy(dx: OSTranscript.textInset.width, dy: OSTranscript.textInset.height)
+        let inside = textBox.insetBy(dx: OSTranscript.textInset.width, dy: OSTranscript.textInset.height)
+        text.frame = NSRect(x: inside.minX, y: inside.minY - Self.slack / 2, width: inside.width, height: inside.height + Self.slack)
         time.frame = NSRect(x: bounds.width - OSTranscript.timeColumn, y: OSTranscript.sideInset, width: OSTranscript.timeColumn, height: OSSize.controlXs)
     }
 
@@ -270,7 +274,7 @@ extension TranscriptTable {
 /// OSSpeakerBadge for a row of AppKit.
 @MainActor private final class NameButton: RowButton {
     private var title = NSAttributedString(), speaker = OSSpeaker.unknown
-    private var dot: CGFloat { speaker == .unknown ? 0 : OSSpace.space2 }
+    private var dot: CGFloat { speaker == .unknown ? 0 : OSTranscript.dotSize }
     private var gap: CGFloat { speaker == .unknown ? 0 : OSSpace.space1 }
     var wanted: CGFloat { ceil(title.size().width) + dot + gap + 2 * OSSpace.space2 }
 
@@ -306,6 +310,8 @@ extension TranscriptTable {
 /// OSTimeButton for a row of AppKit.
 @MainActor private final class TimeButton: RowButton {
     private var text = "", playing = false
+    /// One of each for all rows. They follow light and dark.
+    private static let icons = [OSSymbol.play.nsImage(size: OSTranscript.timeIconSize, ink: OSColor.Neutral.mutedForeground), OSSymbol.pause.nsImage(size: OSTranscript.timeIconSize, ink: OSColor.Focus.ink)]
 
     static func words(_ seconds: Int) -> String { Duration.seconds(seconds).formatted(.units(allowed: [.hours, .minutes, .seconds], width: .wide)) }
 
@@ -326,11 +332,8 @@ extension TranscriptTable {
         let left = bounds.width - ceil(size.width)
         title.draw(at: NSPoint(x: left, y: (bounds.height - size.height) / 2))
         if isEnabled {
-            let side = OSSize.iconSm, symbol = playing ? OSSymbol.pause : .play
-            let look = NSImage.SymbolConfiguration(pointSize: OSSpace.space2, weight: .regular).applying(.init(paletteColors: [(playing ? OSColor.Focus.ink : OSColor.Neutral.mutedForeground).nsColor]))
-            if let image = NSImage(systemSymbolName: symbol.rawValue, accessibilityDescription: nil)?.withSymbolConfiguration(look) {
-                image.draw(in: NSRect(x: left - OSSpace.space1 - side + (side - image.size.width) / 2, y: (bounds.height - image.size.height) / 2, width: image.size.width, height: image.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
-            }
+            let image = Self.icons[playing ? 1 : 0], side = OSTranscript.timeIconSize
+            image.draw(in: NSRect(x: left - OSSpace.space1 - side + (side - image.size.width) / 2, y: (bounds.height - image.size.height) / 2, width: image.size.width, height: image.size.height), from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
         }
         drawFocus(NSBezierPath(roundedRect: bounds.insetBy(dx: OSSize.focusRing / 2, dy: OSSize.focusRing / 2), xRadius: OSRadius.xs, yRadius: OSRadius.xs))
     }
