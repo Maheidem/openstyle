@@ -23,4 +23,5 @@ pub mod standing;
 pub mod terms;
 pub mod tracks;
 pub mod transcribe;
+pub mod voices;
 pub mod works;

@@ -49,6 +49,8 @@ const overview = await server("meetings/folder-overview-pure.ts");
 const notes = await server("meetings/folder-description.ts");
 const standing = await server("meetings/folder-standing.ts");
 const memory = await server("meetings/workflow/folder-memory.ts");
+const voices = await server("meetings/speaker-auto-id.ts");
+const person = (p) => ({ ...p, embedding: new Float32Array(p.embedding) });
 const retrieve = await server("search/retrieve.ts");
 const embedder = await server("search/embedder.ts");
 
@@ -410,6 +412,35 @@ const rules = {
     }),
   folder_description: notes.cleanDescription,
   folder_points: standing.cleanBullets,
+  voice_blend: (a, x, b, y) => {
+    const [one, two] = [a, b].map(voices.normalizeEmbedding);
+    if (!one || !two) return [one && [...one], two && [...two]];
+    const both = voices.mergeEmbeddings(one, x, two, y);
+    return [voices.cosineSimilarity(one, two), both && [...both]];
+  },
+  voice_assign: voices.hungarianMaxAssignment,
+  voice_aliases: (json, name) => [
+    voices.parseAliases(json),
+    voices.cleanAliases(voices.parseAliases(json), name),
+  ],
+  voice_find: (input) =>
+    voices.matchVoiceprints({
+      ...input,
+      clusters: input.clusters.map(person),
+      voiceprints: input.voiceprints.map(person),
+      rejectedPairs: new Set(input.rejected.map((r) => r.join("\0"))),
+    }),
+  voice_only_guest: (input) => {
+    const map = (pairs) => (pairs.length ? new Map(pairs) : undefined);
+    return voices.matchCalendarOneOnOne({
+      ...input,
+      voiceprints: input.voiceprints.map(person),
+      clusterSpeechMs: map(input.speech),
+      clusterEmbeddings: map(
+        input.vectors.map(([l, v]) => [l, new Float32Array(v)]),
+      ),
+    });
+  },
   memory_terms: (texts, own) => {
     const terms = memory.extractFolderTerms(texts);
     return [terms, memory.mergeTerms(own, terms)];
