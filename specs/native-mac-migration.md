@@ -592,4 +592,38 @@ A piece of sound can have two voices. The speech model hears it as a whole, so i
 - After a summary, the Electron app also renews the search index, the state of the folder and the notes about persons.
 - The record of a run has no trace for MLflow.
 
-**Not proven yet:** a real meeting with real models. That comes with the eval tool in 2A-4c.
+**A real meeting with real models:** see section 19.
+
+## 19. Phase 2A-4c Evidence: Rust against Electron 3.3.0 on Real Meetings (2027-01-01)
+
+`apps/mac/tools/eval-cli` answers the requests of the private eval tools (`pnpm meeting:eval`) with the Rust core, in the place of the Electron server. So both engines run through the same scripts, the same copies of the data, the same models and the same checks. `scripts/meeting-v2/eval/native-parity.mjs` then compares the two databases and prints only numbers. The procedure is in the skill `meeting-eval`.
+
+**Result: no difference.** Nine recorded meetings of the owner, 7 in English and 2 in Portuguese, with Qwen3 ASR 1.7B, the diarizer, and a local language model:
+
+| | Equal |
+|---|---|
+| Transcribed words | 48,579, with 0 changed, added or lost |
+| Pieces with their times and speakers, and the turns of the voices | all |
+| Questions to the language model, their settings and their answers | 251 of 251 |
+| Corrected texts, suggested names, summaries, tags | all |
+
+| Runs | Meetings | Language model |
+|---|---|---|
+| Transcription, Enhance and Summarize | 9 | Gemma 4 E2B |
+| Long summary in parts (budget 1,600 tokens) | 2 | Gemma 4 E2B |
+| Enhance and Summarize | 2 | Gemma 4 E4B |
+
+These runs had temperature 0. With the normal settings, two runs of each engine on two meetings were equal too. All runs used the code from before the corrections of the ECC reviews; after them, the two reference meetings were compared again and were equal. The automatic checks of the eval find the same few faults in both engines, and no new one in Rust. Small differences that were put in by hand were found.
+
+**Speed: the same.** One meeting of 71 minutes (422 pieces), three times with each engine in turns, on a Mac (M5 Max) that did nothing else. The eval looks every two seconds.
+
+| | Electron | Rust |
+|---|---|---|
+| Transcription | 141, 147 and 153 s | 144, 148 and 148 s |
+| Enhance and Summarize | 115, 113 and 115 s | 111, 113 and 115 s |
+
+The models take almost all of this time. The worker of the language model needed about 4.5 GB at most with both (Gemma 4 E2B).
+
+**Privacy.** The tool refuses the data folder of the app, stored keys, own servers, and each model that is not on this Mac. The eval works on copies, without network, and nothing of a meeting is in git.
+
+**Not proven:** the scores against the answers of the owner (the folder with them was not there), a cloud, and the memory of a folder, which needs the search.
