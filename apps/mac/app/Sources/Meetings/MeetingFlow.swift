@@ -169,22 +169,27 @@ import OpenstyleDesignSystem
 
     private func rest() { clock?.cancel(); clock = nil }
 
-    /// The app ends. The core saves the recording, and nothing here asks any more.
+    /// The app ends. The core saves the recording, and nothing here asks any more. No `ended` has to come: this is the last state.
     func close() {
         (core, recording) = (nil, nil)
-        rest()
         looks?.cancel()
         starts?.cancel()
+        reset()
+        (question, capsule) = (nil, nil)
+    }
+
+    private func reset() {
+        rest()
+        (phase, recording, state, id, problem) = (.idle, nil, nil, nil, nil)
+        (seconds, microphone, mac, changes) = (0, 0, 0, false)
     }
 
     private func ended(_ meeting: Meeting) {
-        rest()
+        guard !closed else { return }
         let shown = capsule != nil
-        (phase, recording, state, id, problem) = (.idle, nil, nil, nil, nil)
-        (seconds, microphone, mac, changes) = (0, 0, 0, false)
+        reset()
         if let error = meeting.error { fault = error }
         if shown { capsule = .ended }
-        if closed { return }
         onChanged()
         look()
     }

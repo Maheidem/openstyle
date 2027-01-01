@@ -635,7 +635,7 @@ import XCTest
 
     /// Each way back to the core is closed after the end: a load, a look, the watch of a job, the end of a recording, and a start that answers late.
     func testNoCallToTheCoreAfterTheEnd() async throws {
-        for late in ["runs", "starts", "fails", "asks"] {
+        for late in ["runs", "paused", "saves", "starts", "fails", "asks"] {
             let core = CountingCore(), model = MeetingsModel(core), flow = MeetingFlow(core, microphoneAllowed: { true })
             var changes = 0, questions = 0
             flow.onChanged = { changes += 1; model.load() }
@@ -645,16 +645,37 @@ import XCTest
             await screen.until("asked") { core.answer != nil }
             XCTAssertTrue(Set(core.calls).isSuperset(of: ["folders", "meetings", "job", "start"]), "\(core.calls)")
 
-            if late == "runs" {
+            var shows: [Bool] = []
+            flow.onShow = { shows.append($0) }
+            if ["runs", "paused", "saves"].contains(late) {
                 core.answer?.resume(returning: .started(recording: Ended(core)))
                 await screen.until("it runs") { flow.phase == .recording && changes == 1 }
+                if late == "paused" { core.listener?.changed(state: RecordingState(startedAt: 1, pausedAt: 5_000, microphone: 0, speaker: 0, microphoneLost: false)) }
+                if late == "paused" { await screen.until("paused") { flow.phase == .paused } }
+                if late == "saves" { flow.stop(); await screen.until("stop") { core.calls.contains("stop") } }
+                XCTAssertEqual(shows, [true])
             }
+            let before: MeetingFlow.Phase = switch late {
+            case "runs": .recording
+            case "paused": .paused
+            case "saves": .saving
+            default: .starting
+            }
+            XCTAssertEqual(flow.phase, before)
 
             model.close()
             flow.close()
             (core.calls, changes) = ([], 0)
+            // At once, and without an `ended`.
+            func isOver(_ when: String) {
+                XCTAssertEqual(flow.phase, .idle, "\(late) \(when)")
+                XCTAssertEqual([flow.capsule == nil, flow.id == nil, flow.problem == nil, flow.question == nil, flow.fault == nil, flow.changes == false, flow.clock == nil], Array(repeating: true, count: 7), "\(late) \(when)")
+                XCTAssertEqual([Double(flow.seconds), flow.microphone, flow.mac], [0, 0, 0], "\(late) \(when)")
+            }
+            isOver("at once")
+            XCTAssertEqual(shows, before == .starting ? [] : [true, false], "the panel is gone: \(late)")
             switch late {
-            case "runs": break
+            case "runs", "paused", "saves": break
             case "starts": core.answer?.resume(returning: .started(recording: Ended(core)))
             case "fails": core.answer?.resume(throwing: CoreError.Helper(text: "late"))
             default: core.answer?.resume(returning: .devicesChanged(devices: MeetingDevices(microphone: nil, speaker: nil, skipped: nil, changed: true, lastMicrophone: nil, lastSpeaker: nil, key: "k")))
@@ -662,11 +683,9 @@ import XCTest
             try await Task.sleep(for: .milliseconds(100))
             core.listener?.changed(state: RecordingState(startedAt: 1, pausedAt: nil, microphone: 1, speaker: 1, microphoneLost: false))
             try await Task.sleep(for: .milliseconds(50))
-            XCTAssertEqual([flow.phase == .recording, flow.capsule != nil], late == "runs" ? [true, true] : [false, false], late)
-            XCTAssertEqual(flow.microphone, 0, "no level after the end")
-            try await everything(model, flow) // the phase still says that it records
-            core.listener?.ended(meeting: CountingCore.one)
-            await screen.until("idle") { flow.phase == .idle || late != "runs" }
+            isOver("after a late answer and a level")
+            try await everything(model, flow)
+            core.listener?.ended(meeting: Meeting(id: "a", title: nil, startedAt: 1, endedAt: 2, durationMs: 1, state: .failed, hasAudio: true, error: "late", folder: nil, event: nil, language: nil, context: nil, enhanced: false, partial: false, tags: []))
             try await everything(model, flow)
             model.load()
             flow.look()
@@ -674,7 +693,8 @@ import XCTest
             try await Task.sleep(for: .milliseconds(1_200)) // longer than one look at a job
             XCTAssertEqual(core.calls, [], late)
             XCTAssertEqual([changes, questions], [0, 0], late)
-            XCTAssertEqual([flow.clock == nil, model.watch == nil, flow.question == nil, flow.fault == nil], [true, true, true, true], late)
+            isOver("at the end")
+            XCTAssertNil(model.watch, late)
         }
     }
 
