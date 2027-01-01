@@ -113,12 +113,13 @@ import XCTest
     private static func all<V>(_ type: V.Type, in view: NSView) -> [V] { ([view as? V].compactMap { $0 }) + view.subviews.flatMap { all(type, in: $0) } }
     private func click(_ view: NSView, in window: NSWindow) {
         let place = view.convert(NSPoint(x: view.bounds.midX, y: view.bounds.midY), to: nil)
+        // Both at once: a text waits for the "up" after a "down", and without it for ever.
         for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-            // Through the app, as macOS does it: then it is also the current event.
             let event = NSEvent.mouseEvent(with: type, location: place, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
             NSApp.postEvent(event, atStart: false)
-            while let next = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp], until: Date(timeIntervalSinceNow: 0.2), inMode: .default, dequeue: true) { NSApp.sendEvent(next) }
         }
+        // Through the app, as macOS does it: then it is also the current event.
+        while let next = NSApp.nextEvent(matching: [.leftMouseDown, .leftMouseUp], until: Date(timeIntervalSinceNow: 0.2), inMode: .default, dequeue: true) { NSApp.sendEvent(next) }
     }
 
     /// macOS gives a click to a control only when the app is in front.

@@ -464,7 +464,14 @@ import XCTest
             let editor = try await cursor(name)
             XCTAssertEqual(editor.string, text, name)
             try view.picture(name)
-            if ["folder-description", "meeting-move-many"].contains(name) { try small(name) }
+            if ["folder-description", "meeting-move-many"].contains(name) {
+                let window = screen.app.window!, size = window.contentView!.frame.size
+                window.setContentSize(NSSize(width: 760, height: 480))
+                try await Task.sleep(for: .milliseconds(200))
+                try view.picture(name + "-small")
+                window.setContentSize(size)
+            }
+            try await Task.sleep(for: .milliseconds(200)) // a picture blocks the main queue
             (model.naming, model.describes, model.moves) = (nil, nil, nil)
             await screen.until("the end of \(name)") { !(self.screen.app.window?.firstResponder is NSTextView) }
             try await Task.sleep(for: .milliseconds(300)) // the form fades out

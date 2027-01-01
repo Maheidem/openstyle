@@ -77,7 +77,7 @@ import XCTest
         await screen.until("the sound") { !self.page.opens }
         view.settle()
         // The head tells its height after its first layout.
-        if let host = table?.enclosingScrollView?.superview as? TranscriptHost { await screen.until("the head") { self.view.settle(); return host.engine.bar.frame.minY > 60 } }
+        if let host = table?.enclosingScrollView?.superview as? TranscriptHost { await screen.until("the head") { host.engine.bar.frame.minY > 60 } }
     }
     /// What the app puts in the queue, for example the new height of the head, runs only when the test waits.
     private func rest() async { for _ in 0 ..< 3 { view.settle(); try? await Task.sleep(for: .milliseconds(30)) } }
@@ -246,7 +246,7 @@ import XCTest
         // A person can only press a name in sight, and the editor closes when it goes away. The screen of the CI is small.
         let list = try XCTUnwrap(table)
         list.scrollRowToVisible(row + TranscriptEngine.before)
-        await screen.until("the name in sight") { list.visibleRect.contains(list.rect(ofRow: row + TranscriptEngine.before)) }
+        await screen.until("the name in sight") { list.visibleRect.insetBy(dx: 0, dy: -1).contains(list.rect(ofRow: row + TranscriptEngine.before)) } // AppKit rounds the place
         page.play(turn.id)
         page.editName(of: turn.id)
         await screen.until("the editor") { NSApp.windows.contains { $0.isVisible && $0.firstResponder is NSTextView && $0 !== self.screen.app.window } }
