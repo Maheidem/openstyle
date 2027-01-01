@@ -382,7 +382,8 @@ async fn the_same_as_the_electron_app() {
         }
     }
     let questions: Vec<Value> = asked.iter().map(|a| a.0.clone()).collect();
-    let theirs = case.electron(&copy, "ask", &questions);
+    // On the same rows: two places with the same score stand in the order of their row numbers.
+    let theirs = case.electron(&moved, "ask", &questions);
     assert_eq!(theirs.len(), asked.len());
     let (mut full, mut answered) = (0, 0);
     for ((question, scope, way), theirs) in asked.iter().zip(&theirs) {
