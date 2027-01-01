@@ -44,6 +44,22 @@ fn read(file: &Path) -> rusqlite::Result<Connection> {
     Ok(db)
 }
 
+const NEAR: [&str; 2] = ["local-mlx", "local-mlx-llm"];
+
+/// A setting can send one task to another model, for example `llm_task_assignments`.
+fn goes_away(setting: &Value) -> bool {
+    match setting {
+        Value::Array(all) => all.iter().any(goes_away),
+        Value::Object(all) => all.iter().any(|(key, value)| match value.as_str() {
+            Some(provider) if key.to_lowercase().starts_with("provider") => {
+                !NEAR.contains(&provider)
+            }
+            _ => goes_away(value),
+        }),
+        _ => false,
+    }
+}
+
 /// Only a copy, and only models on this Mac.
 fn check(file: &Path) -> Result<(), Fault> {
     let real = file.canonicalize()?;
@@ -57,34 +73,70 @@ fn check(file: &Path) -> Result<(), Fault> {
     }
     let far = "SELECT (SELECT count(*) FROM model_configs WHERE provider NOT IN ('local-mlx', 'local-mlx-llm'))
         + (SELECT count(*) FROM own_servers) + (SELECT count(*) FROM api_keys)";
-    match read(&real)?.query_row(far, [], |r| r.get(0))? {
-        0 => Ok(()),
-        n => {
-            Err(format!("{n} rows with a server, a key or a model that is not on this Mac").into())
+    let db = read(&real)?;
+    let count: i64 = db.query_row(far, [], |r| r.get(0))?;
+    if count > 0 {
+        let text = "rows with a server, a key or a model that is not on this Mac";
+        return Err(format!("{count} {text}").into());
+    }
+    let mut settings = db.prepare("SELECT key, value FROM settings WHERE value IS NOT NULL")?;
+    let rows = settings.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    for row in rows {
+        let (key, value): (String, String) = row?;
+        if serde_json::from_str(&value).is_ok_and(|v| goes_away(&v)) {
+            return Err(format!("the setting {key} uses a model that is not on this Mac").into());
         }
+    }
+    Ok(())
+}
+
+/// The core has its own name for the file, and the eval tools read the file by theirs. So the name of the core
+/// becomes a link to the file. Nothing that is there already is changed or deleted.
+fn link(file: &Path) -> Result<PathBuf, Fault> {
+    let own = file.file_name().ok_or("no file")?;
+    let data = file.parent().ok_or("no folder")?;
+    let name = data.join("openstyle-native.sqlite");
+    if own == "openstyle-native.sqlite" {
+        return Ok(data.into());
+    }
+    match fs::symlink_metadata(&name) {
+        // An earlier start with the same file made it.
+        Ok(there) if there.is_symlink() && fs::read_link(&name)? == Path::new(own) => {}
+        Ok(_) => return Err(format!("{} is there already", name.display()).into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            std::os::unix::fs::symlink(own, name)?;
+        }
+        Err(e) => return Err(e.into()),
+    }
+    Ok(data.into())
+}
+
+fn text(path: PathBuf) -> String {
+    path.to_string_lossy().into_owned()
+}
+
+/// Always without network, whatever the environment says.
+fn programs(here: &Path, hf_home: String) -> Programs {
+    Programs {
+        mlx_worker: env::var("OPENSTYLE_MLX_ASR_WORKER").ok(),
+        hf_home: Some(hf_home),
+        helpers: Some(text(here.join("resources/bin/darwin-arm64"))),
+        voice_models: Some(text(here.join("resources/models"))),
+        offline: true,
+        ..Programs::default()
     }
 }
 
 fn open(file: &Path) -> Result<Arc<OpenstyleCore>, Fault> {
     check(file)?;
-    let data = file.parent().ok_or("no folder")?;
-    // The core has its own name for the file. The eval tools read the file by theirs.
-    let name = data.join("openstyle-native.sqlite");
-    let _ = fs::remove_file(&name);
-    std::os::unix::fs::symlink(file.file_name().ok_or("no file")?, name)?;
+    let data = link(file)?;
     let here = env::current_dir()?;
-    let text = |path: PathBuf| path.to_string_lossy().into_owned();
-    let programs = Programs {
-        mlx_worker: env::var("OPENSTYLE_MLX_ASR_WORKER").ok(),
-        hf_home: Some(env::var("HF_HOME").map_err(|_| "set HF_HOME")?),
-        helpers: Some(text(here.join("resources/bin/darwin-arm64"))),
-        voice_models: Some(text(here.join("resources/models"))),
-        ..Programs::default()
-    };
-    let vec0 = text(here.join("node_modules/sqlite-vec-darwin-arm64/vec0.dylib"));
+    let hf_home = env::var("HF_HOME").map_err(|_| "set HF_HOME")?;
+    let programs = programs(&here, hf_home);
+    let vec0 = here.join("node_modules/sqlite-vec-darwin-arm64/vec0.dylib");
     Ok(OpenstyleCore::new(
-        text(data.into()),
-        vec0,
+        text(data),
+        text(vec0),
         programs,
         Arc::new(NoSecrets),
     )?)
@@ -188,6 +240,21 @@ async fn serve(State(eval): State<Arc<Eval>>, request: Request) -> Response {
     }
 }
 
+/// Until the server or the wish to end. `stop` always runs, also after a fault of the server: else a model or a
+/// helper would stay.
+async fn until_end(
+    serve: impl Future<Output = std::io::Result<()>>,
+    end: impl Future<Output = ()>,
+    stop: impl FnOnce() + Send + 'static,
+) -> Result<(), Fault> {
+    let done = tokio::select! {
+        done = serve => done,
+        () = end => Ok(()),
+    };
+    tokio::task::spawn_blocking(stop).await?;
+    Ok(done?)
+}
+
 #[tokio::main]
 async fn main() -> Result<(), Fault> {
     let var = |name: &str| env::var(name).map_err(|_| format!("set {name}"));
@@ -198,6 +265,12 @@ async fn main() -> Result<(), Fault> {
     }
     let token = var("OPENSTYLE_AUTH_TOKEN")?;
     let listener = tokio::net::TcpListener::bind(("127.0.0.1", port)).await?;
+    use tokio::signal::unix::{SignalKind, signal};
+    let (mut end, mut stop) = (
+        signal(SignalKind::terminate())?,
+        signal(SignalKind::interrupt())?,
+    );
+    // After this line, nothing leaves without `until_end`.
     let core = open(&file)?;
     let eval = Arc::new(Eval {
         core: core.clone(),
@@ -205,19 +278,15 @@ async fn main() -> Result<(), Fault> {
         token,
     });
     let app = Router::new().fallback(serve).with_state(eval);
-    use tokio::signal::unix::{SignalKind, signal};
-    let (mut end, mut stop) = (
-        signal(SignalKind::terminate())?,
-        signal(SignalKind::interrupt())?,
-    );
     println!("the Rust core listens on port {port}");
-    tokio::select! {
-        done = async { axum::serve(listener, app).await } => done?,
-        _ = end.recv() => {}
-        _ = stop.recv() => {}
-    }
-    tokio::task::spawn_blocking(move || core.stop()).await?;
-    Ok(())
+    let end = async {
+        tokio::select! {
+            _ = end.recv() => {}
+            _ = stop.recv() => {}
+        }
+    };
+    let serve = async { axum::serve(listener, app).await };
+    until_end(serve, end, move || core.stop()).await
 }
 
 #[cfg(test)]
@@ -232,7 +301,7 @@ mod tests {
         let db = Connection::open(&file).unwrap();
         let schema = include_str!("../../../crates/openstyle-db/src/schema68.sql");
         // The tables of the search need a library, and no check reads them.
-        for part in ["model_configs", "own_servers", "api_keys"] {
+        for part in ["model_configs", "own_servers", "api_keys", "settings"] {
             let from = schema.find(&format!("CREATE TABLE {part}")).unwrap();
             let end = from + schema[from..].find(");").unwrap() + 2;
             db.execute_batch(&schema[from..end]).unwrap();
@@ -265,5 +334,86 @@ mod tests {
         let link = dir.path().join("link.db");
         std::os::unix::fs::symlink(file, &link).unwrap();
         assert!(check(&link).is_err());
+    }
+
+    #[test]
+    fn a_setting_that_sends_a_task_away() {
+        let refused = |key: &str, value: &str| {
+            let rows = format!("INSERT INTO settings (key, value) VALUES ('{key}', '{value}')");
+            let (_dir, file) = data("copy", &rows);
+            check(&file).is_err()
+        };
+        let task = |provider: &str| {
+            format!(
+                r#"{{"meetingEnhance":{{"mode":"auto","modelOverride":{{"provider":"{provider}","model_id":"x"}}}}}}"#
+            )
+        };
+        for provider in ["openai", "server", "anthropic", ""] {
+            assert!(
+                refused("llm_task_assignments", &task(provider)),
+                "{provider}"
+            );
+        }
+        assert!(refused("anything", r#"[{"a": {"providerId": "groq"}}]"#));
+        assert!(!refused("llm_task_assignments", &task("local-mlx-llm")));
+        let params = r#"{"meetingEnhance":{"mode":"custom","params":{"temperature":0}}}"#;
+        assert!(!refused("llm_task_assignments", params));
+        assert!(!refused("owner_name", "Ana, provider of trees"));
+    }
+
+    #[test]
+    fn nothing_goes_to_the_network() {
+        assert!(programs(Path::new("/x"), "/y".into()).offline);
+    }
+
+    /// The input is never deleted, whatever its name is, and neither is a file that is there already.
+    #[test]
+    fn the_input_stays() {
+        let near = "INSERT INTO settings (key, value) VALUES ('a', 'b')";
+        let (_dir, file) = data("copy", near);
+        let own = file.with_file_name("openstyle-native.sqlite");
+        let bytes = fs::read(&file).unwrap();
+
+        // A link, and the same one at the next start.
+        for _ in 0..2 {
+            assert_eq!(link(&file).unwrap(), file.parent().unwrap());
+            assert!(fs::symlink_metadata(&own).unwrap().is_symlink());
+            assert_eq!(fs::read(&own).unwrap(), bytes);
+        }
+        // A link to something else, and a real file.
+        fs::remove_file(&own).unwrap();
+        std::os::unix::fs::symlink("other.db", &own).unwrap();
+        assert!(link(&file).is_err());
+        fs::remove_file(&own).unwrap();
+        fs::write(&own, "precious").unwrap();
+        assert!(link(&file).is_err());
+        assert_eq!(fs::read(&own).unwrap(), b"precious");
+        // The input itself has the name of the core.
+        fs::rename(&file, &own).unwrap();
+        assert_eq!(link(&own).unwrap(), own.parent().unwrap());
+        assert!(!fs::symlink_metadata(&own).unwrap().is_symlink());
+        assert_eq!(fs::read(&own).unwrap(), bytes);
+    }
+
+    #[tokio::test]
+    async fn all_stops_also_after_a_fault_of_the_server() {
+        use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
+        for broken in [true, false] {
+            let stopped = Arc::new(AtomicBool::new(false));
+            let sign = stopped.clone();
+            let serve = async move {
+                match broken {
+                    true => Err(std::io::Error::other("no")),
+                    false => std::future::pending().await,
+                }
+            };
+            let end = async move {
+                if broken {
+                    std::future::pending().await
+                }
+            };
+            let done = until_end(serve, end, move || sign.store(true, SeqCst)).await;
+            assert_eq!((done.is_err(), stopped.load(SeqCst)), (broken, true));
+        }
     }
 }

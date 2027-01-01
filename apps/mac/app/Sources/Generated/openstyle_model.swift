@@ -2596,6 +2596,10 @@ public struct Programs: Equatable, Hashable {
      */
     public var voiceModels: String?
     public var ffmpeg: String?
+    /**
+     * No download and no question to models.dev. The variable `HF_HUB_OFFLINE` does the same.
+     */
+    public var offline: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -2617,7 +2621,10 @@ public struct Programs: Equatable, Hashable {
          */helpers: String? = nil, 
         /**
          * The folder with the models of `fluidaudio-diarize`.
-         */voiceModels: String? = nil, ffmpeg: String? = nil) {
+         */voiceModels: String? = nil, ffmpeg: String? = nil, 
+        /**
+         * No download and no question to models.dev. The variable `HF_HUB_OFFLINE` does the same.
+         */offline: Bool = false) {
         self.mlxWorker = mlxWorker
         self.whisperServer = whisperServer
         self.whisperModels = whisperModels
@@ -2628,6 +2635,7 @@ public struct Programs: Equatable, Hashable {
         self.helpers = helpers
         self.voiceModels = voiceModels
         self.ffmpeg = ffmpeg
+        self.offline = offline
     }
 
     
@@ -2655,7 +2663,8 @@ public struct FfiConverterTypePrograms: FfiConverterRustBuffer {
                 hfHome: FfiConverterOptionString.read(from: &buf), 
                 helpers: FfiConverterOptionString.read(from: &buf), 
                 voiceModels: FfiConverterOptionString.read(from: &buf), 
-                ffmpeg: FfiConverterOptionString.read(from: &buf)
+                ffmpeg: FfiConverterOptionString.read(from: &buf), 
+                offline: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -2670,6 +2679,7 @@ public struct FfiConverterTypePrograms: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.helpers, into: &buf)
         FfiConverterOptionString.write(value.voiceModels, into: &buf)
         FfiConverterOptionString.write(value.ffmpeg, into: &buf)
+        FfiConverterBool.write(value.offline, into: &buf)
     }
 }
 

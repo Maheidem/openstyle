@@ -51,6 +51,7 @@ fn the_requests_of_the_eval_tools() {
         .env("PORT", port.to_string())
         .env("OPENSTYLE_AUTH_TOKEN", "t")
         .env("HF_HOME", dir.path())
+        .env_remove("HF_HUB_OFFLINE")
         .stdout(Stdio::null())
         .spawn()
         .unwrap();

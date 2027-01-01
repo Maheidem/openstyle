@@ -188,7 +188,8 @@ impl OpenstyleCore {
             coreml: programs.coreml_worker.map(Into::into),
             coreml_models: programs.coreml_models.map(Into::into),
             models: programs.hf_home.map(Into::into),
-            offline: local::is_offline(std::env::var("HF_HUB_OFFLINE").ok().as_deref()),
+            offline: programs.offline
+                || local::is_offline(std::env::var("HF_HUB_OFFLINE").ok().as_deref()),
             hub: cloud.as_ref().map(|c| c.trim_end_matches("/v1").into()),
             ram: None,
         };

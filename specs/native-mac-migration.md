@@ -624,6 +624,6 @@ These runs had temperature 0. With the normal settings, two runs of each engine 
 
 The models take almost all of this time. The worker of the language model needed about 4.5 GB at most with both (Gemma 4 E2B).
 
-**Privacy.** The tool refuses the data folder of the app, stored keys, own servers, and each model that is not on this Mac. The eval works on copies, without network, and nothing of a meeting is in git.
+**Privacy.** The tool refuses the data folder of the app, stored keys, own servers, and each model that is not on this Mac, also one that a setting gives to a single task. It has no network of its own accord: no download and no question to `models.dev` (`Programs.offline`). It never changes or deletes a file that is there already. The eval works on copies, without network, and nothing of a meeting is in git.
 
 **Not proven:** the scores against the answers of the owner (the folder with them was not there), a cloud, and the memory of a folder, which needs the search.
