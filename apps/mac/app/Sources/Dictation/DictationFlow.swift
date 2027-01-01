@@ -220,7 +220,7 @@ import os
 
     static func words(_ error: Error) -> String {
         switch error {
-        case let CoreError.Setup(text), let CoreError.Transcription(text, _), let CoreError.Database(text), let CoreError.Invalid(text), let CoreError.Helper(text), let CoreError.DataDir(text): text
+        case let CoreError.Setup(text), let CoreError.Transcription(text, _), let CoreError.Database(text), let CoreError.Invalid(text), let CoreError.Conflict(text), let CoreError.Helper(text), let CoreError.DataDir(text): text
         default: "Something went wrong. Try again."
         }
     }
