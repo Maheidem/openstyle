@@ -35,6 +35,8 @@ const evidence = await server("meetings/workflow/nodes/verify-evidence.ts");
 const prompts = await server("meetings/workflow/prompts.ts");
 const summary = await server("meetings/workflow/summary-pure.ts");
 const schemas = await server("meetings/workflow/schemas.ts");
+const tagging = await server("meetings/workflow/nodes/suggest-tags.ts");
+const titles = await server("meetings/meeting-title.ts");
 
 /** The parse of one answer, as the gateway does it. Null: it does not have the form. */
 function readStage(stage, text) {
@@ -160,6 +162,11 @@ const rules = {
       new Map(Object.entries(seen)),
     )[0].corrections,
   label: correct.stripSpeakerLabel,
+  sample: tagging.sampleLines,
+  tags: tagging.suggestedTagNames,
+  title: titles.cleanTitle,
+  overview: (overview) => titles.overviewOf(JSON.stringify({ overview }), null),
+  may_title: titles.aiMayWriteTitle,
   prompt: (name, ...args) => prompts[name](...args),
   read_stage: readStage,
   read_cut: (stage, text) =>

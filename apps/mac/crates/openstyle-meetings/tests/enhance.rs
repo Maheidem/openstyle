@@ -11,6 +11,7 @@ use openstyle_meetings::enhance::{
     speakers::{self, Kind, Known, Proposal, Shown},
     spelling,
     summary::{self, Action, Answer as Part, Proven, Stage, Summary},
+    topics,
 };
 use openstyle_meetings::merge::Speaker;
 use serde_json::json;
@@ -931,4 +932,70 @@ fn answers_that_are_cut() {
     compare("read_stage", read);
     compare("read_cut", cut);
     compare("cut_overview", overviews);
+}
+
+#[test]
+fn tags_and_titles() {
+    let mut random = Random(101);
+    let (mut samples, mut tags, mut titles, mut overviews) = (vec![], vec![], vec![], vec![]);
+    for _ in 0..8_000 {
+        let lines: Vec<String> = (0..random.below(40))
+            .map(|_| sentence(&mut random, 12).join(" "))
+            .collect();
+        let budget = random.below(300);
+        samples.push((
+            vec![json!(lines), json!(budget)],
+            json!(topics::sample(&lines, budget)),
+        ));
+        let all = [
+            "Kubernetes",
+            "machine_learning",
+            " Machine  Learning ",
+            "__",
+            "",
+            "ÉTÉ",
+            "a_b__c",
+            "x y\u{a0}z",
+            "0123456789012345678901234567890123456789",
+            "01234567890123456789012345678901234567890",
+            "👍👍👍👍👍👍👍👍👍👍👍👍👍👍👍👍👍👍👍👍",
+            "one",
+            "two",
+            "three",
+        ];
+        let some: Vec<String> = (0..random.below(9))
+            .map(|_| (*random.pick(&all)).into())
+            .collect();
+        tags.push((vec![json!(some)], json!(topics::tags(&some))));
+        let marks = [
+            "", "\"", "“", "**", "'", ".", "。", "...", " ", "\n", "Title: ", "TITLE :", "title",
+            "«", "`",
+        ];
+        let count = [3, 8, 30][random.below(3)];
+        let mut title = sentence(&mut random, count).join(random.pick(&[" ", "  ", "-"]));
+        for _ in 0..random.below(5) {
+            title = match random.below(2) {
+                0 => format!("{}{title}", random.pick(&marks)),
+                _ => format!("{title}{}", random.pick(&marks)),
+            };
+        }
+        titles.push((vec![json!(title)], json!(topics::title(&title))));
+        let text = title.repeat(1 + random.below(20));
+        overviews.push((vec![json!(text)], json!(topics::overview(&text))));
+    }
+    let sources = [
+        None,
+        Some("default"),
+        Some("file"),
+        Some("calendar"),
+        Some("user"),
+        Some("ai"),
+        Some(""),
+    ];
+    let sources = sources.map(|s| (vec![json!(s)], json!(topics::may_title(s))));
+    compare("sample", samples);
+    compare("tags", tags);
+    compare("title", titles);
+    compare("overview", overviews);
+    compare("may_title", sources.into());
 }

@@ -7,3 +7,4 @@ pub mod prompts;
 pub mod speakers;
 pub mod spelling;
 pub mod summary;
+pub mod topics;
