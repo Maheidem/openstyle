@@ -2054,7 +2054,7 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func meetingNotes(id: String) throws  -> MeetingNotes
     
     /**
-     * Goes on with the run that the end of the app interrupted.
+     * Goes on with the newest run that the end of the app interrupted, also when a newer one is complete.
      */
     func resumeMeeting(id: String) throws 
     
@@ -2561,7 +2561,7 @@ open func meetingNotes(id: String)throws  -> MeetingNotes  {
 }
     
     /**
-     * Goes on with the run that the end of the app interrupted.
+     * Goes on with the newest run that the end of the app interrupted, also when a newer one is complete.
      */
 open func resumeMeeting(id: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
@@ -4000,7 +4000,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_meeting_notes() != 31378) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_resume_meeting() != 57719) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_resume_meeting() != 7395) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_summarize_meeting() != 14610) {

@@ -673,3 +673,178 @@ async fn a_meeting_that_is_deleted_in_the_middle() {
         );
     }
 }
+
+impl Case {
+    /// A run in the middle of its pieces, and then the app ends.
+    async fn interrupted(&mut self, between: impl FnOnce(&Self)) {
+        self.meeting("a", &short(&talk(5, 130)));
+        self.model("notes-60");
+        self.core.enhance_meeting("a".into()).unwrap();
+        self.until("a piece", || {
+            self.core
+                .meeting_job("a".into())
+                .is_some_and(|j| j.done >= 1)
+        })
+        .await;
+        self.restart(between).await;
+    }
+    fn count(&self, table: &str) -> u64 {
+        self.sql(&format!("SELECT count(*) AS n FROM {table}"))[0]["n"]
+            .as_u64()
+            .unwrap()
+    }
+}
+
+/// An interrupted Enhance stays reachable behind a newer summary.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_older_run_goes_on() {
+    let mut case = Case::new();
+    case.interrupted(|case| {
+        case.sql("UPDATE llm_runs SET resume_count = 1"); // it does not go on by itself
+    })
+    .await;
+    let notes = || case.core.meeting_notes("a".into()).unwrap();
+    assert!(notes().can_go_on);
+    case.model("notes");
+    case.core.summarize_meeting("a".into()).unwrap();
+    case.wait("a").await;
+    let run = notes().run.unwrap();
+    assert!(!run.enhance && run.state == MeetingRunState::Succeeded && notes().can_go_on);
+    case.core.resume_meeting("a".into()).unwrap();
+    case.wait("a").await;
+    let all = case.sql("SELECT kind, status, resume_count FROM llm_runs ORDER BY started_at");
+    assert_eq!(
+        (&all[0]["kind"], &all[0]["resume_count"]),
+        (&json!("enhance"), &json!(2))
+    );
+    assert!(
+        ["succeeded", "partial"].contains(&all[0]["status"].as_str().unwrap()),
+        "{all:?}"
+    );
+    assert!(!notes().can_go_on && case.points().is_empty());
+}
+
+/// The app ends after the summary is written and before the next save point. The same run writes it again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_summary_is_written_once() {
+    let mut case = Case::new();
+    case.meeting("a", &short(&talk(5, 30)));
+    case.core.enhance_meeting("a".into()).unwrap();
+    case.wait("a").await;
+    assert_eq!(case.count("meeting_summaries"), 1);
+    case.sql(
+        "CREATE TRIGGER lost BEFORE INSERT ON llm_checkpoints
+           WHEN (SELECT count(*) FROM meeting_summary_versions) > 0 BEGIN SELECT RAISE(ABORT, 'lost'); END",
+    );
+    case.model("notes-100");
+    case.core.enhance_meeting("a".into()).unwrap();
+    case.until("the new summary", || {
+        case.count("meeting_summary_versions") == 1
+    })
+    .await;
+    case.restart(|case| {
+        case.sql("DROP TRIGGER lost");
+    })
+    .await;
+    case.until("it goes on", || case.core.meeting_job("a".into()).is_some())
+        .await;
+    case.wait("a").await;
+    assert_ne!(case.run("a").state, MeetingRunState::Failed);
+    assert_eq!(
+        (
+            case.count("meeting_summary_versions"),
+            case.count("meeting_summaries")
+        ),
+        (1, 1)
+    );
+    let twice = "SELECT 1 FROM llm_call_links GROUP BY call_id, target_type, target_id, seq HAVING count(*) > 1";
+    assert!(case.sql(twice).is_empty());
+}
+
+/// A save point can hold anything: another type, no texts, pieces that are not there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_damaged_save_point() {
+    let set = |path: &str, value: &str| {
+        format!("CAST(json_set(CAST(checkpoint AS TEXT), '$.{path}', json('{value}')) AS BLOB)")
+    };
+    for change in [
+        "CAST(checkpoint AS TEXT)".to_owned(),
+        "NULL".into(),
+        "5".into(),
+        "x'00ff'".into(),
+        set("prepared.texts", "[]"),
+        set("prepared.pieces[0].end", "9999"),
+        set("prepared.pieces[0]", r#"{"start":3,"end":1}"#),
+        set("pieces.99", r#"{"status":"ok","units":[]}"#),
+        set("models", "null"),
+    ] {
+        let mut case = Case::new();
+        case.interrupted(|case| {
+            case.sql(&format!("UPDATE llm_checkpoints SET checkpoint = {change}"));
+        })
+        .await;
+        case.until("it ends", || case.run("a").state == MeetingRunState::Failed)
+            .await;
+        assert_eq!(
+            case.run("a").error_kind.as_deref(),
+            Some("graph_changed"),
+            "{change}"
+        );
+        assert!(case.points().is_empty(), "{change}");
+    }
+}
+
+/// The state, the mark of the meeting and the save point change together, or not at all.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_end_of_a_run_is_one_step() {
+    let mut case = Case::new();
+    case.meeting("a", &short(&talk(3, 4)));
+    case.sql("CREATE TRIGGER stays BEFORE DELETE ON llm_checkpoints BEGIN SELECT RAISE(ABORT, 'no'); END");
+    case.core.enhance_meeting("a".into()).unwrap();
+    case.wait("a").await;
+    let state = |case: &Case| {
+        let sql = "SELECT r.status, m.enhanced_at IS NULL AS open, (SELECT count(*) FROM llm_checkpoints) AS points FROM llm_runs r, meetings m";
+        case.sql(sql)[0].clone()
+    };
+    assert_eq!(
+        state(&case),
+        json!({ "status": "running", "open": 1, "points": 1 })
+    );
+    case.restart(|case| {
+        case.sql("DROP TRIGGER stays");
+    })
+    .await;
+    case.until("it ends", || state(&case)["status"] == "succeeded")
+        .await;
+    assert_eq!(
+        state(&case),
+        json!({ "status": "succeeded", "open": 0, "points": 0 })
+    );
+}
+
+/// A server tells its key in the place of the finish reason. It is in no row and in no save point.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_secret_in_a_save_point() {
+    let case = Case::new();
+    case.meeting("a", &short(&talk(5, 60)));
+    case.sql(
+        "CREATE TABLE seen (text TEXT);
+         CREATE TRIGGER see AFTER INSERT ON llm_checkpoints BEGIN INSERT INTO seen VALUES (CAST(NEW.checkpoint AS TEXT)); END",
+    );
+    case.model("notes-leaks");
+    case.core.enhance_meeting("a".into()).unwrap();
+    case.wait("a").await;
+    let run = case.run("a");
+    assert_eq!(
+        (run.state, run.error_kind.as_deref()),
+        (MeetingRunState::Failed, Some("abnormal_stop"))
+    );
+    let all = json!([
+        case.sql("SELECT * FROM seen"),
+        case.sql("SELECT * FROM llm_calls"),
+        case.sql("SELECT * FROM llm_runs"),
+        case.sql("SELECT * FROM llm_run_steps")
+    ]);
+    assert!(all[0].to_string().contains("[key]") && all[1].to_string().contains("[key]"));
+    assert!(!all.to_string().contains("sk-hidden"));
+}

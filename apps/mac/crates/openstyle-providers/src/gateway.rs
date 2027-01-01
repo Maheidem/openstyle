@@ -12,6 +12,7 @@ use crate::{
     sampling::Resolved,
     structured::{self, Ask, Change, Fault, Heard, Turn, Usage},
 };
+use openstyle_model::secrets::hide;
 use reqwest::{StatusCode, header::HeaderMap};
 use serde_json::{Value, json};
 use std::{
@@ -385,7 +386,7 @@ impl Gateway {
         });
         let finish_raw = heard.as_ref().and_then(|h| h.finish_raw.clone());
         let usage = heard.as_ref().map(|h| h.usage).unwrap_or_default();
-        let model = heard.as_ref().and_then(|h| h.served.clone());
+        let model = heard.as_ref().and_then(|h| h.served.as_deref().map(hide));
         let model = model.unwrap_or(name);
         match result {
             Ok(value) => Ok(Answer {

@@ -1194,6 +1194,7 @@ dependencies = [
 name = "openstyle-meetings"
 version = "0.1.0"
 dependencies = [
+ "openstyle-model",
  "openstyle-providers",
  "rustix",
  "serde",

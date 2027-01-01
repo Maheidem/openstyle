@@ -196,6 +196,18 @@ impl End {
 }
 
 impl State {
+    /// Its parts fit together. A save point that somebody changed or that is damaged can hold anything.
+    pub fn is_sound(&self) -> bool {
+        let Some(p) = &self.prepared else {
+            return self.pieces.is_empty();
+        };
+        let fits = |r: &Range<usize>| r.start < r.end && r.end <= p.texts.len();
+        self.models.is_some()
+            && !p.texts.is_empty()
+            && p.pieces.iter().all(fits)
+            && self.pieces.keys().all(|i| *i < p.pieces.len())
+    }
+
     pub fn kind(&self) -> &'static str {
         if self.enhance { "enhance" } else { "summarize" }
     }

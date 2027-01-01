@@ -142,6 +142,9 @@ pub fn answer(body: &Value) -> Response {
     let mut content = write(name, &system, &user, &format["schema"]).to_string();
     let n = number(&format!("{name}{}", body["messages"]));
     let mut finish = "stop";
+    if body["model"] == "notes-leaks" {
+        finish = "sk-hidden-123456"; // a server that is broken and tells its key
+    }
     match n % 29 {
         0 => return (StatusCode::SERVICE_UNAVAILABLE, "busy").into_response(),
         1 => content.truncate(content.len() / 2),

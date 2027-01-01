@@ -194,14 +194,25 @@ impl Db {
         Ok(())
     }
 
-    /// The older summary stays as a version.
+    /// The older summary stays as a version. `run`: when the app stopped after this write and before the next
+    /// save point, the run comes here again, and then the same summary changes nothing.
     pub fn save_summary(
         &mut self,
         meeting: &str,
+        run: Option<&str>,
         s: &Summary,
         links: &[(i64, Link)],
     ) -> Result<(), Error> {
         let tx = self.conn.transaction()?;
+        let sql =
+            "SELECT 1 FROM meeting_summaries s JOIN llm_runs r ON r.id = ?2 WHERE s.meeting_id = ?1
+               AND s.created_at >= r.started_at AND s.markdown = ?3 AND s.summary_json = ?4";
+        if tx
+            .prepare(sql)?
+            .exists(params![meeting, run, s.markdown, s.json])?
+        {
+            return Ok(());
+        }
         tx.execute(
             "INSERT INTO meeting_summary_versions (meeting_id, markdown, summary_json, llm_provider, llm_model,
                input_tokens, output_tokens, cost_usd, created_at, partial, replaced_at)
@@ -326,10 +337,10 @@ impl Db {
         let sql = "SELECT type, checkpoint FROM llm_checkpoints
              WHERE thread_id = ?1 AND checkpoint_ns = ?2 AND checkpoint_id = 'state'";
         let row = self.conn.query_row(sql, [run, SPACE], |r| {
-            Ok((
-                r.get::<_, Option<String>>(0)?,
-                r.get::<_, Option<Vec<u8>>>(1)?,
-            ))
+            // Anything else than a text and bytes is not from here.
+            let kind = r.get_ref(0)?.as_str().ok().map(str::to_owned);
+            let bytes = r.get_ref(1)?.as_blob().ok().map(<[u8]>::to_vec);
+            Ok((kind, bytes))
         });
         let Some((kind, bytes)) = row.optional()? else {
             return Ok(match self.has_checkpoint(run)? {

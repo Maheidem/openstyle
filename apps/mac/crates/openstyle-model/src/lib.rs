@@ -509,6 +509,8 @@ pub struct MeetingNotes {
     pub summary: Option<MeetingSummary>,
     pub tags: Vec<String>,
     pub run: Option<MeetingRun>,
+    /// The end of the app interrupted a run, maybe an older one than `run`. `resume_meeting` goes on with it.
+    pub can_go_on: bool,
 }
 
 /// The work on one meeting that runs now.
@@ -525,6 +527,21 @@ pub struct MeetingJob {
     pub cancelled: bool,
     /// Only for Enhance and Summarize.
     pub step: Option<MeetingStep>,
+}
+
+impl MeetingJob {
+    /// At its start.
+    pub fn new(kind: MeetingJobKind) -> Self {
+        Self {
+            kind,
+            finds_speakers: false,
+            done: 0,
+            total: 0,
+            failed: 0,
+            cancelled: false,
+            step: None,
+        }
+    }
 }
 
 /// One text of a meeting, by its time.

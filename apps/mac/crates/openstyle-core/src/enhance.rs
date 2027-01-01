@@ -1088,7 +1088,7 @@ impl Flow {
             });
             let links: Vec<_> = links.collect();
             match self
-                .write(|db| db.save_summary(&self.meeting, &own, &links))
+                .write(|db| db.save_summary(&self.meeting, Some(&self.id), &own, &links))
                 .await
             {
                 Ok(()) => saved.wrote = true,
@@ -1279,7 +1279,7 @@ impl Flow {
             Some(_) => Ending::Failed,
             None => state.end(cancelled),
         };
-        let mut db = self.core.db();
+        let db = self.core.db();
         if end == Ending::Gone || !db.has_meeting(&self.meeting).unwrap_or(true) {
             return; // its record is gone too
         }
@@ -1292,21 +1292,19 @@ impl Flow {
             kind: "internal".into(),
             detail: "The run ended before this step ended.".into(),
         });
-        let _ = db.finish_run(
-            &self.id,
-            &RunEnd {
-                status: end.stored().into(),
-                error,
-                result: state.counts(),
-                lost: *lock(&self.lost),
-                at,
-            },
-        );
-        if end == Ending::Succeeded && state.enhance {
-            let _ = db.set_enhanced(&self.meeting, at);
+        let enhanced = end == Ending::Succeeded && state.enhance;
+        let end = RunEnd {
+            status: end.stored().into(),
+            error,
+            result: state.counts(),
+            lost: *lock(&self.lost),
+            at,
+        };
+        let meeting = enhanced.then_some(&*self.meeting);
+        if let Err(e) = db.close_run(&self.id, &end, &open, meeting) {
+            // All of it is as before, so the next start of the app goes on from the save point.
+            eprintln!("The end of a run was not saved: {e}");
         }
-        let _ = db.close_steps(&self.id, "failed", Some(&open));
-        let _ = db.delete_checkpoints(&self.id);
     }
 }
 
@@ -1589,7 +1587,14 @@ fn run_state(state: &str) -> MeetingRunState {
 }
 
 impl Core {
-    fn start_run(self: &Arc<Self>, id: &str, enhance: bool, by: &str) -> Result<(), CoreError> {
+    /// `slot`: the place that the work before this one had.
+    fn start_run(
+        self: &Arc<Self>,
+        id: &str,
+        enhance: bool,
+        by: &str,
+        slot: Option<Slot>,
+    ) -> Result<(), CoreError> {
         let row = self.db().meeting(id).map_err(database)?;
         let row = row.ok_or_else(|| invalid("This meeting is not there any more."))?;
         use openstyle_db::State::{Summarized, Transcribed};
@@ -1608,7 +1613,13 @@ impl Core {
         } else {
             MeetingJobKind::Summarize
         };
-        let slot = self.slot(id, kind)?;
+        let slot = match slot {
+            Some(slot) => {
+                slot.becomes(kind);
+                slot
+            }
+            None => self.slot(id, kind)?,
+        };
         let run = NewRun {
             id: self.db().new_meeting_id().map_err(database)?,
             scope: "meeting".into(),
@@ -1667,11 +1678,13 @@ impl Core {
         RT.spawn_blocking(move || RT.block_on(work()));
     }
 
-    /// After a transcription, when the person wants it.
-    pub(crate) fn enhance_alone(self: &Arc<Self>, id: &str) {
+    /// After a transcription, when the person wants it. It keeps the place of the transcription.
+    pub(crate) fn enhance_alone(self: &Arc<Self>, slot: Slot) {
         let on = self.db().setting("meeting_enhance_auto_run").ok().flatten();
+        let id = slot.meeting().to_owned();
         if on.as_deref() == Some("true")
-            && let Err(e) = self.start_run(id, true, "auto")
+            && !slot.job.cancelled()
+            && let Err(e) = self.start_run(&id, true, "auto", Some(slot))
         {
             eprintln!("Enhance did not start: {e}");
         }
@@ -1683,16 +1696,16 @@ impl Core {
             kind: kind.into(),
             detail: text.into(),
         };
-        let mut db = self.db();
+        let db = self.db();
         let end = RunEnd {
             status: "failed".into(),
             error: Some(error.clone()),
             at: now(),
             ..RunEnd::default()
         };
-        let _ = db.finish_run(run, &end);
-        let _ = db.close_steps(run, "failed", Some(&error));
-        let _ = db.delete_checkpoints(run);
+        if let Err(e) = db.close_run(run, &end, &error, None) {
+            eprintln!("The end of a run was not saved: {e}");
+        }
     }
 
     /// Goes on from the save point. One of the Electron app, or of another version, is not read: that run
@@ -1712,7 +1725,9 @@ impl Core {
             .checkpoint(&run.id, state::VERSION)
             .map_err(database)?;
         let state = match point {
-            Checkpoint::Own(state) => serde_json::from_value::<State>(state).ok(),
+            Checkpoint::Own(state) => serde_json::from_value::<State>(state)
+                .ok()
+                .filter(State::is_sound),
             _ => None,
         };
         let Some(state) = state else {
@@ -1796,18 +1811,17 @@ impl OpenstyleCore {
     /// Corrects words, looks for the names of the voices, and writes a summary, tags and a title. It returns
     /// at once: ask `meeting_job` for its progress.
     pub fn enhance_meeting(&self, id: String) -> Result<(), CoreError> {
-        self.0.start_run(&id, true, "button")
+        self.0.start_run(&id, true, "button", None)
     }
 
     /// Only a new summary, and a title when nobody gave one.
     pub fn summarize_meeting(&self, id: String) -> Result<(), CoreError> {
-        self.0.start_run(&id, false, "button")
+        self.0.start_run(&id, false, "button", None)
     }
 
-    /// Goes on with the run that the end of the app interrupted.
+    /// Goes on with the newest run that the end of the app interrupted, also when a newer one is complete.
     pub fn resume_meeting(&self, id: String) -> Result<(), CoreError> {
-        let run = self.0.db().last_run(&id).map_err(database)?;
-        let run = run.filter(|r| r.status == "interrupted");
+        let run = self.0.db().interrupted_run(&id).map_err(database)?;
         let run = run.ok_or_else(|| invalid("There is nothing to go on with."))?;
         self.0.resume(&run)
     }
@@ -1849,6 +1863,7 @@ impl OpenstyleCore {
             }),
             tags: db.meeting_tags(&id).map_err(database)?,
             run,
+            can_go_on: db.interrupted_run(&id).map_err(database)?.is_some(),
         })
     }
 }

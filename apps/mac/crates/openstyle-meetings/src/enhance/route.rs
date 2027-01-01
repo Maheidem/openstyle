@@ -1,6 +1,7 @@
 //! What to do when a question or its answer does not fit (`workflow/unit.ts`): first without thoughts, then
 //! in two halves, then with more room. And when to give up on the whole run.
 
+use openstyle_model::secrets::hide;
 use openstyle_providers::{
     gateway::{Answer, Halt},
     js,
@@ -46,7 +47,7 @@ impl Failure {
             raw_finish_reason: None,
             attempt: None,
             llm_call_ids: vec![],
-            message: one_line(message),
+            message: one_line(&hide(message)),
         }
     }
 
@@ -54,7 +55,7 @@ impl Failure {
         Self {
             kind: fault.kind.into(),
             finish_reason: fault.finish.map(Into::into),
-            raw_finish_reason: fault.finish_raw.clone(),
+            raw_finish_reason: fault.finish_raw.as_deref().map(hide),
             attempt: fault.row.map(|r| r.1),
             llm_call_ids: calls.to_vec(),
             ..Self::internal(node, Some(key), &fault.message)

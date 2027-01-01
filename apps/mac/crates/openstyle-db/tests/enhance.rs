@@ -107,7 +107,9 @@ fn the_results_of_a_run() {
             created_at: n,
             ..Summary::default()
         };
-        db.save_summary("a", &summary, &[]).unwrap();
+        db.save_summary("a", Some("r"), &summary, &[]).unwrap();
+        // The same once more, as after a crash.
+        db.save_summary("a", Some("r"), &summary, &[]).unwrap();
     }
     assert_eq!(db.summary_texts("a").unwrap().1.as_deref(), Some("# 2"));
     assert_eq!(

@@ -10,6 +10,7 @@ use crate::{
     re,
     sampling::Resolved,
 };
+use openstyle_model::secrets::hide;
 use serde_json::{Map, Value, json};
 use std::time::Duration;
 
@@ -100,7 +101,8 @@ impl Fault {
     pub fn new(kind: &'static str, message: impl Into<String>) -> Self {
         Self {
             kind,
-            message: message.into(),
+            // A provider can have written anything into it, also a key.
+            message: hide(&message.into()),
             ..Self::default()
         }
     }

@@ -1780,13 +1780,21 @@ public struct MeetingNotes: Equatable, Hashable {
     public var summary: MeetingSummary?
     public var tags: [String]
     public var run: MeetingRun?
+    /**
+     * The end of the app interrupted a run, maybe an older one than `run`. `resume_meeting` goes on with it.
+     */
+    public var canGoOn: Bool
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(summary: MeetingSummary?, tags: [String], run: MeetingRun?) {
+    public init(summary: MeetingSummary?, tags: [String], run: MeetingRun?, 
+        /**
+         * The end of the app interrupted a run, maybe an older one than `run`. `resume_meeting` goes on with it.
+         */canGoOn: Bool) {
         self.summary = summary
         self.tags = tags
         self.run = run
+        self.canGoOn = canGoOn
     }
 
     
@@ -1807,7 +1815,8 @@ public struct FfiConverterTypeMeetingNotes: FfiConverterRustBuffer {
             try MeetingNotes(
                 summary: FfiConverterOptionTypeMeetingSummary.read(from: &buf), 
                 tags: FfiConverterSequenceString.read(from: &buf), 
-                run: FfiConverterOptionTypeMeetingRun.read(from: &buf)
+                run: FfiConverterOptionTypeMeetingRun.read(from: &buf), 
+                canGoOn: FfiConverterBool.read(from: &buf)
         )
     }
 
@@ -1815,6 +1824,7 @@ public struct FfiConverterTypeMeetingNotes: FfiConverterRustBuffer {
         FfiConverterOptionTypeMeetingSummary.write(value.summary, into: &buf)
         FfiConverterSequenceString.write(value.tags, into: &buf)
         FfiConverterOptionTypeMeetingRun.write(value.run, into: &buf)
+        FfiConverterBool.write(value.canGoOn, into: &buf)
     }
 }
 

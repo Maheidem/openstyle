@@ -285,6 +285,26 @@ impl Db {
         Ok(())
     }
 
+    /// The end of a run with all that belongs to it, or nothing of it: its state, its open steps, the mark of
+    /// the meeting that was enhanced, and its save point.
+    pub fn close_run(
+        &self,
+        id: &str,
+        end: &End,
+        open: &Fault,
+        enhanced: Option<&str>,
+    ) -> Result<(), Error> {
+        let tx = self.conn.unchecked_transaction()?;
+        self.finish_run(id, end)?;
+        self.close_steps(id, "failed", Some(open))?;
+        if let Some(meeting) = enhanced {
+            self.set_enhanced(meeting, end.at)?;
+        }
+        delete_checkpoints(&tx, id)?;
+        tx.commit()?;
+        Ok(())
+    }
+
     /// What the run read, so that a later start knows whether the meeting changed.
     pub fn set_input_hash(&self, id: &str, hash: &str) -> Result<(), Error> {
         let sql = "UPDATE llm_runs SET input_hash = ?2 WHERE id = ?1";
@@ -471,6 +491,15 @@ impl Db {
     pub fn last_run(&self, meeting: &str) -> Result<Option<Run>, Error> {
         let sql = format!(
             "SELECT {RUN} FROM llm_runs WHERE scope = 'meeting' AND scope_id = ?1
+               AND kind IN ('enhance', 'summarize') ORDER BY started_at DESC, rowid DESC LIMIT 1"
+        );
+        Ok(self.conn.query_row(&sql, [meeting], run).optional()?)
+    }
+
+    /// The newest run of this meeting that can go on.
+    pub fn interrupted_run(&self, meeting: &str) -> Result<Option<Run>, Error> {
+        let sql = format!(
+            "SELECT {RUN} FROM llm_runs WHERE scope = 'meeting' AND scope_id = ?1 AND status = 'interrupted'
                AND kind IN ('enhance', 'summarize') ORDER BY started_at DESC, rowid DESC LIMIT 1"
         );
         Ok(self.conn.query_row(&sql, [meeting], run).optional()?)

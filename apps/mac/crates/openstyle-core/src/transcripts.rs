@@ -106,6 +106,16 @@ impl Slot {
     pub(crate) fn meeting(&self) -> &str {
         &self.id
     }
+
+    /// The next work on the same meeting. The place is never free in between, and a cancel still counts.
+    pub(crate) fn becomes(&self, kind: MeetingJobKind) {
+        self.core.leave_aligner(&self.id, self.job.cancelled());
+        let mut now = self.job.now();
+        *now = MeetingJob {
+            cancelled: now.cancelled,
+            ..MeetingJob::new(kind)
+        };
+    }
 }
 
 impl Drop for Slot {
@@ -341,15 +351,7 @@ impl Core {
             }));
         }
         let job = Arc::new(Job {
-            now: Mutex::new(MeetingJob {
-                kind,
-                finds_speakers: false,
-                done: 0,
-                total: 0,
-                failed: 0,
-                cancelled: false,
-                step: None,
-            }),
+            now: Mutex::new(MeetingJob::new(kind)),
             cancel: watch::Sender::new(false),
             work: Mutex::default(),
         });
@@ -935,9 +937,7 @@ impl Core {
                 core.write_markdown(&slot.id, &folder);
             }
             if good {
-                let id = slot.id.clone();
-                drop(slot); // the next work needs the place
-                core.enhance_alone(&id);
+                core.enhance_alone(slot);
             }
         });
         *job.work.lock().unwrap_or_else(|e| e.into_inner()) = Some(work.abort_handle());
