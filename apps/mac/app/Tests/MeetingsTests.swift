@@ -573,7 +573,7 @@ import XCTest
 
     /// Each way back to the core is closed after the end: a load, a look, the watch of a job, the end of a recording, and a start that answers late.
     func testNoCallToTheCoreAfterTheEnd() async throws {
-        for late in ["starts", "fails", "asks"] {
+        for late in ["runs", "starts", "fails", "asks"] {
             let core = CountingCore(), model = MeetingsModel(core), flow = MeetingFlow(core, microphoneAllowed: { true })
             var changes = 0, questions = 0
             flow.onChanged = { changes += 1; model.load() }
@@ -583,10 +583,16 @@ import XCTest
             await screen.until("asked") { core.answer != nil }
             XCTAssertTrue(Set(core.calls).isSuperset(of: ["folders", "meetings", "job", "start"]), "\(core.calls)")
 
+            if late == "runs" {
+                core.answer?.resume(returning: .started(recording: Ended()))
+                await screen.until("it runs") { flow.phase == .recording && changes == 1 }
+            }
+
             model.close()
             flow.close()
-            core.calls = []
+            (core.calls, changes) = ([], 0)
             switch late {
+            case "runs": break
             case "starts": core.answer?.resume(returning: .started(recording: Ended()))
             case "fails": core.answer?.resume(throwing: CoreError.Helper(text: "late"))
             default: core.answer?.resume(returning: .devicesChanged(devices: MeetingDevices(microphone: nil, speaker: nil, skipped: nil, changed: true, lastMicrophone: nil, lastSpeaker: nil, key: "k")))
@@ -594,9 +600,10 @@ import XCTest
             try await Task.sleep(for: .milliseconds(100))
             core.listener?.changed(state: RecordingState(startedAt: 1, pausedAt: nil, microphone: 1, speaker: 1, microphoneLost: false))
             try await Task.sleep(for: .milliseconds(50))
-            XCTAssertNotEqual(flow.phase, .recording, late)
-            XCTAssertNil(flow.capsule, late)
+            XCTAssertEqual([flow.phase == .recording, flow.capsule != nil], late == "runs" ? [true, true] : [false, false], late)
+            XCTAssertEqual(flow.microphone, 0, "no level after the end")
             core.listener?.ended(meeting: CountingCore.one)
+            await screen.until("idle") { flow.phase == .idle || late != "runs" }
             model.load()
             flow.look()
             flow.start(in: nil)
