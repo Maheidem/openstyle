@@ -39,7 +39,7 @@ enum Page: Int, CaseIterable {
         models.changed = { [weak self] in self?.refresh(); self?.tone.load() }
         settings.changed = { [weak self] in self?.settingsChanged() }
         meeting.onChanged = { [weak self] in self?.meetings.load() }
-        meeting.onQuestion = { [weak self] in self?.open(.meetings) }
+        meeting.onAttention = { [weak self] in self?.open(.meetings) }
         flow.onSaved = { [weak self] in self?.dictations.load() }
         refresh()
     }

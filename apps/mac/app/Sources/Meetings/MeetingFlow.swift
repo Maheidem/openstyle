@@ -24,7 +24,7 @@ import OpenstyleDesignSystem
     /// What the next recording uses. `nil`: macOS gives no list.
     private(set) var devices: MeetingDevices?
     /// Not the devices of the last meeting. The person has to say yes.
-    var question: MeetingDevices? { didSet { if question != nil { onQuestion() } } }
+    var question: MeetingDevices? { didSet { if question != nil { onAttention() } } }
     /// `nil`: no panel. It stays until the capsule says that its last motion is over.
     private(set) var capsule: OSMeetingPhase? { didSet { if (capsule == nil) != (oldValue == nil) { onShow(capsule != nil) } } }
 
@@ -33,8 +33,8 @@ import OpenstyleDesignSystem
     @ObservationIgnored var onShow: (Bool) -> Void = { _ in }
     /// The list of the meetings changed: a start, or an end.
     @ObservationIgnored var onChanged: () -> Void = {}
-    /// The window has to show a question.
-    @ObservationIgnored var onQuestion: () -> Void = {}
+    /// The window has to show a question, or why nothing started. The panel of the menu bar is closed then.
+    @ObservationIgnored var onAttention: () -> Void = {}
 
     private let core: OpenstyleCore, mic: () -> Bool?
     @ObservationIgnored private var recording: MeetingRecording?
@@ -67,7 +67,7 @@ import OpenstyleDesignSystem
         // With no answer yet, macOS asks when the recording opens the microphone.
         guard mic() != false else {
             (fault, noPermission) = ("Openstyle cannot hear you. Turn on the microphone for Openstyle in System Settings.", true)
-            return
+            return onAttention()
         }
         phase = .starting
         let listener = Listener { [weak self] in self?.heard($0) } ended: { [weak self] in self?.ended($0) }
@@ -88,6 +88,7 @@ import OpenstyleDesignSystem
                 }
             } catch {
                 (phase, fault) = (.idle, DictationFlow.words(error))
+                onAttention()
             }
         }
     }
@@ -98,7 +99,7 @@ import OpenstyleDesignSystem
         guard phase != .idle, phase != .saving else { return }
         self.state = state
         let paused = state.pausedAt != nil
-        (microphone, mac) = paused ? (0, 0) : (Double(state.microphone), Double(state.speaker))
+        (microphone, mac) = paused ? (0, 0) : (state.microphoneLost ? 0 : state.microphone, state.speaker)
         if state.microphoneLost { problem = "The microphone went away. The sound of the Mac is still recorded." } else if phase == .recording { problem = nil }
         if phase != .starting { show(paused) }
         tick()

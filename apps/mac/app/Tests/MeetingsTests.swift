@@ -219,11 +219,25 @@ import XCTest
         XCTAssertNil(flow.fault, "a new start takes the message away")
     }
 
+    /// The panel of the menu bar is closed when the answer comes, so the window shows it.
+    func testAStartFromTheMenuBarShowsItsFault() async throws {
+        screen.model.page = .home
+        try recorder("fault 0 ERR_START 1")
+        flow.start(in: nil)
+        await screen.until("fault") { self.flow.fault != nil }
+        XCTAssertEqual(screen.model.page, .meetings)
+        screen.model.page = .home
+        screen.mac.microphoneAllowed = false
+        flow.start(in: nil)
+        XCTAssertEqual(screen.model.page, .meetings)
+    }
+
     func testAMicrophoneThatGoesAway() async throws {
         try recorder("lost 20")
         view.press("Start recording")
         await screen.until("lost") { self.flow.problem != nil }
         XCTAssertEqual(flow.phase, .recording, "the sound of the Mac goes on")
+        XCTAssertEqual(flow.microphone, 0, "it hears nothing, so it shows no level")
         says("The microphone went away")
         try view.picture("meetings-microphone-lost")
         try XCTUnwrap(screen.app.pill.panel?.contentView).picture("capsule-problem")
