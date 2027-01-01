@@ -34,6 +34,7 @@ const { __setMeetingsTestOverrides } = await import(
   `${repo}/apps/server/src/routes/meetings.ts`
 );
 const imports = await route("meetings-import");
+const records = await route("meetings-runs");
 
 function sound() {
   const wav = Buffer.alloc(44 + 32_000);
@@ -157,6 +158,8 @@ for await (const line of createInterface({ input: process.stdin })) {
       body: form,
     });
     answer = await imports.request(request);
+  } else if (/\/llm-(runs|calls)/.test(path)) {
+    answer = await records.request(path);
   } else {
     answer = await meetings.request(path, {
       method,
