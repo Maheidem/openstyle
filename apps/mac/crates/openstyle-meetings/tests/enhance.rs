@@ -191,7 +191,7 @@ fn corrections_that_count() {
 #[test]
 fn spelling_that_code_can_correct() {
     let mut random = Random(29);
-    let terms: Vec<String> = "Openstyle|OpenAI|GitHub|Tableau|Heidemann|Go|open|Straße|state-of-the-art|ACME Corp|openai|RAG|Água| |—|“Quoted”|Lima|Heidemanm".split('|').map(Into::into).collect();
+    let terms: Vec<String> = "Openstyle|OpenAI|GitHub|Tableau|Heidemann|Go|open|Straße|state-of-the-art|ACME Corp|openai|RAG|Água| |—|“Quoted”|Lima|Heidemanm|GitHubOpen".split('|').map(Into::into).collect();
     let mut texts = vec![];
     for _ in 0..12_000 {
         let mut own: Vec<String> = (0..random.below(7))
@@ -200,12 +200,13 @@ fn spelling_that_code_can_correct() {
         if random.below(4) == 0 {
             own.push(word(&mut random).into());
         }
-        const NEAR: &str = "openai OPENAI, open style open, style (open style) git hub Git-hub Heidemen Heidemenn HEIDEMANN heidemann, Heidemanm Tablaeu Tableaux tableau go rag straße state of the art acme corp água lima openstyle. Openstile “quoted”";
+        const NEAR: &str = "openai OPENAI, open style open, style (open style) git hub Git-hub Heidemen Heidemenn HEIDEMANN heidemann, Heidemanm Tablaeu Tableaux tableau go rag straße state of the art acme corp água lima openstyle. Openstile “quoted” Heideman Heideman";
         let near: Vec<&str> = NEAR.split(' ').collect();
         let words: Vec<String> = sentence(&mut random, 14)
             .into_iter()
             .map(|w| match random.below(2) {
                 0 => w,
+                _ if random.below(12) == 0 => "git hub open".into(),
                 _ => (*random.pick(&near)).into(),
             })
             .collect();
@@ -668,6 +669,12 @@ fn prompts_of_the_workflow() {
 /// Items as a model writes them: some say the same in other words.
 fn item(random: &mut Random) -> String {
     const ITEMS: &str = "We ship the Android app on Friday|Ship the iOS app on Friday|The Android app ships on Friday|Ana will send the deck|Send the deck|Ana sends the whole deck to Tom|Tom's team checks the budget for the new office|The team of Tom checks the new office budget again|We agreed to move the cluster to Kubernetes|move the cluster|Move the cluster to Kubernetes next week|ok|Is it done?|is  IT done?|Mudar o cluster para Kubernetes|# A title\nwith lines|line one\r\n  line two|";
+    if random.below(3) == 0 {
+        // Many of the same words.
+        let words = "team checks budget new office again monday lisbon".split(' ');
+        let words: Vec<&str> = words.filter(|_| random.below(5) > 0).collect();
+        return words.join(" ");
+    }
     let all: Vec<&str> = ITEMS.split('|').collect();
     (*random.pick(&all)).into()
 }
