@@ -352,6 +352,24 @@ jobs:
           key: ${{ runner.os }}-${{ runner.arch }}-native-mac-${{ hashFiles('apps/mac/Cargo.lock', 'apps/mac/rust-toolchain.toml') }}
           restore-keys: ${{ runner.os }}-${{ runner.arch }}-native-mac-
 
+      # Only restore, as above. The keys are those of "Cache native helpers" and "Cache built ffmpeg". scripts/programs builds what is missing.
+      - name: Restore native helpers
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            apps/electron/resources/bin/darwin-arm64
+            apps/electron/resources/models
+          key: ${{ runner.os }}-${{ runner.arch }}-native-${{ hashFiles('apps/electron/native/**', 'apps/electron/scripts/compile-native.js') }}
+
+      - name: Restore ffmpeg
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/freestyle/ffmpeg
+          key: ${{ runner.os }}-${{ runner.arch }}-ffmpeg-${{ hashFiles('apps/electron/scripts/download-ffmpeg.mjs') }}
+
+      - name: Programs for the meetings
+        run: scripts/programs
+
       - name: Check Rust format
         run: cargo fmt --check
 

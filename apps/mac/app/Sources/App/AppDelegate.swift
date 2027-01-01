@@ -27,7 +27,7 @@ import SwiftUI
             return stop("Give a data folder: Openstyle --data <folder>. There is no default folder in this build.")
         }
         let folder = URL(fileURLWithPath: dir)
-        do { try begin(folder, KeychainSecrets(folder), .mac()) } catch { return stop(error.localizedDescription) }
+        do { try begin(folder, KeychainSecrets(folder), .mac(), .inTheApp) } catch { return stop(error.localizedDescription) }
         NSApp.mainMenu = Menus.make(self)
         tray.addToMenuBar()
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.model?.meeting.woke() } }
@@ -67,6 +67,7 @@ import SwiftUI
     /// The signed copy of sqlite-vec in this app.
     nonisolated static var vec0: String { Bundle.main.privateFrameworksURL!.appending(path: "vec0.dylib").path }
 
+    // The tests give their own programs, or none.
     func begin(_ dir: URL, _ secrets: SecretStore, _ devices: Devices, _ programs: Programs = Programs()) throws {
         core = try OpenstyleCore(dataDir: dir.path, vec0: Self.vec0, programs: programs, secrets: secrets)
         model = AppModel(core, devices)

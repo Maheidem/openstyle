@@ -43,6 +43,19 @@ jobs:
           sudo xcode-select -s /Applications/Xcode_16.2.app
           pnpm run compile:native
 
+      # Equal to "Cache built ffmpeg" in build.yml. A build from source takes about 5 min.
+      - name: Cache built ffmpeg
+        id: ffmpeg
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/freestyle/ffmpeg
+          key: ${{ runner.os }}-${{ runner.arch }}-ffmpeg-${{ hashFiles('apps/electron/scripts/download-ffmpeg.mjs') }}
+
+      - name: Build ffmpeg
+        if: steps.ffmpeg.outputs.cache-hit != 'true'
+        working-directory: apps/electron
+        run: node scripts/download-ffmpeg.mjs
+
   # The key, the paths and the environment must stay equal to the job
   # native-mac in build.yml, which only restores this cache.
   native-mac:

@@ -1,0 +1,8 @@
+#!/bin/bash
+# The large programs for the meetings, which the app copies and signs: the one that finds the voices, its models, and ffmpeg.
+# The scripts of the Electron app build them, or take them from their cache. What is there already stays.
+set -euo pipefail; cd "$(dirname "$0")/../../electron"
+B=resources/bin/darwin-arm64
+[ -x $B/fluidaudio-diarize ] && [ -d resources/models/speaker-diarization ] && [ -d resources/models/silero-vad ] || node scripts/compile-native.js
+[ -x $B/ffmpeg ] || node scripts/download-ffmpeg.mjs
+for p in $B/fluidaudio-diarize $B/ffmpeg resources/models/speaker-diarization resources/models/silero-vad; do [ -e $p ] || { echo "missing: $p"; exit 1; }; done

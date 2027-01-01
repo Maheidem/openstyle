@@ -29,15 +29,47 @@ targets:
     postBuildScripts:
       # The helpers of the Electron app, from the same source and with the same command. Rust starts them as processes of their own. Xcode does not compile their top-level code.
       - name: Helpers
-        inputFiles: ["$(SRCROOT)/../../electron/native/macos-key-listener.swift", "$(SRCROOT)/../../electron/native/macos-fast-paste.swift", "$(SRCROOT)/../../electron/native/macos-output-volume.swift", "$(SRCROOT)/../../electron/native/macos-media-control.swift"]
-        outputFiles: ["$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-key-listener", "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-fast-paste", "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-output-volume", "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-media-control"]
+        inputFiles:
+          - "$(SRCROOT)/../../electron/native/macos-key-listener.swift"
+          - "$(SRCROOT)/../../electron/native/macos-fast-paste.swift"
+          - "$(SRCROOT)/../../electron/native/macos-output-volume.swift"
+          - "$(SRCROOT)/../../electron/native/macos-media-control.swift"
+          - "$(SRCROOT)/../../electron/native/macos-meeting-capture.swift"
+          - "$(SRCROOT)/../../electron/native/macos-calendar.swift"
+        outputFiles:
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-key-listener"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-fast-paste"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-output-volume"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-media-control"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-meeting-capture"
+          - "$(TARGET_BUILD_DIR)/$(CONTENTS_FOLDER_PATH)/Helpers/macos-calendar"
         script: |
           for i in $(seq 0 $((SCRIPT_INPUT_FILE_COUNT - 1))); do
             IN=SCRIPT_INPUT_FILE_$i; OUT=SCRIPT_OUTPUT_FILE_$i
             mkdir -p "$(dirname "${!OUT}")"
             xcrun swiftc -O -target "arm64-apple-macos$MACOSX_DEPLOYMENT_TARGET" "${!IN}" -o "${!OUT}"
             [ "$ENABLE_HARDENED_RUNTIME" = YES ] && RUNTIME="--options runtime" || RUNTIME=""
-            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" $RUNTIME --timestamp=none "${!OUT}"
+            # These two use the microphone and the calendar. macOS asks for the app, but each program needs the right too.
+            case "${!OUT}" in */macos-meeting-capture | */macos-calendar) RIGHTS="--entitlements $SRCROOT/Entitlements/Helpers.entitlements" ;; *) RIGHTS="" ;; esac
+            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" $RUNTIME $RIGHTS --timestamp=none "${!OUT}"
+          done
+      # Too large to build here: the program that finds the voices with its models, and ffmpeg for the import. The Electron app builds and caches them: scripts/programs.
+      - name: Programs
+        basedOnDependencyAnalysis: false
+        script: |
+          FROM="$SRCROOT/../../electron/resources"; APP="$TARGET_BUILD_DIR/$CONTENTS_FOLDER_PATH"; MISSING=""
+          for p in bin/darwin-arm64/fluidaudio-diarize bin/darwin-arm64/ffmpeg models/speaker-diarization models/silero-vad; do [ -e "$FROM/$p" ] || MISSING="$MISSING $(basename "$p")"; done
+          if [ -n "$MISSING" ]; then
+            # A build for the tests works without them. A build for a person does not.
+            [ "$CONFIGURATION" = Debug ] && { echo "warning: without$MISSING. Run scripts/programs."; exit 0; }
+            echo "error: missing:$MISSING. Run scripts/programs."; exit 1
+          fi
+          mkdir -p "$APP/Helpers" "$APP/Resources/models"
+          rsync -a --delete "$FROM/models/" "$APP/Resources/models/"
+          [ "$ENABLE_HARDENED_RUNTIME" = YES ] && RUNTIME="--options runtime" || RUNTIME=""
+          for p in fluidaudio-diarize ffmpeg; do
+            rm -f "$APP/Helpers/$p"; cp "$FROM/bin/darwin-arm64/$p" "$APP/Helpers/$p"
+            codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" $RUNTIME --timestamp=none "$APP/Helpers/$p"
           done
       # The tests run in the Debug app. Without this, macOS brings it to the front when it starts. main.swift makes it a normal app again when it is not a test.
       # The input makes Xcode write Info.plist first. Without it, Xcode can write the file later and the change is lost.
@@ -56,6 +88,8 @@ targets:
         LSApplicationCategoryType: public.app-category.productivity
         NSAppTransportSecurity: { NSAllowsLocalNetworking: true }
         NSMicrophoneUsageDescription: "Openstyle records your voice when you dictate or record a meeting."
+        NSAudioCaptureUsageDescription: "Openstyle records the sound of this Mac during the meetings that you choose to record."
+        NSCalendarsFullAccessUsageDescription: "Openstyle reads your calendar events to link meetings to them. It never writes to your calendar."
     settings:
       base:
         PRODUCT_NAME: Openstyle
