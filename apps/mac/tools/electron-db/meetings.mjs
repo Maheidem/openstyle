@@ -39,6 +39,127 @@ const tagging = await server("meetings/workflow/nodes/suggest-tags.ts");
 const titles = await server("meetings/meeting-title.ts");
 const { planPoolStart } = await server("mlx-llm/pool.ts");
 const { memoryBudgetBytes } = await server("mlx-llm/fit.ts");
+const unit = await server("meetings/workflow/unit.ts");
+const faults = await server("llm/gateway-errors.ts");
+
+/** One question with answers from a list, through the route of the app. */
+async function route(c) {
+  const calls = [];
+  const state = { stopped: null, cancelled: false, lost: 0, splits: 0 };
+  const signal = { aborted: false };
+  const ctx = {
+    signal,
+    isCancelled: () => state.cancelled,
+    isStopped: () => state.stopped !== null,
+    stopRun: (kind) => {
+      state.stopped = kind;
+    },
+    recordLost: () => state.lost++,
+  };
+  const tokensOf = (members) => members.reduce((n, m) => n + c.tokens[m], 0);
+  const leaves = [];
+  const faultOf = (f, id) => {
+    const facts = {
+      callId: id,
+      attempt: id === null ? null : calls.length,
+      finishReason: f.finish ?? null,
+      rawFinishReason: f.finish ?? null,
+    };
+    const init = {
+      message: f.message ?? "a  fault",
+      facts,
+      runWide: f.for_all,
+    };
+    switch (f.kind) {
+      case "length":
+        return f.input
+          ? new faults.ContextExceededError({
+              ...init,
+              source: f.sent ? "provider" : "estimate",
+            })
+          : new faults.LengthError({
+              ...init,
+              where: "output",
+              cutText: "cut",
+            });
+      case "reasoning_leak":
+        return new faults.ReasoningLeakError(init);
+      case "cancelled":
+        return new faults.CancelledError({
+          ...init,
+          phase: f.sent ? "in_flight" : "queued",
+        });
+      case "schema":
+        return new faults.SchemaError(init);
+      case "provider_auth":
+        return new faults.ProviderError({ ...init, reason: "auth" });
+      default:
+        return new faults.ModelUnavailableError(init);
+    }
+  };
+  await unit.runUnitRoute(
+    {
+      node: "correctChunk",
+      ctx,
+      profile: {
+        maxOutputTokens: c.cap,
+        reasoning: { mode: c.thinks ? "bounded" : "off" },
+      },
+      minSplitTokens: c.least,
+      minSplitTokensInput: c.least_input ?? undefined,
+      tokensOf,
+      maxOutput: (m, p) =>
+        tokensOf(m) + (p.reasoning.mode === "bounded" ? 1000 : 0),
+      fits: (m, out) => tokensOf(m) + out <= c.window,
+      call: async ({ key, members, profile, maxOutputTokens }) => {
+        const f = c.script[calls.length % c.script.length];
+        calls.push([key, members, profile.reasoning.mode, maxOutputTokens]);
+        if (f.cancels) state.cancelled = signal.aborted = true;
+        if (f.stops) state.stopped = "other";
+        const id = f.row ? calls.length : null;
+        if (!f.kind) return { callId: id };
+        throw faultOf(f, id);
+      },
+      onSplit: () => state.splits++,
+      onLeafEnd: (l) =>
+        leaves.push([
+          l.key,
+          l.members,
+          l.status,
+          l.result?.callId ?? null,
+          l.failure,
+        ]),
+    },
+    "chunk:1",
+    c.tokens.map((_, i) => i),
+  );
+  return {
+    calls,
+    leaves,
+    stopped: state.stopped,
+    lost: state.lost,
+    splits: state.splits,
+  };
+}
+
+/** How many units run until the run stops. */
+function breaker(units) {
+  const count = unit.createBreaker();
+  let stopped = null;
+  const ctx = { stopRun: (kind) => (stopped ??= kind) };
+  return units.map((leaves) => {
+    unit.recordUnitEnd(
+      count,
+      ctx,
+      leaves.map((kind) =>
+        kind === "ok" || kind === "skipped"
+          ? { status: kind, failure: null }
+          : { status: "failed", failure: { kind } },
+      ),
+    );
+    return stopped;
+  });
+}
 
 /** The parse of one answer, as the gateway does it. Null: it does not have the form. */
 function readStage(stage, text) {
@@ -168,7 +289,11 @@ const rules = {
     const plan = planPoolStart(loaded, { modelId, peakBytes }, limit);
     return plan.ok ? plan.evict : [plan.blockers, plan.neededBytes];
   },
-  pool_budget: (ram, speech) => memoryBudgetBytes(ram, speech),
+  pool_budget: (ram, speech) => Math.round(memoryBudgetBytes(ram, speech)),
+  fits: (contextWindow, input, most) =>
+    unit.fitsContext({ contextWindow }, input, most),
+  route,
+  breaker,
   sample: tagging.sampleLines,
   tags: tagging.suggestedTagNames,
   title: titles.cleanTitle,

@@ -5,6 +5,7 @@ pub mod correct;
 pub mod formats;
 pub mod pieces;
 pub mod prompts;
+pub mod route;
 pub mod speakers;
 pub mod spelling;
 pub mod summary;

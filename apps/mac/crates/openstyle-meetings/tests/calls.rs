@@ -4,9 +4,14 @@
 mod common;
 
 use common::{Random, compare};
-use openstyle_meetings::enhance::{formats, summary::Stage};
+use openstyle_meetings::enhance::{
+    formats,
+    route::{self, Breaker, End, Failure, Leaf, Step},
+    summary::Stage,
+};
 use openstyle_providers::{
     format::Format,
+    gateway::{Answer, Halt},
     pool::{self, Member},
     profile::{Profile, Registry},
     sampling::{Stored, Task},
@@ -385,11 +390,255 @@ fn the_memory_for_local_models() {
             own,
         ));
         let (ram, speech) = ((8 + random.below(120) as u64) << 30, random.below(2) == 0);
-        budgets.push((
-            vec![json!(ram), json!(speech)],
-            json!(pool::budget(ram, speech)),
-        ));
+        let whole = openstyle_providers::js::round(pool::budget(ram, speech));
+        budgets.push((vec![json!(ram), json!(speech)], json!(whole)));
     }
     compare("pool_plan", plans);
     compare("pool_budget", budgets);
+}
+
+/// One question with its answers from a list.
+struct Scripted {
+    case: Value,
+    profile: Profile,
+    calls: std::cell::RefCell<Vec<Value>>,
+    leaves: std::cell::RefCell<Vec<Value>>,
+    halt: std::cell::Cell<Halt>,
+    stopped: std::cell::Cell<Option<&'static str>>,
+    lost: std::cell::Cell<usize>,
+    splits: std::cell::Cell<usize>,
+}
+
+impl Step for Scripted {
+    fn node(&self) -> &str {
+        "correctChunk"
+    }
+    fn profile(&self) -> &Profile {
+        &self.profile
+    }
+    fn tokens(&self, members: &std::ops::Range<usize>) -> usize {
+        members
+            .clone()
+            .map(|m| self.case["tokens"][m].as_u64().unwrap() as usize)
+            .sum()
+    }
+    fn least(&self, input: bool) -> usize {
+        let own = self.case["least_input"].as_u64().filter(|_| input);
+        own.or(self.case["least"].as_u64()).unwrap() as usize
+    }
+    fn most(&self, members: &std::ops::Range<usize>, profile: &Profile) -> u32 {
+        self.tokens(members) as u32 + if profile.thinking.on { 1000 } else { 0 }
+    }
+    fn fits(&self, members: &std::ops::Range<usize>, most: u32, _: &Profile) -> bool {
+        (self.tokens(members) as u64 + u64::from(most)) <= self.case["window"].as_u64().unwrap()
+    }
+    async fn ask(
+        &self,
+        key: &str,
+        members: &std::ops::Range<usize>,
+        profile: &Profile,
+        most: u32,
+    ) -> Result<Answer, Box<Fault>> {
+        let mut calls = self.calls.borrow_mut();
+        let script = self.case["script"].as_array().unwrap();
+        let f = &script[calls.len() % script.len()];
+        let thinks = if profile.thinking.on {
+            "bounded"
+        } else {
+            "off"
+        };
+        calls.push(json!([
+            key,
+            members.clone().collect::<Vec<_>>(),
+            thinks,
+            most
+        ]));
+        if f["cancels"] == true {
+            self.halt.set(Halt::Cancelled);
+        }
+        if f["stops"] == true {
+            self.stopped.set(Some("other"));
+        }
+        let row = (f["row"] == true).then_some((calls.len() as i64, calls.len() as i64));
+        let kind = match f["kind"].as_str() {
+            None => {
+                return Ok(Answer {
+                    value: json!(null),
+                    finish_raw: "stop".into(),
+                    row,
+                });
+            }
+            Some("length") => "length",
+            Some("reasoning_leak") => "reasoning_leak",
+            Some("cancelled") => "cancelled",
+            Some("schema") => "schema",
+            Some("provider_auth") => "provider_auth",
+            _ => "model_unavailable",
+        };
+        let input = f["input"] == true;
+        Err(Fault {
+            for_all: f["for_all"] == true,
+            input,
+            sent: f["sent"] == true,
+            finish: f["finish"].as_str().map(|_| "length"),
+            finish_raw: f["finish"].as_str().map(Into::into),
+            cut: (kind == "length" && !input).then(|| "cut".into()),
+            row,
+            ..Fault::new(kind, f["message"].as_str().unwrap_or("a  fault"))
+        }
+        .into())
+    }
+    fn halt(&self) -> Halt {
+        self.halt.get()
+    }
+    fn stopped(&self) -> bool {
+        self.stopped.get().is_some()
+    }
+    fn stop(&self, kind: &'static str) {
+        self.stopped.set(Some(kind));
+    }
+    fn lost(&self) {
+        self.lost.set(self.lost.get() + 1);
+    }
+    fn split(&self) {
+        self.splits.set(self.splits.get() + 1);
+    }
+    fn ended(&self, leaf: &Leaf) {
+        let (state, row, failure) = match &leaf.end {
+            End::Good(answer) => ("ok", answer.row.map(|r| r.0), None),
+            End::Failed(failure, cut) => {
+                assert_eq!(
+                    cut.is_some(),
+                    failure.kind == "length" && failure.message != "too long"
+                );
+                ("failed", None, Some(failure))
+            }
+            End::Cancelled(failure) => ("cancelled", None, Some(failure)),
+            End::Skipped => ("skipped", None, None),
+        };
+        let members: Vec<usize> = leaf.members.clone().collect();
+        self.leaves
+            .borrow_mut()
+            .push(json!([leaf.key, members, state, row, failure]));
+    }
+}
+
+#[tokio::test]
+async fn what_does_not_fit() {
+    let mut random = Random(29);
+    let mut cases = vec![];
+    for _ in 0..12_000 {
+        let some = |random: &mut Random, n| random.below(n) == 0;
+        let tokens: Vec<usize> = (0..1 + random.below(9))
+            .map(|_| 1 + random.below(300))
+            .collect();
+        let script: Vec<Value> = (0..1 + random.below(6))
+            .map(|_| {
+                let kind = *random.pick(&[None, None, Some("length"), Some("length"), Some("length"), Some("reasoning_leak"), Some("cancelled"), Some("schema"), Some("provider_auth"), Some("model_unavailable")]);
+                let input = kind == Some("length") && some(&mut random, 2);
+                // As in the real gateway: a fault before the request has no row.
+                let sent = kind.is_none() || !matches!(kind, Some("model_unavailable")) && !some(&mut random, 4) || kind.is_some_and(|k| k == "schema" || k == "provider_auth" || k == "reasoning_leak" || k == "length" && !input);
+                json!({
+                    "kind": kind, "input": input, "sent": sent, "row": sent && !some(&mut random, 8),
+                    "for_all": matches!(kind, Some("provider_auth" | "model_unavailable")),
+                    "finish": (sent && some(&mut random, 2)).then_some("length"),
+                    "message": input.then_some("too long"),
+                    "cancels": some(&mut random, 12), "stops": some(&mut random, 12),
+                })
+            })
+            .collect();
+        let case = json!({
+            "tokens": tokens, "script": script, "least": random.pick(&[1, 50, 200, 5000]),
+            "least_input": random.pick(&[None, Some(1), Some(100)]), "window": random.pick(&[300, 1500, 100_000]),
+            "cap": random.pick(&[None, Some(150), Some(4000)]), "thinks": some(&mut random, 3),
+        });
+        let mut profile = Profile::new(
+            Task::Enhance,
+            "server",
+            "server/s/m",
+            case["thinks"].as_bool().unwrap().then_some(1000),
+            &Registry::NotAsked,
+        );
+        profile.most = case["cap"].as_u64().map(|c| c as u32);
+        let step = Scripted {
+            case: case.clone(),
+            profile,
+            calls: Default::default(),
+            leaves: Default::default(),
+            halt: Halt::No.into(),
+            stopped: None.into(),
+            lost: 0.into(),
+            splits: 0.into(),
+        };
+        let leaves = route::ask(&step, "chunk:1", 0..tokens.len()).await;
+        assert_eq!(leaves.len(), step.leaves.borrow().len());
+        let own = json!({ "calls": step.calls.take(), "leaves": step.leaves.take(), "stopped": step.stopped.get(), "lost": step.lost.get(), "splits": step.splits.get() });
+        cases.push((vec![case], own));
+    }
+    compare("route", cases);
+
+    let mut cases = vec![];
+    for _ in 0..4_000 {
+        let units: Vec<Vec<&str>> = (0..random.below(9))
+            .map(|_| {
+                (0..1 + random.below(3))
+                    .map(|_| {
+                        *random.pick(&[
+                            "ok", "schema", "schema", "schema", "schema", "length", "skipped",
+                        ])
+                    })
+                    .collect()
+            })
+            .collect();
+        let (mut breaker, mut stopped) = (Breaker::default(), None);
+        let own: Vec<Option<String>> = units
+            .iter()
+            .map(|unit| {
+                let leaf = |kind: &&str| Leaf {
+                    key: "k".into(),
+                    members: 0..1,
+                    end: match *kind {
+                        "ok" => End::Good(Answer {
+                            value: json!(null),
+                            finish_raw: String::new(),
+                            row: None,
+                        }),
+                        "skipped" => End::Skipped,
+                        kind => End::Failed(
+                            Failure {
+                                kind: kind.into(),
+                                ..Failure::internal("n", None, "")
+                            },
+                            None,
+                        ),
+                    },
+                };
+                let leaves: Vec<Leaf> = unit.iter().map(leaf).collect();
+                let now = breaker.count(&leaves);
+                stopped = stopped.take().or(now);
+                stopped.clone()
+            })
+            .collect();
+        cases.push((vec![json!(units)], json!(own)));
+    }
+    compare("breaker", cases);
+
+    let mut profile = Profile::new(
+        Task::Enhance,
+        "server",
+        "server/s/m",
+        None,
+        &Registry::NotAsked,
+    );
+    let mut fits = vec![];
+    for _ in 0..4_000 {
+        profile.window = (random.below(9) > 0).then(|| 300 + random.below(4) as u32);
+        let (input, most) = (random.below(50), random.below(50) as u32);
+        let own = route::fits(&profile, input, most);
+        fits.push((
+            vec![json!(profile.window), json!(input), json!(most)],
+            json!(own),
+        ));
+    }
+    compare("fits", fits);
 }
