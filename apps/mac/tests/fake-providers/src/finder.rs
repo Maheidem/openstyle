@@ -41,6 +41,9 @@ pub async fn embed(Json(body): Json<Value>) -> Response {
     let texts = body["input"].as_array().cloned().unwrap_or_default();
     tell("embed", &texts);
     let mode = mode();
+    if mode == "slow" {
+        tokio::time::sleep(std::time::Duration::from_millis(1_500)).await;
+    }
     if mode == "crash" {
         std::process::exit(9);
     }

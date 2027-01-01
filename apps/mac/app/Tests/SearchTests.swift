@@ -54,14 +54,15 @@ import XCTest
 
     /// Three meetings, one of them in a folder. The price is in the middle of a long talk.
     private func fill() throws {
-        var sql = "INSERT INTO meeting_folders (id, name, color, created_at, updated_at) VALUES ('work', 'Work', 'teal', 1, 1);"
+        var sql = "INSERT INTO meeting_folders (id, name, color, created_at, updated_at) VALUES ('work', 'Work', 'teal', 1, 1), ('empty', 'Empty', NULL, 1, 1);"
         for (id, title, folder) in [("review", "Product review with the design and the research team", "'work'"), ("plan", "Weekly plan", "NULL"), ("class", "Portuguese class", "NULL")] {
             sql += "INSERT INTO meetings (id, title, title_source, status, folder_id, started_at, duration_ms, created_at) VALUES ('\(id)', '\(title)', 'user', 'summarized', \(folder), \(day.ms), 3600000, 5);"
         }
         for i in 0 ..< 60 {
-            let text = i == 40 ? "The price of the yellow lamp goes up to 90 euros in autumn." : "We go on with point number \(i) of the long list for the garden and the gate, and nobody is against it."
+            let text = i == 40 ? "The price of the yellow lamp goes up to 90 euros in autumn." : i == 41 ? "O preço sobe, e a equipe precisa de um plano." : "We go on with point number \(i) of the long list for the garden and the gate, and nobody is against it."
             sql += "INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, status) VALUES ('r\(i)', 'review', 'mic', \(i), \(i * 9_000), \(i * 9_000 + 8_000), '\(text)', 'ok');"
         }
+        sql += "UPDATE meeting_segments SET enhanced_text = text || ' Yes.' WHERE id = 'r2'; UPDATE meetings SET audio_dir = '\(try screen.sound("review"))' WHERE id = 'review';"
         sql += "INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, status) VALUES ('p', 'plan', 'mic', 0, 0, 8000, 'The budget waits for the new office.', 'ok');"
         sql += "INSERT INTO meeting_summaries (meeting_id, markdown, created_at) VALUES ('class', 'We learned the words for fruit: abacaxi and morango.', 1);"
         try screen.sql(sql)
@@ -132,6 +133,12 @@ import XCTest
         await shown()
         XCTAssertTrue(inSight("The price of the yellow lamp"), "also in a small window")
         try view.picture("search-found-small")
+        // There is no list beside it, so the way back is in the bar.
+        XCTAssertEqual(labels().filter { $0 == "Back to the results" }.count, 1)
+        view.press("Back to the results")
+        XCTAssertTrue(search.shows)
+        model.open(first)
+        await shown()
         window.setContentSize(NSSize(width: 1_080, height: 720))
         await shown()
         XCTAssertTrue(inSight("The price of the yellow lamp"))
@@ -208,9 +215,12 @@ import XCTest
         says("The model of the search did not answer. Try it again.")
         try view.picture("search-fault")
         try mode("")
+        search.text = "something else"
         view.press("Try again")
+        XCTAssertEqual(search.asked?.question, "lamp", "the question that did not work")
         await screen.until("an answer") { self.search.hits != nil }
         XCTAssertNil(search.fault)
+        XCTAssertEqual(search.text, "something else")
     }
 
     /// While the index grows, the page says how far it is, and a search finds what is there.
@@ -222,9 +232,83 @@ import XCTest
         search.look()
         view.settle()
         says("Openstyle prepares your meetings: 3 of 7.")
+        XCTAssertNotNil(search.watch)
         try view.picture("search-grows")
         await ask("zzz")
         XCTAssertNotNil(search.fault ?? search.hits?.description)
+        // All of them failed: that is no progress, and nobody looks each second any more.
+        await screen.until("the end") { self.search.status?.failed == 4 }
+        view.settle()
+        says("The search cannot find 4 meetings now.")
+        XCTAssertFalse(labels().contains { $0.contains("prepares your meetings") })
+        XCTAssertNil(search.watch)
+        try view.picture("search-some-failed")
+    }
+
+    private func hit(_ place: SearchPlace, _ segments: [String] = []) -> SearchHit { SearchHit(id: 1, meeting: "review", title: nil, startedAt: 1, folder: nil, place: place, segments: segments, text: "", score: 1) }
+
+    /// The sound and the search each mark a turn. Two marks at once would say nothing.
+    func testOnlyOneMark() async throws {
+        try fill()
+        model.show(meeting: "review")
+        let page = try XCTUnwrap(model.page)
+        await screen.until("the sound") { page.length != nil }
+        func marks() -> [String] { page.turns.filter { $0.state != .normal }.map { "\($0.id) \($0.state)" } }
+        page.show(hit(.transcript(startMs: 0, endMs: 1), ["r39", "r40"]), for: ["lamp"])
+        XCTAssertEqual(marks(), ["r40 found"])
+        page.play("r2")
+        XCTAssertEqual(marks(), ["r2 playing"])
+        page.quiet()
+        XCTAssertEqual(marks(), ["r40 found"], "it comes back when the sound stops")
+        page.show(hit(.title), for: ["lamp"])
+        XCTAssertEqual(marks(), [])
+        XCTAssertNil(page.found)
+        // As the marks in the results: without accents, and only the start of a word.
+        page.show(hit(.transcript(startMs: 0, endMs: 1), ["r39", "r40", "r41"]), for: ["preco"])
+        XCTAssertEqual(marks(), ["r41 found"])
+        XCTAssertFalse("The party".hasWord("art"))
+        XCTAssertTrue("party, Árt".hasWord("art"))
+    }
+
+    /// The player goes out of sight with the meeting, so its sound stops.
+    func testTheResultsAreQuiet() async throws {
+        try await ready()
+        await ask("lamp")
+        model.open(try XCTUnwrap(search.hits?.first { $0.meeting == "review" }))
+        let page = try XCTUnwrap(model.page)
+        await screen.until("the sound") { page.length != nil }
+        for (name, show) in [("back", { self.search.comeBack() }), ("another search", { self.search.ask(in: nil) })] {
+            page.play("r2")
+            XCTAssertTrue(page.plays, name)
+            show()
+            XCTAssertTrue(search.shows, name)
+            XCTAssertFalse(page.plays, name)
+            XCTAssertEqual(screen.mac.players.last?.calls.last, "pause", name)
+            search.leave()
+        }
+    }
+
+    func testWhileItSearchesAndWhatItFinds() async throws {
+        try await ready()
+        try mode("slow")
+        search.text = "the yellow lamp"
+        search.ask(in: nil)
+        view.settle()
+        says("Searching")
+        try view.picture("search-runs")
+        await screen.until("the results") { self.search.hits != nil }
+        try mode("")
+        await ask("the yellow lamp", in: model.folder("empty"))
+        says("Nothing found")
+        says("No text of these meetings is near to your question.")
+        try view.picture("search-nothing")
+        // More than it shows.
+        for i in 0 ..< 15 { try screen.sql("INSERT INTO meetings (id, title, status, started_at, created_at) VALUES ('lamp\(i)', 'Lamp \(i)', 'transcribed', 9, 9)") }
+        await screen.until("the index", .seconds(20)) { (try? self.core.searchStatus().ready) == 18 }
+        await ask("lamp")
+        XCTAssertEqual(search.hits?.count, MeetingSearch.most)
+        says("First 20 places")
+        try view.picture("search-many")
     }
 
     /// In Models: one click, and after the download the model is in use.
@@ -245,6 +329,7 @@ import XCTest
         view.press("Download the search model")
         await screen.until("the fault") { if case .failed = self.models.finder?.state { true } else { false } }
         view.settle()
+        says("This model is not there any more. Update Openstyle.")
         try view.picture("models-search-failed")
         try await hub("ok")
         view.press("Download the search model again")

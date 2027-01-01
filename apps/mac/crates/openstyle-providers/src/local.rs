@@ -286,6 +286,8 @@ pub enum State {
 pub struct Local {
     slot: Arc<Mutex<Slot>>,
     starts: Arc<AtomicBool>,
+    /// The app ends. Nothing starts here any more.
+    ended: Arc<AtomicBool>,
 }
 
 /// True until it goes away, also when the caller cancels the start.
@@ -315,6 +317,10 @@ impl Local {
         work: impl AsyncFnOnce(&mut Running) -> Result<T, Error>,
     ) -> Result<T, Error> {
         let mut slot = self.slot.lock().await;
+        // After the lock: `end` waits for it too, so no start can slip in behind it.
+        if self.ended.load(Relaxed) {
+            return Err(Error::Worker("the app ends".into()));
+        }
         slot.uses += 1;
         let fits = match &mut slot.running {
             Some(r) => r.model == model && !r.long && r.settles().await && r.lives(),
@@ -390,6 +396,17 @@ impl Local {
             old.worker.stop().await;
         }
         true
+    }
+
+    /// From now on each use is refused.
+    pub fn refuse(&self) {
+        self.ended.store(true, Relaxed);
+    }
+
+    /// Stops the model for ever.
+    pub async fn end(&self) {
+        self.refuse();
+        self.stop().await;
     }
 
     pub async fn stop(&self) {

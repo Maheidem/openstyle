@@ -64,6 +64,8 @@ import OpenstyleDesignSystem
         check?.cancel()
         starts?.cancel()
         (watch, checking, startsFinder, wantsFinder) = (nil, false, false, false)
+        // No form stays open over a window without its core.
+        (picks, form, toRemove) = (nil, nil, nil)
     }
 
     /// True when it asks the servers, because a key can be read again.

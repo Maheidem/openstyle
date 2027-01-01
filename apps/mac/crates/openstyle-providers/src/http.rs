@@ -52,8 +52,11 @@ impl Error {
                 format!("{} did not answer in time. Try again.", name(who))
             }
             Self::Refused(who, status, _) => {
+                let hub = who == "Hugging Face";
                 let who = name(who);
                 match status {
+                    // Each of our models is at one commit, so there is no other one to choose.
+                    404 if hub => "This model is not there any more. Update Openstyle.".into(),
                     401 | 403 => format!("{who} did not accept the API key (HTTP {status})."),
                     404 => {
                         format!("{who} does not have this model (HTTP 404). Choose another one.")

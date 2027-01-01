@@ -4,11 +4,12 @@ mod common;
 
 use common::{Fake, pids, worker};
 use openstyle_providers::{
-    data::DATA,
+    data::{DATA, LlmModel},
     finder::{BATCH, Finder, Kind, model},
     http::{Error, Http},
-    local::Programs,
+    local::{Local, Programs},
     models::{Models, State},
+    pool::{Pool, Shared},
 };
 use std::{
     path::{Path, PathBuf},
@@ -58,7 +59,19 @@ impl Case {
         let rerank = ("local-mlx-rerank", &*DATA.rerank_model.id);
         assert_eq!(self.load(&models, EMBED).await, State::Ready);
         assert_eq!(self.load(&models, rerank).await, State::Ready);
-        Finder::new(Http::new(Duration::ZERO), self.programs.clone())
+        self.finder(&self.pool())
+    }
+
+    fn pool(&self) -> Shared {
+        Arc::new(Pool::new(self.programs.clone(), Local::default()))
+    }
+
+    fn finder(&self, pool: &Shared) -> Finder {
+        Finder::new(
+            Http::new(Duration::ZERO),
+            self.programs.clone(),
+            pool.clone(),
+        )
     }
 
     fn mode(&self, mode: &str) {
@@ -131,7 +144,9 @@ async fn a_download_of_one_commit() {
 #[tokio::test]
 async fn vectors_and_scores() {
     let case = Case::new();
-    let finder = case.ready().await;
+    case.ready().await;
+    let pool = case.pool();
+    let finder = case.finder(&pool);
     let own = model(EMBED.1).unwrap();
     let many: Vec<String> = (0..BATCH * 2 + 3)
         .map(|i| format!("text number {i}"))
@@ -171,7 +186,7 @@ async fn vectors_and_scores() {
     assert_eq!(scores, [1.0, 0.0, 0.5]);
     assert_eq!(finder.rerank("lamp", &[]).await.unwrap(), [0.0; 0]);
     assert_eq!(pids(&case.worker).len(), 2, "one program for each");
-    finder.stop().await;
+    pool.stop().await;
     assert_eq!(pids(&case.worker).len(), 0);
 }
 
@@ -181,7 +196,7 @@ async fn what_goes_wrong() {
     let case = Case::new();
     let own = model(EMBED.1).unwrap();
     let text = texts(&["one", "two"]);
-    let none = Finder::new(Http::new(Duration::ZERO), case.programs.clone());
+    let none = case.finder(&case.pool());
     assert!(!none.has(own) && !none.can_rerank());
     let missing = none.embed(own, Kind::Query, &text).await;
     assert!(matches!(missing, Err(Error::Missing(id)) if id == EMBED.1));
@@ -194,7 +209,9 @@ async fn what_goes_wrong() {
         "no program starts"
     );
 
-    let finder = case.ready().await;
+    case.ready().await;
+    let pool = case.pool();
+    let finder = case.finder(&pool);
     assert!(finder.has(own) && finder.can_rerank());
     for mode in ["short", "missing", "null", "refuse"] {
         case.mode(mode);
@@ -221,5 +238,54 @@ async fn what_goes_wrong() {
         2
     );
     finder.warm(own).await.unwrap();
-    finder.stop().await;
+    pool.stop().await;
+}
+
+/// They take their memory from the pool of the language models, and a dictation always gets its place.
+#[tokio::test]
+async fn the_memory_of_this_mac() {
+    let mut case = Case::new();
+    case.ready().await;
+    let (own, text) = (model(EMBED.1).unwrap(), texts(&["one"]));
+    let mut all: Vec<&LlmModel> = DATA.llm_models.iter().collect();
+    all.sort_by_key(|m| m.peak_bytes);
+    let llm = all[0];
+    common::add_model(case.dir.path(), &llm.hf_id);
+    // Room for the language model, and for nothing beside it.
+    let others = (4.65 * (1_u64 << 30) as f64) as u64;
+    case.programs.ram = Some(llm.peak_bytes + others + (200 << 20));
+    let pool = case.pool();
+    let finder = case.finder(&pool);
+    let write = || pool.with(llm, Some(Duration::from_secs(60)), async |_| Ok(()));
+    let count = || pids(&case.worker).len();
+
+    finder.embed(own, Kind::Document, &text).await.unwrap();
+    assert_eq!(count(), 1);
+    write().await.unwrap();
+    assert_eq!(count(), 1, "the model of the search made room");
+
+    // Also in the middle of its work: that is short, and the language model waits for it.
+    case.mode("slow");
+    let (found, written) = tokio::join!(finder.embed(own, Kind::Document, &text), async {
+        tokio::time::sleep(Duration::from_millis(900)).await;
+        write().await
+    });
+    assert!(found.is_ok() && written.is_ok(), "{found:?} {written:?}");
+    assert_eq!(count(), 1);
+    case.mode("");
+
+    // The model of the dictation stays, so the search finds no room, and starts nothing.
+    pool.pin(Some(&llm.id));
+    let before = pids(&case.worker);
+    let refused = finder.embed(own, Kind::Document, &text).await;
+    assert!(matches!(refused, Err(Error::NoRoom(_))), "{refused:?}");
+    assert_eq!(pids(&case.worker), before);
+
+    pool.stop().await;
+    assert_eq!(count(), 0);
+    for refused in [finder.warm(own).await, write().await] {
+        assert!(refused.is_err(), "nothing starts after the end");
+    }
+    assert!(finder.rerank("one", &text).await.is_err());
+    assert_eq!(count(), 0);
 }

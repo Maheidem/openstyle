@@ -6,7 +6,7 @@ struct ModelsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: OSSpace.space5) {
-            OSPageHeader("Models", subtitle: "What turns your voice into text, and what corrects the text.")
+            OSPageHeader("Models", subtitle: "What turns your voice into text, corrects it, and finds it again.")
             if let fault = model.fault ?? model.keyFault { OSNotice(fault, tone: .destructive) }
             OSList {
                 chosen(.voice, "Voice", "No model yet. A dictation gives no text without one.")

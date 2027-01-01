@@ -349,6 +349,10 @@ impl Core {
                 },
             });
         let pieces: Vec<NewPiece> = pieces.collect();
+        // All texts can be known already, so this is not always after a wait.
+        if !self.index_may_go_on(id).await || self.meetings.works().stopped() {
+            return Ok(Done::Later);
+        }
         // A change in the meantime: nothing old goes into the index.
         let same = self
             .source(id, &model.id)
@@ -370,12 +374,18 @@ impl Core {
     /// can find.
     fn to_index(&self, model: &str, all: bool) -> Vec<String> {
         let rows = self.db().to_index().unwrap_or_default().into_iter();
-        let needs = |folder: &str, state: Option<&IndexState>| match state {
-            None => true,
-            Some(s) if s.error.is_some() => due(s),
-            Some(s) => all || s.model != model || s.folder != folder,
+        // After the last try, only another text helps. Something outside of this app can have changed it.
+        let is_new = |id: &str, old: &str| {
+            let source = self.source(id, model).ok().flatten();
+            source.is_some_and(|s| s.hash != old)
         };
-        let rows = rows.filter(|(_, folder, state)| needs(folder, state.as_ref()));
+        let needs = |id: &str, folder: &str, state: Option<&IndexState>| match state {
+            None => true,
+            Some(s) if s.model != model => true,
+            Some(s) if s.error.is_some() => due(s) || all && is_new(id, &s.source_hash),
+            Some(s) => all || s.folder != folder,
+        };
+        let rows = rows.filter(|(id, folder, state)| needs(id, folder, state.as_ref()));
         rows.map(|(id, ..)| id).collect()
     }
 
@@ -422,7 +432,12 @@ impl Core {
                                     queue.push_back(id);
                                     gate
                                 }
-                                // The model went away in the middle: that is no fault of the meeting.
+                                // Other models need the memory now: that is no fault of the meeting.
+                                Some(Err((_, Error::NoRoom(_)))) => {
+                                    queue.push_back(id);
+                                    gate * 5
+                                }
+                                // The model went away in the middle: that is none either.
                                 Some(Err(_)) if core.search_model().is_none() => gate,
                                 Some(Err((hash, e))) => {
                                     let kind = match e {
@@ -502,6 +517,9 @@ impl Core {
         way: Way,
         most: usize,
     ) -> Result<Vec<Hit>, CoreError> {
+        if self.meetings.works().stopped() {
+            return Err(CoreError::Cancelled);
+        }
         let model = self.search_model().ok_or_else(off)?;
         let most = most.clamp(1, MOST);
         let folders = match &scope.within {
@@ -703,7 +721,11 @@ impl Core {
 fn fault(error: Error) -> CoreError {
     match error {
         Error::Missing(_) => off(),
-        Error::Setup(text) | Error::NoRoom(text) => CoreError::Setup { text },
+        Error::Setup(text) => CoreError::Setup { text },
+        Error::NoRoom(_) => CoreError::Setup {
+            text: "Other models use the memory of this Mac now. Try it again in a few minutes."
+                .into(),
+        },
         _ => CoreError::Helper {
             text: "The model of the search did not answer. Try it again.".into(),
         },
@@ -713,6 +735,22 @@ fn fault(error: Error) -> CoreError {
 fn off() -> CoreError {
     CoreError::Setup {
         text: "Choose a model for the search in Models.".into(),
+    }
+}
+
+impl OpenstyleCore {
+    /// The end of the app stops this work, and waits for it.
+    async fn until_the_end<T: Send + 'static>(
+        &self,
+        hold: openstyle_meetings::works::Hold,
+        work: impl Future<Output = Result<T, CoreError>> + Send + 'static,
+    ) -> Result<T, CoreError> {
+        let core = self.0.clone();
+        let work = async move {
+            let _hold = hold;
+            core.meetings.unless_stopped(work).await
+        };
+        run(work).await.unwrap_or(Err(CoreError::Cancelled))
     }
 }
 
@@ -728,7 +766,8 @@ impl OpenstyleCore {
         most: u32,
     ) -> Result<Vec<SearchHit>, CoreError> {
         let core = self.0.clone();
-        let work = async move {
+        let hold = core.meetings.hold()?;
+        let search = async move {
             let scope = Scope {
                 within: match within {
                     MeetingsIn::All => Within::All,
@@ -767,7 +806,7 @@ impl OpenstyleCore {
             };
             hits.into_iter().map(hit).collect()
         };
-        run(work).await
+        self.until_the_end(hold, search).await
     }
 
     /// The words of a question that say something, for example to mark them in a text.
@@ -787,7 +826,7 @@ impl OpenstyleCore {
         let ready = rows
             .iter()
             .filter(|(_, folder, state)| ready(folder, state));
-        let failed = |s: &IndexState| s.error.is_some();
+        let failed = |s: &IndexState| s.error.is_some() && model.is_some_and(|m| m.id == s.model);
         let failed = rows.iter().filter(|(.., s)| s.as_ref().is_some_and(failed));
         Ok(SearchStatus {
             model: model.map(|m| m.id.clone()),
@@ -799,6 +838,7 @@ impl OpenstyleCore {
 
     /// The person chooses this model of the search, or none. It loads once, so that a fault shows now.
     pub async fn use_search_model(&self, id: Option<String>) -> Result<(), CoreError> {
+        let hold = self.0.meetings.hold()?;
         let Some(id) = id else {
             self.0.db().set_setting(MODEL, None).map_err(database)?;
             self.0.finder.stop_embed().await;
@@ -809,8 +849,8 @@ impl OpenstyleCore {
             text: "The model of the search is not on this Mac yet.".into(),
         })?;
         let core = self.0.clone();
-        let warm = run(async move { core.finder.warm(model).await }).await;
-        warm.map_err(fault)?;
+        let warm = async move { core.finder.warm(model).await.map_err(fault) };
+        self.until_the_end(hold, warm).await?;
         self.0
             .db()
             .set_setting(MODEL, Some(&model.id))

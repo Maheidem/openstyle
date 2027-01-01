@@ -590,6 +590,82 @@ async fn a_model_that_fails() {
     case.until("all", |s| s.ready == 3 && s.failed == 0).await;
 }
 
+/// After the last try, a meeting waits for another text. Here another app writes it, so nobody tells it.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_text_after_the_last_try() {
+    let case = Case::new();
+    case.ready().await;
+    case.mode("short");
+    case.fill(1);
+    case.until("the fault", |s| s.failed == 1).await;
+    // Four failures: there is no next time.
+    case.sql("UPDATE meeting_index_state SET attempts = 4, indexed_at = 1;");
+    case.mode("");
+    case.embedded();
+    tokio::time::sleep(Duration::from_millis(5_000)).await; // a look at all meetings
+    let status = case.core.search_status().unwrap();
+    assert_eq!(
+        (status.ready, status.failed),
+        (0, 1),
+        "the same text does not come again"
+    );
+    assert!(case.embedded().is_empty());
+    case.sql("UPDATE meeting_segments SET text = 'A giraffe in the kitchen.' WHERE id = 'm00:0';");
+    let status = case.until("the new text", |s| s.ready == 1).await;
+    assert_eq!(status.failed, 0);
+    let found = case.ask("giraffe kitchen", MeetingsIn::All).await;
+    assert!(found[0].text.contains("giraffe"));
+}
+
+/// The end of the app: each way to the models is closed, and no program runs or starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_after_the_end() {
+    let case = Case::new();
+    case.fill(4);
+    case.load("local-mlx-rerank", "qwen3-reranker-0.6b").await;
+    case.ready().await;
+    case.until("the index", |s| s.ready == 4).await;
+    assert_eq!(pids(&case.worker).len(), 1);
+    // A search runs in this moment.
+    case.mode("slow");
+    let core = case.core.clone();
+    let late = tokio::spawn(async move {
+        core.search_meetings("lamp".into(), MeetingsIn::All, vec![], 5)
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let (core, began) = (case.core.clone(), std::time::Instant::now());
+    tokio::task::spawn_blocking(move || core.stop())
+        .await
+        .unwrap();
+    assert!(began.elapsed() < Duration::from_secs(10));
+    assert!(matches!(late.await.unwrap(), Err(CoreError::Cancelled)));
+    case.mode("");
+    assert_eq!(pids(&case.worker).len(), 0);
+    let _ = std::fs::write(case.worker.with_file_name("finder.calls"), "");
+    case.sql("UPDATE meeting_segments SET text = 'Another text.';");
+    let search = case
+        .core
+        .search_meetings("lamp".into(), MeetingsIn::All, vec![], 5)
+        .await;
+    assert!(matches!(search, Err(CoreError::Cancelled)), "{search:?}");
+    for id in [Some(MODEL.to_owned()), None] {
+        let used = case.core.use_search_model(id).await;
+        assert!(matches!(used, Err(CoreError::Cancelled)), "{used:?}");
+    }
+    for way in [Way::Near, Way::NearAndWords { answers: 5 }] {
+        let found = case
+            .core
+            .find_places(Ask::Text("lamp"), &Scope::default(), way, 5)
+            .await;
+        assert!(matches!(found, Err(CoreError::Cancelled)));
+    }
+    tokio::time::sleep(Duration::from_millis(4_500)).await; // the time of a look at all meetings
+    assert_eq!(pids(&case.worker).len(), 0, "no program starts again");
+    let calls = std::fs::read_to_string(case.worker.with_file_name("finder.calls"));
+    assert_eq!(calls.unwrap_or_default(), "");
+}
+
 /// The gate of phase 3-1: the 147 searches of the old chat eval with the real models, in both engines. By hand:
 ///
 ///   OPENSTYLE_REAL_WORKER=<program> OPENSTYLE_REAL_HF_HOME=<an own folder> \

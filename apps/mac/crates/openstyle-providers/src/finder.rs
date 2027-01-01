@@ -1,11 +1,12 @@
 //! The two small models of the search on this Mac, each in a process of its own (`mlx-embed`, `mlx-rerank`): one
-//! makes a vector of a text, and the other says how well a text answers a question.
+//! makes a vector of a text, and the other says how well a text answers a question. They take their memory from
+//! the same pool as the language models.
 
 use crate::{
     data::{DATA, FindModel},
     http::{Error, Http},
-    local::{Local, Programs, State},
-    pool,
+    local::Programs,
+    pool::{self, Shared},
 };
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -36,8 +37,12 @@ impl Kind {
 pub struct Finder {
     http: Http,
     programs: Programs,
-    embed: Local,
-    rerank: Local,
+    pool: Shared,
+}
+
+/// About what the worker needs with its model and one full request.
+fn peak(model: &FindModel) -> u64 {
+    model.card.size * 3 / 2 + (512 << 20)
 }
 
 /// The model of the setting `search_embedding_model`.
@@ -46,12 +51,11 @@ pub fn model(id: &str) -> Option<&'static FindModel> {
 }
 
 impl Finder {
-    pub fn new(http: Http, programs: Programs) -> Self {
+    pub fn new(http: Http, programs: Programs, pool: Shared) -> Self {
         Self {
             http,
             programs,
-            embed: Local::default(),
-            rerank: Local::default(),
+            pool,
         }
     }
 
@@ -74,9 +78,8 @@ impl Finder {
 
     async fn ask(
         &self,
-        place: &Local,
         mode: &str,
-        model: &FindModel,
+        model: &'static FindModel,
         path: &str,
         body: Value,
     ) -> Result<Value, Error> {
@@ -97,13 +100,14 @@ impl Finder {
             let send = |client: &reqwest::Client| client.post(url).json(&body);
             self.http.once("The model of the search", LIMIT, send).await
         };
-        place.with(&model.id, self.keep(), spec, work).await
+        let own = (&*model.id, peak(model));
+        self.pool.help(own, self.keep(), spec, work).await
     }
 
     /// One vector for each text, in its order. A bad answer is an error, and never a part of the vectors.
     pub async fn embed(
         &self,
-        model: &FindModel,
+        model: &'static FindModel,
         kind: Kind,
         texts: &[String],
     ) -> Result<Vec<Vec<f32>>, Error> {
@@ -114,9 +118,7 @@ impl Finder {
                 .map(|t| format!("{}{t}", kind.before()))
                 .collect();
             let body = json!({ "model": model.hf_id, "input": input });
-            let answer = self
-                .ask(&self.embed, "--embed", model, "embeddings", body)
-                .await?;
+            let answer = self.ask("--embed", model, "embeddings", body).await?;
             let mut rows = vec![None; texts.len()];
             for row in answer["data"].as_array().into_iter().flatten() {
                 let place = row["index"].as_u64().and_then(|i| rows.get_mut(i as usize));
@@ -145,7 +147,7 @@ impl Finder {
         }
         let body = json!({ "query": question, "documents": texts, "batch": PAIRS });
         let answer = self
-            .ask(&self.rerank, "--rerank", &DATA.rerank_model, "rerank", body)
+            .ask("--rerank", &DATA.rerank_model, "rerank", body)
             .await?;
         let scores = answer["scores"].as_array().into_iter().flatten();
         let scores: Option<Vec<f64>> = scores.map(Value::as_f64).collect();
@@ -154,21 +156,15 @@ impl Finder {
     }
 
     /// Loads the model, so that a fault shows when the person chooses it, and not at the first search.
-    pub async fn warm(&self, model: &FindModel) -> Result<(), Error> {
+    pub async fn warm(&self, model: &'static FindModel) -> Result<(), Error> {
         self.embed(model, Kind::Query, &["hello".into()])
             .await
             .map(drop)
     }
 
-    pub fn state(&self) -> State {
-        self.embed.state()
-    }
-
     pub async fn stop_embed(&self) {
-        self.embed.stop().await;
-    }
-
-    pub async fn stop(&self) {
-        tokio::join!(self.embed.stop(), self.rerank.stop());
+        for model in &DATA.embed_models {
+            self.pool.stop_one(&model.id).await;
+        }
     }
 }

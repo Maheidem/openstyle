@@ -363,7 +363,9 @@ import XCTest
         models.secret = "a-key"
         models.saveForm()
         await screen.until("asked") { core.answer != nil }
+        (models.picks, models.toRemove) = (.voice, .key(provider: "groq"))
         models.close()
+        XCTAssertTrue(models.picks == nil && models.form == nil && models.toRemove == nil, "no form stays open")
         XCTAssertFalse(models.checking)
         (core.calls, changes) = (0, 0)
         core.answer?.resume(returning: nil)

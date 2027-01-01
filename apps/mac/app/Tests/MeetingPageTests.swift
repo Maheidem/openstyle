@@ -31,21 +31,9 @@ import XCTest
     ]
     private static let summary = "## Overview\n\nThe launch moves to **Friday**, because the numbers for March are late.\n\n## Decisions\n\n- The price stays as it is for this year.\n- The client gets the second draft before lunch.\n\n## Action items\n\n| Task | Owner | Due |\n|---|---|---|\n| Send the second draft | Ana | Friday |\n| Write the text in Portuguese | Søren | Monday |"
 
-    /// A WAV file with one second of silence.
-    private func sound(_ id: String, _ files: [String] = ["mic.wav", "system.wav"]) throws -> String {
-        let folder = screen.dir.appending(path: "meetings/\(id)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        func bytes<T: FixedWidthInteger>(_ n: T) -> Data { withUnsafeBytes(of: n.littleEndian) { Data($0) } }
-        let size: UInt32 = 32_000
-        var wav = Data("RIFF".utf8) + bytes(size + 36) + Data("WAVEfmt ".utf8) + bytes(UInt32(16)) + bytes(UInt16(1)) + bytes(UInt16(1))
-        wav += bytes(UInt32(16_000)) + bytes(UInt32(32_000)) + bytes(UInt16(2)) + bytes(UInt16(16)) + Data("data".utf8) + bytes(size) + Data(count: Int(size))
-        for file in files { try wav.write(to: folder.appending(path: file)) }
-        return folder.path
-    }
-
     /// Two hours, and as many turns as `count`.
     private func meeting(_ id: String = "review", state: String = "summarized", turns count: Int = 300, silent: Bool = false, extra: String = "") throws {
-        let folder = silent ? "NULL" : "'\(try sound(id))'", now = Int64(Date.now.timeIntervalSince1970 * 1_000)
+        let folder = silent ? "NULL" : "'\(try screen.sound(id))'", now = Int64(Date.now.timeIntervalSince1970 * 1_000)
         var all = "INSERT INTO meetings (id, title, title_source, status, audio_dir, started_at, duration_ms, created_at, enhanced_at) VALUES ('\(id)', 'Product review with the design and the research team', 'user', '\(state)', \(folder), \(now - 7_420_000), 7420000, \(now), 5);\n"
         let step = 7_400_000 / max(count, 1)
         for i in 0 ..< count {
@@ -190,7 +178,7 @@ import XCTest
 
     /// The observers of the last files go away. The sound is silence, and it does not play.
     func testThePlayerOpensAgainAndAgain() async throws {
-        let folder = URL(fileURLWithPath: try sound("x")), mac = MacPlayer(), file = folder.appending(path: "mic.wav")
+        let folder = URL(fileURLWithPath: try screen.sound("x")), mac = MacPlayer(), file = folder.appending(path: "mic.wav")
         var calls = 0
         mac.onChange = { _, _ in calls += 1 }
         func jumps() async throws -> Int {
@@ -220,7 +208,7 @@ import XCTest
 
     /// The real player reads both files. It does not play here.
     func testThePlayerOfTheMac() async throws {
-        let folder = URL(fileURLWithPath: try sound("x")), mac = MacPlayer()
+        let folder = URL(fileURLWithPath: try screen.sound("x")), mac = MacPlayer()
         let length = await mac.open([folder.appending(path: "mic.wav"), folder.appending(path: "system.wav")])
         XCTAssertEqual(try XCTUnwrap(length), 1, accuracy: 0.01)
         mac.close()

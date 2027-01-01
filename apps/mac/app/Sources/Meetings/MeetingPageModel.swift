@@ -38,6 +38,8 @@ import OpenstyleDesignSystem
     var rate = 1.0 { didSet { if plays { player.play(rate: rate) } } }
     /// The turn that a search found, and how often one was shown: the same one can come again.
     private(set) var found: (id: String, number: Int)?
+    /// Counts them, so that the same place can come again.
+    @ObservationIgnored private var shown = 0
     /// The turn that is heard now. It changes more seldom than the position.
     private(set) var heard: String?
 
@@ -103,6 +105,7 @@ import OpenstyleDesignSystem
     func show(_ hit: SearchHit, for words: [String]) {
         guard core != nil else { return }
         closeInspector()
+        found = nil // the mark of the last one goes, also when this one is a title
         switch hit.place {
         case .title: return
         case .summary: (tab, version) = (.summary, nil)
@@ -110,10 +113,11 @@ import OpenstyleDesignSystem
             (tab, corrected) = (.transcript, true)
             let there = lines.filter { hit.segments.contains($0.id) }
             // A place is some texts long. The best one has the most words of the question.
-            func count(_ line: TranscriptLine) -> Int { let own = text(line).lowercased(); return words.filter { own.contains($0) }.count }
+            func count(_ line: TranscriptLine) -> Int { let own = text(line); return words.filter { own.hasWord($0) }.count }
             let best = there.reduce(nil as TranscriptLine?) { best, line in best.map { count($0) >= count(line) } ?? false ? best : line }
             guard let line = best ?? lines.last(where: { $0.startMs <= start }) else { return }
-            found = (line.id, (found?.number ?? 0) + 1)
+            shown += 1
+            found = (line.id, shown)
         }
     }
 
@@ -147,6 +151,8 @@ import OpenstyleDesignSystem
         // Many lines and few voices.
         let voices = Dictionary(uniqueKeysWithValues: Set(lines.compactMap(\.speaker)).map { ($0, (name($0), Int(voice($0)) ?? 1)) })
         let quiet = editingAt != nil // then no turn is marked but the one with the editor
+        // Never two marks: the one of the sound goes before the one of the search.
+        let isHeard = plays && heard != nil, marked = isHeard ? heard : found?.id
         return lines.map { line in
             let known = line.isMe ? nil : line.speaker.flatMap { voices[$0] }
             return TranscriptTurn(
@@ -157,7 +163,7 @@ import OpenstyleDesignSystem
                 selected: editingAt == line.id,
                 text: text(line),
                 startMs: line.startMs,
-                state: quiet ? .normal : plays && heard == line.id ? .playing : found?.id == line.id ? .found : .normal
+                state: quiet ? .normal : line.id == marked ? (isHeard ? .playing : .found) : .normal
             )
         }
     }
@@ -318,5 +324,17 @@ import OpenstyleDesignSystem
             load(meeting)
             onChanged()
         } catch { tagFault = DictationFlow.words(error) }
+    }
+}
+
+extension String {
+    /// The start of a word is the word, as in the marks of `OSSearchHit`: without case and accents, and "art" is not in "party".
+    func hasWord(_ word: String) -> Bool {
+        var from = startIndex
+        while from < endIndex, let place = range(of: word, options: [.caseInsensitive, .diacriticInsensitive], range: from ..< endIndex) {
+            if place.lowerBound == startIndex || !self[index(before: place.lowerBound)].isLetter { return true }
+            from = place.upperBound
+        }
+        return false
     }
 }

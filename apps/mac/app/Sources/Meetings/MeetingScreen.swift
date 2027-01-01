@@ -69,10 +69,7 @@ struct MeetingScreen: View {
     private var head: some View {
         VStack(alignment: .leading, spacing: OSSpace.space4) {
             if back {
-                HStack {
-                    OSButton("All meetings", symbol: .chevronLeft, kind: .ghost, size: .sm) { list.back() }
-                    if list.search.asked != nil { OSButton("Back to the results", symbol: .search, kind: .ghost, size: .sm) { list.search.comeBack() } }
-                }
+                HStack { OSButton("All meetings", symbol: .chevronLeft, kind: .ghost, size: .sm) { list.back() } }
                 ImportNews(model: list)
             }
             OSMeetingHeader(page.meeting.name, details: page.meeting.facts) {
@@ -163,6 +160,8 @@ struct MeetingScreen: View {
 
     private var bar: some View {
         HStack(spacing: OSSpace.space2) {
+            // Here, because the head goes away when the page shows the place. With a list beside it, the button is there.
+            if back, list.search.asked != nil { OSIconButton("Back to the results", symbol: .chevronLeft) { list.search.comeBack() } }
             OSSegments("View", selection: $page.tab, options: [(.transcript, "Transcript"), (.summary, "Summary")]).fixedSize()
             Spacer(minLength: 0)
             if page.tab == .transcript, page.hasCorrections { OSSegments("Text", selection: $page.corrected, options: [(false, "Raw"), (true, "Enhanced")]).fixedSize() }

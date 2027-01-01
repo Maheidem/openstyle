@@ -293,9 +293,7 @@ impl Models {
             }
             match result {
                 Ok(()) => entries.remove(&name),
-                Err(e) => {
-                    entries.insert(name, Entry::Failed(js::first(&e.to_string(), 300).into()))
-                }
+                Err(e) => entries.insert(name, Entry::Failed(js::first(&told(&e), 300).into())),
             };
         });
         entries.insert(key, Entry::Runs(progress, work.abort_handle()));
@@ -777,17 +775,24 @@ async fn short(mut response: Response) -> Result<Vec<u8>, Error> {
     Ok(all)
 }
 
+/// What the person reads under the model.
+fn told(error: &Error) -> String {
+    match error {
+        Error::Refused(_, 404, _) => error.words(),
+        Error::Refused(who, status, text) => {
+            format!("{who} refused the download (HTTP {status}). {text}")
+        }
+        _ => error.to_string(),
+    }
+}
+
 fn good(response: Response) -> Result<Response, Error> {
     let status = response.status();
     if !status.is_success() {
-        let text = match status.as_u16() {
-            404 => "It is not there any more. Update Openstyle.",
-            _ => "Try again in a few minutes.",
-        };
         return Err(Error::Refused(
             "Hugging Face".into(),
             status.as_u16(),
-            text.into(),
+            "Try again in a few minutes.".into(),
         ));
     }
     // A company network can answer with its own page.

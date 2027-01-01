@@ -18,17 +18,22 @@ import SwiftUI
     private(set) var hits: [SearchHit]?
     private(set) var fault: String?
     /// The results are in the place of what is open.
-    private(set) var shows = false
+    private(set) var shows = false { didSet { if shows, !oldValue { onShow() } } }
+    /// The open meeting goes out of sight.
+    @ObservationIgnored var onShow: () -> Void = {}
+    /// The most places of one search.
+    static let most = 20
     private(set) var status: SearchStatus?
     /// It is gone after `close`, so nothing can call it any more.
     @ObservationIgnored private var core: OpenstyleCore?
     @ObservationIgnored private var work: Task<Void, Never>?
-    @ObservationIgnored private var watch: Task<Void, Never>?
+    @ObservationIgnored private(set) var watch: Task<Void, Never>?
 
     init(_ core: OpenstyleCore) { self.core = core }
 
     func close() {
         core = nil
+        onShow = {}
         work?.cancel()
         watch?.cancel()
         (work, watch, text, status) = (nil, nil, "", nil)
@@ -36,7 +41,10 @@ import SwiftUI
 
     var ready: Bool { status?.model != nil }
     /// "12 of 30": some meetings cannot be found yet.
-    var building: String? { status.flatMap { $0.model != nil && $0.ready < $0.meetings ? "Openstyle prepares your meetings: \($0.ready) of \($0.meetings)." : nil } }
+    var building: String? { status.flatMap { $0.model != nil && $0.ready + $0.failed < $0.meetings ? "Openstyle prepares your meetings: \($0.ready) of \($0.meetings)." : nil } }
+
+    /// Some did not work. They come again by themselves, or after a change of their text.
+    var failed: String? { status.flatMap { $0.failed == 0 ? nil : $0.failed == 1 ? "The search cannot find 1 meeting now." : "The search cannot find \($0.failed) meetings now." } }
 
     /// Each second, as long as the index grows. The page of the meetings calls it.
     func look() {
@@ -53,8 +61,11 @@ import SwiftUI
     func rest() { watch?.cancel(); watch = nil }
 
     /// In this folder and the folders in it, or in all meetings.
-    func ask(in folder: MeetingFolder?) {
-        let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    func ask(in folder: MeetingFolder?) { ask(text.trimmingCharacters(in: .whitespacesAndNewlines), in: folder) }
+    /// The same question, also when the person wrote something else in the field since then.
+    func askAgain() { if let asked { ask(asked.question, in: asked.folder) } }
+
+    private func ask(_ question: String, in folder: MeetingFolder?) {
         guard let core, ready, !question.isEmpty else { return }
         (asked, hits, fault, shows) = (Asked(question: question, folder: folder, words: core.searchWords(question: question)), nil, nil, true)
         work?.cancel()
@@ -62,10 +73,11 @@ import SwiftUI
             // The app can end before this starts.
             guard !Task.isCancelled, let core = self?.core else { return }
             var found: [SearchHit]?, words: String?
-            do { found = try await core.searchMeetings(question: question, within: folder.map { .folder(id: $0.id) } ?? .all, tags: [], most: 20) } catch { words = DictationFlow.words(error) }
+            do { found = try await core.searchMeetings(question: question, within: folder.map { .folder(id: $0.id) } ?? .all, tags: [], most: UInt32(Self.most)) } catch { words = DictationFlow.words(error) }
             // The person asked something else, or the app ends.
             guard !Task.isCancelled, let self, self.core != nil else { return }
             (hits, fault) = (found, words)
+            look()
         }
     }
 
@@ -92,8 +104,8 @@ struct SearchBar: View {
                 .disabled(!search.ready)
             if let status = search.status, status.model == nil {
                 OSNotice("The search needs a small model on this Mac.", tone: .neutral) { OSButton("Open Models", size: .xs) { app.page = .models } }
-            } else if let building = search.building {
-                Text(building).osText(.caption, OSColor.Neutral.mutedForeground)
+            } else if let news = search.building ?? search.failed {
+                Text(news).osText(.caption, OSColor.Neutral.mutedForeground)
             }
             // Here, because the head of a meeting goes away when the page shows the place.
             if search.asked != nil, !search.shows { HStack { OSButton("Back to the results", symbol: .chevronLeft, kind: .ghost, size: .xs) { search.comeBack() } } }
@@ -111,10 +123,10 @@ struct SearchResults: View {
                 if let folder = asked.folder { HStack(spacing: OSSpace.space1) { OSFolderDot(folder.shown); Text(model.path(folder.id) ?? folder.name).osText(.label, OSColor.Neutral.foreground).lineLimit(1) } } else { Text("All meetings").osText(.label, OSColor.Neutral.foreground) }
             } actions: { OSIconButton("Close search", symbol: .close) { search.text = "" } }
             if let fault = search.fault {
-                OSNotice(fault, tone: .destructive) { OSButton("Try again", size: .xs) { search.ask(in: asked.folder) } }
+                OSNotice(fault, tone: .destructive) { OSButton("Try again", size: .xs) { search.askAgain() } }
             } else if let hits = search.hits {
                 if hits.isEmpty {
-                    OSEmptyState("Nothing found", note: search.building ?? "No text of these meetings is near to your question.", symbol: .search)
+                    OSEmptyState("Nothing found", note: search.building ?? search.failed ?? "No text of these meetings is near to your question.", symbol: .search)
                 } else {
                     OSList { ForEach(hits, id: \.id) { hit in OSSearchHit(hit.name, details: hit.details, text: hit.text, query: asked.words.joined(separator: " ")) { model.open(hit) } } }
                 }
@@ -124,7 +136,7 @@ struct SearchResults: View {
         }
     }
 
-    private var count: String? { search.hits.map { $0.count == 1 ? "1 place" : "\($0.count) places" } }
+    private var count: String? { search.hits.map { $0.count == 1 ? "1 place" : $0.count == MeetingSearch.most ? "First \($0.count) places" : "\($0.count) places" } }
 }
 
 extension SearchHit {

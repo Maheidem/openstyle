@@ -80,6 +80,7 @@ import OpenstyleDesignSystem
         imports.ask = { [weak self] in self?.picker = $0 }
         imports.onStart = { [weak self] in if let self { importedFrom = open } }
         imports.onImported = { [weak self] in self?.imported($0) }
+        search.onShow = { [weak self] in self?.page?.quiet() } // its player is out of sight
         load()
     }
 

@@ -219,7 +219,7 @@ impl OpenstyleCore {
             db: Mutex::new(db),
             secrets,
             speech,
-            finder: Finder::new(http.clone(), programs.clone()),
+            finder: Finder::new(http.clone(), programs.clone(), pool.clone()),
             search: search::Search::new(quick),
             models: Arc::new(Models::new(programs)),
             cleanup: Cleanup::new(http.clone(), pool.clone(), lanes.clone()),
@@ -321,7 +321,8 @@ impl OpenstyleCore {
                 // No job can start a model again.
                 self.0.speech.stop().await;
             };
-            tokio::join!(meetings, self.0.pool.stop(), self.0.finder.stop());
+            // The models of the search are in the pool too.
+            tokio::join!(meetings, self.0.pool.stop());
         });
     }
 
