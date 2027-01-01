@@ -328,12 +328,18 @@ fn meetings_as_a_list() {
         duration_ms: Some(10),
     };
     let all: Vec<NewMeeting> = (0..3).map(|n| new(n, "f1")).collect();
-    all.iter().for_each(|m| db.add_meeting(m).unwrap());
+    for (n, m) in all.iter().enumerate() {
+        db.add_meeting(m).unwrap();
+        let sql = "UPDATE meetings SET created_at = ?2 WHERE id = ?1";
+        db.conn.execute(sql, (&m.id, n as i64)).unwrap();
+    }
     assert!(matches!(
         db.add_meeting(&new(9, "gone")),
         Err(Error::Invalid(_))
     ));
-    let page = db.meetings(2, 0).unwrap();
+    let page = db
+        .meetings(openstyle_db::library::Within::All, 2, 0)
+        .unwrap();
     let titles: Vec<_> = page
         .items
         .iter()

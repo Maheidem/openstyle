@@ -130,8 +130,12 @@ function fakes({ voices, vad, model, language, provider, aligner }) {
   });
 }
 
+/** The ids of the answers: `$3$` in a request is the id in the answer to request 3. */
+const ids = [];
+
 for await (const line of createInterface({ input: process.stdin })) {
-  const [method, path, body] = JSON.parse(line);
+  const known = line.replace(/\$(\d+)\$/g, (_, n) => ids[n] ?? "none");
+  const [method, path, body] = JSON.parse(known);
   let answer;
   if (path === "fakes") {
     fakes(body);
@@ -162,6 +166,7 @@ for await (const line of createInterface({ input: process.stdin })) {
   }
   const text = await answer.text();
   const json = text.startsWith("{") ? JSON.parse(text) : text;
+  ids.push(json.id);
   process.stdout.write(`${JSON.stringify([answer.status, json])}\n`);
 }
 process.exit();
