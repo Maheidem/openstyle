@@ -132,7 +132,9 @@ import XCTest
         await screen.until("paused") { self.flow.phase == .paused }
         XCTAssertEqual([flow.microphone, flow.mac], [0, 0], "no level while the microphone is closed")
         says("Nothing is recorded")
-        XCTAssertFalse(labels().contains("Recording"), "nothing is live now: \(labels())")
+        // The row of the list has its badge in one label with the title.
+        XCTAssertFalse(labels().contains { $0.contains("Recording") }, "nothing is live now: \(labels())")
+        XCTAssertTrue(labels().contains { $0.contains("Untitled meeting") && $0.contains("Paused") }, "\(labels())")
         let still = flow.seconds
         try view.picture("meetings-paused")
         try pill.picture("capsule-paused")
@@ -174,7 +176,7 @@ import XCTest
         await screen.until("saved") { self.flow.phase == .idle }
         await screen.until("at work") { self.model.jobs[id] != nil }
         says("Transcribing")
-        XCTAssertFalse(labels().contains("Recording"))
+        XCTAssertFalse(labels().contains { $0.contains("Recording") }, "\(labels())")
         try view.picture("meetings-job")
         await screen.until("done") { self.model.jobs.isEmpty }
         XCTAssertNotEqual(try core.meeting(id: id).state, .transcribing)
@@ -500,7 +502,7 @@ import XCTest
         try content.picture("tray-meeting")
         content.press("Pause the meeting")
         await screen.until("paused") { self.flow.phase == .paused }
-        XCTAssertFalse(labels(content).contains("Recording"))
+        XCTAssertFalse(labels(content).contains { $0.contains("Recording") })
         try content.picture("tray-meeting-paused")
         content.press("Stop meeting")
         await screen.until("saved") { self.flow.phase == .idle }
