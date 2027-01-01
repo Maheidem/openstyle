@@ -1412,6 +1412,52 @@ async fn a_batch_that_ends_early() {
     );
 }
 
+/// The person does it on the page while it still waits in the batch. Then the folder leaves it out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_meeting_that_is_done_before_its_turn() {
+    let case = Case::new();
+    let core = &case.core;
+    let folder = core
+        .add_meeting_folder("Work".into(), None, None, None)
+        .unwrap();
+    for id in ["a", "b"] {
+        case.meeting(id, &short(&talk(5, 60)));
+    }
+    case.sql("UPDATE meetings SET started_at = CASE id WHEN 'a' THEN 1 ELSE 2 END");
+    core.move_meetings(vec!["a".into(), "b".into()], Some(folder.clone()))
+        .unwrap();
+    case.model("silent");
+    core.start_meeting_batch(MeetingWork::Summarize, BatchOf::Folder { id: folder })
+        .unwrap();
+    case.until("the first one asks", || case.asked() > 0).await;
+    case.sql("UPDATE meetings SET status = 'summarized' WHERE id = 'b'");
+    // Only this meeting, and not the batch.
+    core.cancel_meeting_job("a".into());
+    let end = batch_ends(&case).await;
+    let done = BatchSkipped {
+        reason: BatchSkip::NotNeeded,
+        meetings: 1,
+    };
+    assert_eq!((end.cancelled, &*end.skipped), (1, &[done][..]), "{end:?}");
+}
+
+/// One question of the run is at work, and the next ones stand in line behind it. The meeting does not wait.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_long_job_works_while_its_parts_wait() {
+    let case = Case::new();
+    case.meeting("a", &short(&talk(400, 60)));
+    case.model("silent");
+    let job = || case.core.meeting_job("a".into());
+    case.core.enhance_meeting("a".into()).unwrap();
+    case.until("it asks", || case.asked() > 0).await;
+    for _ in 0..40 {
+        assert!(job().is_some_and(|j| !j.waits), "{:?}", job());
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    case.core.cancel_meeting_job("a".into());
+    case.until("the end", || job().is_none()).await;
+}
+
 /// A server of the person answers one question at a time. The second meeting stands in line and says so.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_job_that_stands_in_line() {

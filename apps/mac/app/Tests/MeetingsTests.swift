@@ -382,6 +382,14 @@ import XCTest
         try view.picture("folder-batch-result")
         model.show(meeting: "talk")
         XCTAssertNotNil(model.shownBatch, "the result stays on other pages")
+
+        // No meeting of the batch is in the list. It is watched to its end all the same.
+        model.back()
+        for id in model.expanded { model.toggle(id) }
+        model.startBatch(.init(work: .summarize, of: .meetings(ids: ["plan"]), count: 1))
+        XCTAssertNotNil(model.watch)
+        XCTAssertTrue(model.jobs.isEmpty, "only the batch keeps the watch")
+        await screen.until("its end") { self.model.batch?.active == false && self.model.watch == nil }
     }
 
     func testANewFolder() throws {
