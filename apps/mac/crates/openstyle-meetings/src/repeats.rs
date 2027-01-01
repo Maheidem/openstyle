@@ -6,13 +6,13 @@ const NUMBERS: &str = "zero one two three four five six seven eight nine ten ele
 const NEGATIONS: [&str; 6] = ["no", "not", "never", "nothing", "none", "nobody"];
 
 /// A word with the punctuation around it.
-struct Word<'t> {
-    lead: &'t str,
-    core: &'t str,
-    trail: &'t str,
+pub(crate) struct Word<'t> {
+    pub lead: &'t str,
+    pub core: &'t str,
+    pub trail: &'t str,
 }
 
-fn split(word: &str) -> Word<'_> {
+pub(crate) fn split(word: &str) -> Word<'_> {
     let letters = re!(r"[\p{L}\p{N}]", "u").all(word);
     let (start, end) = match (letters.first(), letters.last()) {
         (Some(first), Some(last)) => (first.start(), last.end()),

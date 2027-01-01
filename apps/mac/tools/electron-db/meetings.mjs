@@ -26,6 +26,11 @@ const { createRequire } = await import("node:module");
 const tinyld = createRequire(`${repo}/apps/server/package.json`)("tinyld");
 const repair = await server("meetings/track-repair.ts");
 
+const correct = await server("meetings/workflow/nodes/correct-chunk.ts");
+const chunking = await server("meetings/workflow/chunking.ts");
+const spelling = await server("meetings/vocab-spelling.ts");
+const people = await server("meetings/speaker-spelling.ts");
+
 const rules = {
   loops: merge.collapseInSegmentLoops,
   hallucination: merge.isHallucination,
@@ -127,6 +132,32 @@ const rules = {
       execFile: async () => ({ stdout, stderr: "" }),
     }),
   mixed: segmenter.isMixedChunk,
+  corrections: (raw, segments, callId) => {
+    const all = correct.checkCorrections(raw, segments, callId);
+    return [all.corrections, all.dropped];
+  },
+  last_texts: (segmentIds, corrections, raw, seen) =>
+    correct.mergeStages(
+      [{ status: "ok", segmentIds, corrections }],
+      new Map(Object.entries(raw)),
+      new Map(Object.entries(seen)),
+    )[0].corrections,
+  label: correct.stripSpeakerLabel,
+  spelling: spelling.fixVocabSpelling,
+  person: people.fixNameSpelling,
+  distance: people.distanceAtMostOne,
+  pieces: (lines, budget) =>
+    chunking
+      .chunkForEnhance(
+        lines.map((l) => ({ ...l, speaker: l.displayLabel })),
+        budget,
+      )
+      .map((piece) => piece.map((l) => l.id)),
+  overlap: (texts, budget) =>
+    chunking.chunkTranscript(
+      texts.map((text) => ({ speaker: "Me", startMs: 0, endMs: 0, text })),
+      budget,
+    ),
   round: Math.round,
   align: (start, words, turns, source) =>
     segmenter.splitAlignedChunk(
