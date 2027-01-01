@@ -690,6 +690,9 @@ import XCTest
         override func setMeetingLanguage(id: String, language: String?) throws { calls.append("language") }
         override func importMeeting(file: String, options: MeetingOptions) async throws -> Meeting { calls.append("import"); return Self.one }
         override func calendarEvents(from: Int64, to: Int64) async -> [MeetingEvent] { calls.append("events"); return [] }
+        override func llmRuns(meeting: String, most: UInt32) throws -> [LlmRun] { calls.append("runs"); return [] }
+        override func llmRun(meeting: String, run: String) throws -> LlmRun? { calls.append("run"); return nil }
+        override func llmCalls(meeting: String, which: LlmCalls, whole: Bool, most: UInt32) throws -> [LlmCall] { calls.append("calls"); return [] }
         override func cancelImport() { calls.append("cancel import") }
         override func setting(key: String) throws -> String? { calls.append("setting"); return nil }
         override func setMeetingEvent(id: String, event: MeetingEvent?) throws { calls.append("event") }
@@ -722,6 +725,7 @@ import XCTest
             page.remove(tag: "x")
             page.set(context: "")
             page.set(event: nil)
+            for place in [InspectorModel.Place.runs, .run("r"), .step(run: "r", key: "k"), .speaker("1"), .summary] { page.inspect(place); page.inspector?.load() }
             model.pickEvent(for: page)
             page.set(language: nil)
             _ = page.languages
@@ -770,7 +774,7 @@ import XCTest
         core.listener?.ended(meeting: CountingCore.one)
         await screen.until("idle") { flow.phase == .idle }
         await screen.until("devices") { core.calls.contains("devices") }
-        let all: Set = ["folders", "meetings", "meeting", "job", "add", "rename folder", "rename meeting", "color", "describe", "move folder", "move meetings", "delete folder", "delete meeting", "left", "batch", "start batch", "cancel batch", "transcript", "notes", "versions", "sound", "model", "all tags", "tags", "transcribe", "retry", "enhance", "summarize", "go on", "cancel", "find speakers", "new title", "context", "language", "languages", "name speaker", "merge speaker", "import", "cancel import", "setting", "event", "events", "pause", "resume", "woke", "stop", "devices"]
+        let all: Set = ["folders", "meetings", "meeting", "job", "add", "rename folder", "rename meeting", "color", "describe", "move folder", "move meetings", "delete folder", "delete meeting", "left", "batch", "start batch", "cancel batch", "transcript", "notes", "versions", "sound", "model", "all tags", "tags", "transcribe", "retry", "enhance", "summarize", "go on", "cancel", "find speakers", "new title", "context", "language", "languages", "name speaker", "merge speaker", "import", "cancel import", "setting", "event", "events", "runs", "run", "calls", "pause", "resume", "woke", "stop", "devices"]
         XCTAssertEqual(all.subtracting(core.calls), [])
         model.close()
         flow.close()
@@ -786,6 +790,8 @@ import XCTest
             XCTAssertNotNil(model.watch, "a job runs")
             model.show(meeting: "a")
             XCTAssertNotNil(model.page, "its page is open at the end")
+            model.page?.inspect(.runs)
+            let inspector = try XCTUnwrap(model.page?.inspector)
             flow.start(in: nil)
             await screen.until("asked") { core.answer != nil }
             XCTAssertTrue(Set(core.calls).isSuperset(of: ["folders", "meetings", "job", "start"]), "\(core.calls)")
@@ -850,6 +856,8 @@ import XCTest
             XCTAssertNil(page.transcript, "nothing comes back")
             XCTAssertNil(page.news)
             XCTAssertNil(page.fault)
+            inspector.load()
+            inspector.go(.summary)
             flow.look()
             flow.start(in: nil)
             try await Task.sleep(for: .milliseconds(1_200)) // longer than one look at a job

@@ -199,6 +199,7 @@ import OpenstyleDesignSystem
         if batch != many { batch = many }
         watch?.cancel()
         watch = nil
+        if let page, now[page.id] != nil { page.inspector?.load() }
         // An end changes the state of its meeting.
         if !done.isEmpty { return load() }
         guard !now.isEmpty || batch?.active == true else { return }

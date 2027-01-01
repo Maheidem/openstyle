@@ -1,0 +1,185 @@
+import OpenstyleDesignSystem
+import SwiftUI
+
+/// The calls of the AI models, in the place of the meeting. Each place has a way back.
+struct InspectorView: View {
+    let app: AppModel, page: MeetingPageModel, model: InspectorModel
+
+    var body: some View {
+        OSPage {
+            VStack(alignment: .leading, spacing: OSSpace.space5) {
+                VStack(alignment: .leading, spacing: OSSpace.space2) {
+                    HStack { OSButton(model.path.count > 1 ? "Back" : "Back to the meeting", symbol: .chevronLeft, kind: .ghost, size: .sm) { if !model.back() { page.closeInspector() } } }
+                    Text(title).osText(.title, OSColor.Neutral.foreground).accessibilityAddTraits(.isHeader)
+                    Text(page.meeting.name).osText(.body, OSColor.Neutral.mutedForeground).lineLimit(1)
+                }
+                if let fault = model.fault { OSNotice(fault, tone: .destructive) }
+                content
+            }
+        }
+        .id(model.path)
+    }
+
+    private var title: String {
+        switch model.place {
+        case .runs: "Model calls"
+        case .run: model.run?.title ?? "Run"
+        case .step, .call: model.step?.title ?? "Model call"
+        case let .speaker(label): "Names for \(page.name(label))"
+        case .summary: "Calls for the summary"
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        switch model.place {
+        case .runs: runs
+        case .run: if let run = model.run { self.run(run) } else { nothing }
+        case let .step(run, _):
+            if let call = model.call { CallView(app: app, model: model, page: page, call: call) } else if let step = model.step { withoutCall(step) } else if run.isEmpty || model.run == nil { nothing }
+        case .call: if let call = model.call { CallView(app: app, model: model, page: page, call: call) } else { nothing }
+        case let .speaker(label): speaker(label)
+        case .summary:
+            if model.calls.isEmpty { nothing } else {
+                OSList { ForEach(model.calls, id: \.id) { call in
+                    OSRunRow(LlmStep.part(call.step, of: "summarize") ?? "Summary", status: call.errorKind == nil ? "Done" : "Failed", tone: call.errorKind == nil ? .success : .destructive, details: call.facts, problem: LlmWords.fault(call.errorKind)) { model.go(.call(call.id)) }
+                } }
+            }
+        }
+    }
+
+    private var nothing: some View {
+        OSEmptyState("No record", note: "An older version of Openstyle made this, or no model was asked.", symbol: .document)
+    }
+
+    // MARK: the runs
+
+    @ViewBuilder private var runs: some View {
+        if model.runs.isEmpty {
+            OSEmptyState("No calls yet", note: "Enhance, Summarize and a new title ask a model. Their calls show here.", symbol: .sparkles)
+        } else {
+            if !model.failures.isEmpty {
+                OSSection("What failed") { OSList { ForEach(model.failures) { failure in row(failure.step, in: failure.run.id, of: failure.run.title) } } }
+            }
+            OSSection("Runs") {
+                OSList { ForEach(model.runs) { run in
+                    let state = LlmWords.state(run.state)
+                    OSRunRow(run.title, status: state.text, tone: state.tone, details: run.facts, problem: LlmWords.fault(run.errorKind)) { model.go(.run(run.id)) }
+                } }
+            }
+        }
+    }
+
+    @ViewBuilder private func run(_ run: LlmRun) -> some View {
+        if let fault = LlmWords.fault(run.errorKind) { OSNotice(fault, tone: .destructive) }
+        if run.lost > 0 { OSNotice(run.lost == 1 ? "1 call of this run could not be saved." : "\(run.lost) calls of this run could not be saved.", tone: .warning) }
+        OSFacts([("State", LlmWords.state(run.state).text), ("Started", run.facts[0]), ("Started by", run.byButton ? "You" : "Openstyle"), ("Calls", "\(run.calls)"), ("Input tokens", run.inputTokens.formatted()), ("Output tokens", run.outputTokens.formatted()), ("Reasoning tokens", run.reasoningTokens.formatted())])
+        OSSection("Steps") { OSList { ForEach(run.steps, id: \.key) { row($0, in: run.id) } } }
+    }
+
+    private func row(_ step: LlmStep, in run: String, of kind: String? = nil) -> some View {
+        let state = LlmWords.state(step.state)
+        return OSRunRow(step.title, status: state.text, tone: state.tone, details: [kind, step.whySkipped ?? step.tries].compactMap { $0 }, problem: LlmWords.fault(step.errorKind)) { model.go(.step(run: run, key: step.key)) }
+    }
+
+    @ViewBuilder private func withoutCall(_ step: LlmStep) -> some View {
+        if let why = step.whySkipped { OSNotice(why, tone: .neutral) } else if let fault = LlmWords.fault(step.errorKind) {
+            OSNotice(fault, tone: .destructive)
+            if let text = step.error { OSCodeBlock("The fault", text: text) }
+        } else { OSNotice("This step asked no model, or its call was not saved.", tone: .neutral) }
+    }
+
+    // MARK: the names
+
+    @ViewBuilder private func speaker(_ label: String) -> some View {
+        if model.calls.allSatisfy(\.links.isEmpty) { nothing } else {
+            if model.calls.contains(where: { $0.links.contains(where: \.stale) }) { OSNotice("The speakers got new numbers after this run, so a name can belong to another voice now.", tone: .warning) }
+            OSList {
+                ForEach(model.calls.flatMap { call in call.links.map { (call, $0) } }, id: \.1.id) { call, link in
+                    let verdict = LlmVerdict(link.verdict), name = verdict?.finalName ?? verdict?.proposedName ?? link.text
+                    let why = LlmWords.verdict(link.applied == false ? link.reason ?? verdict?.reason : verdict?.evidenceType)
+                    OSRunRow(name ?? "No name", status: link.applied == true ? "Kept" : link.applied == false ? "Not used" : "Unknown", tone: link.applied == true ? .success : .neutral, details: [why, verdict?.quote.map { "“\($0)”" }, verdict?.respelledFrom.map { "written “\($0)” by the model" }].compactMap { $0 }.filter { !$0.isEmpty }) { model.go(.call(call.id)) }
+                }
+            }
+        }
+    }
+}
+
+/// One question and its answer.
+private struct CallView: View {
+    let app: AppModel, model: InspectorModel, page: MeetingPageModel, call: LlmCall
+    @State private var showsSchema = false
+
+    private var changed: [LlmLink] { call.links.filter { $0.target == "segment" && $0.applied == true } }
+    private var refused: [LlmLink] { call.links.filter { $0.target == "segment" && $0.applied == false } }
+    private func line(_ link: LlmLink) -> TranscriptLine? { page.lines.first { $0.id == link.targetId } }
+
+    var body: some View {
+        if let fault = LlmWords.fault(call.errorKind) { OSNotice([fault, call.error].compactMap { $0 }.joined(separator: " "), tone: .destructive) }
+        if let asked = call.requested, let served = call.served, asked != served { OSNotice("Another model answered: \(served).", tone: .warning) }
+        if let missing = model.step?.missing, missing > 0 { OSNotice(missing == 1 ? "1 call of this step was not saved." : "\(missing) calls of this step were not saved.", tone: .warning) }
+        if let text = call.text {
+            if text.attempts.count > 1 {
+                OSSection("Tries") { OSList { ForEach(text.attempts, id: \.id) { attempt in
+                    OSRunRow("Try \(attempt.attempt)", status: attempt.errorKind == nil ? "Done" : "Failed", tone: attempt.errorKind == nil ? .success : .destructive, details: [attempt.finish, attempt.latencyMs.map(LlmCall.time)].compactMap { $0 }, problem: LlmWords.fault(attempt.errorKind), selected: attempt.id == call.id) { model.turn(to: attempt.id) }
+                } } }
+            }
+            OSSection("Overview") { OSFacts(overview) }
+            if !changed.isEmpty {
+                OSSection(changed.count == 1 ? "It changed 1 text" : "It changed \(changed.count) texts") { OSList { ForEach(changed, id: \.id) { link in
+                    OSRow(link.text ?? "", note: line(link).map { "Before: \($0.text)" }) { EmptyView() } trailing: { EmptyView() }
+                } } }
+            }
+            if !refused.isEmpty {
+                OSSection("Not used") { OSList { ForEach(refused, id: \.id) { link in
+                    OSRow(line(link)?.text ?? "A line that is not there", note: LlmWords.verdict(link.reason)) { EmptyView() } trailing: { EmptyView() }
+                } } }
+            }
+            OSSection("Question") {
+                VStack(alignment: .leading, spacing: OSSpace.space3) {
+                    ForEach(text.messages.indices, id: \.self) { i in
+                        let role = ["system": "System", "user": "User", "assistant": "Assistant"][text.messages[i].role] ?? text.messages[i].role
+                        VStack(alignment: .leading, spacing: OSSpace.space1) {
+                            Text(role).osText(.caption, OSColor.Neutral.mutedForeground)
+                            OSCodeBlock("Question, \(role)", text: text.messages[i].content)
+                        }
+                    }
+                }
+            } actions: { copy("Copy the question", text.messages.map { "\($0.role):\n\($0.content)" }.joined(separator: "\n\n")) }
+            OSSection("Answer") {
+                if let raw = text.raw { OSCodeBlock("Answer", text: raw) } else { Text("There is no answer.").osText(.body, OSColor.Neutral.mutedForeground) }
+            } actions: { if let raw = text.raw { copy("Copy the answer", raw) } }
+            if let parsed = text.parsed?.prettyJSON { OSSection("What Openstyle read") { OSCodeBlock("What Openstyle read", text: parsed) } actions: { copy("Copy what Openstyle read", parsed) } }
+            OSSection("Parameters") {
+                if let all = LlmParameters(text.params) {
+                    VStack(alignment: .leading, spacing: OSSpace.space3) {
+                        OSFacts(all.sent)
+                        if !all.dropped.isEmpty {
+                            Text("Not sent").osText(.caption, OSColor.Neutral.mutedForeground)
+                            OSFacts(all.dropped)
+                        }
+                    }
+                } else { Text("They are not saved.").osText(.body, OSColor.Neutral.mutedForeground) }
+            }
+            if let schema = text.schema?.prettyJSON {
+                OSList { OSDisclosure("Form of the answer", note: "\(text.schemaName), version \(text.schemaVersion)", isOpen: $showsSchema) { OSCodeBlock("Form of the answer", text: schema) } }
+            }
+        }
+    }
+
+    private func copy(_ label: String, _ text: String) -> some View { OSCopyButton(label, done: "Copied") { app.output.copy(text) } }
+
+    private var overview: [(name: String, value: String)] {
+        let finish = call.finishRaw.map { raw in call.finish == nil || call.finish == raw ? raw : "\(call.finish!) (\(raw))" } ?? call.finish
+        let number = { (n: Int64?) in n?.formatted() ?? "–" }
+        return [
+            ("Provider", call.provider ?? "–"), ("Model", call.requested ?? "–"), ("Model that answered", call.served ?? "–"), ("End", finish ?? "–"),
+            ("Input tokens", number(call.inputTokens)), ("Output tokens", number(call.outputTokens)), ("Reasoning tokens", number(call.reasoningTokens)), ("Cached tokens", number(call.cachedTokens)),
+            ("Waited", call.queuedMs.map(LlmCall.time) ?? "–"), ("Worked", call.latencyMs.map(LlmCall.time) ?? "–"),
+        ]
+    }
+}
+
+extension LlmCall {
+    static func time(_ ms: Int64) -> String { ms < 1_000 ? "\(ms) ms" : (Double(ms) / 1_000).formatted(.number.precision(.fractionLength(1))) + " s" }
+    var facts: [String] { [attempt > 1 ? "try \(attempt)" : nil, latencyMs.map(Self.time), outputTokens.map { "\($0.formatted()) tokens" }].compactMap { $0 } }
+}

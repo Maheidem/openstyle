@@ -16,6 +16,9 @@ import OpenstyleDesignSystem
     private(set) var versions: [SummaryVersion] = []
     private(set) var hasModel = false
     private(set) var usesCalendar = false
+    private(set) var advanced = false
+    /// The calls of the models, in the place of the page.
+    private(set) var inspector: InspectorModel?
     private(set) var fault: String?
     /// A short result, for example after the search for the speakers.
     private(set) var news: String?
@@ -67,6 +70,7 @@ import OpenstyleDesignSystem
 
     func close() {
         core = nil
+        closeInspector()
         onChanged = {}
         ([opening].compactMap { $0 } + asks).forEach { $0.cancel() }
         asks = []
@@ -87,8 +91,22 @@ import OpenstyleDesignSystem
             if new.2 != versions { versions = new.2 }
             hasModel = try core.defaultModel(kind: .llm) != nil
             usesCalendar = core.usesCalendar
+            advanced = try core.setting(key: "advanced_mode") == "true"
         } catch { fault = DictationFlow.words(error) }
         openSound()
+        inspector?.load()
+    }
+
+    func inspect(_ place: InspectorModel.Place) {
+        guard let core else { return }
+        stopEditing()
+        player.pause()
+        form = nil
+        inspector = InspectorModel(core, meeting: id, at: place)
+    }
+    func closeInspector() {
+        inspector?.close()
+        inspector = nil
     }
 
     // MARK: the transcript

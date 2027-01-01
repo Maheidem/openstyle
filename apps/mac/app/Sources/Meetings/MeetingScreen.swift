@@ -13,6 +13,10 @@ struct MeetingScreen: View {
     @State private var name: CGRect?
 
     var body: some View {
+        if let inspector = page.inspector { InspectorView(app: app, page: page, model: inspector) } else { meeting }
+    }
+
+    private var meeting: some View {
         VStack(spacing: 0) {
             Group { if page.tab == .transcript, !page.lines.isEmpty { transcript } else { text.id(page.tab) } } // each tab starts at its top
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -131,6 +135,7 @@ struct MeetingScreen: View {
         Divider()
         OSMenuItem("Context for the AI", symbol: .document) { page.form = .context }
         OSMenuItem("Language", symbol: .language) { page.form = .language }
+        if page.advanced { OSMenuItem("Model calls", symbol: .inspect) { page.inspect(.runs) } }
         MeetingItems(model: list, flow: flow, meeting: page.meeting)
     }
     private func item(_ step: Step) -> some View { OSMenuItem(step.title, symbol: step.symbol, action: step.action).disabled(busy || step.needsModel && !page.hasModel) }
@@ -216,6 +221,7 @@ private struct SummaryView: View {
             if page.meeting.partial { OSNotice("This summary is not complete: the model reached its limit. Summarize again to try it.", tone: .warning) }
             if page.notes?.oldNames == true { OSNotice("You changed names after this summary. Summarize again to use them.", tone: .neutral) }
             OSAnswerText(summary.markdown, cites: []) { _ in }
+            if page.advanced { HStack { OSButton("Model calls for this summary", symbol: .inspect, kind: .ghost, size: .xs) { page.inspect(.summary) } } }
         } else {
             OSEmptyState("No summary yet", note: page.hasTranscript ? "Summarize the transcript to get notes, decisions and tasks." : "First the meeting needs a transcript.", symbol: .document)
         }
@@ -259,6 +265,7 @@ struct SpeakerEditor: View {
                 OSSelect("The same person as", selection: Binding<String?> { page.speakers.first { $0.label == label }?.mergedInto } set: { page.merge(label, into: $0) }, options: [(nil, "Not the same as another speaker")] + others.map { (value: $0.label, title: "The same as \(page.name($0.label))") })
             }
             HStack(spacing: OSSpace.space2) {
+                if page.advanced { OSIconButton("Model calls for this name", symbol: .inspect) { page.inspect(.speaker(label)) } }
                 Spacer(minLength: 0)
                 OSButton("Cancel", size: .sm) { page.stopEditing() }
                 OSButton("Save", kind: .primary, size: .sm) { page.save(name: text, for: label) }

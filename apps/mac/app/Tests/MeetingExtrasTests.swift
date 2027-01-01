@@ -257,6 +257,115 @@ import XCTest
         }
     }
 
+    // MARK: the calls of the models
+
+    /// Two runs: one that went well after a second try, and one that failed.
+    private func calls() throws {
+        let text = { (id: Int, label: String, text: String, better: String?) in "INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, status, speaker_label, enhanced_text) VALUES ('s\(id)', 'review', 'system', \(id), \(id * 5_000), \(id * 5_000 + 4_000), '\(text)', 'ok', '\(label)', \(better.map { "'\($0)'" } ?? "NULL"));" }
+        let params = #"{"topLevel":{"temperature":0.2,"max_tokens":2048},"extraBody":{"chat_template_kwargs":{"enable_thinking":false}},"dropped":[{"name":"top_k","value":40,"reason":"sdk_unsupported"}],"source":{"mode":"auto"},"structuredMode":"json_schema","capturedFrom":"wire","warnings":[]}"#
+        let call = { (id: Int, run: String, step: String, node: String, attempt: Int, raw: String?, fault: String?) in
+            """
+            INSERT INTO llm_calls (id, run_id, scope, scope_id, step_key, node, attempt, provider, requested_model, served_model, messages_json, schema_name, schema_version, schema_json, params_json, raw_text, parsed_json, finish_unified, finish_raw, input_tokens, output_tokens, reasoning_tokens, cached_tokens, queued_ms, latency_ms, error_kind, error_detail, started_at, finished_at)
+            VALUES (\(id), '\(run)', 'meeting', 'review', '\(step)', '\(node)', \(attempt), 'mlx', 'gemma-4-e2b', '\(id == 2 ? "gemma-4-e4b" : "gemma-4-e2b")', '[{"role":"system","content":"Correct the words. Change nothing else."},{"role":"user","content":"[s0] We send the offer on Fryday."}]', 'corrections', 2, '{"type":"object","properties":{"items":{"type":"array"}}}', '\(params)', \(raw.map { "'\($0)'" } ?? "NULL"), \(fault == nil ? raw.map { "'\($0)'" } ?? "NULL" : "NULL"), 'stop', 'stop', 1234, 56, 0, NULL, 12, 2500, \(fault.map { "'\($0)'" } ?? "NULL"), \(fault == nil ? "NULL" : "'The answer ends too early.'"), \(id * 1_000), \(id * 1_000 + 2_500));
+            """
+        }
+        let run = { (id: String, kind: String, state: String, at: Int, fault: String?) in "INSERT INTO llm_runs (id, scope, scope_id, meeting_id, kind, started_by, status, graph_version, resume_count, lost_records, error_kind, started_at, updated_at, finished_at) VALUES ('\(id)', 'meeting', 'review', 'review', '\(kind)', 'user', '\(state)', 1, 0, \(fault == nil ? 0 : 1), \(fault.map { "'\($0)'" } ?? "NULL"), \(at), \(at), \(at + 65_000));" }
+        let step = { (run: String, key: String, node: String, seq: Int, state: String, tries: Int, fault: String?, why: String?) in "INSERT INTO llm_run_steps (run_id, step_key, node, seq, status, attempts, error_kind, error_detail, started_at, finished_at) VALUES ('\(run)', '\(key)', '\(node)', \(seq), '\(state)', \(tries), \(fault.map { "'\($0)'" } ?? "NULL"), \(why.map { "'\($0)'" } ?? "NULL"), 1, 2);" }
+        let link = { (call: Int, target: String, id: String, outcome: String, reason: String?, text: String?, verdict: String?) in "INSERT INTO llm_call_links (call_id, scope, scope_id, target_type, target_id, seq, outcome, reason, applied_text, verdict_json, created_at) VALUES (\(call), 'meeting', 'review', '\(target)', '\(id)', 0, '\(outcome)', \(reason.map { "'\($0)'" } ?? "NULL"), \(text.map { "'\($0)'" } ?? "NULL"), \(verdict.map { "'\($0)'" } ?? "NULL"), 5);" }
+        try meeting([
+            "UPDATE meetings SET status = 'summarized', enhanced_at = 5;",
+            text(0, "1", "We send the offer on Fryday.", "We send the offer on Friday."), text(1, "2", "Hi, this is Søren.", nil),
+            "INSERT INTO meeting_speakers (meeting_id, speaker_label, suggested_name, updated_at) VALUES ('review', '2', 'Søren', 5);",
+            run("good", "enhance", "succeeded", 1_772_000_000_000, nil), run("bad", "summarize", "failed", 1_772_100_000_000, "schema"),
+            step("good", "chunk:0", "correctChunk", 0, "succeeded", 2, nil, nil), step("good", "speakers", "identifySpeakers", 1, "succeeded", 1, nil, nil), step("good", "title", "suggestTitle", 2, "skipped", 0, "skipped", "title_kept"),
+            step("bad", "actionItems", "summarize", 0, "failed", 3, "schema", "The answer ends too early."),
+            call(1, "good", "chunk:0", "correctChunk", 1, "{broken", "schema"), call(2, "good", "chunk:0", "correctChunk", 2, #"{"items":[{"id":"s0","text":"We send the offer on Friday."}]}"#, nil),
+            call(3, "good", "speakers", "identifySpeakers", 1, #"{"names":[]}"#, nil), call(4, "bad", "actionItems", "summarize", 1, nil, "schema"),
+            link(2, "segment", "s0", "applied", nil, "We send the offer on Friday.", nil), link(2, "segment", "s1", "dropped", "format_only", nil, nil),
+            link(3, "speaker", "2", "applied", nil, "Søren", #"{"proposedName":"Soren","finalName":"Søren","quote":"Hi, this is Søren.","evidenceType":"self_introduction","respelledFrom":"Soren","winnerCallId":null}"#),
+            link(3, "speaker", "2", "dropped", "conflict_lost", nil, #"{"proposedName":"Ana","finalName":null,"quote":"Thanks, Ana.","evidenceType":null,"reason":"conflict_lost"}"#),
+        ].joined(separator: "\n"))
+        model.show(meeting: "review")
+    }
+    private var inspector: InspectorModel { model.page!.inspector! }
+
+    func testTheCallsOfTheModels() async throws {
+        try calls()
+        XCTAssertFalse(model.page!.advanced)
+        try core.setSetting(key: "advanced_mode", value: "true")
+        model.load()
+        XCTAssertTrue(model.page!.advanced)
+        model.page!.inspect(.runs)
+        says("Model calls")
+        says("WHAT FAILED")
+        says("Summarize: action items")
+        says("The answer did not have the form that Openstyle asked for.")
+        eachControlHasAName("runs")
+        try view.picture("inspector-runs")
+        try small("inspector-runs")
+
+        inspector.go(.run("good"))
+        says("Correct the transcript: part 1")
+        says("The meeting has a title already.")
+        says("2 tries")
+        try view.picture("inspector-run")
+        inspector.go(.step(run: "good", key: "chunk:0"))
+        XCTAssertEqual(inspector.call?.id, 2, "the last try")
+        screen.app.window!.setContentSize(NSSize(width: 1_080, height: 2_200))
+        for text in ["Another model answered: gemma-4-e4b.", "IT CHANGED 1 TEXT", "We send the offer on Friday.", "Before: We send the offer on Fryday.", "Only the format is different.", "chat_template_kwargs.enable_thinking", "40 · sdk_unsupported", "1,234", "2.5 s"] { says(text) }
+        eachControlHasAName("call")
+        try view.picture("inspector-call")
+        view.press("Copy the answer")
+        XCTAssertEqual(screen.mac.board.string(forType: .string), #"{"items":[{"id":"s0","text":"We send the offer on Friday."}]}"#)
+        inspector.turn(to: 1)
+        says("The answer ends too early.")
+        try view.picture("inspector-call-failed")
+        screen.app.window!.setContentSize(NSSize(width: 1_080, height: 720))
+        try small("inspector-call")
+        view.press("Back")
+        XCTAssertEqual(inspector.place, .run("good"), "a try is no step of the way")
+        inspector.go(.step(run: "good", key: "title"))
+        says("The meeting has a title already.")
+        XCTAssertNil(inspector.call)
+        for _ in 0 ..< 2 { view.press("Back") }
+        view.press("Back to the meeting")
+        XCTAssertNil(model.page!.inspector)
+
+        model.page!.inspect(.speaker("2"))
+        for text in ["Names for", "Søren", "The speaker said their own name.", "written “Soren” by the model", "Another name has better evidence."] { says(text) }
+        try view.picture("inspector-names")
+        model.page!.closeInspector()
+        model.page!.inspect(.summary)
+        says("No record")
+        try view.picture("inspector-none")
+        model.back()
+        XCTAssertNil(model.page)
+    }
+
+    /// A new call shows while the run works, and nothing stays after the page.
+    func testTheCallsOfARunThatWorks() async throws {
+        try screen.use(.llm, "silent")
+        try meeting("INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, status) VALUES ('s', 'review', 'mic', 0, 0, 4000, 'We send the offer on Friday.', 'ok'); UPDATE meetings SET status = 'transcribed';")
+        model.show(meeting: "review")
+        model.page!.inspect(.runs)
+        says("No calls yet")
+        try view.picture("inspector-empty")
+        try core.summarizeMeeting(id: "review")
+        model.load()
+        await screen.until("its run") { self.inspector.runs.first?.state == "running" }
+        _ = core.cancelMeetingJob(id: "review")
+        await screen.until("the end") { self.inspector.runs.first?.state == "cancelled" }
+    }
+
+    func testTheImportantCallOfAStep() {
+        func call(_ id: Int64, _ step: String, _ fault: String? = nil) -> LlmCall {
+            LlmCall(id: id, run: "r", step: step, node: "summarize", attempt: 1, again: nil, provider: nil, requested: nil, served: nil, finish: nil, finishRaw: nil, inputTokens: nil, outputTokens: nil, reasoningTokens: nil, cachedTokens: nil, queuedMs: nil, latencyMs: nil, errorKind: fault, error: nil, startedAt: id, finishedAt: id, links: [], text: nil)
+        }
+        XCTAssertNil(InspectorModel.important([]))
+        XCTAssertEqual(InspectorModel.important([call(1, "a", "schema"), call(2, "a")])?.id, 2, "a later try went well")
+        XCTAssertEqual(InspectorModel.important([call(1, "a/0"), call(2, "a/1", "length"), call(3, "a/1", "schema"), call(4, "a/2")])?.id, 3)
+    }
+
     // MARK: the settings
 
     func testTheSettingsOfTheMeetings() async throws {
