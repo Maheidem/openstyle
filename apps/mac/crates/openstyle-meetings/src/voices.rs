@@ -1,7 +1,10 @@
 //! Which voice belongs to which person (`speaker-auto-id.ts`). The diarizer gives each voice of a meeting 256 numbers.
 //! The numbers of a person come only from voices whose name the person at this Mac confirmed. They never leave it.
 
-use crate::names::{is_role, normalize};
+use crate::{
+    diarize::Voices,
+    names::{is_role, normalize},
+};
 use openstyle_providers::{js, re};
 use std::collections::{HashMap, HashSet};
 use unicode_normalization::UnicodeNormalization;
@@ -171,6 +174,52 @@ pub struct Voice {
     pub label: String,
     pub vector: Vector,
     pub speech_ms: i64,
+}
+
+/// The voices of a meeting with the labels that its texts have. `texts`: the start, the end and the label of each.
+pub fn of_labels(heard: &Voices, texts: &[(i64, i64, String)]) -> Vec<Voice> {
+    let mut speech: HashMap<&str, i64> = HashMap::new();
+    // For each voice of the diarizer: how long it speaks in the texts of each label.
+    let mut shared: HashMap<&str, Vec<(&str, f64)>> = HashMap::new();
+    for (start, end, label) in texts {
+        *speech.entry(label).or_default() += (end - start).max(0);
+        for turn in heard.turns.iter().map(|h| &h.turn) {
+            let (from, to) = (
+                turn.start_time_seconds * 1000.0,
+                turn.end_time_seconds * 1000.0,
+            );
+            let both = (*end as f64).min(to) - (*start as f64).max(from);
+            if both <= 0.0 {
+                continue;
+            }
+            let own = shared.entry(&turn.speaker_id).or_default();
+            match own.iter_mut().find(|(l, _)| l == label) {
+                Some((_, sum)) => *sum += both,
+                None => own.push((label, both)),
+            }
+        }
+    }
+    let mut found: Vec<Voice> = vec![];
+    for (id, numbers) in &heard.vectors {
+        let mut best = ("", 0.0);
+        for (label, sum) in shared.get(&**id).into_iter().flatten() {
+            if *sum > best.1 {
+                best = (label, *sum);
+            }
+        }
+        if best.0.is_empty() || found.iter().any(|v| v.label == best.0) {
+            continue;
+        }
+        if let Some(vector) = unit(numbers.iter().copied()) {
+            let speech_ms = speech.get(best.0).copied().unwrap_or(0);
+            found.push(Voice {
+                label: best.0.into(),
+                vector,
+                speech_ms,
+            });
+        }
+    }
+    found
 }
 
 /// A person whose voice the app knows.

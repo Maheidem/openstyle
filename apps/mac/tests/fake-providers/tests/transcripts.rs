@@ -297,7 +297,15 @@ fn state(data: &Path) -> HashMap<String, Value> {
         ),
         (
             "speakers",
-            "SELECT meeting_id, speaker_label, display_name, merged_into, confirmed_at IS NULL AS open, auto_assigned FROM meeting_speakers ORDER BY 1, 2",
+            "SELECT meeting_id, speaker_label, display_name, merged_into, confirmed_at IS NULL AS open, auto_assigned, auto_source, auto_confidence, suggested_name, suggested_evidence FROM meeting_speakers ORDER BY 1, 2",
+        ),
+        (
+            "voices",
+            "SELECT meeting_id, speaker_label, hex(embedding) AS vector, speech_ms, enrolled_at IS NULL AS new FROM meeting_speaker_embeddings ORDER BY 1, 2",
+        ),
+        (
+            "persons",
+            "SELECT display_name, hex(embedding) AS vector, sample_count, total_speech_ms FROM speaker_voiceprints ORDER BY name_norm",
         ),
         (
             "meetings",
@@ -333,9 +341,32 @@ fn same(own: &HashMap<String, Value>, theirs: &HashMap<String, Value>) {
     }
 }
 
+/// The numbers of a voice come from its name: "S1" and "A" are the same person, and so on.
 fn turns(all: &[(&str, f64, f64)]) -> String {
     let turn = |(who, start, end): &(&str, f64, f64)| json!({ "speakerId": who, "startTimeSeconds": start, "endTimeSeconds": end, "qualityScore": 0.8 });
-    json!({ "segments": all.iter().map(turn).collect::<Vec<_>>(), "embeddings": {} }).to_string()
+    let number = |who: &str| match who {
+        "S1" | "A" => 0,
+        "S2" | "B" => 1,
+        "S3" | "C" => 2,
+        _ => 3,
+    };
+    let vector = |who: &str| -> Vec<f64> {
+        (0..16)
+            .map(|i| {
+                if i % 4 == number(who) {
+                    1.0
+                } else {
+                    0.07 * (i % 5) as f64
+                }
+            })
+            .collect()
+    };
+    let vectors: serde_json::Map<String, Value> = all
+        .iter()
+        .map(|(who, ..)| (who.to_string(), json!(vector(who))))
+        .collect();
+    json!({ "segments": all.iter().map(turn).collect::<Vec<_>>(), "embeddings": vectors })
+        .to_string()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -451,6 +482,9 @@ async fn the_same_rows_as_the_electron_app() {
     set(&mut requests, Some(&second), Some(&vad));
     job(&mut requests, "a");
     case.run("a").await;
+    // The persons of the first meeting speak here too.
+    job(&mut requests, "d");
+    case.run("d").await;
     routes(&theirs, &requests);
 
     let (own, mut theirs) = (state(&case.data()), state(&theirs));
@@ -469,10 +503,19 @@ async fn the_same_rows_as_the_electron_app() {
         }
     }
     assert_eq!(asks_again, 1);
-    for name in ["segments", "turns", "speakers", "meetings"] {
+    for name in [
+        "segments", "turns", "speakers", "meetings", "voices", "persons",
+    ] {
         assert!(!own[name].as_array().unwrap().is_empty(), "{name}");
     }
     same(&own, &theirs);
+    let found = own["speakers"].as_array().unwrap().iter();
+    let found = found.filter(|s| {
+        s["meeting_id"] == "d" && s["auto_source"] == "voiceprint"
+            || s["suggested_name"].is_string()
+    });
+    println!("{} persons found in another meeting", found.clone().count());
+    assert!(found.count() > 0, "{}", own["speakers"]);
     // The meetings must show each kind of row, or this test proves less than it says.
     let rows = own["segments"].as_array().unwrap();
     let count = |key: &str, value: &str| rows.iter().filter(|r| r[key] == value).count();

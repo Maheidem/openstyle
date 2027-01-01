@@ -5,7 +5,7 @@ use openstyle_db::{Label, Model, Part, Segment, SpeakerRow, Split};
 use openstyle_meetings::{
     align,
     carry::{self, Said},
-    diarize::{self, Heard, Winner},
+    diarize::{self, Voices as Heard, Winner},
     language,
     merge::{self, Channel, Merged, Speaker},
     names::{self, Known},
@@ -651,10 +651,11 @@ impl Core {
     fn label(
         &self,
         id: &str,
-        voices: &[Heard],
+        heard: &Heard,
         mut parts: Parts,
         forget: bool,
     ) -> Result<(), CoreError> {
+        let voices = &heard.turns[..];
         let mut db = self.db();
         let mut texts = db.segments(id).map_err(database)?;
         texts.retain(|s| s.source == "system");
@@ -711,7 +712,9 @@ impl Core {
         });
         let turns: Vec<_> = turns.collect();
         db.label_segments(id, &labels, &splits, &turns, forget)
-            .map_err(database)
+            .map_err(database)?;
+        drop(db);
+        self.keep_voices(id, heard, true).map(|_| ())
     }
 
     /// How the voices of this meeting are told apart. The aligner also needs a known language.
@@ -888,7 +891,10 @@ impl Core {
         if voices.is_some() && !native && programs.mlx.is_some() && !self.speech.can_align() {
             self.want_aligner(id);
         }
-        let turns = voices.as_deref().map(diarize::long).unwrap_or_default();
+        let turns = voices
+            .as_ref()
+            .map(|v| diarize::long(&v.turns))
+            .unwrap_or_default();
         let mic = pieces(mic_file.clone(), vec![]).await?;
         let system = pieces(system_file.clone(), vec![]).await?;
         if mic.is_none() && system.is_none() {
@@ -959,6 +965,10 @@ impl Core {
         };
         if let Err(e) = who() {
             eprintln!("The speakers of a meeting were not saved: {e}");
+        }
+        // After the names that the person gave: they never change here.
+        if voices.is_some() {
+            self.look_for_persons(id);
         }
         let failed = job.now().failed;
         let error = (failed > 0).then(|| format!("{failed} of {total} chunks failed"));
@@ -1139,6 +1149,7 @@ impl Core {
             eprintln!("The speakers of a meeting were not saved: {e}");
             return Ok(false);
         }
+        self.look_for_persons(&id);
         self.write_markdown(&id, &folder);
         Ok(true)
     }

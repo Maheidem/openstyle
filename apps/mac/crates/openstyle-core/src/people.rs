@@ -7,6 +7,7 @@ use openstyle_db::{
     people::{Appearance, Person as Row, VoiceRow},
 };
 use openstyle_meetings::{
+    diarize::Voices,
     names::{is_role, normalize},
     tracks::now_ms,
     voices::{self, Hints, Person as Known, Strength, Vector, Voice},
@@ -603,6 +604,42 @@ const GONE: Error = Error::Invalid("This person is not there any more.");
 impl Core {
     fn together<T>(&self, work: impl FnOnce(&Db) -> Result<T, Error>) -> Result<T, CoreError> {
         self.db().together(work).map_err(database)
+    }
+
+    /// Keeps the voices that the diarizer heard. `new_labels`: the texts have other labels than before.
+    pub(crate) fn keep_voices(
+        &self,
+        meeting: &str,
+        heard: &Voices,
+        new_labels: bool,
+    ) -> Result<bool, CoreError> {
+        self.together(|db| {
+            if new_labels {
+                db.forget_marks(meeting)?;
+            }
+            let all = voices::of_labels(heard, &db.labelled_texts(meeting)?).into_iter();
+            let all: Vec<VoiceRow> = all
+                .map(|v| VoiceRow {
+                    label: v.label,
+                    vector: voices::to_bytes(&v.vector),
+                    speech_ms: v.speech_ms,
+                })
+                .collect();
+            if !all.is_empty() {
+                db.save_voices(meeting, &all, now_ms())?;
+            }
+            Ok(!all.is_empty())
+        })
+    }
+
+    /// Looks for the known persons in a new transcript. A transcript without names is still good.
+    pub(crate) fn look_for_persons(&self, meeting: &str) {
+        if self
+            .together(|db| find_persons(db, meeting, now_ms()))
+            .is_err()
+        {
+            eprintln!("The persons of a meeting were not looked for.");
+        }
     }
 
     /// The person gave a voice its name on the page of the meeting. A fault here does not take the name away.

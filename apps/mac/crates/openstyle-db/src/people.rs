@@ -136,6 +136,24 @@ impl Db {
         Ok(rows.query_map([meeting], row)?.collect::<Result<_, _>>()?)
     }
 
+    /// The labels of this meeting are new ones, so what the person said about the old ones is about nobody.
+    pub fn forget_marks(&self, meeting: &str) -> Result<(), Error> {
+        for table in ["meeting_speaker_noise", "speaker_voiceprint_rejections"] {
+            let sql = format!("DELETE FROM {table} WHERE meeting_id = ?1");
+            self.conn.execute(&sql, [meeting])?;
+        }
+        Ok(())
+    }
+
+    /// The texts of the others: the start, the end and the label.
+    pub fn labelled_texts(&self, meeting: &str) -> Result<Vec<(i64, i64, String)>, Error> {
+        let sql = "SELECT start_ms, end_ms, speaker_label FROM meeting_segments
+            WHERE meeting_id = ?1 AND source = 'system' AND speaker_label IS NOT NULL ORDER BY start_ms, idx";
+        let mut rows = self.conn.prepare_cached(sql)?;
+        let rows = rows.query_map([meeting], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
     /// All voices of a meeting, in the place of the older ones.
     pub fn save_voices(&self, meeting: &str, voices: &[VoiceRow], now: i64) -> Result<(), Error> {
         let sql = "DELETE FROM meeting_speaker_embeddings WHERE meeting_id = ?1";
