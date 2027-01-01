@@ -425,7 +425,9 @@ pub fn write_journal(folder: &Path, journal: &impl serde::Serialize) -> io::Resu
     let mut file = File::create_new(&new)?;
     file.write_all((text + "\n").as_bytes())?;
     file.sync_all()?;
-    fs::rename(new, folder.join(SYNC))
+    fs::rename(new, folder.join(SYNC))?;
+    // The new name is in the folder, and that must be on the disk too.
+    File::open(folder)?.sync_all()
 }
 
 pub fn now_ms() -> i64 {

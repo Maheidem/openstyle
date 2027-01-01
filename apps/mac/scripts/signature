@@ -8,7 +8,13 @@ codesign --verify --deep --strict "$APP" || bad "the app is not valid"
 MAIN=$(codesign -dvv "$APP" 2>&1)
 if grep -q "^Signature=adhoc" <<<"$MAIN"; then KIND=adhoc; else KIND=team; fi
 [ -z "${ADHOC:-}" ] || [ $KIND = adhoc ] || bad "ADHOC=1, but the app has a Team"
-rights() { codesign -d --entitlements - --xml "$1" 2>/dev/null | plutil -convert json -o - - 2>/dev/null || echo "{}"; }
+# The rights of a program on one line, without "com.apple.security.". Nothing: it has none. It fails when nobody can read them.
+rights() {
+  local xml; xml=$(codesign -d --entitlements - --xml "$1" 2>/dev/null) || return 1
+  [ -z "$xml" ] || plutil -convert json -o - - <<<"$xml" | python3 -I -c '
+import json,sys
+for key,value in sorted(json.load(sys.stdin).items()): print(key.removeprefix("com.apple.security.") + ("" if value is True else "=" + json.dumps(value)))' | paste -sd " " -
+}
 for p in "$APP" "$C"/Helpers/* "$C/Frameworks/vec0.dylib"; do
   N=$(basename "$p"); S=$(codesign -dvv "$p" 2>&1) || { bad "$N has none"; continue; }
   codesign --verify --strict "$p" 2>/dev/null || bad "$N is not valid"
@@ -19,15 +25,20 @@ for p in "$APP" "$C"/Helpers/* "$C/Frameworks/vec0.dylib"; do
   else
     grep -q "^Signature=adhoc" <<<"$S" || bad "$N is not ad hoc, but the app is"
   fi
-  R=$(rights "$p")
+  R=$(rights "$p") || { bad "$N: its rights cannot be read"; continue; }
+  # Only what each one needs. macOS asks for the app, but the program that opens the device needs the right too.
   case "$N" in
-    # macOS asks for the app, but the program that opens the device needs the right too.
-    Openstyle.app | macos-meeting-capture | macos-calendar)
-      for r in device.audio-input personal-information.calendars; do grep -q "\"com.apple.security.$r\":true" <<<"$R" || bad "$N has no $r"; done ;;
-    *) [ "$R" = "{}" ] || bad "$N has rights that it does not need: $R" ;;
+    Openstyle.app) WANT="device.audio-input personal-information.calendars" ;;
+    macos-meeting-capture) WANT="device.audio-input" ;;
+    macos-calendar) WANT="personal-information.calendars" ;;
+    *) WANT="" ;;
   esac
-  # A debugger can attach, and Apple does not notarize it.
-  case "$APP" in */Release/*) ! grep -q get-task-allow <<<"$R" || bad "$N has get-task-allow" ;; esac
+  # Xcode gives the app of a debug build more: a debugger can attach, and the tests reach their own service. Apple does not notarize that.
+  if [ "$N" = Openstyle.app ] && [[ "$APP" != */Release/* ]]; then
+    for r in $WANT; do [[ " $R " = *" $r "* ]] || bad "$N does not have the right $r"; done
+  else
+    [ "$R" = "$WANT" ] || bad "$N has the rights '${R}' and not '${WANT}'"
+  fi
 done
 [ $BAD = 0 ] && echo "signature: $KIND, $(ls "$C/Helpers" | wc -l | tr -d ' ') programs"
 exit $BAD

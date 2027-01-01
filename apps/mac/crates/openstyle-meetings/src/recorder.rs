@@ -640,7 +640,8 @@ impl Work {
     fn write_journal(&mut self) {
         self.journal.mic_samples = self.mic.samples();
         self.journal.system_samples = self.system.samples();
-        // The sound counts more than this file. The next write can work.
+        // A rule (`style-ecosystem-orchestrator`, 2027-01-01): a fault of this file goes to the log and never ends a
+        // recording. The sound counts more: without this file, the tracks are still complete. The next write can work.
         if let Err(e) = tracks::write_journal(&self.setup.folder, &self.journal) {
             eprintln!("The times of a recording were not saved: {e}");
         }

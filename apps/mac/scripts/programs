@@ -9,7 +9,8 @@ missing() { # an empty folder or an empty file is missing too
   for f in fluidaudio-diarize ffmpeg; do [ -s "$bin/$f" ] && [ -x "$bin/$f" ] || echo "$f"; done
   [ -s "$models/speaker-diarization/plda-parameters.json" ] || echo speaker-diarization/plda-parameters.json
   for m in speaker-diarization/{Segmentation,FBank,Embedding,PldaRho} silero-vad/silero-vad-unified-256ms-v6.2.1; do
-    for f in coremldata.bin model.mil weights/weight.bin; do [ -s "$models/$m.mlmodelc/$f" ] || echo "$m.mlmodelc/$f"; done
+    for f in metadata.json model.mil coremldata.bin weights/weight.bin analytics/coremldata.bin; do # as in compile-native.js
+      [ -s "$models/$m.mlmodelc/$f" ] || echo "$m.mlmodelc/$f"; done
   done
 }
 if [ "${1:-}" = check ]; then
