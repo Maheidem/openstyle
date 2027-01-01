@@ -143,6 +143,11 @@ impl Speech {
         self.programs.mlx.is_some() && self.programs.has_model(&DATA.aligner.hf_id)
     }
 
+    /// After a cancelled `align`: the aligner does not work on for nobody.
+    pub async fn stop_align(&self) {
+        self.mlx.stop_abandoned(&DATA.aligner.id).await;
+    }
+
     /// The time of each word of a text in its sound. `language`: from `aligner_language`. It takes the
     /// place of the MLX speech model.
     pub async fn align(

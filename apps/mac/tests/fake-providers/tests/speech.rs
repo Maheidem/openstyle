@@ -426,6 +426,7 @@ async fn an_aligner_that_does_not_answer() {
     assert!(matches!(align().await, Err(Error::Timeout(..))));
     let time = start.elapsed().as_secs_f64();
     assert!((9.5..14.0).contains(&time), "{time}");
+    assert_eq!(common::models(&worker), 0, "it does not work on");
     std::fs::remove_file(wait).unwrap();
     assert_eq!(align().await.unwrap().len(), 2);
     assert_eq!(common::models(&worker), 1);

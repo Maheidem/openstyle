@@ -1504,9 +1504,12 @@ async fn a_cancel_ends_the_aligner() {
     })
     .await;
     tokio::time::sleep(Duration::from_millis(400)).await;
+    let models = || common::models(&case.dir.path().join("mlx"));
+    assert_eq!(models(), 1);
     let began = Instant::now();
     assert!(case.core.cancel_meeting_job("a".into()));
     case.wait("a").await;
+    assert_eq!(models(), 0, "nothing works on for nobody");
     assert!(
         began.elapsed() < Duration::from_secs(1),
         "{:?}",
@@ -1571,5 +1574,79 @@ async fn the_aligner_goes_with_its_meetings() {
             tokio::time::sleep(Duration::from_millis(300)).await;
             assert!(part(), "{n}: it goes on");
         }
+    }
+}
+
+/// Another meeting needs the aligner in the moment of a cancel. It gets its words.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_of_one_meeting_leaves_the_other_one() {
+    for round in 0..6u64 {
+        let case = Case::with(true);
+        case.install(ALIGNER);
+        case.core
+            .set_setting("languages".into(), Some("[\"pt\"]".into()))
+            .unwrap();
+        case.put("voices", Some(&many_turns(1)));
+        for id in ["a", "b"] {
+            case.meeting(id, &[], &talk(&[(9_000, 300); 9], 5));
+            case.core.transcribe_meeting(id.into()).unwrap();
+        }
+        case.until("the aligner", || {
+            common::models(&case.dir.path().join("mlx")) == 1
+        })
+        .await;
+        tokio::time::sleep(Duration::from_millis(round * 7)).await;
+        case.core.cancel_meeting_job("a".into());
+        case.wait("b").await;
+        case.wait("a").await;
+        let parts = case
+            .transcript("b")
+            .lines
+            .iter()
+            .filter(|l| l.id.matches(':').count() == 3)
+            .count();
+        assert!(parts > 5, "{round}: {parts}");
+    }
+}
+
+/// A meeting wants the aligner while the cancel of the last other one ends its download.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_wish_in_the_moment_of_a_cancel() {
+    for round in 0..10u64 {
+        let case = Case::with(true);
+        case.put("voices", Some(&many_turns(1)));
+        case.fake.hub("slow"); // it stops half way
+        case.model("sizes-700");
+        for id in ["a", "c"] {
+            case.meeting(id, &[], &talk(&[(9_000, 300); 9], 5));
+        }
+        let parts = || {
+            let find = Command::new("/usr/bin/find")
+                .arg(case.dir.path().join("hf"))
+                .args(["-name", "*openstyle-part*"])
+                .output();
+            String::from_utf8(find.unwrap().stdout)
+                .unwrap()
+                .lines()
+                .count()
+        };
+        case.core.transcribe_meeting("a".into()).unwrap();
+        case.until("the download", || parts() > 0).await;
+        // The wish comes some moments after the start: before, in and after the cancel.
+        case.core.transcribe_meeting("c".into()).unwrap();
+        tokio::time::sleep(Duration::from_millis(round * 15)).await;
+        assert!(case.core.cancel_meeting_job("a".into()));
+        case.wait("a").await;
+        let hears = || {
+            case.core
+                .meeting_job("c".into())
+                .is_some_and(|j| j.total > 0)
+        };
+        case.until("the pieces", hears).await;
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        assert!(parts() > 0, "{round}: c still wants it");
+        assert!(case.core.cancel_meeting_job("c".into()));
+        case.wait("c").await;
+        case.until("its end", || parts() == 0).await;
     }
 }

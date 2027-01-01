@@ -44,9 +44,18 @@ pub struct Jobs {
     idle: Duration,
     /// Before a second try of the same piece.
     again: Duration,
-    /// The meetings that wanted the aligner that is on its way. `None`: none is on its way, or it comes
-    /// to its end whatever happens to a meeting.
-    aligner: Mutex<Option<HashSet<String>>>,
+    aligner: Mutex<Wanted>,
+}
+
+/// Who wants the download of the aligner.
+#[derive(Default)]
+enum Wanted {
+    #[default]
+    Nobody,
+    /// It ends when the person cancels all these meetings.
+    By(HashSet<String>),
+    /// One of them came to its end, so the next meetings can use it.
+    Kept,
 }
 
 struct Job {
@@ -346,17 +355,20 @@ impl Core {
     /// Starts the download of the aligner, or joins it.
     fn want_aligner(&self, id: &str) {
         let (provider, model) = ("local-mlx", &*DATA.aligner.id);
+        // The download changes only under this lock, so a cancel is complete before the next wish.
         let mut wanted = self.jobs.aligner.lock().unwrap_or_else(|e| e.into_inner());
         let state = self.models.state(provider, model);
-        if matches!(
+        let runs = matches!(
             state,
             Some(openstyle_providers::models::State::Downloading { .. })
-        ) {
-            if let Some(all) = &mut *wanted {
-                all.insert(id.into());
-            }
-        } else if self.models.download(provider, model).is_ok() {
-            *wanted = Some(HashSet::from([id.into()]));
+        );
+        if !runs && self.models.download(provider, model).is_err() {
+            return;
+        }
+        match &mut *wanted {
+            Wanted::By(all) => _ = all.insert(id.into()),
+            Wanted::Kept if runs => {}
+            Wanted::Nobody | Wanted::Kept => *wanted = Wanted::By(HashSet::from([id.into()])),
         }
     }
 
@@ -364,15 +376,17 @@ impl Core {
     /// download ends too. That removes only the unfinished files of this app.
     fn leave_aligner(&self, id: &str, cancelled: bool) {
         let mut wanted = self.jobs.aligner.lock().unwrap_or_else(|e| e.into_inner());
-        let Some(all) = wanted.as_mut().filter(|all| all.contains(id)) else {
+        let Wanted::By(all) = &mut *wanted else {
             return;
         };
-        all.remove(id);
-        if cancelled && all.is_empty() {
-            self.models.cancel("local-mlx", &DATA.aligner.id);
+        if !all.remove(id) {
+            return;
         }
-        if !cancelled || all.is_empty() {
-            *wanted = None;
+        if !cancelled {
+            *wanted = Wanted::Kept;
+        } else if all.is_empty() {
+            self.models.cancel("local-mlx", &DATA.aligner.id);
+            *wanted = Wanted::Nobody;
         }
     }
 
@@ -621,6 +635,7 @@ impl Core {
                     .speech
                     .align(&sound, &text, language, self.aligner_keep());
                 let Some(words) = voice.job.unless_cancelled(words).await else {
+                    self.speech.stop_align().await;
                     break;
                 };
                 done.words = words.unwrap_or_default();

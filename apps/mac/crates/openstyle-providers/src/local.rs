@@ -328,6 +328,20 @@ impl Local {
         self.starts.load(Relaxed)
     }
 
+    /// Stops this model when it still works on something that nobody waits for. When another use has the
+    /// place already, that one looks at it itself.
+    pub async fn stop_abandoned(&self, model: &str) {
+        let Ok(mut slot) = self.slot.try_lock() else {
+            return;
+        };
+        let busy = |r: &Running| r.model == model && r.open.is_some();
+        if slot.running.as_ref().is_some_and(busy)
+            && let Some(old) = slot.running.take()
+        {
+            old.worker.stop().await;
+        }
+    }
+
     pub async fn stop(&self) {
         if let Some(old) = self.slot.lock().await.running.take() {
             old.worker.stop().await;

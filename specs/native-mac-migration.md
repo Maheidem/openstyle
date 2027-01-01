@@ -519,7 +519,7 @@ A piece of sound can have two voices. The speech model hears it as a whole, so i
 
 **The aligner comes by itself**, as in the Electron app: the person is not asked, and it is not in the list of models. The first meeting starts the download (about 1.2 GB), and the next meetings use it. After a fault, the next meeting tries it again. It starts only when the voices were found and the speech model has no word times. The Electron app starts it before it knows about the voices.
 
-**A dictation comes first.** The aligner takes the place of the local speech model, so it waits for a dictation before each piece. A cancel ends the split at once, also in the middle of a piece, and keeps the transcript, with one voice for each text that is not split. One piece has 10 seconds, as in the Electron app; after that its text stays whole.
+**A dictation comes first.** The aligner takes the place of the local speech model, so it waits for a dictation before each piece. A cancel ends the split at once, also in the middle of a piece, and keeps the transcript, with one voice for each text that is not split. One piece has 10 seconds, as in the Electron app; after that its text stays whole. In both cases the process of the aligner ends too, except when another meeting uses it in that moment.
 
 **The download belongs to the meetings that wanted it.** When the person cancels all of them, it ends too, and only the unfinished files of this app go away. When one of them came to its end, the download goes on for the next ones. The Electron app never ends it.
 
