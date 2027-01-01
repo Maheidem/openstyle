@@ -722,3 +722,32 @@ The page of a meeting, with `OpenstyleDesignSystem` 1.5.4.
 **Not here:** the page with the model calls, import, calendar and the settings of the meetings (2B-4); Ask, search, the overview of a folder and the persons (phase 3).
 
 **CI:** the Rust build cache comes from `main` (`cache-warm.yml`), and a pull request only restores it.
+
+## 23. Phase 2B-4 Evidence: Import, Calendar, Model Calls, Settings, and the Programs in the App (2027-01-01)
+
+With `OpenstyleDesignSystem` 1.5.5.
+
+| What | File in `app/Sources` |
+|---|---|
+| Import of a file, and the event of the calendar | `Meetings/MeetingImport.swift` |
+| The calls of the models (advanced mode) | `Meetings/InspectorModel.swift`, `Meetings/InspectorView.swift` |
+| The settings of the meetings | `Screens/SettingsModel.swift`, `Screens/SettingsView.swift` |
+| The keyboard of the transcript | `HotPath/TranscriptTable.swift` |
+| Where the programs are in the app | `System/Programs.swift`, `app/project.yml`, `scripts/programs` |
+
+- **The programs are in the app:** `macos-meeting-capture`, `macos-calendar`, `fluidaudio-diarize` with its models, and `ffmpeg` (only the LGPL parts). Each has the signature and the Hardened Runtime of the app. The recorder and the calendar also have their two rights. The release build is 74 MB. `scripts/programs` makes the large ones with the scripts of the Electron app, or takes them from their cache. A release without them stops; a debug build works without them and says so.
+- **By hand, with artificial voices:** the signed `ffmpeg` read an m4a file, and the signed `fluidaudio-diarize` found both voices in their four turns.
+- **Import:** a button, or a file that falls on the list. One at a time. It goes into the open folder, its page opens, and its transcription starts. Its time is that of the file, or of the event. A cancel leaves nothing. Swift cannot cancel a call of Rust, so the core has `cancel_import`.
+- **Calendar:** off until the person turns it on and macOS says yes. It only reads. An import asks which event it is; the one with a title like the file comes first, and nothing is chosen for the person. A meeting can get an event later, from its own day and not only from today. Only an `http` or `https` link opens, because others can write into the calendar.
+- **Model calls:** runs, steps and calls, with the question, the answer, the parameters and what became of them. Secrets are hidden when a call is saved (`crates/openstyle-db/tests/runs.rs`).
+- **Settings:** name, calendar, speakers, Enhance by itself, titles, longest recording, and the time that the sound stays. A shorter time asks first.
+- **The keyboard:** the transcript is one stop for Tab. The arrows go from turn to turn and between the name and the time, Home and End to the ends, and Space or Return presses.
+
+**Different from the Electron app**
+- From a corrected turn there is no direct way to its call. The call shows all turns that it changed. The design keeper does not want a symbol in each turn.
+- The settings of the meetings are in Settings, and not in small panels on the page of the meetings.
+
+**Not here (phase 3):** earlier meetings of the folder for the summary, the live transcript, Ask, and the settings of these.
+
+**Not proven:** a real recording with its permissions, a real calendar, and a file that a person drags with the mouse. The tests use false programs and call the same functions.
+

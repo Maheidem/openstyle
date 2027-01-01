@@ -31,9 +31,16 @@ import XCTest
     /// What the calendar says. `events`: the title, the hour and the guests.
     private func calendar(_ status: String, _ events: [(String, Int, [String])] = [], on day: Date? = nil) throws {
         let iso = { (hour: Int, minute: Int) in Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: day ?? self.day)!.formatted(.iso8601) }
-        let all = events.enumerated().map { i, event in
-            ["id": "event-\(i)", "title": event.0, "start": iso(event.1, 0), "end": iso(event.1, 30), "isAllDay": false, "meetingUrl": "https://meet.google.com/abc-defg-hij", "meetingPlatform": "meet",
-             "attendees": event.2.map { ["name": $0, "email": "\($0.lowercased().prefix(3))@example.com", "isOrganizer": false] as [String: Any] }] as [String: Any]
+        var all: [[String: Any]] = []
+        for (i, event) in events.enumerated() {
+            var guests: [[String: Any]] = []
+            for name in event.2 { guests.append(["name": name, "email": "guest@example.com", "isOrganizer": false]) }
+            var one: [String: Any] = ["id": "event-\(i)", "title": event.0, "isAllDay": false, "attendees": guests]
+            one["start"] = iso(event.1, 0)
+            one["end"] = iso(event.1, 30)
+            one["meetingUrl"] = "https://meet.google.com/abc-defg-hij"
+            one["meetingPlatform"] = "meet"
+            all.append(one)
         }
         try put("calendar", JSONSerialization.data(withJSONObject: ["status": status, "events": all]))
     }
@@ -41,8 +48,9 @@ import XCTest
     private func file(_ name: String) throws -> URL {
         func bytes<T: FixedWidthInteger>(_ n: T) -> Data { withUnsafeBytes(of: n.littleEndian) { Data($0) } }
         let size: UInt32 = 32_000
-        var wav = Data("RIFF".utf8) + bytes(size + 36) + Data("WAVEfmt ".utf8) + bytes(UInt32(16)) + bytes(UInt16(1)) + bytes(UInt16(1))
-        wav += bytes(UInt32(16_000)) + bytes(UInt32(32_000)) + bytes(UInt16(2)) + bytes(UInt16(16)) + Data("data".utf8) + bytes(size) + Data(count: Int(size))
+        var wav = Data()
+        let parts: [Data] = [Data("RIFF".utf8), bytes(size + 36), Data("WAVEfmt ".utf8), bytes(UInt32(16)), bytes(UInt16(1)), bytes(UInt16(1)), bytes(UInt32(16_000)), bytes(UInt32(32_000)), bytes(UInt16(2)), bytes(UInt16(16)), Data("data".utf8), bytes(size), Data(count: Int(size))]
+        for part in parts { wav.append(part) }
         try put("sound", wav) // what ffmpeg gives
         let url = tools.appending(path: name)
         // A plain WAV is copied, and all others go through ffmpeg.
@@ -259,32 +267,61 @@ import XCTest
 
     // MARK: the calls of the models
 
+    // Each in small steps and with its types: the compiler of the CI needs too long for one large expression.
+    private func quoted(_ text: String?) -> String { text.map { "'" + $0 + "'" } ?? "NULL" }
+    private func insert(_ table: String, _ values: [(String, String)]) -> String {
+        let names: String = values.map(\.0).joined(separator: ", "), all: String = values.map(\.1).joined(separator: ", ")
+        return "INSERT INTO \(table) (\(names)) VALUES (\(all));\n"
+    }
+    private func segment(_ id: Int, _ label: String, _ text: String, _ better: String?) -> String {
+        let start = String(id * 5_000), end = String(id * 5_000 + 4_000)
+        return insert("meeting_segments", [("id", quoted("s\(id)")), ("meeting_id", "'review'"), ("source", "'system'"), ("idx", String(id)), ("start_ms", start), ("end_ms", end), ("text", quoted(text)), ("status", "'ok'"), ("speaker_label", quoted(label)), ("enhanced_text", quoted(better))])
+    }
+    private func run(_ id: String, _ kind: String, _ state: String, at: Int, fault: String?) -> String {
+        insert("llm_runs", [("id", quoted(id)), ("scope", "'meeting'"), ("scope_id", "'review'"), ("meeting_id", "'review'"), ("kind", quoted(kind)), ("started_by", "'user'"), ("status", quoted(state)), ("graph_version", "1"), ("resume_count", "0"), ("lost_records", fault == nil ? "0" : "1"), ("error_kind", quoted(fault)), ("started_at", String(at)), ("updated_at", String(at)), ("finished_at", String(at + 65_000))])
+    }
+    private func step(_ run: String, _ key: String, _ node: String, seq: Int, _ state: String, tries: Int, fault: String?, why: String?) -> String {
+        insert("llm_run_steps", [("run_id", quoted(run)), ("step_key", quoted(key)), ("node", quoted(node)), ("seq", String(seq)), ("status", quoted(state)), ("attempts", String(tries)), ("error_kind", quoted(fault)), ("error_detail", quoted(why)), ("started_at", "1"), ("finished_at", "2")])
+    }
+    private static let parameters = #"{"topLevel":{"temperature":0.2,"max_tokens":2048},"extraBody":{"chat_template_kwargs":{"enable_thinking":false}},"dropped":[{"name":"top_k","value":40,"reason":"sdk_unsupported"}],"source":{"mode":"auto"},"structuredMode":"json_schema","capturedFrom":"wire","warnings":[]}"#
+    private static let messages = #"[{"role":"system","content":"Correct the words. Change nothing else."},{"role":"user","content":"[s0] We send the offer on Fryday."}]"#
+    private func call(_ id: Int, _ run: String, _ step: String, _ node: String, attempt: Int, raw: String?, fault: String?) -> String {
+        var all: [(String, String)] = [("id", String(id)), ("run_id", quoted(run)), ("scope", "'meeting'"), ("scope_id", "'review'"), ("step_key", quoted(step)), ("node", quoted(node)), ("attempt", String(attempt))]
+        all += [("provider", "'mlx'"), ("requested_model", "'gemma-4-e2b'"), ("served_model", id == 2 ? "'gemma-4-e4b'" : "'gemma-4-e2b'")]
+        all += [("messages_json", quoted(Self.messages)), ("schema_name", "'corrections'"), ("schema_version", "2"), ("schema_json", quoted(#"{"type":"object"}"#)), ("params_json", quoted(Self.parameters))]
+        all += [("raw_text", quoted(raw)), ("parsed_json", quoted(fault == nil ? raw : nil)), ("finish_unified", "'stop'"), ("finish_raw", "'stop'")]
+        all += [("input_tokens", "1234"), ("output_tokens", "56"), ("reasoning_tokens", "0"), ("queued_ms", "12"), ("latency_ms", "2500")]
+        all += [("error_kind", quoted(fault)), ("error_detail", quoted(fault == nil ? nil : "The answer ends too early.")), ("started_at", String(id * 1_000)), ("finished_at", String(id * 1_000 + 2_500))]
+        return insert("llm_calls", all)
+    }
+    private func link(_ call: Int, _ target: String, _ id: String, applied: Bool, reason: String? = nil, text: String? = nil, verdict: String? = nil) -> String {
+        var all: [(String, String)] = [("call_id", String(call)), ("scope", "'meeting'"), ("scope_id", "'review'"), ("target_type", quoted(target)), ("target_id", quoted(id)), ("seq", applied ? "0" : "1")]
+        all += [("outcome", applied ? "'applied'" : "'dropped'"), ("reason", quoted(reason)), ("applied_text", quoted(text)), ("verdict_json", quoted(verdict)), ("created_at", "5")]
+        return insert("llm_call_links", all)
+    }
+
     /// Two runs: one that went well after a second try, and one that failed.
     private func calls() throws {
-        let text = { (id: Int, label: String, text: String, better: String?) in "INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, status, speaker_label, enhanced_text) VALUES ('s\(id)', 'review', 'system', \(id), \(id * 5_000), \(id * 5_000 + 4_000), '\(text)', 'ok', '\(label)', \(better.map { "'\($0)'" } ?? "NULL"));" }
-        let params = #"{"topLevel":{"temperature":0.2,"max_tokens":2048},"extraBody":{"chat_template_kwargs":{"enable_thinking":false}},"dropped":[{"name":"top_k","value":40,"reason":"sdk_unsupported"}],"source":{"mode":"auto"},"structuredMode":"json_schema","capturedFrom":"wire","warnings":[]}"#
-        let call = { (id: Int, run: String, step: String, node: String, attempt: Int, raw: String?, fault: String?) in
-            """
-            INSERT INTO llm_calls (id, run_id, scope, scope_id, step_key, node, attempt, provider, requested_model, served_model, messages_json, schema_name, schema_version, schema_json, params_json, raw_text, parsed_json, finish_unified, finish_raw, input_tokens, output_tokens, reasoning_tokens, cached_tokens, queued_ms, latency_ms, error_kind, error_detail, started_at, finished_at)
-            VALUES (\(id), '\(run)', 'meeting', 'review', '\(step)', '\(node)', \(attempt), 'mlx', 'gemma-4-e2b', '\(id == 2 ? "gemma-4-e4b" : "gemma-4-e2b")', '[{"role":"system","content":"Correct the words. Change nothing else."},{"role":"user","content":"[s0] We send the offer on Fryday."}]', 'corrections', 2, '{"type":"object","properties":{"items":{"type":"array"}}}', '\(params)', \(raw.map { "'\($0)'" } ?? "NULL"), \(fault == nil ? raw.map { "'\($0)'" } ?? "NULL" : "NULL"), 'stop', 'stop', 1234, 56, 0, NULL, 12, 2500, \(fault.map { "'\($0)'" } ?? "NULL"), \(fault == nil ? "NULL" : "'The answer ends too early.'"), \(id * 1_000), \(id * 1_000 + 2_500));
-            """
-        }
-        let run = { (id: String, kind: String, state: String, at: Int, fault: String?) in "INSERT INTO llm_runs (id, scope, scope_id, meeting_id, kind, started_by, status, graph_version, resume_count, lost_records, error_kind, started_at, updated_at, finished_at) VALUES ('\(id)', 'meeting', 'review', 'review', '\(kind)', 'user', '\(state)', 1, 0, \(fault == nil ? 0 : 1), \(fault.map { "'\($0)'" } ?? "NULL"), \(at), \(at), \(at + 65_000));" }
-        let step = { (run: String, key: String, node: String, seq: Int, state: String, tries: Int, fault: String?, why: String?) in "INSERT INTO llm_run_steps (run_id, step_key, node, seq, status, attempts, error_kind, error_detail, started_at, finished_at) VALUES ('\(run)', '\(key)', '\(node)', \(seq), '\(state)', \(tries), \(fault.map { "'\($0)'" } ?? "NULL"), \(why.map { "'\($0)'" } ?? "NULL"), 1, 2);" }
-        let link = { (call: Int, target: String, id: String, outcome: String, reason: String?, text: String?, verdict: String?) in "INSERT INTO llm_call_links (call_id, scope, scope_id, target_type, target_id, seq, outcome, reason, applied_text, verdict_json, created_at) VALUES (\(call), 'meeting', 'review', '\(target)', '\(id)', \(outcome == "applied" ? 0 : 1), '\(outcome)', \(reason.map { "'\($0)'" } ?? "NULL"), \(text.map { "'\($0)'" } ?? "NULL"), \(verdict.map { "'\($0)'" } ?? "NULL"), 5);" }
-        try meeting([
-            "UPDATE meetings SET status = 'summarized', enhanced_at = 5;",
-            text(0, "1", "We send the offer on Fryday.", "We send the offer on Friday."), text(1, "2", "Hi, this is Søren.", nil),
-            "INSERT INTO meeting_speakers (meeting_id, speaker_label, suggested_name, updated_at) VALUES ('review', '2', 'Søren', 5);",
-            run("good", "enhance", "succeeded", 1_772_000_000_000, nil), run("bad", "summarize", "failed", 1_772_100_000_000, "schema"),
-            step("good", "chunk:0", "correctChunk", 0, "succeeded", 2, nil, nil), step("good", "speakers", "identifySpeakers", 1, "succeeded", 1, nil, nil), step("good", "title", "suggestTitle", 2, "skipped", 0, "skipped", "title_kept"),
-            step("bad", "actionItems", "summarize", 0, "failed", 3, "schema", "The answer ends too early."),
-            call(1, "good", "chunk:0", "correctChunk", 1, "{broken", "schema"), call(2, "good", "chunk:0", "correctChunk", 2, #"{"items":[{"id":"s0","text":"We send the offer on Friday."}]}"#, nil),
-            call(3, "good", "speakers", "identifySpeakers", 1, #"{"names":[]}"#, nil), call(4, "bad", "actionItems", "summarize", 1, nil, "schema"),
-            link(2, "segment", "s0", "applied", nil, "We send the offer on Friday.", nil), link(2, "segment", "s1", "dropped", "format_only", nil, nil),
-            link(3, "speaker", "2", "applied", nil, "Søren", #"{"proposedName":"Soren","finalName":"Søren","quote":"Hi, this is Søren.","evidenceType":"self_introduction","respelledFrom":"Soren","winnerCallId":null}"#),
-            link(3, "speaker", "2", "dropped", "conflict_lost", nil, #"{"proposedName":"Ana","finalName":null,"quote":"Thanks, Ana.","evidenceType":null,"reason":"conflict_lost"}"#),
-        ].joined(separator: "\n"))
+        let good = "We send the offer on Friday.", answer = #"{"items":[{"id":"s0","text":"We send the offer on Friday."}]}"#
+        var all = "UPDATE meetings SET status = 'summarized', enhanced_at = 5;\n"
+        all += segment(0, "1", "We send the offer on Fryday.", good)
+        all += segment(1, "2", "Hi, this is Søren.", nil)
+        all += "INSERT INTO meeting_speakers (meeting_id, speaker_label, suggested_name, updated_at) VALUES ('review', '2', 'Søren', 5);\n"
+        all += run("good", "enhance", "succeeded", at: 1_772_000_000_000, fault: nil)
+        all += run("bad", "summarize", "failed", at: 1_772_100_000_000, fault: "schema")
+        all += step("good", "chunk:0", "correctChunk", seq: 0, "succeeded", tries: 2, fault: nil, why: nil)
+        all += step("good", "speakers", "identifySpeakers", seq: 1, "succeeded", tries: 1, fault: nil, why: nil)
+        all += step("good", "title", "suggestTitle", seq: 2, "skipped", tries: 0, fault: "skipped", why: "title_kept")
+        all += step("bad", "actionItems", "summarize", seq: 0, "failed", tries: 3, fault: "schema", why: "The answer ends too early.")
+        all += call(1, "good", "chunk:0", "correctChunk", attempt: 1, raw: "{broken", fault: "schema")
+        all += call(2, "good", "chunk:0", "correctChunk", attempt: 2, raw: answer, fault: nil)
+        all += call(3, "good", "speakers", "identifySpeakers", attempt: 1, raw: #"{"names":[]}"#, fault: nil)
+        all += call(4, "bad", "actionItems", "summarize", attempt: 1, raw: nil, fault: "schema")
+        all += link(2, "segment", "s0", applied: true, text: good)
+        all += link(2, "segment", "s1", applied: false, reason: "format_only")
+        all += link(3, "speaker", "2", applied: true, text: "Søren", verdict: #"{"proposedName":"Soren","finalName":"Søren","quote":"Hi, this is Søren.","evidenceType":"self_introduction","respelledFrom":"Soren","winnerCallId":null}"#)
+        all += link(3, "speaker", "2", applied: false, reason: "conflict_lost", verdict: #"{"proposedName":"Ana","finalName":null,"quote":"Thanks, Ana.","evidenceType":null,"reason":"conflict_lost"}"#)
+        try meeting(all)
         model.show(meeting: "review")
     }
     private var inspector: InspectorModel { model.page!.inspector! }

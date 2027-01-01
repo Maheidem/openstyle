@@ -104,8 +104,8 @@ import SwiftUI
         asks = Task { [core, day, name] in
             let all = await core.calendarEvents(from: day.ms, to: end.ms)
             guard !Task.isCancelled else { return } // the person went to another day
-            events = all.map { event in Choice(event: event, matches: name.map { Self.similar(event.title, $0) } ?? false) }
-                .sorted { ($0.matches ? 0 : 1, $0.event.start) < ($1.matches ? 0 : 1, $1.event.start) }
+            let choices = all.map { event in Choice(event: event, matches: name.map { Self.similar(event.title, $0) } ?? false) }
+            events = choices.sorted { a, b in a.matches == b.matches ? a.event.start < b.event.start : a.matches }
         }
     }
 

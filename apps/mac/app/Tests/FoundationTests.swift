@@ -42,6 +42,8 @@ import XCTest
         let p = Process(), output = Pipe()
         p.executableURL = Bundle.main.bundleURL.appending(path: "Contents/Helpers/\(program)")
         (p.arguments, p.standardOutput, p.standardError) = (arguments, output, output)
+        // Without the libraries that Xcode puts into a test. An ad-hoc program would load them, and they write into its output.
+        p.environment = ProcessInfo.processInfo.environment.filter { ["HOME", "PATH", "TMPDIR", "USER"].contains($0.key) }
         try p.run()
         let text = String(decoding: output.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
         p.waitUntilExit()
