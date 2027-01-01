@@ -90,6 +90,7 @@ fn desk_of(worker: &std::path::Path, offline: bool) -> Desk {
         models: Some(common::hf_home(&models).keep()),
         hub: Some(fake.url.clone()),
         offline,
+        ram: Some(64 << 30), // a small Mac has no room for two models
         ..Programs::default()
     };
     let pool = Arc::new(Pool::new(programs.clone(), Local::default()));

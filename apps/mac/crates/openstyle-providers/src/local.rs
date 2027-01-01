@@ -32,6 +32,8 @@ pub struct Programs {
     pub hub: Option<String>,
     /// Nothing may be downloaded.
     pub offline: bool,
+    /// Only for tests: the memory of the Mac, in bytes.
+    pub ram: Option<u64>,
 }
 
 /// `HF_HUB_OFFLINE`, as the Hugging Face tools read it.

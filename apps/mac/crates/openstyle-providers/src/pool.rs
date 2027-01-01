@@ -296,7 +296,10 @@ impl Pool {
                 })
             })
             .collect();
-        let mut limit = budget(*RAM, self.speech.state() != State::Stopped);
+        let mut limit = budget(
+            self.programs.ram.unwrap_or_else(|| *RAM),
+            self.speech.state() != State::Stopped,
+        );
         let gpu = self.gpu.load(Relaxed);
         if gpu > 0 {
             limit = limit.min(gpu as f64);

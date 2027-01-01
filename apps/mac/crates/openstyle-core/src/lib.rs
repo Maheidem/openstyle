@@ -187,6 +187,7 @@ impl OpenstyleCore {
             models: programs.hf_home.map(Into::into),
             offline: local::is_offline(std::env::var("HF_HUB_OFFLINE").ok().as_deref()),
             hub: cloud.as_ref().map(|c| c.trim_end_matches("/v1").into()),
+            ram: None,
         };
         let speech = Speech::new(http.clone(), programs.clone());
         let pool = Arc::new(Pool::new(programs.clone(), speech.mlx_model()));
