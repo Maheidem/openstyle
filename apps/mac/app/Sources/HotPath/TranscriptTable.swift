@@ -44,6 +44,7 @@ extension TranscriptTable {
         private var plays = false
         private let ruler = Ruler()
         private var width: CGFloat = 0
+        private var placed = false
         private var heights: [CGFloat] = []
 
         override init() {
@@ -92,7 +93,10 @@ extension TranscriptTable {
 
         /// The turn at the top stays there, also when all heights change.
         @objc private func resized() {
-            let new = scroll.contentView.bounds.width
+            let room = scroll.contentView.bounds
+            // SwiftUI gives the view its size in steps, and in between AppKit scrolls to the end.
+            defer { if !placed, room.height > 0, width > 0 { placed = true; DispatchQueue.main.async { [self] in if shown == 0 { scroll.contentView.scroll(to: .zero); scroll.reflectScrolledClipView(scroll.contentView) } } } }
+            let new = room.width
             guard new > 0, new != width else { return }
             // At the first layout there is no place to keep.
             let top = heights.isEmpty || scroll.contentView.bounds.minY <= 0 ? 0 : table.row(at: NSPoint(x: 0, y: scroll.contentView.bounds.minY))

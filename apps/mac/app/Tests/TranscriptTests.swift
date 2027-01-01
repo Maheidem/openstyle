@@ -43,8 +43,10 @@ import XCTest
         defer { a.close(); b.close() }
         try one.picture("transcript-swiftui")
         try two.picture("transcript-table")
+        two.settle()
         let scroll = try XCTUnwrap(Self.find(two)), table = try XCTUnwrap(scroll.documentView as? NSTableView)
-        XCTAssertEqual(scroll.contentView.bounds.minY, 0, "the first turn is in sight")
+        let c = scroll.contentView
+        XCTAssertEqual(c.bounds.minY, 0, "the first turn is in sight: clip \(c.frame) \(c.bounds) insets \(c.contentInsets) table \(table.frame) row \(table.rect(ofRow: 0))")
         // Each row is as high as that of the design system.
         for (i, turn) in some.enumerated() {
             let row = OSTranscriptRow(turn.text, seconds: 0, playLabel: "Play", onPlay: {}) { OSSpeakerBadge(turn.name, speaker: turn.speaker) }
