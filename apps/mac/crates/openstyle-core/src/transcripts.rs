@@ -25,7 +25,7 @@ use openstyle_providers::{
     speech,
 };
 use std::{
-    collections::HashMap,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
@@ -44,6 +44,9 @@ pub struct Jobs {
     idle: Duration,
     /// Before a second try of the same piece.
     again: Duration,
+    /// The meetings that wanted the aligner that is on its way. `None`: none is on its way, or it comes
+    /// to its end whatever happens to a meeting.
+    aligner: Mutex<Option<HashSet<String>>>,
 }
 
 struct Job {
@@ -88,6 +91,7 @@ struct Slot {
 
 impl Drop for Slot {
     fn drop(&mut self) {
+        self.core.leave_aligner(&self.id, self.job.cancelled());
         self.core.jobs.running().remove(&self.id);
     }
 }
@@ -100,6 +104,7 @@ impl Jobs {
             dictated: Mutex::default(),
             idle: Duration::from_millis(if quick { 600 } else { 15_000 }),
             again: Duration::from_millis(if quick { 20 } else { 1_000 }),
+            aligner: Mutex::default(),
         }
     }
 
@@ -338,6 +343,39 @@ impl Core {
         own.ok_or_else(|| invalid("The sound of this meeting belongs to another app."))
     }
 
+    /// Starts the download of the aligner, or joins it.
+    fn want_aligner(&self, id: &str) {
+        let (provider, model) = ("local-mlx", &*DATA.aligner.id);
+        let mut wanted = self.jobs.aligner.lock().unwrap_or_else(|e| e.into_inner());
+        let state = self.models.state(provider, model);
+        if matches!(
+            state,
+            Some(openstyle_providers::models::State::Downloading { .. })
+        ) {
+            if let Some(all) = &mut *wanted {
+                all.insert(id.into());
+            }
+        } else if self.models.download(provider, model).is_ok() {
+            *wanted = Some(HashSet::from([id.into()]));
+        }
+    }
+
+    /// The work on a meeting ends. When the person cancelled all meetings that wanted the aligner, its
+    /// download ends too. That removes only the unfinished files of this app.
+    fn leave_aligner(&self, id: &str, cancelled: bool) {
+        let mut wanted = self.jobs.aligner.lock().unwrap_or_else(|e| e.into_inner());
+        let Some(all) = wanted.as_mut().filter(|all| all.contains(id)) else {
+            return;
+        };
+        all.remove(id);
+        if cancelled && all.is_empty() {
+            self.models.cancel("local-mlx", &DATA.aligner.id);
+        }
+        if !cancelled || all.is_empty() {
+            *wanted = None;
+        }
+    }
+
     async fn wait_for_dictation(&self, job: &Job) {
         let last = || self.jobs.dictated.lock().unwrap_or_else(|e| e.into_inner());
         while !job.cancelled() {
@@ -478,7 +516,13 @@ impl Core {
     }
 
     /// Gives the texts of the Mac their voices. `parts`: the texts that have several.
-    fn label(&self, id: &str, voices: &[Heard], mut parts: Parts, forget: bool) -> Result<(), CoreError> {
+    fn label(
+        &self,
+        id: &str,
+        voices: &[Heard],
+        mut parts: Parts,
+        forget: bool,
+    ) -> Result<(), CoreError> {
         let mut db = self.db();
         let mut texts = db.segments(id).map_err(database)?;
         texts.retain(|s| s.source == "system");
@@ -575,8 +619,10 @@ impl Core {
                 let Ok(sound) = sound else { continue };
                 let words = self
                     .speech
-                    .align(&sound, &text, language, self.aligner_keep())
-                    .await;
+                    .align(&sound, &text, language, self.aligner_keep());
+                let Some(words) = voice.job.unless_cancelled(words).await else {
+                    break;
+                };
                 done.words = words.unwrap_or_default();
             }
             let words = done.words.into_iter().map(|w| align::Word {
@@ -707,7 +753,7 @@ impl Core {
         let programs = self.models.programs();
         let native = speech::has_word_times(&voice.model.provider, &voice.model.id);
         if voices.is_some() && !native && programs.mlx.is_some() && !self.speech.can_align() {
-            let _ = self.models.download("local-mlx", &DATA.aligner.id);
+            self.want_aligner(id);
         }
         let turns = voices.as_deref().map(diarize::long).unwrap_or_default();
         let mic = pieces(mic_file.clone(), vec![]).await?;

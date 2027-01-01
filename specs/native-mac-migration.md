@@ -519,6 +519,12 @@ A piece of sound can have two voices. The speech model hears it as a whole, so i
 
 **The aligner comes by itself**, as in the Electron app: the person is not asked, and it is not in the list of models. The first meeting starts the download (about 1.2 GB), and the next meetings use it. After a fault, the next meeting tries it again. It starts only when the voices were found and the speech model has no word times. The Electron app starts it before it knows about the voices.
 
-**A dictation comes first.** The aligner takes the place of the local speech model, so it waits for a dictation before each piece. A cancel in this time ends the split and keeps the transcript, with one voice for each text that is not split.
+**A dictation comes first.** The aligner takes the place of the local speech model, so it waits for a dictation before each piece. A cancel ends the split at once, also in the middle of a piece, and keeps the transcript, with one voice for each text that is not split. One piece has 10 seconds, as in the Electron app; after that its text stays whole.
+
+**The download belongs to the meetings that wanted it.** When the person cancels all of them, it ends too, and only the unfinished files of this app go away. When one of them came to its end, the download goes on for the next ones. The Electron app never ends it.
+
+**One folder for the models, and no network when the person says so.** The downloads and the MLX worker take the folder from the same function. Before, the worker could find `HF_HUB_CACHE` in the environment and look in another folder. With `HF_HUB_OFFLINE=1`, the app downloads no model and says why.
+
+**ECC review of `44455fd3`.** It found the time limit of five minutes for one piece, a cancel that waited for it, the download that stayed after a cancel, the missing offline switch, and the two ways to the model folder. All are corrected, each with a test.
 
 **Real aligner (2026-12-31, by hand).** The shipped worker with a copy of the real model gave all 13 words of a synthetic English sentence their times in order, in 1.5 seconds with the start (`tests/real.rs`, `real_aligner`). **Not proven yet:** the real word times of Cohere, Portuguese, and a real meeting. That comes with the eval tool in 2A-4.

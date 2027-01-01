@@ -176,6 +176,11 @@ fn words_of(text: &str, n: u64) -> Value {
 fn align(request: &Value, n: u64) -> Value {
     let id = &request["id"];
     match n {
+        _ if request["text"] == "odd words" => json!({ "id": id, "type": "aligned", "words": [
+            { "text": "good", "start": 0.5, "end": 1 }, { "text": "x", "start": null, "end": 1 },
+            { "text": "x", "start": "1", "end": 2 }, { "text": 5, "start": 1, "end": 2 }, { "text": "x", "end": 2 },
+            null, "x", { "text": "back", "start": 2, "end": 1 },
+        ] }),
         _ if request["language"] != "Portuguese" => json!({ "id": id, "error": "language" }),
         n if n % 3 == 0 => json!({ "id": id, "error": "no" }),
         n if n % 13 == 0 => json!({ "id": id, "type": "aligned", "words": [] }),
@@ -463,6 +468,11 @@ fn worker(model: &str) -> ! {
         let bytes = std::fs::read(request["audio_path"].as_str().unwrap()).unwrap();
         let samples = bytes.len() as u64 / 2;
         if request["type"] == "align" {
+            // A file next to the program says that it does not answer.
+            let program = std::env::args().next().unwrap();
+            if Path::new(&program).with_file_name("align.wait").exists() {
+                std::thread::sleep(Duration::from_secs(60));
+            }
             say(align(&request, samples));
             continue;
         }

@@ -42,7 +42,12 @@ impl Case {
     /// `mlx`: this build can run the local models, so also the aligner.
     fn with(mlx: bool) -> Self {
         let (dir, fake) = (tempfile::tempdir().unwrap(), Fake::start());
-        for name in ["fluidaudio-diarize", "macos-meeting-capture", "coreml-asr"] {
+        for name in [
+            "fluidaudio-diarize",
+            "macos-meeting-capture",
+            "coreml-asr",
+            "mlx",
+        ] {
             std::os::unix::fs::symlink(common::PROGRAM, dir.path().join(name)).unwrap();
         }
         fs::create_dir_all(dir.path().join("models/silero-vad")).unwrap();
@@ -50,7 +55,7 @@ impl Case {
         let programs = Programs {
             helpers: Some(text(dir.path().into())),
             voice_models: Some(text(dir.path().join("models"))),
-            mlx_worker: mlx.then(|| common::PROGRAM.into()),
+            mlx_worker: mlx.then(|| text(dir.path().join("mlx"))),
             whisper_server: Some(common::PROGRAM.into()),
             whisper_models: Some(text(dir.path().join("whisper"))),
             hf_home: Some(text(dir.path().join("hf"))),
@@ -1263,6 +1268,8 @@ async fn starts_at_the_end() {
                 "{count} started"
             );
         }
+    }
+}
 
 const ALIGNER: &str = "mlx-community/Qwen3-ForcedAligner-0.6B-8bit";
 const COHERE: &str = "cohere-transcribe-2.0-8bit";
@@ -1476,5 +1483,93 @@ async fn a_dictation_comes_before_the_aligner() {
                 .iter()
                 .all(|l| l.speaker.is_some())
         );
+    }
+}
+
+/// A cancel ends also the call of the aligner that is on its way, and the transcript is complete.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_ends_the_aligner() {
+    let case = Case::with(true);
+    case.install(ALIGNER);
+    case.core
+        .set_setting("languages".into(), Some("[\"pt\"]".into()))
+        .unwrap();
+    case.put("voices", Some(&many_turns(1)));
+    case.put("align.wait", Some(""));
+    case.meeting("a", &[], &talk(&[(9_000, 300); 3], 5));
+    case.core.transcribe_meeting("a".into()).unwrap();
+    let job = || case.core.meeting_job("a".into());
+    case.until("the texts", || {
+        job().is_some_and(|j| j.total > 0 && j.done == j.total)
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(400)).await;
+    let began = Instant::now();
+    assert!(case.core.cancel_meeting_job("a".into()));
+    case.wait("a").await;
+    assert!(
+        began.elapsed() < Duration::from_secs(1),
+        "{:?}",
+        began.elapsed()
+    );
+    assert_eq!(case.state("a").0, MeetingState::Transcribed);
+    assert!(
+        case.transcript("a")
+            .lines
+            .iter()
+            .all(|l| l.speaker.is_some())
+    );
+}
+
+/// The download of the aligner ends with the meetings that wanted it, and only then.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_aligner_goes_with_its_meetings() {
+    let names: [&[(&str, bool)]; 4] = [
+        &[("a", true)],
+        &[("a", true), ("b", true)],
+        // One meeting came to its end, so the next one can use it.
+        &[("a", false), ("b", true)],
+        &[("a", true), ("b", false)],
+    ];
+    for (n, all) in names.into_iter().enumerate() {
+        let case = Case::with(true);
+        case.put("voices", Some(&many_turns(1)));
+        case.fake.hub("slow"); // it stops half way
+        let part = || {
+            let find = Command::new("/usr/bin/find")
+                .arg(case.dir.path().join("hf"))
+                .args(["-name", "*openstyle-part*"])
+                .output();
+            !find.unwrap().stdout.is_empty()
+        };
+        for (id, cancelled) in all {
+            case.model(if *cancelled { "sizes-700" } else { "sizes" });
+            case.meeting(id, &[], &talk(&[(9_000, 300); 9], 5));
+            case.core.transcribe_meeting((*id).into()).unwrap();
+            let hears = || {
+                case.core
+                    .meeting_job((*id).into())
+                    .is_none_or(|j| j.total > 0)
+            };
+            case.until("the pieces", hears).await;
+        }
+        case.until("the download", &part).await;
+        let mut left = all.len();
+        for (id, cancelled) in all {
+            if *cancelled {
+                assert!(case.core.cancel_meeting_job((*id).into()));
+            }
+            case.wait(id).await;
+            left -= 1;
+            if left > 0 {
+                assert!(part(), "{n}: another meeting wants it");
+            }
+        }
+        if all.iter().all(|(_, cancelled)| *cancelled) {
+            case.until("its end", || !part()).await;
+        } else {
+            tokio::time::sleep(Duration::from_millis(300)).await;
+            assert!(part(), "{n}: it goes on");
+        }
     }
 }

@@ -15,6 +15,8 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 const CLOUD: Duration = Duration::from_secs(120);
+/// Of one piece, without the start of the model.
+const ALIGN: Duration = Duration::from_secs(10);
 const WORKER: Duration = Duration::from_secs(300);
 
 pub struct Request<'a> {
@@ -158,7 +160,7 @@ impl Speech {
             "type": "align", "audio_path": file.path(), "audio_format": "wav", "text": text,
             "language": language,
         });
-        let work = async |w: &mut crate::local::Running| w.request(body, WORKER).await;
+        let work = async |w: &mut crate::local::Running| w.request(body, ALIGN).await;
         let answer = self.mlx.with(&model.id, keep, |_| Ok(spec), work).await?;
         Ok(words(&answer))
     }

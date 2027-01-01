@@ -411,3 +411,36 @@ fn models_that_find_the_language() {
         assert!(finds(provider, model), "{model}");
     }
 }
+
+/// One piece never holds a meeting for long. The next one gets a new worker.
+#[tokio::test]
+async fn an_aligner_that_does_not_answer() {
+    let worker = common::worker();
+    let speech = with(None, worker.clone());
+    let wait = worker.with_file_name("align.wait");
+    let sound = [0; 3_202];
+    let align = || speech.align(&sound, "one two", "Portuguese", None);
+    assert_eq!(align().await.unwrap().len(), 2);
+    std::fs::write(&wait, "").unwrap();
+    let start = Instant::now();
+    assert!(matches!(align().await, Err(Error::Timeout(..))));
+    let time = start.elapsed().as_secs_f64();
+    assert!((9.5..14.0).contains(&time), "{time}");
+    std::fs::remove_file(wait).unwrap();
+    assert_eq!(align().await.unwrap().len(), 2);
+    assert_eq!(common::models(&worker), 1);
+    speech.stop().await;
+}
+
+/// Words without a good time are left out, as in the Electron app.
+#[tokio::test]
+async fn bad_word_times() {
+    let speech = speech(None);
+    let found = speech
+        .align(&[0; 3_202], "odd words", "Portuguese", None)
+        .await
+        .unwrap();
+    let words: Vec<_> = found.iter().map(|w| (&*w.text, w.start, w.end)).collect();
+    assert_eq!(words, [("good", 0.5, 1.0), ("back", 2.0, 1.0)]);
+    speech.stop().await;
+}
