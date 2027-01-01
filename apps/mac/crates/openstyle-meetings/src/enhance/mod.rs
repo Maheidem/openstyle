@@ -3,4 +3,5 @@
 
 pub mod correct;
 pub mod pieces;
+pub mod speakers;
 pub mod spelling;

@@ -6,9 +6,11 @@ mod common;
 use common::{Random, compare};
 use openstyle_meetings::enhance::{
     correct::{self, Answer, Fix},
-    pieces::{self, Line},
+    pieces::{self, Line, Text},
+    speakers::{self, Kind, Known, Proposal, Shown},
     spelling,
 };
+use openstyle_meetings::merge::Speaker;
 use serde_json::json;
 use std::collections::HashMap;
 
@@ -313,4 +315,181 @@ fn the_last_text_of_a_line() {
             code
         ]
     );
+}
+
+/// Sentences with names as people say them, in several languages.
+fn spoken(random: &mut Random) -> String {
+    const NAMES: [&str; 12] = [
+        "Ana",
+        "Ana Lima",
+        "Tom",
+        "Tom Stone",
+        "Haris",
+        "Harris",
+        "João",
+        "José",
+        "Mike",
+        "mike",
+        "李",
+        "C.J.",
+    ];
+    const FORMS: &str = "I'm @.|i’m @|I am @ and I ship.|This is @|it's @ here|@ here.|@ speaking|my name is @|My name's @!|aqui é o @|Aqui é a @|sou o @|meu nome é @|me chamo @|soy @|je m'appelle @|ich bin @|Thanks, @.|Hello, @. How are you?|So @, SVP of kiosks|ok @, diretora de arte|And then. @, engineer here|@ said no|we ship it. I think I'm late|I am Happy|It's Friday|he works as a recruiter|Ok. “@” is good|@and|not @ly";
+    let forms: Vec<&str> = FORMS.split('|').collect();
+    let mut out = vec![];
+    for _ in 0..1 + random.below(3) {
+        let name = *random.pick(&NAMES);
+        out.push(random.pick(&forms).replace('@', name));
+        if random.below(3) == 0 {
+            out.push(sentence(random, 8).join(" "));
+        }
+    }
+    out.join(" ")
+}
+
+fn texts(random: &mut Random, most: usize) -> Vec<Text> {
+    (0..random.below(most + 1))
+        .map(|i| {
+            let label = match random.below(6) {
+                0 | 1 => None,
+                n => Some((n - 1).to_string()),
+            };
+            let speaker = if label.is_none() && random.below(3) > 0 {
+                Speaker::Me
+            } else {
+                Speaker::Them
+            };
+            let display_label = match (&label, speaker) {
+                (Some(n), _) => format!("Them {n}"),
+                (None, Speaker::Me) => "Me".into(),
+                (None, _) => "Them".into(),
+            };
+            Text {
+                line: Line {
+                    id: format!("s{i}"),
+                    display_label,
+                    text: spoken(random),
+                },
+                speaker,
+                start_ms: random.below(40) as i64 * 100,
+                speaker_label: label,
+                enhanced_text: None,
+                speaker_name: None,
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn names_of_the_voices() {
+    let mut random = Random(61);
+    let (mut lines, mut names) = (vec![], vec![]);
+    let mut kinds: HashMap<String, usize> = HashMap::new();
+    for _ in 0..8_000 {
+        let segments = texts(&mut random, 24);
+        let open: Vec<String> = (1..5)
+            .filter(|_| random.below(4) > 0)
+            .map(|n| n.to_string())
+            .collect();
+        let budget = [0, 60, 150, 300, 6_000][random.below(5)];
+        let (found, stats) = speakers::candidates(&segments, &open, budget);
+        let ids: Vec<&str> = found.iter().map(|t| &*t.line.id).collect();
+        lines.push((
+            vec![json!(segments), json!(open), json!(budget)],
+            json!([ids, stats]),
+        ));
+
+        let guests = [
+            "Ana Lima",
+            "Tom Stone",
+            "Haris Kaya",
+            "João Prado",
+            "Mike Reilly",
+            "Jose Ruiz",
+        ];
+        let some =
+            |r: &mut Random, all: &[&str]| (r.below(3) == 0).then(|| (*r.pick(all)).to_owned());
+        let known = Known {
+            open,
+            title: some(&mut random, &["Weekly with Tom Stone", "", "Plan"]),
+            context: some(&mut random, &["Ana Souza leads it", "x"]),
+            attendee_names: guests
+                .iter()
+                .filter(|_| random.below(3) == 0)
+                .map(|g| (*g).into())
+                .collect(),
+            owner_name: some(&mut random, &["Mike Reilly", "Ana Lima", " ", "Jo"]),
+            segments,
+        };
+        let shown: Vec<Shown> = ["candidates", "candidates/0"]
+            .iter()
+            .map(|key| Shown {
+                unit_key: (*key).into(),
+                call_id: Some(random.below(9) as i64),
+                segment_ids: known
+                    .segments
+                    .iter()
+                    .filter(|_| random.below(8) > 0)
+                    .map(|t| t.line.id.clone())
+                    .collect(),
+            })
+            .collect();
+        let proposals: Vec<Proposal> = (0..random.below(9)).map(|seq| {
+            let text = known.segments.get(random.below(known.segments.len().max(1)));
+            let words: Vec<&str> = text.map_or(vec![], |t| t.line.text.split(' ').collect());
+            let from = random.below(words.len().max(1));
+            let to = (from + 1 + random.below(7)).min(words.len());
+            let quote = match random.below(14) {
+                0 => String::new(),
+                1 => "x ".repeat(90),
+                2 => "I never said it".into(),
+                3 => words[from.min(to)..to].join("  ").to_uppercase(),
+                4 | 5 => words[from.min(to)..to].join(" "),
+                _ => text.map_or(String::new(), |t| t.line.text.clone()),
+            };
+            let all = ["Ana", "Ana Lima", "ana souza", "Tom", "Tom Stone", "Tom Invented", "Haris", "Harris Kaya", "João", "Joao Prado", "José", "Mike", "Mike Reilly", "Them 2", "speaker 3", "2", "", " ", "李", "C.J.", "Recruiter", "xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxx"];
+            Proposal {
+                unit_key: (*random.pick(&["candidates", "candidates", "candidates/0", "candidates/0", "candidates", "other"])).into(),
+                llm_call_id: (random.below(5) > 0).then(|| random.below(9) as i64),
+                seq: seq as i64,
+                segment_id: text.map_or("s99".into(), |t| t.line.id.clone()),
+                quote,
+                label: match text.and_then(|t| t.speaker_label.clone()) {
+                    Some(own) if random.below(2) == 0 => own,
+                    _ => (1 + random.below(5)).to_string(),
+                },
+                kind: if random.below(5) == 0 { Kind::Role } else { Kind::Name },
+                name: (*random.pick(&all)).into(),
+            }
+        }).collect();
+        // The model often says the same name again for another line.
+        let again: Vec<Proposal> = proposals
+            .iter()
+            .filter(|_| random.below(3) == 0)
+            .map(|p| Proposal {
+                seq: p.seq + 20,
+                llm_call_id: Some(3),
+                ..p.clone()
+            })
+            .collect();
+        let proposals = [proposals, again].concat();
+        let (verdicts, suggestions) = speakers::verify(&known, &proposals, &shown);
+        for v in &verdicts {
+            *kinds.entry(format!("{:?}", v.reason)).or_default() += 1;
+            *kinds.entry("respelled".into()).or_default() +=
+                usize::from(v.respelled_from.is_some());
+            *kinds.entry("first name only".into()).or_default() +=
+                usize::from(v.reason.is_none() && v.detail.is_some());
+        }
+        names.push((
+            vec![json!(known), json!(proposals), json!(shown)],
+            json!([verdicts, suggestions]),
+        ));
+    }
+    println!("{kinds:?}");
+    assert!(
+        kinds.len() == 15 && kinds.values().all(|n| *n > 30),
+        "{kinds:?}"
+    );
+    compare("candidates", lines);
+    compare("verify", names);
 }

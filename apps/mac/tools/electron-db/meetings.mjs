@@ -30,6 +30,8 @@ const correct = await server("meetings/workflow/nodes/correct-chunk.ts");
 const chunking = await server("meetings/workflow/chunking.ts");
 const spelling = await server("meetings/vocab-spelling.ts");
 const people = await server("meetings/speaker-spelling.ts");
+const identify = await server("meetings/workflow/nodes/identify-speakers.ts");
+const evidence = await server("meetings/workflow/nodes/verify-evidence.ts");
 
 const rules = {
   loops: merge.collapseInSegmentLoops,
@@ -143,6 +145,22 @@ const rules = {
       new Map(Object.entries(seen)),
     )[0].corrections,
   label: correct.stripSpeakerLabel,
+  candidates: (segments, toIdentify, budget) => {
+    const found = identify.selectCandidates(
+      { segments, labels: { toIdentify } },
+      budget,
+    );
+    return [found.lines.map((l) => l.id), found.stats];
+  },
+  verify: ({ open, context, ...known }, proposals, shown) => {
+    const prepared = {
+      ...known,
+      contextWithFolder: context,
+      labels: { toIdentify: open },
+    };
+    const found = evidence.verifyEvidence(prepared, proposals, shown);
+    return [found.verdicts, found.suggestions];
+  },
   spelling: spelling.fixVocabSpelling,
   person: people.fixNameSpelling,
   distance: people.distanceAtMostOne,

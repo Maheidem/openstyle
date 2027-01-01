@@ -1,5 +1,6 @@
 //! Cuts a transcript into pieces that fit into one call (`chunking.ts`). A text is never cut.
 
+use crate::merge::Speaker;
 use openstyle_providers::js;
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
@@ -23,6 +24,21 @@ impl Line {
     pub fn tokens(&self) -> usize {
         tokens(&self.shown()) + 1
     }
+}
+
+/// A text of the meeting, with all that the workflow knows about it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Text {
+    #[serde(flatten)]
+    pub line: Line,
+    pub speaker: Speaker,
+    pub start_ms: i64,
+    /// The number of the voice. `None`: the person, or nobody knows it.
+    pub speaker_label: Option<String>,
+    pub enhanced_text: Option<String>,
+    /// The name that the person confirmed.
+    pub speaker_name: Option<String>,
 }
 
 /// About four letters for each token.
