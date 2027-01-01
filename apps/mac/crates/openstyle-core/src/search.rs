@@ -462,10 +462,6 @@ impl Core {
         model: &'static FindModel,
     ) -> Result<Vec<Vec<i8>>, CoreError> {
         let small = |all: Vec<Vec<f32>>| all.iter().filter_map(|v| query::small(v)).collect();
-        let fault = |e: Error| match e {
-            Error::Missing(_) => off(),
-            e => CoreError::Helper { text: e.words() },
-        };
         let id = match ask {
             Ask::Text(text) => {
                 let found = self.finder.embed(model, Kind::Query, &[text.into()]).await;
@@ -704,6 +700,16 @@ impl Core {
     }
 }
 
+fn fault(error: Error) -> CoreError {
+    match error {
+        Error::Missing(_) => off(),
+        Error::Setup(text) | Error::NoRoom(text) => CoreError::Setup { text },
+        _ => CoreError::Helper {
+            text: "The model of the search did not answer. Try it again.".into(),
+        },
+    }
+}
+
 fn off() -> CoreError {
     CoreError::Setup {
         text: "Choose a model for the search in Models.".into(),
@@ -764,6 +770,11 @@ impl OpenstyleCore {
         run(work).await
     }
 
+    /// The words of a question that say something, for example to mark them in a text.
+    pub fn search_words(&self, question: String) -> Vec<String> {
+        query::words(&question)
+    }
+
     pub fn search_status(&self) -> Result<SearchStatus, CoreError> {
         let model = self.0.search_model();
         let rows = self.0.db().to_index().map_err(database)?;
@@ -799,7 +810,7 @@ impl OpenstyleCore {
         })?;
         let core = self.0.clone();
         let warm = run(async move { core.finder.warm(model).await }).await;
-        warm.map_err(|e| CoreError::Helper { text: e.words() })?;
+        warm.map_err(fault)?;
         self.0
             .db()
             .set_setting(MODEL, Some(&model.id))

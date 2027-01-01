@@ -65,7 +65,7 @@ struct ModelsView: View {
     /// There is only one, so it needs no list.
     private func finder(_ finder: SearchModel) -> some View {
         let size = Int64(finder.sizeBytes).formatted(.byteCount(style: .file).locale(Locale(identifier: "en")))
-        return OSRow(finder.name, note: finder.chosen ? "Search in your meetings" : "Search in your meetings · \(size). It finds a place by its meaning, and it works on this Mac.", symbol: .search) {
+        return OSRow(finder.chosen ? finder.name : "Not chosen", note: finder.chosen ? "Search in your meetings" : "Search in your meetings · It finds a place by its meaning. \(finder.name), \(size), works on this Mac.", symbol: .search) {
             switch finder.state {
             case let .downloading(done, total, _): OSProgress("Download of \(finder.name)", value: total == 0 ? 0 : Double(done) / Double(total))
             case let .failed(text): OSStatus(text, tone: .destructive)

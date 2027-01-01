@@ -19,8 +19,8 @@ fn plain(word: &str) -> String {
         .to_lowercase()
 }
 
-/// The question for FTS5: each word in quotes, so that no sign of the person is a command. Empty: no word is left.
-pub fn fts(text: &str) -> String {
+/// The words of a question that say something, in small letters and each one time.
+pub fn words(text: &str) -> Vec<String> {
     static NO_WORD: LazyLock<Re> = LazyLock::new(|| Re::new(r"[^\p{L}\p{N}]+", "u"));
     let mut words: Vec<String> = vec![];
     for word in NO_WORD.split(text) {
@@ -35,7 +35,12 @@ pub fn fts(text: &str) -> String {
             break;
         }
     }
-    let quoted: Vec<String> = words.iter().map(|w| format!("\"{w}\"")).collect();
+    words
+}
+
+/// The question for FTS5: each word in quotes, so that no sign of the person is a command. Empty: no word is left.
+pub fn fts(text: &str) -> String {
+    let quoted: Vec<String> = words(text).iter().map(|w| format!("\"{w}\"")).collect();
     quoted.join(" OR ")
 }
 

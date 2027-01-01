@@ -337,6 +337,10 @@ import XCTest
         init() { super.init(noHandle: NoHandle()) }
         required init(unsafeFromHandle handle: UInt64) { fatalError("only in this test") }
         override func models() throws -> [ModelEntry] { calls += 1; return [] }
+        override func searchModels() -> [SearchModel] { calls += 1; return [SearchModel(id: "s", name: "S", sizeBytes: 1, chosen: false, state: .ready)] }
+        override func useSearchModel(id: String?) async throws { calls += 1 }
+        override func downloadModel(provider: String, id: String) throws { calls += 1 }
+        override func cancelDownload(provider: String, id: String) -> Bool { calls += 1; return true }
         override func defaultModel(kind: ModelKind) throws -> ModelChoice? { calls += 1; return nil }
         override func setDefaultModel(kind: ModelKind, model: ModelChoice) throws { calls += 1 }
         override func servers() throws -> [OwnServer] { calls += 1; return [OwnServer(id: "1", address: "http://127.0.0.1:1", hasKey: false, keyFault: nil)] }
@@ -369,6 +373,8 @@ import XCTest
         await models.askServers()
         await models.open()
         models.keep(.voice, 5)
+        for step in [models.useFinder, models.stopFinder, models.downloadFinder, models.cancelFinder] { step() }
+        try await Task.sleep(for: .milliseconds(50))
         models.remove(.key(provider: "groq"))
         models.saveForm()
         XCTAssertEqual([core.calls, changes], [0, 0])
@@ -381,6 +387,7 @@ import XCTest
             models.form = form
             (models.secret, models.address) = ("a-key", "http://127.0.0.1:1")
             models.saveForm()
+            models.useFinder()
             models.close()
             core.calls = 0
             try await Task.sleep(for: .milliseconds(50))

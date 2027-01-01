@@ -248,7 +248,7 @@ import OpenstyleDesignSystem
     /// The place that a search found.
     func open(_ hit: SearchHit) {
         show(meeting: hit.meeting)
-        page?.show(hit, for: search.asked?.question ?? "")
+        page?.show(hit, for: search.asked?.words ?? [])
     }
 
     func show(folder id: String) { search.leave(); chooses = false; (open, naming) = (.folder(id), nil); expanded.insert(id); load() }

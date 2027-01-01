@@ -100,7 +100,7 @@ import OpenstyleDesignSystem
     }
 
     /// Goes to the place that a search found.
-    func show(_ hit: SearchHit, for question: String) {
+    func show(_ hit: SearchHit, for words: [String]) {
         guard core != nil else { return }
         closeInspector()
         switch hit.place {
@@ -110,7 +110,6 @@ import OpenstyleDesignSystem
             (tab, corrected) = (.transcript, true)
             let there = lines.filter { hit.segments.contains($0.id) }
             // A place is some texts long. The best one has the most words of the question.
-            let words = Set(question.lowercased().split { !$0.isLetter && !$0.isNumber }.filter { $0.count > 2 })
             func count(_ line: TranscriptLine) -> Int { let own = text(line).lowercased(); return words.filter { own.contains($0) }.count }
             let best = there.reduce(nil as TranscriptLine?) { best, line in best.map { count($0) >= count(line) } ?? false ? best : line }
             guard let line = best ?? lines.last(where: { $0.startMs <= start }) else { return }

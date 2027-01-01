@@ -68,13 +68,13 @@ struct MeetingScreen: View {
 
     private var head: some View {
         VStack(alignment: .leading, spacing: OSSpace.space4) {
-            if back || list.search.asked != nil {
+            if back {
                 HStack {
-                    if back { OSButton("All meetings", symbol: .chevronLeft, kind: .ghost, size: .sm) { list.back() } }
-                    if list.search.asked != nil { OSButton("Back to the search", symbol: back ? .search : .chevronLeft, kind: .ghost, size: .sm) { list.search.comeBack() } }
+                    OSButton("All meetings", symbol: .chevronLeft, kind: .ghost, size: .sm) { list.back() }
+                    if list.search.asked != nil { OSButton("Back to the results", symbol: .search, kind: .ghost, size: .sm) { list.search.comeBack() } }
                 }
+                ImportNews(model: list)
             }
-            if back { ImportNews(model: list) }
             OSMeetingHeader(page.meeting.name, details: page.meeting.facts) {
                 if let folder = list.folder(page.meeting.folder) { HStack(spacing: OSSpace.space1) { OSFolderDot(folder.shown); Text(list.path(folder.id) ?? folder.name).osText(.label, OSColor.Neutral.foreground).lineLimit(1) } }
                 MeetingBadge(model: list, flow: flow, meeting: page.meeting)

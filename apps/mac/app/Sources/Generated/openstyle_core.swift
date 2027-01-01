@@ -2227,6 +2227,11 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func searchStatus() throws  -> SearchStatus
     
     /**
+     * The words of a question that say something, for example to mark them in a text.
+     */
+    func searchWords(question: String)  -> [String]
+    
+    /**
      * The person chooses this model of the search, or none. It loads once, so that a fault shows now.
      */
     func useSearchModel(id: String?) async throws 
@@ -3203,6 +3208,19 @@ open func searchStatus()throws  -> SearchStatus  {
         uniffiCallStatus in
     uniffi_openstyle_core_fn_method_openstylecore_search_status(
             self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The words of a question that say something, for example to mark them in a text.
+     */
+open func searchWords(question: String) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_search_words(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(question),uniffiCallStatus
     )
 })
 }
@@ -4897,6 +4915,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_search_status() != 33229) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_search_words() != 50951) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_use_search_model() != 24369) {

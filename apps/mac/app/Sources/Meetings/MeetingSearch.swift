@@ -6,7 +6,11 @@ import SwiftUI
 /// Finds places in the meetings by their meaning.
 @MainActor @Observable final class MeetingSearch {
     /// What the results belong to.
-    struct Asked: Equatable { let question: String, folder: MeetingFolder? }
+    struct Asked: Equatable {
+        let question: String, folder: MeetingFolder?
+        /// Those that say something: not "the" and "of".
+        let words: [String]
+    }
 
     var text = "" { didSet { if text.isEmpty { close(results: true) } } }
     private(set) var asked: Asked?
@@ -52,9 +56,11 @@ import SwiftUI
     func ask(in folder: MeetingFolder?) {
         let question = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let core, ready, !question.isEmpty else { return }
-        (asked, hits, fault, shows) = (Asked(question: question, folder: folder), nil, nil, true)
+        (asked, hits, fault, shows) = (Asked(question: question, folder: folder, words: core.searchWords(question: question)), nil, nil, true)
         work?.cancel()
         work = Task { [weak self] in
+            // The app can end before this starts.
+            guard !Task.isCancelled, let core = self?.core else { return }
             var found: [SearchHit]?, words: String?
             do { found = try await core.searchMeetings(question: question, within: folder.map { .folder(id: $0.id) } ?? .all, tags: [], most: 20) } catch { words = DictationFlow.words(error) }
             // The person asked something else, or the app ends.
@@ -89,6 +95,8 @@ struct SearchBar: View {
             } else if let building = search.building {
                 Text(building).osText(.caption, OSColor.Neutral.mutedForeground)
             }
+            // Here, because the head of a meeting goes away when the page shows the place.
+            if search.asked != nil, !search.shows { HStack { OSButton("Back to the results", symbol: .chevronLeft, kind: .ghost, size: .xs) { search.comeBack() } } }
         }
     }
 }
@@ -108,7 +116,7 @@ struct SearchResults: View {
                 if hits.isEmpty {
                     OSEmptyState("Nothing found", note: search.building ?? "No text of these meetings is near to your question.", symbol: .search)
                 } else {
-                    OSList { ForEach(hits, id: \.id) { hit in OSSearchHit(hit.name, details: hit.details, text: hit.text, query: asked.question) { model.open(hit) } } }
+                    OSList { ForEach(hits, id: \.id) { hit in OSSearchHit(hit.name, details: hit.details, text: hit.text, query: asked.words.joined(separator: " ")) { model.open(hit) } } }
                 }
             } else {
                 HStack(spacing: OSSpace.space2) { OSSpinner(); Text("Searching").osText(.label, OSColor.Neutral.foreground) }.accessibilityElement(children: .combine)

@@ -63,7 +63,7 @@ import OpenstyleDesignSystem
         watch?.cancel()
         check?.cancel()
         starts?.cancel()
-        (watch, checking) = (nil, false)
+        (watch, checking, startsFinder, wantsFinder) = (nil, false, false, false)
     }
 
     /// True when it asks the servers, because a key can be read again.
@@ -210,9 +210,11 @@ import OpenstyleDesignSystem
     func useFinder() { setFinder(finder?.id) }
     func stopFinder() { setFinder(nil) }
     private func setFinder(_ id: String?) {
-        guard let core, !startsFinder else { return }
+        guard core != nil, !startsFinder else { return }
         (startsFinder, wantsFinder) = (true, false)
         starts = Task { [weak self] in
+            // The app can end before this starts.
+            guard !Task.isCancelled, let core = self?.core else { return }
             var words: String?
             do { try await core.useSearchModel(id: id) } catch { words = DictationFlow.words(error) }
             guard !Task.isCancelled, let self, self.core != nil else { return }
