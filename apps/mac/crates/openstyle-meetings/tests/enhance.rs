@@ -7,8 +7,10 @@ use common::{Random, compare};
 use openstyle_meetings::enhance::{
     correct::{self, Answer, Fix},
     pieces::{self, Line, Text},
+    prompts,
     speakers::{self, Kind, Known, Proposal, Shown},
     spelling,
+    summary::{self, Action, Answer as Part, Proven, Stage, Summary},
 };
 use openstyle_meetings::merge::Speaker;
 use serde_json::json;
@@ -319,7 +321,7 @@ fn the_last_text_of_a_line() {
 
 /// Sentences with names as people say them, in several languages.
 fn spoken(random: &mut Random) -> String {
-    const NAMES: [&str; 12] = [
+    const NAMES: [&str; 14] = [
         "Ana",
         "Ana Lima",
         "Tom",
@@ -332,6 +334,8 @@ fn spoken(random: &mut Random) -> String {
         "mike",
         "李",
         "C.J.",
+        "Jo",
+        "Timo",
     ];
     const FORMS: &str = "I'm @.|i’m @|I am @ and I ship.|This is @|it's @ here|@ here.|@ speaking|my name is @|My name's @!|aqui é o @|Aqui é a @|sou o @|meu nome é @|me chamo @|soy @|je m'appelle @|ich bin @|Thanks, @.|Hello, @. How are you?|So @, SVP of kiosks|ok @, diretora de arte|And then. @, engineer here|@ said no|we ship it. I think I'm late|I am Happy|It's Friday|he works as a recruiter|Ok. “@” is good|@and|not @ly";
     let forms: Vec<&str> = FORMS.split('|').collect();
@@ -417,7 +421,7 @@ fn names_of_the_voices() {
                 .filter(|_| random.below(3) == 0)
                 .map(|g| (*g).into())
                 .collect(),
-            owner_name: some(&mut random, &["Mike Reilly", "Ana Lima", " ", "Jo"]),
+            owner_name: some(&mut random, &["Mike Reilly", "Ana Lima", " ", "Jo Tan"]),
             segments,
         };
         let shown: Vec<Shown> = ["candidates", "candidates/0"]
@@ -446,7 +450,7 @@ fn names_of_the_voices() {
                 4 | 5 => words[from.min(to)..to].join(" "),
                 _ => text.map_or(String::new(), |t| t.line.text.clone()),
             };
-            let all = ["Ana", "Ana Lima", "ana souza", "Tom", "Tom Stone", "Tom Invented", "Haris", "Harris Kaya", "João", "Joao Prado", "José", "Mike", "Mike Reilly", "Them 2", "speaker 3", "2", "", " ", "李", "C.J.", "Recruiter", "xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxx"];
+            let all = ["Jo", "Tim", "Ana", "Ana Lima", "ana souza", "Tom", "Tom Stone", "Tom Invented", "Haris", "Harris Kaya", "João", "Joao Prado", "José", "Mike", "Mike Reilly", "Them 2", "speaker 3", "2", "", " ", "李", "C.J.", "Recruiter", "xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxxxxxx xxxxx"];
             Proposal {
                 unit_key: (*random.pick(&["candidates", "candidates", "candidates/0", "candidates/0", "candidates", "other"])).into(),
                 llm_call_id: (random.below(5) > 0).then(|| random.below(9) as i64),
@@ -492,4 +496,432 @@ fn names_of_the_voices() {
     );
     compare("candidates", lines);
     compare("verify", names);
+}
+
+/// Every prompt, letter by letter.
+#[test]
+fn prompts_of_the_workflow() {
+    let mut random = Random(83);
+    let mut cases = vec![];
+    let long = "ä👍 ".repeat(260);
+    for _ in 0..1_500 {
+        let some =
+            |r: &mut Random, all: &[&str]| (r.below(3) > 0).then(|| (*r.pick(all)).to_owned());
+        let texts = [
+            "",
+            "  ",
+            "Weekly",
+            " a \"b\" {c} \n d ",
+            "LANGUAGE ${x} $&",
+            "Ana",
+            &long,
+        ];
+        let list = |r: &mut Random| -> Vec<String> {
+            (0..r.below(4)).map(|_| (*r.pick(&texts)).into()).collect()
+        };
+        let language = some(&mut random, &["en", "pt"]);
+        let (a, b, c) = (
+            some(&mut random, &texts),
+            some(&mut random, &texts),
+            some(&mut random, &texts),
+        );
+        let (d, e) = (random.pick(&texts).to_string(), some(&mut random, &texts));
+        let (lines, other, third) = (list(&mut random), list(&mut random), list(&mut random));
+        let (part, parts) = (random.below(3), random.below(4));
+        let mut add = |name: &str, args: Vec<serde_json::Value>, own: serde_json::Value| {
+            cases.push(([vec![json!(name)], args].concat(), own));
+        };
+        let r = |t: &Option<String>| t.clone();
+        add(
+            "buildPromptContext",
+            vec![
+                json!(a),
+                json!({ "name": d, "description": b, "parent": e.as_ref().map(|e| json!({ "name": e, "description": c })) }),
+            ],
+            json!(prompts::context(
+                a.as_deref(),
+                Some((&d, b.as_deref())),
+                e.as_deref().map(|e| (e, c.as_deref()))
+            )),
+        );
+        add(
+            "buildPromptContext",
+            vec![json!(a), json!(null)],
+            json!(prompts::context(a.as_deref(), None, None)),
+        );
+        add(
+            "buildCorrectSystemPrompt",
+            vec![json!({ "language": language, "vocabTerms": lines })],
+            json!(prompts::correct(language.as_deref(), &lines)),
+        );
+        add(
+            "buildCorrectUserPrompt",
+            vec![json!(lines)],
+            json!(prompts::correct_lines(&lines)),
+        );
+        let voices = prompts::Voices {
+            labels: &lines,
+            title: a.as_deref(),
+            context: b.as_deref(),
+            guests: &other,
+            owner: c.as_deref(),
+            regulars: &third,
+        };
+        add(
+            "buildIdentifySystemPrompt",
+            vec![
+                json!({ "labels": lines, "title": a, "context": b, "attendeeNames": other, "ownerName": c, "folderRegularNames": third }),
+            ],
+            json!(prompts::voices(&voices)),
+        );
+        add(
+            "buildIdentifyUserPrompt",
+            vec![json!(lines)],
+            json!(prompts::voices_lines(&lines)),
+        );
+        let own = prompts::Summary {
+            language: language.as_deref(),
+            instructions: &d,
+            context: a.as_deref(),
+            earlier: b.as_deref(),
+        };
+        let input =
+            json!({ "language": language, "instructions": d, "context": a, "earlierMeetings": b });
+        add(
+            "buildSummaryTranscriptSystemPrompt",
+            vec![input.clone(), json!(lines), json!(part), json!(parts)],
+            json!(prompts::summary(&own, &lines, part, parts)),
+        );
+        for stage in [
+            Stage::Decisions,
+            Stage::ActionItems,
+            Stage::KeyPoints,
+            Stage::OpenQuestions,
+        ] {
+            add(
+                "buildSummaryStageUserPrompt",
+                vec![json!(stage), json!(part), json!(parts)],
+                json!(prompts::summary_job(stage, part, parts)),
+            );
+        }
+        add(
+            "buildSummaryOverviewFromTranscriptUserPrompt",
+            vec![json!(b)],
+            json!(prompts::overview(b.as_deref())),
+        );
+        add(
+            "buildSummaryOverviewSystemPrompt",
+            vec![input],
+            json!(prompts::overview_of_notes(&own)),
+        );
+        add(
+            "buildActionTimingSystemPrompt",
+            vec![],
+            json!(prompts::action_timing()),
+        );
+        add(
+            "buildActionTimingUserPrompt",
+            vec![json!(lines), json!(other)],
+            json!(prompts::action_timing_lines(&lines, &other)),
+        );
+        let actions = [Action {
+            task: d.clone(),
+            owner: r(&a),
+            due: r(&b),
+        }];
+        add(
+            "renderSummaryNotes",
+            vec![
+                json!({ "keyPoints": lines, "decisions": other, "actionItems": actions, "openQuestions": third }),
+            ],
+            json!(prompts::notes(&lines, &other, &actions, &third)),
+        );
+        add(
+            "buildSummaryOverviewUserPrompt",
+            vec![json!(d)],
+            json!(prompts::overview_notes(&d)),
+        );
+        add(
+            "buildTagsSystemPrompt",
+            vec![json!({ "title": a, "context": b, "existingTags": lines, "maxTags": part })],
+            json!(prompts::tags(a.as_deref(), b.as_deref(), &lines, part)),
+        );
+        add(
+            "buildTagsUserPrompt",
+            vec![json!(lines)],
+            json!(prompts::tags_lines(&lines)),
+        );
+        add(
+            "buildTitleSystemPrompt",
+            vec![json!({ "language": language, "maxWords": part })],
+            json!(prompts::title(language.as_deref(), part)),
+        );
+        add(
+            "buildTitleUserPrompt",
+            vec![json!({ "overview": d, "currentTitle": a })],
+            json!(prompts::title_of(&d, a.as_deref())),
+        );
+    }
+    compare("prompt", cases);
+}
+
+/// Items as a model writes them: some say the same in other words.
+fn item(random: &mut Random) -> String {
+    const ITEMS: &str = "We ship the Android app on Friday|Ship the iOS app on Friday|The Android app ships on Friday|Ana will send the deck|Send the deck|Ana sends the whole deck to Tom|Tom's team checks the budget for the new office|The team of Tom checks the new office budget again|We agreed to move the cluster to Kubernetes|move the cluster|Move the cluster to Kubernetes next week|ok|Is it done?|is  IT done?|Mudar o cluster para Kubernetes|# A title\nwith lines|line one\r\n  line two|";
+    let all: Vec<&str> = ITEMS.split('|').collect();
+    (*random.pick(&all)).into()
+}
+
+#[test]
+fn the_summary() {
+    let mut random = Random(89);
+    let (mut same, mut tasks, mut joined, mut owners, mut pages, mut later, mut calls) =
+        (vec![], vec![], vec![], vec![], vec![], vec![], vec![]);
+    let values = [
+        "Ana",
+        "ana ",
+        "Them 2",
+        "them  2",
+        "null",
+        "N/A",
+        " none ",
+        "Unknown",
+        "",
+        "Tom Stone",
+        "Tom",
+        "next Friday",
+        "Zoé",
+        "the team",
+    ];
+    for _ in 0..8_000 {
+        let (a, b) = (item(&mut random), item(&mut random));
+        same.push((vec![json!(a), json!(b)], json!(summary::is_same(&a, &b))));
+        let list = |r: &mut Random| -> Vec<String> { (0..r.below(5)).map(|_| item(r)).collect() };
+        let some = list(&mut random);
+        tasks.push((
+            vec![json!(a), json!(some)],
+            json!(summary::repeats_task(&a, &some)),
+        ));
+        let maybe = |r: &mut Random| (r.below(3) > 0).then(|| (*r.pick(&values)).to_owned());
+        let actions = |r: &mut Random| -> Vec<Action> {
+            (0..r.below(5))
+                .map(|_| Action {
+                    task: item(r),
+                    owner: maybe(r),
+                    due: maybe(r),
+                })
+                .collect()
+        };
+        let lines: Vec<String> = (0..1 + random.below(5))
+            .map(|_| {
+                format!(
+                    "{}: {}",
+                    random.pick(&["Me", "Them 2", "Ana"]),
+                    spoken(&mut random)
+                )
+            })
+            .collect();
+        let proven = |r: &mut Random| -> Vec<Proven> {
+            (0..r.below(4))
+                .map(|_| {
+                    let line: Vec<&str> = r.pick(&lines).split(' ').skip(1).collect();
+                    let from = r.below(line.len().max(1)).min(line.len());
+                    let to = (from + 1 + r.below(8)).min(line.len());
+                    let quote = if r.below(6) == 0 {
+                        item(r)
+                    } else {
+                        line[from..to].join(" ").to_uppercase()
+                    };
+                    Proven {
+                        quote,
+                        text: item(r),
+                    }
+                })
+                .collect()
+        };
+        let answers: Vec<Part> = (0..random.below(7))
+            .map(|_| match random.below(4) {
+                0 => Part {
+                    key_points: Some(list(&mut random)),
+                    ..Part::default()
+                },
+                1 => Part {
+                    action_items: Some(actions(&mut random)),
+                    ..Part::default()
+                },
+                2 => Part {
+                    decisions: Some(proven(&mut random)),
+                    ..Part::default()
+                },
+                _ => Part {
+                    open_questions: Some(proven(&mut random)),
+                    ..Part::default()
+                },
+            })
+            .collect();
+        let (own, no_decisions, no_questions) = summary::join(answers.clone(), &lines);
+        let mut shown = json!(own);
+        shown.as_object_mut().unwrap().remove("overview");
+        joined.push((
+            vec![json!(answers), json!(lines)],
+            json!([shown, no_decisions, no_questions]),
+        ));
+
+        let before = actions(&mut random);
+        let labels = ["Me", " Them 2", "Zoé"].map(String::from);
+        let text = lines.join("\n");
+        let mut after = before.clone();
+        let dropped = summary::support_owners(&mut after, &labels, &text);
+        owners.push((
+            vec![json!(before), json!(labels), json!(text)],
+            json!([after, dropped]),
+        ));
+
+        let times: Option<Vec<String>> = (random.below(5) > 0).then(|| {
+            let count = if random.below(5) == 0 {
+                2
+            } else {
+                before.len()
+            };
+            (0..count)
+                .map(|_| (*random.pick(&[summary::LATER, summary::NOW])).into())
+                .collect()
+        });
+        later.push((
+            vec![json!(before), json!(times)],
+            json!(summary::for_later(before.clone(), times.as_deref())),
+        ));
+        let page = Summary {
+            overview: [item(&mut random), item(&mut random)].join("\n"),
+            key_points: list(&mut random),
+            decisions: list(&mut random),
+            action_items: before,
+            open_questions: list(&mut random),
+        };
+        pages.push((vec![json!(page)], json!(summary::markdown(&page))));
+        let (tokens, budget) = (
+            random.below(120_000),
+            [1, 7, 4_000, 8_000, 20_000][random.below(5)],
+        );
+        let parts = summary::parts(tokens, budget);
+        calls.push((
+            vec![json!(tokens), json!(budget)],
+            json!([parts, summary::calls(parts)]),
+        ));
+    }
+    compare("same", same);
+    compare("repeats_task", tasks);
+    compare("join", joined);
+    compare("owners", owners);
+    compare("for_later", later);
+    compare("summary_page", pages);
+    compare("summary_calls", calls);
+}
+
+/// Answers that the limit cut at each place, and answers with a wrong form.
+#[test]
+fn answers_that_are_cut() {
+    let mut random = Random(97);
+    let all = [
+        (
+            Stage::Decisions,
+            r#" {"decisions": [{"quote": "we \"ship\" it", "text": "Ship"}, {"quote":"a\\","text":"b"}], "x": 12.5e3, "y": [true, null, {"z": []}]}"#,
+        ),
+        (
+            Stage::ActionItems,
+            r#"{"actionItems":[{"task":"Send [it]","owner":"N/A","due":null},{"task":"é👍","owner":"Ana","due":"today"}]}"#,
+        ),
+        (
+            Stage::ActionTiming,
+            r#"{"timings": ["after the meeting", "during this call"]}"#,
+        ),
+        (
+            Stage::KeyPoints,
+            r#"{"a":1,"keyPoints": ["one", "t\u00e9xt, {", "three"]} tail"#,
+        ),
+        (
+            Stage::OpenQuestions,
+            r#"{"openQuestions":[{"quote":"q","text":"t"}]}"#,
+        ),
+        (
+            Stage::Overview,
+            r#"{"overview": "We ship v3.5. Is it \"good\"? Yes! \ud83d\ude80 Go。 また。」 We ship v3.5. Never", "b": 1}"#,
+        ),
+        (Stage::Overview, "{ \"overview\" : \"One\nline. Two.\"}"),
+    ];
+    let wrong = [
+        (
+            Stage::ActionItems,
+            r#"{"actionItems":[{"task":"a","due":null}]}"#,
+        ),
+        (
+            Stage::ActionItems,
+            r#"{"actionItems":[{"task":"a","owner":5,"due":null}]}"#,
+        ),
+        (Stage::ActionTiming, r#"{"timings": ["later"]}"#),
+        (Stage::KeyPoints, r#"{"keyPoints": ["a", 1]}"#),
+        (Stage::KeyPoints, r#"{"keyPoints": null}"#),
+        (Stage::KeyPoints, r#"["keyPoints"]"#),
+        (Stage::KeyPoints, "5"),
+        (Stage::Decisions, r#"{"decisions": [{"quote":"a"}]}"#),
+        (Stage::Decisions, r#"{"other": []}"#),
+        (Stage::Overview, r#"{"overview": null}"#),
+        (Stage::Overview, r#"say {"overview": "x"}"#),
+    ];
+    let (mut read, mut cut, mut overviews) = (vec![], vec![], vec![]);
+    for (stage, text) in all.into_iter().chain(wrong) {
+        let whole = serde_json::from_str(text).ok().and_then(|v| stage.read(&v));
+        read.push((vec![json!(stage), json!(text)], json!(whole)));
+        for end in (0..=text.len()).filter(|e| text.is_char_boundary(*e)) {
+            let text = &text[..end];
+            cut.push((vec![json!(stage), json!(text)], json!(stage.read_cut(text))));
+            overviews.push((vec![json!(text)], json!(summary::cut_overview(text))));
+        }
+    }
+    // Noise of the same letters.
+    for _ in 0..20_000 {
+        let parts = [
+            "{",
+            "}",
+            "[",
+            "]",
+            ",",
+            ":",
+            "\"",
+            "\"keyPoints\"",
+            "\"a\"",
+            "\"b\"",
+            " ",
+            "12",
+            "-1.5",
+            "true",
+            "nul",
+            "\\",
+            "\n",
+        ];
+        let body: String = (0..random.below(14))
+            .map(|_| *random.pick(&parts))
+            .collect();
+        let text = format!(
+            "{}{body}",
+            random.pick(&["{", "{\"keyPoints\":[", "{\"keyPoints\":[\"x\",", ""])
+        );
+        cut.push((
+            vec![json!(Stage::KeyPoints), json!(text)],
+            json!(Stage::KeyPoints.read_cut(&text)),
+        ));
+        let text = format!(
+            "{{\"overview\":\"{}",
+            (0..random.below(20))
+                .map(|_| *random.pick(&[
+                    "a", "B", ". ", ".", "! ", "?", ")", " ", "\\n", "\\", "\\u00e9", "。", "\"",
+                    "One. "
+                ]))
+                .collect::<String>()
+        );
+        overviews.push((vec![json!(text)], json!(summary::cut_overview(&text))));
+    }
+    compare("read_stage", read);
+    compare("read_cut", cut);
+    compare("cut_overview", overviews);
 }

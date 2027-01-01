@@ -32,6 +32,21 @@ const spelling = await server("meetings/vocab-spelling.ts");
 const people = await server("meetings/speaker-spelling.ts");
 const identify = await server("meetings/workflow/nodes/identify-speakers.ts");
 const evidence = await server("meetings/workflow/nodes/verify-evidence.ts");
+const prompts = await server("meetings/workflow/prompts.ts");
+const summary = await server("meetings/workflow/summary-pure.ts");
+const schemas = await server("meetings/workflow/schemas.ts");
+
+/** The parse of one answer, as the gateway does it. Null: it does not have the form. */
+function readStage(stage, text) {
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  const parsed = schemas.summaryStageStepSchema(stage).zod.safeParse(value);
+  return parsed.success ? parsed.data : null;
+}
 
 const rules = {
   loops: merge.collapseInSegmentLoops,
@@ -145,6 +160,36 @@ const rules = {
       new Map(Object.entries(seen)),
     )[0].corrections,
   label: correct.stripSpeakerLabel,
+  prompt: (name, ...args) => prompts[name](...args),
+  read_stage: readStage,
+  read_cut: (stage, text) =>
+    summary.repairCutAnswer(
+      text,
+      schemas.summaryStageStepSchema(stage).zod,
+      schemas.SUMMARY_STAGE_LISTS[stage],
+    ),
+  cut_overview: summary.repairCutOverview,
+  for_later: (items, timings) =>
+    summary.withoutDuringCall(items, timings).items,
+  join: (answers, lines) => {
+    const all = summary.mergeSummaryAnswers(answers, lines);
+    return [all.items, all.droppedDecisions, all.droppedQuestions];
+  },
+  owners: (actionItems, labels, transcript) => {
+    const all = summary.withSupportedOwners(
+      { actionItems },
+      labels,
+      transcript,
+    );
+    return [all.items.actionItems, all.dropped];
+  },
+  same: schemas.sameItem,
+  repeats_task: schemas.repeatsActionItem,
+  summary_page: summary.renderSummaryMarkdown,
+  summary_calls: (tokens, budget) => [
+    summary.plannedSummaryParts(tokens, budget),
+    summary.plannedSummaryCalls(tokens, budget).calls,
+  ],
   candidates: (segments, toIdentify, budget) => {
     const found = identify.selectCandidates(
       { segments, labels: { toIdentify } },
