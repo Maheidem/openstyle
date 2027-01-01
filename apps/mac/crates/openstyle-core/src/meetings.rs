@@ -125,7 +125,7 @@ impl Meetings {
             Place::Own(own) => Ok(Some(own)),
             Place::Gone | Place::Foreign => Ok(None),
             Place::Linked => Err(crate::transcripts::invalid(&format!(
-                "The sound of this meeting could not be deleted, because there is a link in its folder. Remove the link, then try again: {}",
+                "The sound of this meeting could not be deleted, because its folder is or holds a link, or cannot be read. Correct the folder, then try again: {}",
                 place.display()
             ))),
         }

@@ -5,7 +5,8 @@ use std::{
     ffi::OsStr,
     fs::{self, File},
     io::{self, ErrorKind},
-    path::{Path, PathBuf},
+    os::unix::fs::MetadataExt,
+    path::{Component, Path, PathBuf},
 };
 
 /// It is in a new folder until the row of the meeting is written, and its maker holds its lock.
@@ -27,6 +28,24 @@ pub enum Place {
     Linked,
     /// The folder of another app or meeting. Nothing may read, change or delete it.
     Foreign,
+}
+
+/// The place on the disk, whatever its name is.
+fn at(path: &Path) -> io::Result<(u64, u64)> {
+    fs::metadata(path).map(|m| (m.dev(), m.ino()))
+}
+
+/// The path without `.` and `..`, from its words alone.
+fn plain(path: &Path) -> PathBuf {
+    let mut plain = PathBuf::new();
+    for part in path.components() {
+        match part {
+            Component::CurDir => {}
+            Component::ParentDir => _ = plain.pop(),
+            part => plain.push(part),
+        }
+    }
+    plain
 }
 
 /// The folder is a link, or one of its files is.
@@ -59,28 +78,56 @@ impl Folders {
     }
 
     /// `folder`: what the row of this meeting says. A copied database can name the folder of another app.
+    /// The same place can have many names, so the disk says what is the same and not the words.
     pub fn find(&self, id: &str, folder: &str) -> Place {
-        let folder = Path::new(folder);
-        // The last part is the id, so the id is one name and not a way to another place.
-        if id.is_empty() || folder.file_name() != Some(OsStr::new(id)) {
+        let (folder, meetings) = (Path::new(folder), self.data.join("meetings"));
+        // The id is one name and not a way to another place.
+        let mut parts = Path::new(id).components();
+        if !matches!(
+            (parts.next(), parts.next()),
+            (Some(Component::Normal(one)), None) if one == id
+        ) {
             return Place::Foreign;
         }
-        let root = match self.root() {
-            Ok(root) => root,
-            Err(e) if e.kind() == ErrorKind::NotFound && folder == self.path(id) => {
-                return Place::Gone;
-            }
-            Err(_) if folder == self.path(id) => return Place::Linked,
-            Err(_) => return Place::Foreign,
+        if folder.file_name() != Some(OsStr::new(id)) {
+            // A strange name for the folder of this meeting, for example `a/x/..`.
+            let own = self.path(id);
+            let same = matches!((at(folder), at(&own)), (Ok(one), Ok(own)) if one == own);
+            return match same || plain(folder) == plain(&own) {
+                true => Place::Linked,
+                false => Place::Foreign,
+            };
+        }
+        let missing = |e: &io::Error| e.kind() == ErrorKind::NotFound;
+        let parent = folder.parent().unwrap_or(folder);
+        // A folder in `x/..` can be missing. Then the words say which place it is.
+        let there = at(parent).or_else(|e| match missing(&e) {
+            true => at(&plain(parent)),
+            false => Err(e),
+        });
+        // `None`: the disk does not say it.
+        let here = match (there, at(&meetings)) {
+            (Ok(one), Ok(other)) => Some(one == other),
+            (Err(e), _) if missing(&e) => Some(plain(parent) == plain(&meetings)),
+            (_, Err(e)) if missing(&e) => Some(false),
+            _ => None,
         };
-        let parent = folder.parent().and_then(|p| fs::canonicalize(p).ok());
-        if parent.as_ref() != Some(&root) {
+        if here == Some(false) {
             return Place::Foreign;
         }
-        let own = root.join(id);
+        let nothing = if here.is_some() {
+            Place::Gone
+        } else {
+            Place::Foreign
+        };
+        let own = match self.root() {
+            Ok(root) => root.join(id),
+            Err(e) if missing(&e) => return nothing,
+            Err(_) => return Place::Linked,
+        };
         match fs::symlink_metadata(&own) {
-            Err(e) if e.kind() == ErrorKind::NotFound => Place::Gone,
-            _ if is_linked(&own) => Place::Linked,
+            Err(e) if missing(&e) => nothing,
+            _ if here.is_none() || is_linked(&own) => Place::Linked,
             _ => Place::Own(own),
         }
     }

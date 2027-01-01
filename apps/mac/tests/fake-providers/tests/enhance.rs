@@ -1082,7 +1082,7 @@ async fn a_link_stops_the_delete() {
     symlink(&outside, folder("all")).unwrap();
     for id in ["file", "all"] {
         let error = delete(id).await.unwrap_err().to_string();
-        assert!(error.contains("there is a link in its folder"), "{error}");
+        assert!(error.contains("is or holds a link"), "{error}");
         assert!(case.core.meeting(id.into()).is_ok(), "{id}");
         assert!(case.core.meeting_job(id.into()).is_none(), "{id}");
     }
@@ -1105,6 +1105,50 @@ async fn a_link_stops_the_delete() {
         delete(id).await.unwrap();
         assert!(!folder(id).exists() && case.core.meeting(id.into()).is_err());
     }
+}
+
+/// The folder of all meetings is a link, or nobody can read it, and the row has another name for the place.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_name_of_the_folder_hides_the_sound() {
+    use std::os::unix::fs::{PermissionsExt, symlink};
+    let case = Case::new();
+    let meetings = case.data().join("meetings");
+    case.meeting("a", &short(&talk(5, 60)));
+    fs::write(meetings.join("a/mic.wav"), "sound").unwrap();
+    fs::create_dir(meetings.join("x")).unwrap();
+    let names = ["a", "x/../a", "missing/../a", "./a", "a/.", "../meetings/a"];
+    let stays = async |how: &str| {
+        for name in names {
+            let text = format!("{}/{name}", meetings.display());
+            case.sql(&format!(
+                "UPDATE meetings SET audio_dir = '{text}' WHERE id = 'a'"
+            ));
+            let error = case.core.delete_meeting("a".into()).await;
+            let error = error.expect_err(name).to_string();
+            assert!(
+                error.contains("could not be deleted"),
+                "{how} {name}: {error}"
+            );
+            assert!(case.core.meeting("a".into()).is_ok(), "{how} {name}");
+        }
+    };
+    let moved = case.dir.path().join("moved");
+    fs::rename(&meetings, &moved).unwrap();
+    symlink(&moved, &meetings).unwrap();
+    stays("a link").await;
+    assert!(moved.join("a/mic.wav").exists());
+
+    fs::remove_file(&meetings).unwrap();
+    fs::rename(&moved, &meetings).unwrap();
+    let mode = |mode| fs::set_permissions(&meetings, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o000);
+    stays("unreadable").await;
+    mode(0o700);
+    assert!(meetings.join("a/mic.wav").exists());
+
+    // All is well again. The last name that the row got still means this folder.
+    case.core.delete_meeting("a".into()).await.unwrap();
+    assert!(!meetings.join("a").exists() && case.core.meeting("a".into()).is_err());
 }
 
 /// Folders, tags and the fields of a meeting as Swift gets them.
