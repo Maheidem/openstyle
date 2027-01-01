@@ -1,5 +1,7 @@
 //! The records and errors that Rust and Swift share.
 
+pub mod secrets;
+
 uniffi::setup_scaffolding!("openstyle_model");
 
 /// What the core can prove about itself and its database.

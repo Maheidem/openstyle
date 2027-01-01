@@ -6,6 +6,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+openstyle-model.workspace = true
 rusqlite.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

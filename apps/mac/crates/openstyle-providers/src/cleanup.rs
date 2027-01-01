@@ -13,6 +13,7 @@ use crate::{
     sampling::Sampling,
     text,
 };
+use openstyle_model::secrets::hide;
 use std::{
     sync::{Arc, Mutex},
     time::Duration,
@@ -252,7 +253,7 @@ impl Session<'_> {
     async fn one(&self, stage: Stage, text: &str, build: Build<'_>) -> Result<String, Error> {
         let result = self.ask(stage, &build(text), budget::answer(text)).await;
         if let Err(fault) = &result {
-            self.result.lock().expect("no panic").fault = Some(fault.to_string());
+            self.result.lock().expect("no panic").fault = Some(hide(&fault.to_string()));
         }
         result
     }

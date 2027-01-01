@@ -9,7 +9,7 @@ use openstyle_providers::{
     http::{Endpoint, Http, server_base},
     lanes::Lanes,
     local::{Local, Programs},
-    pool::{Member, Pool, budget, plan},
+    pool::{Member, Pool, budget, find, plan},
     profile::{Profile, Registry},
     sampling::{Stored, Task},
     structured::{Fault, Turn},
@@ -79,12 +79,17 @@ fn desk() -> Desk {
 }
 
 fn desk_with(worker: &std::path::Path) -> Desk {
+    desk_of(worker, false)
+}
+
+fn desk_of(worker: &std::path::Path, offline: bool) -> Desk {
     let fake = Fake::start();
     let models = [LLM, "mlx-community/gemma-4-E4B-it-qat-4bit"];
     let programs = Programs {
         mlx: Some(worker.into()),
         models: Some(common::hf_home(&models).keep()),
         hub: Some(fake.url.clone()),
+        offline,
         ..Programs::default()
     };
     let pool = Arc::new(Pool::new(programs.clone(), Local::default()));
@@ -516,6 +521,80 @@ async fn a_cancel_also_ends_the_work_of_a_local_model() {
     desk.pool.stop().await;
 }
 
+/// Nobody has to call anything: the work of the model ends with its caller.
+#[tokio::test]
+async fn a_question_that_is_dropped_stops_its_model() {
+    let worker = common::worker();
+    let (desk, book) = (desk_with(&worker), Book::default());
+    let target = desk.target("local-mlx-llm", "local-mlx-llm/gemma-4-e2b-qat-4bit");
+    desk.ask(&target, &book, json!([good()])).await.unwrap();
+    let slow = json!([{ "content": {}, "wait": 20_000 }]);
+    let soon = Duration::from_millis(200);
+    let ask = tokio::time::timeout(soon, desk.ask(&target, &book, slow.clone()));
+    assert!(ask.await.is_err());
+    let began = Instant::now();
+    while common::models(&worker) > 0 {
+        assert!(began.elapsed() < Duration::from_secs(3), "it still works");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    // A question that only waits for the model takes nothing from the dictation that uses it.
+    desk.ask(&target, &book, json!([good(), 2])).await.unwrap();
+    let before = common::pids(&worker);
+    let model = find("gemma-4-e2b-qat-4bit").unwrap();
+    let (used, _) = tokio::join!(
+        desk.pool.with(model, None, async |_| {
+            tokio::time::sleep(Duration::from_millis(500)).await;
+            Ok(())
+        }),
+        tokio::time::timeout(soon, desk.ask(&target, &book, slow)),
+    );
+    used.unwrap();
+    assert_eq!(common::pids(&worker), before);
+    desk.pool.stop().await;
+}
+
+/// Between two requests of a dictation its model does nothing. It still keeps its place, also when it is
+/// not the chosen model any more.
+#[tokio::test]
+async fn no_meeting_takes_the_model_of_a_running_dictation() {
+    let worker = common::worker();
+    let (small, large) = ("gemma-4-e2b-qat-4bit", "gemma-4-e4b-qat-4bit");
+    let peak = |id: &str| find(id).unwrap().peak_bytes;
+    let room = peak(small) + peak(large) - 1;
+    std::fs::write(worker.with_file_name("memory"), room.to_string()).unwrap();
+    let (desk, book) = (desk_with(&worker), Book::default());
+    let first = desk.pool.reserve(&format!("local-mlx-llm/{small}"));
+    let second = desk.pool.reserve(small);
+    desk.pool.pin(None);
+    let work = async |_| Ok(());
+    desk.pool
+        .with(find(small).unwrap(), None, work)
+        .await
+        .unwrap();
+    let dictation = common::pids(&worker);
+    let meeting = desk.target("local-mlx-llm", &format!("local-mlx-llm/{large}"));
+    let refused = desk
+        .ask(&meeting, &book, json!([good()]))
+        .await
+        .unwrap_err();
+    assert!(
+        refused.message.contains("not_enough_memory"),
+        "{}",
+        refused.message
+    );
+    drop(first);
+    desk.ask(&meeting, &book, json!([good()]))
+        .await
+        .unwrap_err();
+    assert_eq!(common::pids(&worker), dictation, "one dictation still runs");
+    drop(second);
+    desk.ask(&meeting, &book, json!([good()])).await.unwrap();
+    let after = common::pids(&worker);
+    assert!(after.len() == 1 && after != dictation);
+    desk.pool.stop().await;
+}
+
 #[test]
 fn which_models_stay() {
     let one = |id: &str, peak, used| Member {
@@ -562,4 +641,20 @@ async fn the_limits_of_the_cloud_models() {
     }
     let seen = desk.sent("registry");
     assert_eq!((seen.len(), &seen[0]["key"]), (1, &Value::Null));
+}
+
+/// No answer, another address and an answer without an end. Each one counts for some minutes.
+#[tokio::test]
+async fn models_dev_that_does_not_answer() {
+    for mode in ["registry-gone", "registry-moved", "registry-endless"] {
+        let desk = desk();
+        desk.fake.hub(mode);
+        for _ in 0..5 {
+            assert!(desk.gateway.registry().await.is_none(), "{mode}");
+        }
+        assert_eq!(desk.sent("registry").len(), 1, "{mode}");
+    }
+    let desk = desk_of(PROGRAM.as_ref(), true);
+    assert!(desk.gateway.registry().await.is_none());
+    assert!(desk.sent("registry").is_empty(), "nothing goes out");
 }

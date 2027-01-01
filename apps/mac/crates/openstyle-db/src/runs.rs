@@ -4,6 +4,7 @@
 //! A record that cannot be written never stops the work, so the caller only logs the errors of here.
 
 use crate::{Db, Error};
+use openstyle_model::secrets::{hide, is_secret};
 use rusqlite::{OptionalExtension, Row, Transaction, params};
 use serde_json::{Map, Value, json};
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -45,11 +46,10 @@ fn masked(value: &Value, depth: usize) -> Value {
         return json!("[max depth]");
     }
     let secret = |key: &str| {
-        let key = key.to_lowercase();
-        match &*key {
-            "authorization" => Some(json!("Bearer ***")),
-            "api_key" | "apikey" | "api-key" => Some(json!("***")),
-            _ => None,
+        // These two are the texts of the Electron app.
+        match key.eq_ignore_ascii_case("authorization") {
+            true => Some(json!("Bearer ***")),
+            false => is_secret(key).then(|| json!("***")),
         }
     };
     match value {
@@ -61,8 +61,14 @@ fn masked(value: &Value, depth: usize) -> Value {
             };
             Value::Object(all.iter().map(one).collect::<Map<_, _>>())
         }
+        Value::String(text) => hide(text).into(),
         other => other.clone(),
     }
+}
+
+/// The text of a fault. A server can have written anything into it.
+fn reason(text: &str) -> String {
+    cut(&hide(text))
 }
 
 #[derive(Clone, Debug)]
@@ -248,7 +254,7 @@ impl Db {
                 id,
                 end.status,
                 end.error.as_ref().map(|e| &e.kind),
-                end.error.as_ref().map(|e| cut(&e.detail)),
+                end.error.as_ref().map(|e| reason(&e.detail)),
                 json_or_null(end.result.as_ref()),
                 end.lost,
                 end.at,
@@ -306,7 +312,7 @@ impl Db {
         self.conn.execute(
             "UPDATE llm_run_steps SET status = ?3, error_kind = ?4, error_detail = ?5, finished_at = ?6
              WHERE run_id = ?1 AND step_key = ?2",
-            params![run, key, status, error.map(|e| &e.kind), error.map(|e| cut(&e.detail)), now()],
+            params![run, key, status, error.map(|e| &e.kind), error.map(|e| reason(&e.detail)), now()],
         )?;
         Ok(())
     }
@@ -354,7 +360,7 @@ impl Db {
                 c.queued_ms,
                 c.latency_ms,
                 c.error.as_ref().map(|e| &e.kind),
-                c.error.as_ref().map(|e| cut(&e.detail)),
+                c.error.as_ref().map(|e| reason(&e.detail)),
                 c.started_at,
                 c.finished_at,
             ],
@@ -466,7 +472,7 @@ impl Db {
         self.conn.execute(
             "UPDATE llm_run_steps SET status = ?2, error_kind = ?3, error_detail = ?4, finished_at = ?5
              WHERE run_id = ?1 AND status = 'running'",
-            params![run, status, error.map(|e| &e.kind), error.map(|e| cut(&e.detail)), now()],
+            params![run, status, error.map(|e| &e.kind), error.map(|e| reason(&e.detail)), now()],
         )?;
         Ok(())
     }

@@ -373,6 +373,18 @@ impl Local {
         }
     }
 
+    /// Waits for the end of the work and then stops, unless `stays` says no.
+    pub async fn stop_unless(&self, stays: impl FnOnce() -> bool) -> bool {
+        let mut slot = self.slot.lock().await;
+        if stays() {
+            return false;
+        }
+        if let Some(old) = slot.running.take() {
+            old.worker.stop().await;
+        }
+        true
+    }
+
     pub async fn stop(&self) {
         if let Some(old) = self.slot.lock().await.running.take() {
             old.worker.stop().await;

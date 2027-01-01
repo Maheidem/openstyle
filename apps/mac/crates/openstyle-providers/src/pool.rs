@@ -14,6 +14,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use tokio::runtime::Handle;
 
 const GIB: f64 = (1u64 << 30) as f64;
 
@@ -79,6 +80,39 @@ static RAM: LazyLock<u64> = LazyLock::new(|| {
     bytes.unwrap_or(8 << 30)
 });
 
+fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// See `Pool::reserve`.
+pub struct Reserved {
+    all: Arc<Mutex<HashMap<String, usize>>>,
+    id: String,
+}
+
+impl Drop for Reserved {
+    fn drop(&mut self) {
+        let mut all = lock(&self.all);
+        if let Some(count) = all.get_mut(&self.id) {
+            *count -= 1;
+            if *count == 0 {
+                all.remove(&self.id);
+            }
+        }
+    }
+}
+
+/// Goes away with a question that nobody waits for any more. Then its model stops.
+struct Abandoned(Option<(Local, &'static str, Handle)>);
+
+impl Drop for Abandoned {
+    fn drop(&mut self) {
+        if let Some((local, id, runtime)) = self.0.take() {
+            runtime.spawn(async move { local.stop_abandoned(id).await });
+        }
+    }
+}
+
 struct Entry {
     local: Local,
     used: Instant,
@@ -90,6 +124,8 @@ pub struct Pool {
     /// One start after the other, so that two models do not take the same room.
     start: tokio::sync::Mutex<()>,
     pinned: Mutex<Option<String>>,
+    /// The models of the dictations that run now, and how many of them use each one.
+    reserved: Arc<Mutex<HashMap<String, usize>>>,
     /// The speech model takes its part of the memory.
     speech: Local,
     /// What the graphics part may use. 0: no model told it yet.
@@ -110,6 +146,7 @@ impl Pool {
             models: Mutex::default(),
             start: tokio::sync::Mutex::default(),
             pinned: Mutex::default(),
+            reserved: Arc::default(),
             speech,
             gpu: AtomicU64::default(),
             born: Instant::now(),
@@ -117,24 +154,52 @@ impl Pool {
     }
 
     fn models(&self) -> MutexGuard<'_, HashMap<&'static str, Entry>> {
-        self.models.lock().unwrap_or_else(|e| e.into_inner())
+        lock(&self.models)
     }
 
     /// The model of the dictation, when it has one here.
     pub fn pin(&self, id: Option<&str>) {
         let own = id.and_then(find).map(|m| m.id.clone());
-        *self.pinned.lock().unwrap_or_else(|e| e.into_inner()) = own;
+        *lock(&self.pinned) = own;
     }
 
-    /// The same for the answer to a question about a meeting. After a cancel in the middle, call
-    /// `stop_abandoned`.
+    /// Until this value goes, no other model takes the place of this one. A dictation keeps it from its start
+    /// to its text, also between two requests and when the person chooses another model meanwhile.
+    pub fn reserve(&self, id: &str) -> Option<Reserved> {
+        let id = find(id)?.id.clone();
+        *lock(&self.reserved).entry(id.clone()).or_default() += 1;
+        let all = self.reserved.clone();
+        Some(Reserved { all, id })
+    }
+
+    /// The dictation needs this model.
+    pub fn stays(&self, id: &str) -> bool {
+        lock(&self.reserved).contains_key(id) || lock(&self.pinned).as_deref() == Some(id)
+    }
+
+    /// The same for the answer to a question about a meeting. When its caller goes away in the middle, the
+    /// model stops: it would write the answer to its end.
     pub async fn long<T>(
         &self,
         model: &'static LlmModel,
         keep: Keep,
         work: impl AsyncFnOnce(u16) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        self.run(model, keep, async |r| r.long(work).await).await
+        let local = self.local(model);
+        let mut abandoned = Abandoned(Some((local, &model.id, Handle::current())));
+        let result = self.run(model, keep, async |r| r.long(work).await).await;
+        abandoned.0 = None;
+        result
+    }
+
+    fn local(&self, model: &'static LlmModel) -> Local {
+        let mut models = self.models();
+        let entry = models.entry(&model.id).or_insert_with(|| Entry {
+            local: Local::default(),
+            used: Instant::now(),
+        });
+        entry.used = Instant::now();
+        entry.local.clone()
     }
 
     /// Stops the model when it still writes an answer that nobody waits for.
@@ -167,19 +232,11 @@ impl Pool {
         if !self.programs.has_model(&model.hf_id) {
             return Err(Error::Missing(model.id.clone()));
         }
-        let local = {
-            let mut models = self.models();
-            let entry = models.entry(&model.id).or_insert_with(|| Entry {
-                local: Local::default(),
-                used: Instant::now(),
-            });
-            entry.used = Instant::now();
-            entry.local.clone()
-        };
+        let local = self.local(model);
         if local.state() == State::Stopped {
             let _one = self.start.lock().await;
             if local.state() == State::Stopped {
-                self.make_room(model).await?;
+                while !self.make_room(model).await? {}
                 let start = local.with(
                     &model.id,
                     keep,
@@ -218,12 +275,8 @@ impl Pool {
         Ok(spec)
     }
 
-    async fn make_room(&self, model: &LlmModel) -> Result<(), Error> {
-        let pinned = self
-            .pinned
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
+    /// False: look again, because something changed.
+    async fn make_room(&self, model: &LlmModel) -> Result<bool, Error> {
         let all = self
             .models()
             .iter()
@@ -239,7 +292,7 @@ impl Pool {
                     peak: find(id)?.peak_bytes,
                     used: used.duration_since(self.born).as_millis() as u64,
                     busy: local.state() == State::Busy,
-                    pinned: pinned.as_deref() == Some(*id),
+                    pinned: self.stays(id),
                 })
             })
             .collect();
@@ -258,10 +311,13 @@ impl Pool {
                 ways.join(", ")
             ))
         })?;
-        for (_, local, _) in all.iter().filter(|(id, _, _)| gone.iter().any(|g| g == id)) {
-            local.stop().await;
+        for (id, local, _) in all.iter().filter(|(id, _, _)| gone.iter().any(|g| g == id)) {
+            // A dictation can have come in the meantime.
+            if !local.stop_unless(|| self.stays(id)).await {
+                return Ok(false);
+            }
         }
-        Ok(())
+        Ok(true)
     }
 
     /// A model starts now.

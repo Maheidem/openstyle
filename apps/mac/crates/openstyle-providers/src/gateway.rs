@@ -110,9 +110,10 @@ pub struct Gateway {
     modes: Mutex<HashMap<String, Mode>>,
     /// Steps of a model that need the raw completion of llama.cpp.
     raw: Mutex<HashSet<String>>,
-    /// What models.dev said, and when.
-    registry: tokio::sync::Mutex<Option<(Instant, Arc<Value>)>>,
-    registry_url: String,
+    /// When to ask models.dev again, and what it said.
+    registry: tokio::sync::Mutex<Option<(Instant, Option<Arc<Value>>)>>,
+    /// `None`: nothing may go out.
+    registry_url: Option<String>,
 }
 
 type Sent = (StatusCode, HeaderMap, String);
@@ -185,25 +186,32 @@ impl Gateway {
             modes: Mutex::default(),
             raw: Mutex::default(),
             registry: tokio::sync::Mutex::default(),
-            registry_url: format!("{site}/api.json"),
+            registry_url: (!programs.offline).then(|| format!("{site}/api.json")),
         }
     }
 
     /// The limits of the cloud models. It asks at most every six hours, and it tells nobody which model
-    /// this is for. `None`: models.dev does not answer.
+    /// this is for. When models.dev does not answer, it waits five minutes before the next try, and the
+    /// older answer stays good. `None`: there is none.
     pub async fn registry(&self) -> Option<Arc<Value>> {
         const FRESH: Duration = Duration::from_secs(6 * 60 * 60);
         const LIMIT: Duration = Duration::from_secs(3);
+        const AFTER_A_FAULT: Duration = Duration::from_secs(5 * 60);
+        let url = self.registry_url.as_ref()?;
         let mut kept = self.registry.lock().await;
-        if let Some((_, all)) = kept.as_ref().filter(|(at, _)| at.elapsed() < FRESH) {
-            return Some(all.clone());
+        if let Some((next, all)) = &*kept
+            && Instant::now() < *next
+        {
+            return all.clone();
         }
-        let send = self
-            .http
-            .once("models.dev", LIMIT, |c| c.get(&self.registry_url));
-        let all = Arc::new(send.await.ok()?);
-        *kept = Some((Instant::now(), all.clone()));
-        Some(all)
+        // This client follows no redirect, and it takes no endless answer.
+        let sent = self.http.once("models.dev", LIMIT, |c| c.get(url)).await;
+        let (wait, all) = match sent {
+            Ok(all) => (FRESH, Some(Arc::new(all))),
+            Err(_) => (AFTER_A_FAULT, kept.take().and_then(|(_, old)| old)),
+        };
+        *kept = Some((Instant::now() + wait, all.clone()));
+        all
     }
 
     fn mode(&self, profile: &Profile) -> Mode {

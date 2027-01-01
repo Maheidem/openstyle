@@ -10,6 +10,7 @@ use openstyle_providers::{
     language,
     live::{self, Live, Sound},
     local,
+    pool::Reserved,
     prompts::Tones,
     sampling::{self, Stored},
     speech, stream, text,
@@ -72,6 +73,8 @@ struct Plan {
     voice: openstyle_db::Model,
     voice_endpoint: Option<Endpoint>,
     llm: Option<cleanup::Model>,
+    /// No meeting takes the place of its model.
+    stays: Option<Reserved>,
 }
 
 impl Plan {
@@ -132,6 +135,7 @@ pub struct LiveSound {
     work: Mutex<Option<JoinHandle<Result<String, Error>>>>,
     /// The model can be another one at the end of the recording.
     voice: (String, String),
+    _stays: Option<Reserved>,
 }
 
 #[uniffi::export]
@@ -331,12 +335,14 @@ impl Core {
         // Its model stays when a meeting needs another one.
         let local = llm.as_ref().filter(|m| m.provider == "local-mlx-llm");
         self.pool.pin(local.map(|m| &*m.id));
+        let stays = local.and_then(|m| self.pool.reserve(&m.id));
         Ok(Plan {
             settings,
             vocabulary,
             voice,
             voice_endpoint,
             llm,
+            stays,
         })
     }
 
@@ -373,6 +379,7 @@ impl Core {
             sound,
             work: Mutex::new(Some(work)),
             voice: (voice.provider.clone(), voice.id.clone()),
+            _stays: plan.stays,
         })
     }
 
@@ -520,5 +527,61 @@ pub fn keep<'s>(provider: &str, setting: impl Fn(&str) -> Option<&'s str>) -> lo
         "local-whisper" => local::keep(setting("whisper_keep_alive_minutes"), 10)
             .or(Some(std::time::Duration::ZERO)),
         _ => local::keep(setting("mlx_asr_keep_alive_minutes"), 10),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::OpenstyleCore;
+    use openstyle_model::{ModelChoice, ModelKind, Programs};
+
+    struct NoSecrets;
+    impl crate::SecretStore for NoSecrets {
+        fn get(&self, _: String) -> Result<Option<String>, CoreError> {
+            Ok(None)
+        }
+        fn set(&self, _: String, _: Option<String>) -> Result<(), CoreError> {
+            Ok(())
+        }
+    }
+
+    /// The model stays from the start of a dictation to its end, whatever the person chooses meanwhile.
+    #[test]
+    fn a_dictation_keeps_its_model() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path().to_string_lossy().into_owned();
+        let vec0 = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
+        );
+        let core = OpenstyleCore::new(data, vec0.into(), Programs::default(), Arc::new(NoSecrets))
+            .unwrap();
+        let choose = |kind, provider: &str, id: &str| {
+            let model = ModelChoice {
+                provider: provider.into(),
+                id: format!("{provider}/{id}"),
+                name: id.into(),
+            };
+            core.set_default_model(kind, model).unwrap();
+        };
+        let (old, new) = ("gemma-4-e2b-qat-4bit", "gemma-4-e4b-qat-4bit");
+        choose(ModelKind::Voice, "local-mlx", "qwen3-1.7b-8bit");
+        choose(ModelKind::Llm, "local-mlx-llm", old);
+        core.set_setting("llm_cleanup".into(), Some("true".into()))
+            .unwrap();
+        let pool = &core.0.pool;
+        let first = core.0.plan().unwrap();
+        choose(ModelKind::Llm, "local-mlx-llm", new);
+        let second = core.0.plan().unwrap();
+        assert!(pool.stays(old) && pool.stays(new));
+        drop(first);
+        assert!(!pool.stays(old) && pool.stays(new));
+        core.set_setting("llm_cleanup".into(), Some("false".into()))
+            .unwrap();
+        drop(core.0.plan().unwrap());
+        assert!(pool.stays(new), "the second one still runs");
+        drop(second);
+        assert!(!pool.stays(new));
     }
 }

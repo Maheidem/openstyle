@@ -10,6 +10,7 @@ base64.workspace = true
 form_urlencoded.workspace = true
 futures-util.workspace = true
 httpdate.workspace = true
+openstyle-model.workspace = true
 openstyle-workers.workspace = true
 regress.workspace = true
 reqwest.workspace = true

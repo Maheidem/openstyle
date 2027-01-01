@@ -281,6 +281,15 @@ async fn completion(
 /// models.dev
 async fn registry(State(seen): State<Seen>, headers: HeaderMap) -> Response {
     see(&seen, "registry", &headers, &Value::Null);
+    match &*hub::mode() {
+        "registry-gone" => return StatusCode::SERVICE_UNAVAILABLE.into_response(),
+        "registry-moved" => {
+            let to = [("location", "/elsewhere/api.json")];
+            return (StatusCode::FOUND, to).into_response();
+        }
+        "registry-endless" => return " ".repeat(20 << 20).into_response(),
+        _ => {}
+    }
     let model = json!({ "limit": { "context": 1000, "output": 50 } });
     Json(json!({ "groq": { "models": { "any": model } } })).into_response()
 }
@@ -692,7 +701,15 @@ async fn main() {
     if port.is_none() {
         println!("http://{address}");
     } else if std::env::args().any(|a| a == "--llm") {
-        println!("{}", json!({ "type": "ready", "port": address.port() }));
+        // A test can say how much memory the models may take: in a file beside the program.
+        let program = std::env::args().next().unwrap_or_default();
+        let room = std::fs::read_to_string(Path::new(&program).with_file_name("memory"));
+        let room = room.ok().and_then(|r| r.parse::<u64>().ok());
+        let metal = json!({ "max_recommended_working_set_size": room });
+        println!(
+            "{}",
+            json!({ "type": "ready", "port": address.port(), "metal": metal })
+        );
     }
     let seen = Seen::default();
     let app = Router::new()
@@ -715,6 +732,7 @@ async fn main() {
         .route("/upstream/{model}/apply-template", post(template))
         .route("/v1/completions", post(completion))
         .route("/api.json", get(registry))
+        .route("/elsewhere/api.json", get(registry))
         .route("/v1/messages", post(own_form))
         .route("/v1/models/{call}", post(own_form))
         .route("/v1/models", get(catalog))

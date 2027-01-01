@@ -345,8 +345,8 @@ impl Models {
         let url = format!("{}/api/models/{repo}?blobs=true", self.hub());
         let response = self.client.get(url).timeout(Duration::from_secs(30)).send();
         let response = good(response.await.map_err(lost)?)?;
-        let list: Value = response.json().await.map_err(lost)?;
         let strange = || Error::Answer(format!("The file list of {repo} is not valid."));
+        let list: Value = serde_json::from_slice(&short(response).await?).map_err(|_| strange())?;
         let hex = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_hexdigit());
         let sha = list["sha"]
             .as_str()
@@ -496,6 +496,9 @@ impl Models {
             hash.update(&bytes);
             part.write_all(&bytes).map_err(disk)?;
             size += bytes.len() as u64;
+            if size > file.size {
+                break; // the check after this refuses it
+            }
             progress.done.fetch_add(bytes.len() as u64, Relaxed);
         }
         let hash: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
@@ -715,6 +718,21 @@ async fn command<const N: usize>(
             Err(Error::Worker(js::first(js::trim(&text), 300).into()))
         }
     }
+}
+
+/// The most bytes of a file list.
+const LIST: usize = 8 << 20;
+
+async fn short(mut response: Response) -> Result<Vec<u8>, Error> {
+    let mut all = vec![];
+    while let Some(part) = response.chunk().await.map_err(lost)? {
+        all.extend_from_slice(&part);
+        if all.len() > LIST {
+            let text = "The file list of Hugging Face is too long.";
+            return Err(Error::Answer(text.into()));
+        }
+    }
+    Ok(all)
 }
 
 fn good(response: Response) -> Result<Response, Error> {

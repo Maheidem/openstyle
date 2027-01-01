@@ -1,6 +1,7 @@
 //! The requests to the clouds, to the servers of the person and to the local workers. The bodies are those of the Electron app (tests/wire.rs compares them).
 
 use crate::{data::DATA, js, prompts::Prompt, re, sampling::Sampling};
+use openstyle_model::secrets::hide;
 use reqwest::{Client, RequestBuilder, StatusCode, header::HeaderMap};
 use serde_json::{Map, Value, json};
 use std::{future::Future, time::Duration};
@@ -587,7 +588,7 @@ impl Http {
     ) -> Result<(StatusCode, HeaderMap, String), Error> {
         let fault = |e: reqwest::Error| match e.is_timeout() {
             true => Error::Timeout(name.into(), limit),
-            false => Error::Unreachable(name.into(), e.without_url().to_string()),
+            false => Error::Unreachable(name.into(), hide(&e.without_url().to_string())),
         };
         let response = request(&self.client).timeout(limit).send().await;
         let mut response = response.map_err(fault)?;
@@ -648,19 +649,10 @@ impl Http {
 const ANSWER: usize = 16 << 20;
 const REFUSAL: usize = 64 << 10;
 
-/// The start of the reason on one line, without the words that look like a key: some servers write
-/// the key that they refuse.
+/// The start of the reason on one line, without its secrets: some servers write the key that they refuse.
 pub(crate) fn refusal(body: &str) -> String {
     let line = re!(r"[\s\u0000-\u001f\u007f]+", "").replace_all(body, |_| " ".into());
-    let line = re!(r"\b(?:sk|gsk|key|xai|pk)[-_][\w*.-]{6,}|Bearer\s+\S+", "i")
-        .replace_all(&line, |_| "[key]".into());
-    // A part of an address can also hold one.
-    let line = re!(
-        r"\b((?:[\w-]*(?:token|api[_-]?key|secret|password|signature|credential)|key|sig|auth)=)[^&\s\x22'<>]+",
-        "i"
-    )
-    .replace_all(&line, |m| format!("{}[key]", m.get(1)));
-    js::first(js::trim(&line), 300).into()
+    js::first(js::trim(&hide(&line)), 300).into()
 }
 
 /// The name of the recording in a request, as the Electron app gives it.

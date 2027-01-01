@@ -6,5 +6,6 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+regress.workspace = true
 thiserror.workspace = true
 uniffi.workspace = true

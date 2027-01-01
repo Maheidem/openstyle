@@ -488,3 +488,73 @@ fn runs_after_a_crash() {
     assert_eq!(state(&db, "with").status, "cancelled");
     assert_eq!(db.recover_runs().unwrap(), (0, 1));
 }
+
+/// A server can send the key back in its refusal, and a setting can hold one.
+#[test]
+fn no_secret_in_a_record() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut db = open(folder.path());
+    let run = NewRun {
+        id: "r".into(),
+        scope: "meeting".into(),
+        scope_id: "a".into(),
+        kind: "enhance".into(),
+        started_by: "button".into(),
+        graph_version: 1,
+        started_at: 1,
+    };
+    db.start_run(&run).unwrap();
+    db.start_step("r", "chunk:0", "correctChunk").unwrap();
+    db.start_attempt("r", "chunk:0").unwrap();
+    let secret = "Zq9-hidden_77";
+    let fault = Fault {
+        kind: "provider_auth".into(),
+        detail: format!(
+            r#"no: x-api-key: {secret} {{"token":"{secret}"}} https://a.io?authorization={secret}"#
+        ),
+    };
+    let params = json!({ "x-api-key": secret, "headers": [{ "X-Goog-Api-Key": secret, "accessToken": secret, "Authorization": secret }],
+        "url": format!("https://a.io?token={secret}"), "max_tokens": 5 });
+    let call = Call {
+        run: "r".into(),
+        step: "chunk:0".into(),
+        node: "correctChunk".into(),
+        retry_reason: None,
+        provider: None,
+        requested: None,
+        served: None,
+        messages: json!([]),
+        schema: ("name".into(), 1, json!({})),
+        params,
+        raw: None,
+        parsed: None,
+        reasoning_chars: None,
+        finish: None,
+        finish_raw: None,
+        usage: Usage::default(),
+        queued_ms: None,
+        latency_ms: None,
+        error: Some(fault.clone()),
+        started_at: 1,
+        finished_at: 2,
+    };
+    db.add_call(&call).unwrap().unwrap();
+    db.finish_step("r", "chunk:0", "failed", Some(&fault))
+        .unwrap();
+    db.start_step("r", "summary", "summarize").unwrap();
+    db.close_steps("r", "failed", Some(&fault)).unwrap();
+    let end = End {
+        status: "failed".into(),
+        error: Some(fault),
+        result: None,
+        lost: 0,
+        at: 3,
+    };
+    db.finish_run("r", &end).unwrap();
+    let all = json!(rows(&db)).to_string();
+    assert!(!all.contains("hidden"), "{all}");
+    assert!(
+        all.matches("[key]").count() >= 12 && all.contains("max_tokens"),
+        "{all}"
+    );
+}
