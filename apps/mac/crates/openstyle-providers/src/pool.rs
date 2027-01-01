@@ -4,7 +4,7 @@
 use crate::{
     data::{DATA, LlmModel},
     http::Error,
-    local::{Keep, Local, Programs, State},
+    local::{Keep, Local, Programs, Running, State},
 };
 use std::{
     collections::HashMap,
@@ -126,12 +126,40 @@ impl Pool {
         *self.pinned.lock().unwrap_or_else(|e| e.into_inner()) = own;
     }
 
+    /// The same for the answer to a question about a meeting. After a cancel in the middle, call
+    /// `stop_abandoned`.
+    pub async fn long<T>(
+        &self,
+        model: &'static LlmModel,
+        keep: Keep,
+        work: impl AsyncFnOnce(u16) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.run(model, keep, async |r| r.long(work).await).await
+    }
+
+    /// Stops the model when it still writes an answer that nobody waits for.
+    pub async fn stop_abandoned(&self, model: &LlmModel) {
+        let local = self.models().get(&*model.id).map(|e| e.local.clone());
+        if let Some(local) = local {
+            local.stop_abandoned(&model.id).await;
+        }
+    }
+
     /// Runs `work` with the model and its port.
     pub async fn with<T>(
         &self,
         model: &'static LlmModel,
         keep: Keep,
         work: impl AsyncFnOnce(u16) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        self.run(model, keep, async |r| work(r.port).await).await
+    }
+
+    async fn run<T>(
+        &self,
+        model: &'static LlmModel,
+        keep: Keep,
+        work: impl AsyncFnOnce(&mut Running) -> Result<T, Error>,
     ) -> Result<T, Error> {
         // A model that stops at once would start again for each call of one text.
         let keep = keep.map(|k| k.max(Duration::from_secs(5)));
@@ -164,9 +192,7 @@ impl Pool {
             }
         }
         let spec = |port| self.spec(model, port);
-        local
-            .with(&model.id, keep, spec, async |r| work(r.port).await)
-            .await
+        local.with(&model.id, keep, spec, work).await
     }
 
     fn spec(&self, model: &LlmModel, port: u16) -> Result<openstyle_workers::Spec, Error> {

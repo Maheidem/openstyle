@@ -110,6 +110,8 @@ pub struct Running {
     next: u64,
     /// A request whose caller went away before the answer.
     open: Option<u64>,
+    /// The same for a long answer over HTTP. The worker would go on with it for a minute.
+    long: bool,
 }
 
 impl Running {
@@ -138,6 +140,7 @@ impl Running {
             loaded: false,
             next: 1,
             open: None,
+            long: false,
         })
     }
 
@@ -169,6 +172,15 @@ impl Running {
         tokio::time::timeout(Duration::from_secs(2), end)
             .await
             .unwrap_or(false)
+    }
+
+    /// Runs `work`, which has a long answer. When its caller goes away in the middle, this worker is not
+    /// used again.
+    pub async fn long<T>(&mut self, work: impl AsyncFnOnce(u16) -> T) -> T {
+        self.long = true;
+        let done = work(self.port).await;
+        self.long = false;
+        done
     }
 
     /// One line of JSON to the worker, and its answer with the same number.
@@ -298,7 +310,7 @@ impl Local {
         let mut slot = self.slot.lock().await;
         slot.uses += 1;
         let fits = match &mut slot.running {
-            Some(r) => r.model == model && r.settles().await && r.lives(),
+            Some(r) => r.model == model && !r.long && r.settles().await && r.lives(),
             None => false,
         };
         if !fits {
@@ -353,7 +365,7 @@ impl Local {
         let Ok(mut slot) = self.slot.try_lock() else {
             return;
         };
-        let busy = |r: &Running| r.model == model && r.open.is_some();
+        let busy = |r: &Running| r.model == model && (r.long || r.open.is_some());
         if slot.running.as_ref().is_some_and(busy)
             && let Some(old) = slot.running.take()
         {

@@ -158,3 +158,198 @@ async fn real_aligner() {
     speech.stop().await;
     assert_eq!(children(), Vec::<String>::new());
 }
+
+/// A real language model answers the questions of Enhance and Summarize in their formats. It needs only
+/// the worker and the folder with the model. All names and all words of the meeting are made.
+#[tokio::test]
+#[ignore = "needs the real worker, a real language model and the GPU"]
+async fn real_questions() {
+    use openstyle_meetings::enhance::{formats, prompts, summary::Stage};
+    use openstyle_providers::{
+        gateway::{Gateway, Halt, Record, Run, Target, Unit},
+        http::Http,
+        lanes::Lanes,
+        local::{Local, Programs},
+        pool::Pool,
+        profile::{Profile, Registry},
+        sampling::{Stored, Task},
+        structured::Turn,
+    };
+    use serde_json::Value;
+    use std::{sync::Mutex, time::Duration};
+
+    struct Book(Mutex<Vec<Record>>);
+    impl Run for Book {
+        async fn calm(&self) {}
+        fn stopped(&self) -> bool {
+            false
+        }
+        fn stop(&self, _: &'static str) {}
+        fn starts(&self, _: &str) {}
+        fn ends(&self, record: Record) -> Option<(i64, i64)> {
+            self.0.lock().unwrap().push(record);
+            Some((1, 1))
+        }
+        fn finished(&self, _: &str) -> Option<(Value, String, (i64, i64))> {
+            None
+        }
+    }
+
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+    let id = format!("local-mlx-llm/{}", var("OPENSTYLE_REAL_LLM"));
+    let programs = Programs {
+        mlx: Some(var("OPENSTYLE_REAL_WORKER").into()),
+        models: Some(var("OPENSTYLE_REAL_HF_HOME").into()),
+        ..Programs::default()
+    };
+    let pool = Arc::new(Pool::new(programs.clone(), Local::default()));
+    let lanes = Arc::<Lanes>::default();
+    let gateway = Gateway::new(Http::new(Duration::ZERO), pool.clone(), lanes, &programs);
+    let book = Book(Mutex::default());
+    let halt = tokio::sync::watch::Sender::new(Halt::No);
+    let lines = |ids: bool| -> Vec<String> {
+        let all = [
+            (
+                "s1",
+                "Them 1: we moved the web cluster to cooper netties last week.",
+            ),
+            (
+                "s2",
+                "Me: good. Then it is decided: the new plan starts on Friday.",
+            ),
+            (
+                "s3",
+                "Them 1: I will send the list of servers to Tom tomorrow.",
+            ),
+        ];
+        let line = |(id, text): (&str, &str)| match ids {
+            true => format!("[{id}] {text}"),
+            false => text.into(),
+        };
+        all.map(line).into()
+    };
+    let ids = ["s1", "s2", "s3"].map(String::from);
+    let terms = ["Kubernetes".to_owned()];
+    let summary = prompts::Summary {
+        language: Some("en"),
+        ..Default::default()
+    };
+    let summary = prompts::summary(&summary, &lines(false), 0, 1);
+    let job = |stage| (summary.clone(), prompts::summary_job(stage, 0, 1));
+    let overview =
+        "The team moved the web cluster to Kubernetes, and the new plan starts on Friday.";
+    let correct = (
+        prompts::correct(Some("en"), &terms),
+        prompts::correct_lines(&lines(true)),
+    );
+    let title = (
+        prompts::title(Some("en"), 8),
+        prompts::title_of(overview, None),
+    );
+    let questions = [
+        (
+            "correctChunk",
+            Task::Enhance,
+            correct,
+            formats::corrections(&ids),
+            "Kubernetes",
+        ),
+        (
+            "summarize",
+            Task::Summarize,
+            job(Stage::Decisions),
+            formats::summary(Stage::Decisions, true, 0),
+            "Friday",
+        ),
+        (
+            "summarize",
+            Task::Summarize,
+            job(Stage::ActionItems),
+            formats::summary(Stage::ActionItems, true, 0),
+            "Tom",
+        ),
+        (
+            "suggestTitle",
+            Task::Summarize,
+            title,
+            formats::title(true),
+            "",
+        ),
+    ];
+    for (node, task, (system, question), format, wanted) in questions {
+        let target = Target {
+            profile: Profile::new(task, "local-mlx-llm", &id, None, &Registry::NotAsked),
+            values: Stored::default().resolve(task, "local-mlx-llm", &id),
+            endpoint: None,
+            keep: Some(Duration::from_secs(60)),
+            limit: Duration::from_secs(300),
+        };
+        let turns = [Turn::user(question)];
+        let unit = Unit {
+            key: format.name,
+            node,
+            system: &system,
+            turns: &turns,
+            format: &format,
+            most: 600,
+        };
+        let start = Instant::now();
+        let answer = gateway.ask(&target, &unit, &book, &halt.subscribe()).await;
+        let answer = answer.unwrap_or_else(|f| panic!("{f:?}"));
+        println!("{} {:?}\n  {}", format.name, start.elapsed(), answer.value);
+        assert!(answer.value.to_string().contains(wanted));
+    }
+    for record in book.0.lock().unwrap().iter() {
+        let heard = record.heard.as_ref().unwrap();
+        println!("  {} {:?} {:?}", record.key, heard.served, heard.usage);
+        assert!(
+            heard.served.as_deref() == Some(&*record.requested) && heard.usage.output > Some(0)
+        );
+    }
+    // A cancel in the middle of an answer, and the next question still works.
+    let target = Target {
+        profile: Profile::new(
+            Task::Enhance,
+            "local-mlx-llm",
+            &id,
+            None,
+            &Registry::NotAsked,
+        ),
+        values: Stored::default().resolve(Task::Enhance, "local-mlx-llm", &id),
+        endpoint: None,
+        keep: Some(Duration::from_secs(60)),
+        limit: Duration::from_secs(300),
+    };
+    let (format, turns) = (
+        formats::tags(),
+        [Turn::user(
+            "Write two hundred different tags about gardens.",
+        )],
+    );
+    let unit = Unit {
+        key: "tags",
+        node: "suggestTags",
+        system: "Answer with tags.",
+        turns: &turns,
+        format: &format,
+        most: 2_000,
+    };
+    let receiver = halt.subscribe();
+    let (fault, ()) = tokio::join!(gateway.ask(&target, &unit, &book, &receiver), async {
+        tokio::time::sleep(Duration::from_millis(700)).await;
+        halt.send_replace(Halt::Cancelled);
+    });
+    assert_eq!(fault.unwrap_err().kind, "cancelled");
+    halt.send_replace(Halt::No);
+    let turns = [Turn::user("Write one tag about a garden.")];
+    let unit = Unit {
+        turns: &turns,
+        most: 50,
+        ..unit
+    };
+    let start = Instant::now();
+    let answer = gateway.ask(&target, &unit, &book, &receiver).await.unwrap();
+    println!("after a cancel: {:?} {}", start.elapsed(), answer.value);
+    pool.stop().await;
+    assert_eq!(children(), Vec::<String>::new());
+}

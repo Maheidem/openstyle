@@ -334,6 +334,9 @@ impl Gateway {
                 Err(_) => (Err(structured::unreachable(again).into()), None),
             },
         };
+        if let Some(model) = local.filter(|_| *halt.borrow() != Halt::No) {
+            self.pool.stop_abandoned(model).await;
+        }
         if raw && result.is_ok() {
             lock(&self.raw).insert(step); // the next question of this step starts there
         }
@@ -449,7 +452,7 @@ impl Gateway {
         if let Some(model) = local {
             let work =
                 async |port| post(format!("http://127.0.0.1:{port}/v1{path}"), None, body).await;
-            return self.pool.with(model, target.keep, work).await;
+            return self.pool.long(model, target.keep, work).await;
         }
         let Some(end) = &target.endpoint else {
             return Err(Error::Setup("no address".into()));

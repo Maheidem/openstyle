@@ -73,15 +73,19 @@ pub fn worker() -> std::path::PathBuf {
     path
 }
 
-/// The local models that run from this program.
-pub fn models(worker: &std::path::Path) -> usize {
+/// The processes of the local models that run from this program.
+pub fn pids(worker: &std::path::Path) -> Vec<String> {
     let me = std::process::id().to_string();
     let pattern = format!("{}.*model", worker.display());
     let out = Command::new("/usr/bin/pgrep")
         .args(["-P", &me, "-f", &pattern])
         .output();
     let text = String::from_utf8(out.unwrap().stdout).unwrap();
-    text.lines().count()
+    text.lines().map(Into::into).collect()
+}
+
+pub fn models(worker: &std::path::Path) -> usize {
+    pids(worker).len()
 }
 
 /// A Hugging Face folder with these models, as far as the app looks: one file for each.

@@ -75,10 +75,14 @@ struct Desk {
 }
 
 fn desk() -> Desk {
+    desk_with(PROGRAM.as_ref())
+}
+
+fn desk_with(worker: &std::path::Path) -> Desk {
     let fake = Fake::start();
     let models = [LLM, "mlx-community/gemma-4-E4B-it-qat-4bit"];
     let programs = Programs {
-        mlx: Some(PROGRAM.into()),
+        mlx: Some(worker.into()),
         models: Some(common::hf_home(&models).keep()),
         hub: Some(fake.url.clone()),
         ..Programs::default()
@@ -477,6 +481,38 @@ async fn two_local_models() {
         .collect();
     assert_eq!(models, [LLM, "mlx-community/gemma-4-E4B-it-qat-4bit", LLM]);
     assert!(!desk.pool.loading());
+    desk.pool.stop().await;
+}
+
+/// The worker would write the answer to its end, and the next dictation would wait for it.
+#[tokio::test]
+async fn a_cancel_also_ends_the_work_of_a_local_model() {
+    let worker = common::worker();
+    let (desk, book) = (desk_with(&worker), Book::default());
+    let target = desk.target("local-mlx-llm", "local-mlx-llm/gemma-4-e2b-qat-4bit");
+    desk.ask(&target, &book, json!([good()])).await.unwrap();
+    assert_eq!(common::models(&worker), 1);
+    let slow = json!([{ "content": {}, "wait": 20_000 }]);
+    let (fault, ()) = tokio::join!(desk.ask(&target, &book, slow.clone()), async {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        desk.halt.send_replace(Halt::Cancelled);
+    });
+    assert_eq!(fault.unwrap_err().kind, "cancelled");
+    assert_eq!(common::models(&worker), 0);
+    desk.halt.send_replace(Halt::No);
+    desk.ask(&target, &book, json!([good(), 2])).await.unwrap();
+
+    // Also when the whole work is dropped: the next use starts another one.
+    let before = common::pids(&worker);
+    let soon = Duration::from_millis(200);
+    assert!(
+        tokio::time::timeout(soon, desk.ask(&target, &book, slow))
+            .await
+            .is_err()
+    );
+    desk.ask(&target, &book, json!([good(), 3])).await.unwrap();
+    let after = common::pids(&worker);
+    assert!(after.len() == 1 && after != before, "{before:?} {after:?}");
     desk.pool.stop().await;
 }
 
