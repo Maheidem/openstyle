@@ -78,6 +78,7 @@ import XCTest
                 host.displayIfNeeded()
             })
         }
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         scroll.contentView.scroll(to: table.rect(ofRow: at(1_000)).origin)
         let resize = clock.measure { w.setContentSize(NSSize(width: 620, height: 700)); host.layoutSubtreeIfNeeded(); host.displayIfNeeded() }
         XCTAssertEqual(table.row(at: NSPoint(x: 0, y: scroll.contentView.bounds.minY + 1)), at(1_000), "the same turn is at the top after a resize")

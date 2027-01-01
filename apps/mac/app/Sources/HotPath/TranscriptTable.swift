@@ -133,6 +133,10 @@ extension TranscriptEngine {
         if turn != nil { DispatchQueue.main.async { [self] in tell() } }
     }
     @objc private func scrolled() {
+        // While the head gets its height, AppKit moves the text by some points. Only the person leaves the start.
+        if !moved, scroll.contentView.bounds.minY != 0 {
+            if [.scrollWheel, .leftMouseDown, .leftMouseDragged, .keyDown].contains(NSApp.currentEvent?.type) { moved = true } else { return start() }
+        }
         placeBar()
         tell()
     }
@@ -140,8 +144,10 @@ extension TranscriptEngine {
     private func tell() {
         guard let anchor, let row = turns.firstIndex(where: { $0.id == anchor }) else { return }
         let view = table.view(atColumn: 0, row: row + Self.before, makeIfNecessary: false) as? TurnView
-        let rect = view.map { scroll.convert($0.nameBox, from: $0) }
-        let seen = rect.flatMap { $0.minY >= bar.frame.maxY && $0.maxY <= scroll.bounds.height ? $0 : nil }
+        // In the host, where the top is 0.
+        let host = scroll.superview ?? scroll
+        let rect = view.map { host.convert($0.nameBox, from: $0) }
+        let seen = rect.flatMap { $0.minY >= bar.frame.maxY && $0.maxY <= host.bounds.height ? $0 : nil }
         guard seen != place || seen == nil else { return }
         place = seen
         let call = onAnchor

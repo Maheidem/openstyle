@@ -15,12 +15,7 @@ struct MeetingScreen: View {
         VStack(spacing: 0) {
             Group { if page.tab == .transcript, !page.lines.isEmpty { transcript } else { text } }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            if page.opens || page.length != nil {
-                Rectangle().fill(OSColor.Neutral.border).frame(height: OSSize.hairline)
-                OSAudioPlayer(playing: page.plays, loading: page.opens, position: page.position, duration: page.length ?? 0, rate: $page.rate, texts: .init(play: "Play", pause: "Pause", position: "Position", speed: "Speed"), onToggle: { page.toggleSound() }, onSeek: { page.seek(to: $0) })
-                    .padding(.horizontal, OSSpace.space5)
-                    .padding(.vertical, OSSpace.space2)
-            }
+            if page.opens || page.length != nil { PlayerBar(page: page) }
         }
         .background { OSPaneBackground(.window) }
     }
@@ -35,7 +30,7 @@ struct MeetingScreen: View {
             .overlay(alignment: .topLeading) {
                 // One anchor for all names. It is always there: a popover opens only from a view that is in the window already.
                 Color.clear.frame(width: name?.width ?? 0, height: name?.height ?? 0)
-                    .osPopover(isPresented: Binding { name != nil && page.editingAt != nil } set: { if !$0 { page.stopEditing() } }) { if let label = page.editing { SpeakerEditor(page: page, label: label).id(label) } }
+                    .osPopover(isPresented: Binding { name != nil && page.editingAt != nil } set: { if !$0 { page.stopEditing() } }) { if let label = page.editing { SpeakerEditor(page: page, label: label).id(label).padding(OSSpace.space2).frame(width: 300) } }
                     .offset(x: name?.minX ?? 0, y: name?.minY ?? 0)
                     .allowsHitTesting(false)
             }
@@ -171,6 +166,18 @@ struct MeetingScreen: View {
     }
 }
 
+/// It alone follows the place of the sound, which changes some times in a second. The long transcript does not.
+private struct PlayerBar: View {
+    @Bindable var page: MeetingPageModel
+
+    var body: some View {
+        Rectangle().fill(OSColor.Neutral.border).frame(height: OSSize.hairline)
+        OSAudioPlayer(playing: page.plays, loading: page.opens, position: page.position, duration: page.length ?? 0, rate: $page.rate, texts: .init(play: "Play", pause: "Pause", position: "Position", speed: "Speed"), onToggle: { page.toggleSound() }, onSeek: { page.seek(to: $0) })
+            .padding(.horizontal, OSSpace.space5)
+            .padding(.vertical, OSSpace.space2)
+    }
+}
+
 /// How the last run of the AI ended, when something is left to do.
 private struct RunNotice: View {
     let page: MeetingPageModel, run: MeetingRun
@@ -251,7 +258,6 @@ struct SpeakerEditor: View {
                 OSButton("Save", kind: .primary, size: .sm) { page.save(name: text, for: label) }
             }
         }
-        .padding(OSSpace.space2)
         .onAppear { focused = true }
     }
 }
