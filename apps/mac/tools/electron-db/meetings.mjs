@@ -45,6 +45,8 @@ const types = await server("meetings/workflow/types.ts");
 const { inputHash } = await server("meetings/input-hash.ts");
 const chunker = await server("search/chunker.ts");
 const fts = await server("search/fts.ts");
+const overview = await server("meetings/folder-overview-pure.ts");
+const notes = await server("meetings/folder-description.ts");
 const retrieve = await server("search/retrieve.ts");
 const embedder = await server("search/embedder.ts");
 
@@ -381,6 +383,27 @@ const rules = {
   chunks: (segments, language) => chunker.buildChunks(segments, language),
   chunk_hash: chunker.chunkTextHash,
   fts_query: fts.ftsQuery,
+  overview_keys: (meeting, text) => [
+    overview.actionItemKey(meeting, text),
+    overview.curatedItemKey("decision", text),
+    overview.curatedItemKey("question", text),
+  ],
+  overview_cut: notes.cutText,
+  overview_gist: (json, markdown) =>
+    overview.gistOf(overview.parseSummary(json), markdown),
+  overview_note: (row) => notes.noteOfSummary(row)?.line,
+  overview_language: (rows) =>
+    notes.dominantLanguage(rows.flatMap((r) => notes.noteOfSummary(r) ?? [])),
+  overview_groups: (meetings) => {
+    const all = overview.collectSummaryItems(meetings);
+    const place = new Map(meetings.map((m, i) => [m.id, i]));
+    return [all.decisions, all.actions, all.questions].map((list, i) =>
+      overview.groupItems(list, i === 1).map((g) => ({
+        ...g,
+        sources: g.sources.map((s) => place.get(s.meeting_id)),
+      })),
+    );
+  },
   fuse: (lists) => retrieve.rrf(lists),
   small: (v) => {
     try {
