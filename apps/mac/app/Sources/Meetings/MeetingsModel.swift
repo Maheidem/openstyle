@@ -386,9 +386,9 @@ import OpenstyleDesignSystem
     /// From the summaries, for the person to change.
     func suggestDescription(_ folder: MeetingFolder) async -> Result<String, Fault> {
         guard let core else { return .failure(Fault(words: "")) }
-        do { return .success(try await core.suggestFolderDescription(id: folder.id)) } catch { return .failure(Fault(words: DictationFlow.words(error))) }
+        do { return .success(try await core.suggestFolderDescription(id: folder.id)) } catch CoreError.Setup { return .failure(Fault(words: "This needs an AI model. Choose one under Models.", isBroken: false)) } catch { return .failure(Fault(words: DictationFlow.words(error))) }
     }
-    struct Fault: Error { let words: String }
+    struct Fault: Error { let words: String; var isBroken = true }
 
     /// The places for a folder: the top, and each other folder there. None for a folder that has folders, because there are only two levels.
     func places(for folder: MeetingFolder) -> [MeetingFolder?] {

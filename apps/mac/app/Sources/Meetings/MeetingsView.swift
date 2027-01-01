@@ -585,7 +585,7 @@ struct DescriptionForm: View {
     let model: MeetingsModel, folder: MeetingFolder
     @State private var text: String
     @State private var asks = false
-    @State private var fault: String?
+    @State private var fault: MeetingsModel.Fault?
     @FocusState private var focused: Bool
 
     init(model: MeetingsModel, folder: MeetingFolder) {
@@ -597,7 +597,7 @@ struct DescriptionForm: View {
         VStack(alignment: .leading, spacing: OSSpace.space3) {
             Text("Description of \(folder.name)").osText(.sectionTitle, OSColor.Neutral.foreground).lineLimit(2).accessibilityAddTraits(.isHeader)
             OSTextArea("Description", text: $text, prompt: "What these meetings are about").focused($focused).frame(height: 120).disabled(asks)
-            if let fault { OSNotice(fault, tone: .destructive) }
+            if let fault { OSNotice(fault.words, tone: fault.isBroken ? .destructive : .neutral) }
             HStack(spacing: OSSpace.space2) {
                 if folder.meetings > 0 { OSButton(asks ? "Writing…" : "Suggest", symbol: .sparkles, kind: .ghost) { suggest() }.disabled(asks) }
                 Spacer(minLength: 0)
@@ -614,7 +614,7 @@ struct DescriptionForm: View {
         Task {
             switch await model.suggestDescription(folder) {
             case let .success(new): text = new
-            case let .failure(f): fault = f.words
+            case let .failure(f): fault = f
             }
             asks = false
         }

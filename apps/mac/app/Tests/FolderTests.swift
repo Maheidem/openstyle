@@ -170,8 +170,8 @@ import XCTest
         model.describes = model.folder("work")
         await screen.until("the form") { self.view.voices.contains { $0.label == "Suggest" } }
         try press("Suggest")
-        await screen.until("a fault") { self.labels().contains { $0.contains("No AI model is set up yet") } }
-        try view.picture("folder-description-fault")
+        await screen.until("a fault") { self.labels().contains { $0.contains("This needs an AI model. Choose one under Models.") } }
+        try view.picture("folder-description-no-model")
         try useModel("notes")
         try press("Suggest")
         await screen.until("a text") { self.labels().contains { $0.contains("The team plans") } }
