@@ -2,6 +2,7 @@
 //
 //   node search.mjs <file> index              makes the index of all meetings
 //   node search.mjs <file> ask < questions    what it finds, one JSON line for each
+//   node search.mjs <file> memory < meetings  what a summary reads of earlier meetings
 //
 // The environment gives the false programs and the folder of the models.
 import { readFileSync, realpathSync } from "node:fs";
@@ -27,6 +28,12 @@ const say = (value) => console.log(`\u001e${JSON.stringify(value)}`);
 if (mode === "index") {
   for (const { id } of db.prepare("SELECT id FROM meetings ORDER BY id").all())
     say([id, await indexMeeting(id)]);
+} else if (mode === "memory") {
+  const { loadFolderMemory } = await server(
+    "meetings/workflow/folder-memory.ts",
+  );
+  for (const line of readFileSync(0, "utf8").split("\n").filter(Boolean))
+    say(await loadFolderMemory(db, JSON.parse(line)));
 } else {
   for (const line of readFileSync(0, "utf8").split("\n").filter(Boolean)) {
     const found = await retrieve(JSON.parse(line));

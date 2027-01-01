@@ -84,7 +84,7 @@ pub fn terms<'t>(texts: impl IntoIterator<Item = &'t str>) -> Vec<String> {
         let mut start = 0;
         let ends = re!(r"[.!?…:;]+\s+|\n+|\s[-*•]\s", "").all(text);
         let ends = ends.into_iter().map(|m| m.range());
-        for end in ends.chain([text.len()..text.len()]) {
+        for end in ends.chain(std::iter::once(text.len()..text.len())) {
             let sentence = &text[start..end.start];
             start = end.end;
             let words = re!(r"\p{L}[\p{L}\p{N}'’-]*", "gu").matches(sentence);

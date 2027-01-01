@@ -856,3 +856,120 @@ async fn real_searches() {
         .await
         .unwrap();
 }
+
+/// What the summary of a meeting reads of earlier meetings in its folder, and the names for its corrections.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_memory_of_a_folder() {
+    let case = Case::new();
+    case.fill(24);
+    let server = case.core.add_server(case.fake.url.clone(), None).unwrap();
+    let model = ModelChoice {
+        provider: "server".into(),
+        id: format!("server/{server}/notes"),
+        name: "notes".into(),
+    };
+    case.core.set_default_model(ModelKind::Llm, model).unwrap();
+    case.ready().await;
+    let run = async |id: &str| -> (Value, String) {
+        case.until("the index", |s| s.ready == 24).await;
+        case.core.enhance_meeting(id.into()).unwrap();
+        while case.core.meeting_job(id.into()).is_some() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let rows =
+            |sql: &str| -> Vec<Value> { serde_json::from_str(&case.sql(sql)).unwrap_or_default() };
+        let of = format!(
+            "(SELECT id FROM llm_runs WHERE scope_id = '{id}' AND kind = 'enhance' ORDER BY rowid DESC LIMIT 1)"
+        );
+        let result = rows(&format!("SELECT result_json FROM llm_runs WHERE id = {of}"));
+        let result = result[0]["result_json"]
+            .as_str()
+            .and_then(|r| serde_json::from_str::<Value>(r).ok());
+        let calls = rows(&format!(
+            "SELECT messages_json FROM llm_calls WHERE run_id = {of}"
+        ));
+        let calls = calls
+            .iter()
+            .map(|c| c["messages_json"].as_str().unwrap())
+            .collect::<Vec<_>>()
+            .join("\n");
+        (result.unwrap_or_default()["retrieval"].clone(), calls)
+    };
+    let (mut with, mut without, mut overviews) = (0, 0, 0);
+    for (m, folder) in [
+        (21, "work"),
+        (1, "work"),
+        (9, "work"),
+        (22, "inner"),
+        (23, "home"),
+        (7, "home"),
+    ] {
+        let id = format!("m{m:02}");
+        case.until("the index", |s| s.ready == 24).await;
+        let copy = case.dir.path().join(format!("{id}.db"));
+        case.sql(&format!("VACUUM INTO '{}';", text(&copy)));
+        let theirs = case
+            .electron(
+                &copy,
+                "memory",
+                &[json!({"meetingId": id, "folderId": folder})],
+            )
+            .remove(0);
+        let (ids, calls) = run(&id).await;
+        if theirs.is_null() {
+            assert!(
+                ids.is_null() && !calls.contains("Earlier meetings in this folder"),
+                "{id}"
+            );
+            without += 1;
+            continue;
+        }
+        with += 1;
+        for name in ["modelId", "meetingIds", "chunkIds"] {
+            assert_eq!(ids[name], theirs[name], "{id} {name}");
+        }
+        for meeting in ids["meetingIds"].as_array().unwrap() {
+            let n: usize = meeting.as_str().unwrap()[1..].parse().unwrap();
+            assert!(
+                n < m && n % 4 == m % 4,
+                "{meeting} is earlier and in the same folder"
+            );
+        }
+        let block = theirs["summaryBlock"].to_string();
+        // The false model also fails sometimes. Then there is no question for the overview.
+        let asks = calls.contains("rite the overview of");
+        assert_eq!(
+            calls.contains(block.trim_matches('"')),
+            asks,
+            "{id}: {block}"
+        );
+        overviews += usize::from(asks);
+        for term in theirs["terms"].as_array().unwrap() {
+            assert!(calls.contains(term.as_str().unwrap()), "{id} {term}");
+        }
+    }
+    assert!(overviews > 2, "{overviews}");
+    assert_eq!(
+        (with, without),
+        (5, 1),
+        "the first meeting of a folder has nothing before it"
+    );
+
+    // The person does not want it, or the search is off.
+    case.core
+        .set_setting("meeting_project_memory".into(), Some("false".into()))
+        .unwrap();
+    assert!(run("m21").await.0.is_null());
+    case.core
+        .set_setting("meeting_project_memory".into(), None)
+        .unwrap();
+    assert!(!run("m21").await.0.is_null());
+    case.core.use_search_model(None).await.unwrap();
+    case.core.enhance_meeting("m17".into()).unwrap();
+    while case.core.meeting_job("m17".into()).is_some() {
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let calls = case.sql("SELECT messages_json, result_json FROM llm_calls c JOIN llm_runs r ON r.id = c.run_id WHERE r.scope_id = 'm17'");
+    assert!(!calls.contains("retrieval") && !calls.contains("Earlier meetings in this folder"));
+    assert!(calls.len() > 100, "the summary comes without it too");
+}
