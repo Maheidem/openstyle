@@ -60,7 +60,7 @@ struct MeetingsView: View {
             case let .folder(id): if let folder = model.folder(id) {
                 // In one column, the list with these is not there.
                 if back { ImportNews(model: model); BatchNews(model: model) }
-                FolderPage(model: model, flow: flow, folder: folder)
+                FolderPage(app: app, model: model, flow: flow, folder: folder)
             }
             case .meeting: EmptyView()
             }
@@ -353,6 +353,7 @@ struct MeetingItems: View {
 
 /// What a folder holds.
 struct FolderPage: View {
+    let app: AppModel
     let model: MeetingsModel, flow: MeetingFlow, folder: MeetingFolder
 
     var body: some View {
@@ -371,7 +372,7 @@ struct FolderPage: View {
                 .task(id: folder.id) { await about.watch() }
         }
         if folder.meetings > 0, let about = model.about, about.tab == .overview {
-            FolderOverviewView(model: about) { model.show(meeting: $0) }
+            FolderOverviewView(model: about, onOpen: { model.show(meeting: $0) }, onModels: { app.page = .models })
         } else if folder.meetings == 0 {
             OSEmptyState("This folder is empty", note: "Start a recording while it is open, or drag a meeting onto it.", symbol: .folder)
         } else {

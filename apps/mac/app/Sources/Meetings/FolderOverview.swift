@@ -12,6 +12,8 @@ import SwiftUI
     let id: String
     private(set) var overview: FolderOverview?
     private(set) var fault: String?
+    /// The person asked for a text, and no model is there.
+    private(set) var needsModel = false
     /// The person asked for a text, and it did not come yet.
     private(set) var asks = false
     private(set) var hidden: Hidden?
@@ -59,13 +61,13 @@ import SwiftUI
 
     func write() {
         guard core != nil, !writes else { return }
-        (asks, fault) = (true, nil)
+        (asks, fault, needsModel) = (true, nil, false)
         run { model, core in
-            var words: String?
-            do { _ = try await core.writeFolderStanding(id: model.id) } catch CoreError.Cancelled {} catch { words = DictationFlow.words(error) }
+            var words: String?, needs = false
+            do { _ = try await core.writeFolderStanding(id: model.id) } catch CoreError.Cancelled {} catch CoreError.Setup { needs = true } catch { words = DictationFlow.words(error) }
             guard model.core != nil else { return }
             await model.read(core)
-            (model.asks, model.fault) = (false, words)
+            (model.asks, model.fault, model.needsModel) = (false, words, needs)
         }
     }
 
@@ -94,9 +96,10 @@ import SwiftUI
 /// Where the folder stands, what is to do, and what was decided and asked.
 struct FolderOverviewView: View {
     let model: FolderModel
-    let onOpen: (String) -> Void
+    let onOpen: (String) -> Void, onModels: () -> Void
 
     var body: some View {
+        if model.needsModel { OSNotice("This needs an AI model.", tone: .neutral) { OSButton("Choose a model", size: .xs, action: onModels) } }
         if let fault = model.fault { OSNotice(fault, tone: .destructive) }
         if let all = model.overview {
             if all.summarized == 0 {
@@ -108,7 +111,7 @@ struct FolderOverviewView: View {
                 list("Open questions", all.questions, .question, "No open questions.")
                 if let hidden = model.hidden { OSNotice(hidden.kind == .decision ? "The decision does not show any more." : "The question does not show any more.", tone: .neutral) { OSButton("Undo", size: .xs) { model.bringBack() } } }
                 OSSection("Latest meetings") {
-                    Short(all.moments.filter { $0.text != nil }, id: \.meeting.id) { OSItemRow($0.text ?? "", sources: [$0.meeting.source], onOpen: { onOpen($0.id) }) }
+                    Short(all.moments.filter { $0.text != nil }, id: \.meeting.id, what: "meetings") { OSItemRow($0.text ?? "", sources: [$0.meeting.source], onOpen: { onOpen($0.id) }) }
                 }
                 if !all.people.isEmpty { OSSection("People") { counts(all.people) } }
                 if !all.tags.isEmpty { OSSection("Tags") { counts(all.tags) } }
@@ -133,7 +136,7 @@ struct FolderOverviewView: View {
     private func list(_ title: String, _ items: [FolderItem], _ kind: FolderItemKind, _ empty: String) -> some View {
         OSSection(title) {
             if items.isEmpty { Text(empty).osText(.body, OSColor.Neutral.mutedForeground) } else {
-                Short(items, id: \.key) { item in
+                Short(items, id: \.key, what: title.lowercased()) { item in
                     OSItemRow(item.text, details: item.more, sources: item.sources, onOpen: { onOpen($0.id) }) { OSIconButton("Do not show “\(item.text)”", symbol: .close, size: .xs) { model.hide(item, kind) } }
                 }
             }
@@ -152,13 +155,17 @@ struct FolderOverviewView: View {
         var body: some View {
             let done = tasks.filter(\.done), open = tasks.filter { !$0.done }
             OSSection("To do") {
-                if open.isEmpty, !showsDone { Text(done.isEmpty ? "No tasks yet." : "All tasks are done.").osText(.body, OSColor.Neutral.mutedForeground) } else {
-                    Short(showsDone ? open + done : open, id: \.key) { task in
-                        OSItemRow(task.text, details: [task.owner, task.due].compactMap { $0 } + task.more, sources: task.sources, done: Binding { task.done } set: { model.finish(task, $0) }, onOpen: { onOpen($0.id) })
-                    }
-                }
+                if open.isEmpty { Text(done.isEmpty ? "No tasks yet." : "All tasks are done.").osText(.body, OSColor.Neutral.mutedForeground) } else { list(open, "tasks") }
+                // Below the open ones, so that they never hide behind "Show all".
+                if showsDone, !done.isEmpty { list(done, "done tasks") }
             } actions: {
                 if !done.isEmpty { OSButton(showsDone ? "Hide done" : "Show \(done.count) done", kind: .ghost, size: .xs) { showsDone.toggle() } }
+            }
+        }
+
+        private func list(_ tasks: [FolderItem], _ what: String) -> some View {
+            Short(tasks, id: \.key, what: what) { task in
+                OSItemRow(task.text, details: [task.owner, task.due].compactMap { $0 } + task.more, sources: task.sources, done: Binding { task.done } set: { model.finish(task, $0) }, onOpen: { onOpen($0.id) })
             }
         }
     }
@@ -167,15 +174,17 @@ struct FolderOverviewView: View {
     private struct Short<Item, ID: Hashable, Row: View>: View {
         static var most: Int { 5 }
         let items: [Item], id: KeyPath<Item, ID>
+        /// What they are, for VoiceOver.
+        let what: String
         let row: (Item) -> Row
         @State private var all = false
 
-        init(_ items: [Item], id: KeyPath<Item, ID>, @ViewBuilder row: @escaping (Item) -> Row) { (self.items, self.id, self.row) = (items, id, row) }
+        init(_ items: [Item], id: KeyPath<Item, ID>, what: String, @ViewBuilder row: @escaping (Item) -> Row) { (self.items, self.id, self.what, self.row) = (items, id, what, row) }
 
         var body: some View {
             VStack(alignment: .leading, spacing: OSSpace.space2) {
                 OSList { ForEach(all ? items : Array(items.prefix(Self.most)), id: id, content: row) }
-                if items.count > Self.most { OSButton(all ? "Show fewer" : "Show all \(items.count)", kind: .ghost, size: .xs) { all.toggle() } }
+                if items.count > Self.most { OSButton(all ? "Show fewer" : "Show all \(items.count)", kind: .ghost, size: .xs) { all.toggle() }.accessibilityLabel(all ? "Show fewer \(what)" : "Show all \(items.count) \(what)") }
             }
         }
     }

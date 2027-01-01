@@ -773,6 +773,12 @@ import XCTest
         override func llmRuns(meeting: String, most: UInt32) throws -> [LlmRun] { calls.append("runs"); return [] }
         override func llmRun(meeting: String, run: String) throws -> LlmRun? { calls.append("run"); return nil }
         override func llmCalls(meeting: String, which: LlmCalls, whole: Bool, most: UInt32) throws -> [LlmCall] { calls.append("calls"); return [] }
+        override func folderOverview(id: String) async throws -> FolderOverview { calls.append("overview"); throw CoreError.Cancelled }
+        override func writeFolderStanding(id: String) async throws -> FolderStanding { calls.append("standing"); throw CoreError.Cancelled }
+        override func suggestFolderDescription(id: String) async throws -> String { calls.append("description"); return "" }
+        override func cancelFolderText(id: String) { calls.append("cancel text") }
+        override func finishFolderTask(folder: String, key: String, done: Bool) throws { calls.append("task") }
+        override func hideFolderItem(folder: String, kind: FolderItemKind, key: String, hidden: Bool) throws { calls.append("hide") }
         override func searchStatus() throws -> SearchStatus { calls.append("search status"); return SearchStatus(model: "m", ready: 1, meetings: 2, failed: 0) }
         override func searchWords(question: String) -> [String] { calls.append("search words"); return [] }
         override func searchMeetings(question: String, within: MeetingsIn, tags: [String], most: UInt32) async throws -> [SearchHit] { calls.append("search"); return [] }
