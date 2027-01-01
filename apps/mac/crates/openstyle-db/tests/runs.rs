@@ -523,7 +523,7 @@ fn no_secret_in_a_record() {
         provider: None,
         requested: None,
         served: None,
-        messages: json!([{ "role": "user", "content": format!("Hi. Authorization: Bearer {secret}"), "x": [[[[[[[[[[[[[[{ "api_key": secret }]]]]]]]]]]]]]] }]),
+        messages: json!([{ "role": "user", "content": format!("Hi. Authorization: Bearer {secret}"), "x": [[[[[[[[[[[[[[{ "api_key": secret, "deep": "stays" }]]]]]]]]]]]]]] }]),
         schema: (
             "name".into(),
             1,
@@ -593,6 +593,7 @@ fn no_secret_in_a_record() {
     db.finish_run("r", &end).unwrap();
     let all = json!(rows(&db)).to_string();
     assert!(!all.contains("hidden"), "{all}");
+    assert!(all.contains("stays"), "nothing is cut");
     assert!(
         all.matches("[key]").count() >= 12 && all.contains("max_tokens"),
         "{all}"
