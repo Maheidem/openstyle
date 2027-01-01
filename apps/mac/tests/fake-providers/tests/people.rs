@@ -92,6 +92,40 @@ struct Case {
     copy: PathBuf,
 }
 
+/// Up to 40 seconds of sound. Some parts are almost silent.
+fn wav(random: &mut Random) -> Vec<u8> {
+    let parts: Vec<usize> = (0..4 + random.below(16))
+        .map(|_| [20, 120, 190, 900][random.below(4)])
+        .collect();
+    let pcm = parts.iter().flat_map(|loud| {
+        (0..32_000).map(move |i| ((i * 7_919) % (2 * loud + 1)) as i16 - *loud as i16)
+    });
+    let sound: Vec<u8> = pcm.flat_map(i16::to_le_bytes).collect();
+    let size = sound.len() as u32;
+    let mut wav = [
+        &b"RIFF"[..],
+        &(size + 36).to_le_bytes(),
+        b"WAVEfmt ",
+        &16u32.to_le_bytes(),
+        &1u16.to_le_bytes(),
+        &1u16.to_le_bytes(),
+    ]
+    .concat();
+    wav.extend(
+        [
+            &16_000u32.to_le_bytes()[..],
+            &32_000u32.to_le_bytes(),
+            &2u16.to_le_bytes(),
+            &16u16.to_le_bytes(),
+            b"data",
+            &size.to_le_bytes(),
+        ]
+        .concat(),
+    );
+    wav.extend(sound);
+    wav
+}
+
 /// A voice near one of five.
 fn vector(random: &mut Random) -> String {
     let (center, noise) = (random.below(5), [0.05, 0.15, 0.3, 0.5][random.below(4)]);
@@ -148,11 +182,11 @@ impl Case {
             all += "INSERT INTO settings (key, value) VALUES ('owner_name', 'Dora Lind');";
         }
         for m in 0..MEETINGS {
-            let sound = self.dir.path().join(format!("sound{m}"));
+            let sound = self.dir.path().join(format!("data/meetings/m{m:02}"));
             let kind = random.below(4);
             if kind > 0 {
                 fs::create_dir_all(&sound).unwrap();
-                fs::write(sound.join("system.wav"), "x").unwrap();
+                fs::write(sound.join("system.wav"), wav(random)).unwrap();
                 if kind > 1 {
                     fs::write(sound.join("mic.wav"), "x").unwrap();
                 }
@@ -517,6 +551,72 @@ fn clean_detail(d: &Value) -> Value {
         .collect();
     all["similarPeople"] = sorted(list("similarPeople").map(|s| without(s, &["id"])).collect());
     all
+}
+
+/// How each voice and each person sounds.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_samples_as_the_electron_app() {
+    let (mut sounds, mut none) = (0, 0);
+    for seed in 1..=8 {
+        let case = Case::new(seed);
+        // The names of some voices, and texts of other lengths: also none, and too long ones.
+        let change = "UPDATE meeting_segments SET text = substr('A much longer text.', 1, (end_ms * 7) % 19), end_ms = start_ms + ((start_ms / 9000 + idx) * 3100) % 14000;";
+        sql(&case.file, change);
+        sql(&case.copy, change);
+        let mut random = Random(seed * 53);
+        let mut steps = vec![];
+        for _ in 0..20 {
+            steps.push(case.act(&mut random));
+        }
+        let acts = steps.len();
+        let mut own = vec![];
+        for m in 0..MEETINGS {
+            for label in ["1", "2", "3"] {
+                own.push(
+                    case.core
+                        .voice_sample(format!("m{m:02}"), label.into())
+                        .await
+                        .unwrap(),
+                );
+                steps.push(json!(["sample", format!("m{m:02}"), label]));
+            }
+        }
+        for person in case.core.people().unwrap().persons {
+            own.push(case.core.person_sample(person.id).await.unwrap());
+            steps.push(json!(["personSample", person.name]));
+        }
+        let theirs = case.electron(&steps);
+        for ((own, theirs), step) in own.iter().zip(&theirs[acts..]).zip(&steps[acts..]) {
+            assert_eq!(
+                json!(own.as_ref().map(|o| base64(o))),
+                *theirs,
+                "{seed} {step}"
+            );
+            match own {
+                Some(_) => sounds += 1,
+                None => none += 1,
+            }
+        }
+    }
+    println!("{sounds} samples, {none} without one");
+    assert!(sounds > 100 && none > 20);
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ALL: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let one = |c: &[u8]| {
+        let n = c.iter().fold(0u32, |n, b| n << 8 | u32::from(*b)) << (8 * (3 - c.len()));
+        (0..4)
+            .map(move |i| {
+                if i <= c.len() {
+                    ALL[(n >> (18 - 6 * i) & 63) as usize] as char
+                } else {
+                    '='
+                }
+            })
+            .collect::<String>()
+    };
+    bytes.chunks(3).map(one).collect()
 }
 
 #[test]

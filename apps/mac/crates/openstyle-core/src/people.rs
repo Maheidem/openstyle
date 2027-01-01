@@ -20,6 +20,8 @@ use std::{
     path::Path,
 };
 
+pub(crate) mod voice;
+
 const OWNER: &str = "owner_name";
 const SOUND: &str = "system.wav";
 /// Almost the same numbers: this sample is in them already.
@@ -481,11 +483,6 @@ fn people(db: &Db) -> Result<People, Error> {
         }
     }
     by_likeness(&mut pairs);
-    let waiting = db
-        .without_voices()?
-        .into_iter()
-        .filter(|(.., folder, _)| has_sound(Some(folder)));
-    let not_looked_at = waiting.count() as u32;
     let questions = questions(db, &persons)?;
     persons.sort_by_key(|p| !is_owner(p));
     Ok(People {
@@ -496,7 +493,7 @@ fn people(db: &Db) -> Result<People, Error> {
         pairs,
         questions,
         unknown: unknown(db)?,
-        not_looked_at,
+        not_looked_at: 0,
     })
 }
 
@@ -618,6 +615,19 @@ impl Core {
         self.db().together(work).map_err(database)
     }
 
+    fn find_known(&self) -> Result<VoicesFound, CoreError> {
+        self.together(|db| {
+            let mut all = VoicesFound::default();
+            for meeting in db.with_open_voices()? {
+                let (named, asked) = find_persons(db, &meeting, now_ms())?;
+                all.meetings += 1;
+                all.named += named as u32;
+                all.asked += asked as u32;
+            }
+            Ok(all)
+        })
+    }
+
     /// Keeps the voices that the diarizer heard. `new_labels`: the texts have other labels than before.
     pub(crate) fn keep_voices(
         &self,
@@ -676,7 +686,11 @@ impl Core {
 impl OpenstyleCore {
     /// All persons, and what waits for an answer.
     pub fn people(&self) -> Result<People, CoreError> {
-        people(&self.0.db()).map_err(database)
+        let all = people(&self.0.db()).map_err(database)?;
+        Ok(People {
+            not_looked_at: self.0.not_looked_at()?.len() as u32,
+            ..all
+        })
     }
 
     pub fn person(&self, id: String) -> Result<PersonDetail, CoreError> {
@@ -686,16 +700,7 @@ impl OpenstyleCore {
 
     /// Looks for the known persons in all meetings with a voice that has no name.
     pub fn find_known_voices(&self) -> Result<VoicesFound, CoreError> {
-        self.0.together(|db| {
-            let mut all = VoicesFound::default();
-            for meeting in db.with_open_voices()? {
-                let (named, asked) = find_persons(db, &meeting, now_ms())?;
-                all.meetings += 1;
-                all.named += named as u32;
-                all.asked += asked as u32;
-            }
-            Ok(all)
-        })
+        self.0.find_known()
     }
 
     /// Who this voice is. The app learns it, and finds the person in other meetings.

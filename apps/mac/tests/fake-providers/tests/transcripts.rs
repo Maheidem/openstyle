@@ -485,7 +485,46 @@ async fn the_same_rows_as_the_electron_app() {
     // The persons of the first meeting speak here too.
     job(&mut requests, "d");
     case.run("d").await;
-    routes(&theirs, &requests);
+    // Meetings from before the app looked at voices. A name of the person is not learned yet.
+    set(&mut requests, Some(&first), Some(&vad));
+    let old = "DELETE FROM meeting_speaker_embeddings WHERE meeting_id IN ('b', 'd', 'f'); DELETE FROM speaker_voiceprints WHERE name_norm = 'tom'; UPDATE meeting_speaker_embeddings SET enrolled_at = NULL; UPDATE meeting_speakers SET display_name = NULL, suggested_name = NULL, auto_source = NULL, auto_confidence = NULL, auto_assigned = 0 WHERE meeting_id = 'd';";
+    sql(&case.data(), old);
+    requests.push(json!(["", "sql", old]));
+    requests.push(json!(["", "scan", null]));
+    assert!(case.core.scan_voices().unwrap().runs);
+    assert!(case.core.scan_voices().unwrap().runs, "the same one");
+    let scan = loop {
+        let now = case.core.voice_scan();
+        if !now.runs {
+            break now;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    let answers = routes(&theirs, &requests);
+    let their = &answers.last().unwrap()[1];
+    assert_eq!(scan.ended, Some(ScanEnd::Done));
+    let own = json!([
+        scan.total,
+        scan.done,
+        scan.learned,
+        scan.found.named,
+        scan.found.asked
+    ]);
+    // The Electron app also counts a meeting as heard when none of its texts has a voice. It stores nothing for it.
+    let names = [
+        "totalMeetings",
+        "processedMeetings",
+        "enrolledVoiceprints",
+        "autoMatchedSpeakers",
+        "suggestedSpeakers",
+    ];
+    assert_eq!(own, json!(names.map(|n| &their[n])), "{their}");
+    assert!(json!(scan.heard).as_u64() < their["indexedMeetings"].as_u64());
+    println!("the scan: {own}");
+    assert!(
+        scan.heard > 1 && scan.learned > 0 && scan.found.named > 0,
+        "{scan:?}"
+    );
 
     let (own, mut theirs) = (state(&case.data()), state(&theirs));
     // The one difference: when the model does not answer the question for the language, the Electron app

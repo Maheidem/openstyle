@@ -658,4 +658,17 @@ impl Db {
         let rows = rows.query_map(params![meeting, labels, most as i64], |r| r.get(0))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
+
+    /// The longest texts of a voice: start, end, text.
+    pub fn longest_texts(
+        &self,
+        meeting: &str,
+        label: &str,
+    ) -> Result<Vec<(i64, i64, String)>, Error> {
+        let sql = "SELECT start_ms, end_ms, text FROM meeting_segments WHERE meeting_id = ?1 AND source = 'system'
+              AND speaker_label = ?2 AND end_ms > start_ms ORDER BY (end_ms - start_ms) DESC LIMIT 20";
+        let mut rows = self.conn.prepare_cached(sql)?;
+        let rows = rows.query_map([meeting, label], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
 }

@@ -1184,3 +1184,28 @@ pub struct PersonProfile {
     pub can_write: bool,
     pub is_writing: bool,
 }
+
+/// The look through older meetings for voices.
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct VoiceScan {
+    pub runs: bool,
+    /// Meetings.
+    pub done: u32,
+    pub total: u32,
+    /// The meeting that it looks at now.
+    pub title: Option<String>,
+    /// Meetings with a voice.
+    pub heard: u32,
+    /// Voices that the app learned from names of the person.
+    pub learned: u32,
+    pub found: VoicesFound,
+    /// `None` before the first one, and while it runs.
+    pub ended: Option<ScanEnd>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum ScanEnd {
+    Done,
+    Cancelled,
+    Failed,
+}

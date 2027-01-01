@@ -23,6 +23,7 @@ const id = (name) =>
     .prepare("SELECT id FROM speaker_voiceprints WHERE name_norm = ?")
     .get(voices.normalizeName(name))?.id ?? "gone";
 const place = ([meetingId, speakerLabel]) => ({ meetingId, speakerLabel });
+const bytes = (wav) => wav && Buffer.from(wav).toString("base64");
 const rules = {
   overview: () => people.getPeopleOverview(db),
   detail: (name) => people.getPersonDetail(db, id(name)),
@@ -36,6 +37,10 @@ const rules = {
   refuse: (p) => people.unassignSpeakerMatch(db, place(p)),
   refuseQuestion: (p) => people.dismissSpeakerSuggestion(db, place(p)),
   noise: (all) => people.markSpeakersAsNoise(db, all.map(place)),
+  sample: (meeting, label) =>
+    bytes(people.extractSpeakerAudioClip(db, meeting, label)),
+  personSample: (name) =>
+    bytes(people.extractVoiceprintAudioClip(db, id(name))),
   rename: (name, next) => voices.renameVoiceprint(db, id(name), next).ok,
   aliases: (name, all) =>
     Boolean(voices.updateVoiceprintAliases(db, id(name), all)),
@@ -67,4 +72,5 @@ for (const line of readFileSync(0, "utf8").split("\n").filter(Boolean)) {
   console.log(`\u001e${JSON.stringify(result)}`);
 }
 closeDb();
-process.exit();
+// A long answer is still on its way.
+process.stdout.write("", () => process.exit());
