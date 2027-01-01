@@ -105,6 +105,22 @@ impl Case {
         }
     }
 
+    /// The app starts again with the same data.
+    fn again(&mut self) {
+        let programs = Programs {
+            mlx_worker: Some(text(&self.worker)),
+            hf_home: Some(text(self.dir.path().join("hf"))),
+            false_cloud: Some(format!("{}/v1", self.fake.url)),
+            ..Programs::default()
+        };
+        let vec0 = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
+        );
+        let data = text(self.dir.path().join("data"));
+        self.core = OpenstyleCore::new(data, vec0.into(), programs, Arc::new(NoSecrets)).unwrap();
+    }
+
     fn file(&self) -> PathBuf {
         self.dir.path().join("data/openstyle-native.sqlite")
     }
@@ -855,6 +871,93 @@ async fn real_searches() {
     tokio::task::spawn_blocking(move || core.stop())
         .await
         .unwrap();
+}
+
+/// A stopped run knows texts of its folder. It does not bring them into another one.
+#[tokio::test(flavor = "multi_thread")]
+async fn resume_after_folder_move_does_not_leak_old_memory() {
+    // What happens between the two starts of the app, and if the run may go on.
+    for (between, goes_on) in [
+        ("SELECT 1;", true),
+        (
+            "UPDATE meetings SET folder_id = 'home' WHERE id = 'm21';",
+            false,
+        ),
+        (
+            "UPDATE meetings SET folder_id = NULL WHERE id = 'm21';",
+            false,
+        ),
+        // The others went, and the meeting stays.
+        (
+            "UPDATE meetings SET folder_id = 'home' WHERE folder_id = 'work' AND id <> 'm21';",
+            false,
+        ),
+    ] {
+        let mut case = Case::new();
+        case.fill(24);
+        let server = case.core.add_server(case.fake.url.clone(), None).unwrap();
+        let model = ModelChoice {
+            provider: "server".into(),
+            id: format!("server/{server}/notes-400"),
+            name: "notes".into(),
+        };
+        case.core.set_default_model(ModelKind::Llm, model).unwrap();
+        case.ready().await;
+        case.until("the index", |s| s.ready == 24).await;
+        let rows = |case: &Case, sql: &str| -> Vec<Value> {
+            serde_json::from_str(&case.sql(sql)).unwrap_or_default()
+        };
+        let calls = |case: &Case| {
+            let all = rows(case, "SELECT messages_json FROM llm_calls");
+            let all = all.iter().map(|c| c["messages_json"].to_string());
+            all.filter(|m| m.contains("Earlier meetings in this folder"))
+                .count()
+        };
+        case.core.summarize_meeting("m21".into()).unwrap();
+        // The save point with the memory is there, and the first question is out.
+        let point = "SELECT 1 AS x FROM llm_checkpoints WHERE instr(CAST(checkpoint AS TEXT), 'Earlier meetings in this folder') > 0";
+        for n in 0.. {
+            if !rows(&case, point).is_empty() {
+                break;
+            }
+            assert!(n < 500, "no save point");
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        let core = case.core.clone();
+        tokio::task::spawn_blocking(move || core.stop())
+            .await
+            .unwrap();
+        let before = calls(&case);
+        case.sql(between);
+        case.again();
+        for n in 0.. {
+            let open = rows(
+                &case,
+                "SELECT 1 AS x FROM llm_runs WHERE status = 'running'",
+            );
+            if open.is_empty() && case.core.meeting_job("m21".into()).is_none() {
+                break;
+            }
+            assert!(n < 1_000, "the run does not end");
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+        let run = &rows(
+            &case,
+            "SELECT status, error_kind FROM llm_runs WHERE scope_id = 'm21'",
+        )[0];
+        if goes_on {
+            assert_ne!(run["error_kind"], "folder_changed", "{run}");
+            assert!(calls(&case) > before, "{run}");
+        } else {
+            assert_eq!(run["error_kind"], "folder_changed", "{between} {run}");
+            assert_eq!(calls(&case), before, "{between}");
+            assert!(case.core.resume_meeting("m21".into()).is_err());
+            assert!(
+                rows(&case, point).is_empty(),
+                "the old texts are gone from the save point"
+            );
+        }
+    }
 }
 
 /// What the summary of a meeting reads of earlier meetings in its folder, and the names for its corrections.

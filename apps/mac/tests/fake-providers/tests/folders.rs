@@ -135,6 +135,13 @@ fn fill(random: &mut Random) -> String {
         } else {
             (random.below(20) * 86_400_000).to_string()
         };
+        // Old rows can have no time.
+        let came = if m % 6 == 5 {
+            "NULL".into()
+        } else {
+            m.to_string()
+        };
+        let start = if m % 12 == 5 { "NULL".into() } else { start };
         let guests: Vec<Value> = (0..random.below(4))
             .map(|_| json!({"name": random.pick(&PEOPLE), "email": "x@example.com"}))
             .collect();
@@ -145,7 +152,7 @@ fn fill(random: &mut Random) -> String {
         };
         let language = ["NULL", "'en'", "'pt'"][random.below(3)];
         sql += &format!(
-            "INSERT INTO meetings (id, title, status, started_at, created_at, duration_ms, folder_id, language, calendar_attendees) VALUES ('m{m:02}', {title}, 'summarized', {start}, {m}, {}, {folder}, {language}, {});\n",
+            "INSERT INTO meetings (id, title, status, started_at, created_at, duration_ms, folder_id, language, calendar_attendees) VALUES ('m{m:02}', {title}, 'summarized', {start}, {came}, {}, {folder}, {language}, {});\n",
             m * 1000,
             quoted(&guests.to_string())
         );
@@ -172,7 +179,12 @@ fn fill(random: &mut Random) -> String {
             _ => (quoted(&summary.to_string()), "'x'"),
         };
         sql += &format!(
-            "INSERT INTO meeting_summaries (meeting_id, summary_json, markdown, created_at) VALUES ('m{m:02}', {summary}, {markdown}, {m});\n"
+            "INSERT INTO meeting_summaries (meeting_id, summary_json, markdown, created_at) VALUES ('m{m:02}', {summary}, {markdown}, {});\n",
+            if m % 5 == 3 {
+                "NULL".into()
+            } else {
+                m.to_string()
+            }
         );
     }
     sql + "COMMIT;"
@@ -578,6 +590,119 @@ async fn a_text_that_comes_by_itself() {
     sql(&case.file, "DELETE FROM model_configs;");
     let text = case.core.write_folder_standing("home".into()).await;
     assert!(matches!(text, Err(CoreError::Setup { .. })));
+}
+
+/// The person deletes the folder while a model writes about it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_folder_that_goes_away() {
+    let case = Model::new(2);
+    case.model("notes-700");
+    let core = case.core.clone();
+    let text = tokio::spawn(async move { core.write_folder_standing("home".into()).await });
+    while !case
+        .core
+        .folder_overview("home".into())
+        .await
+        .unwrap()
+        .is_writing
+    {
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    }
+    sql(
+        &case.file,
+        "UPDATE meetings SET folder_id = NULL WHERE folder_id = 'home';",
+    );
+    case.core.delete_meeting_folder("home".into()).unwrap();
+    let text = text.await.unwrap().unwrap_err().to_string();
+    assert!(
+        text.contains("This folder is not there any more."),
+        "{text}"
+    );
+    let run = &rows(&case.file, "SELECT status, error_kind FROM llm_runs")[0];
+    assert_eq!(
+        (&run["status"], &run["error_kind"]),
+        (&json!("failed"), &json!("folder_standing_failed"))
+    );
+    assert!(rows(&case.file, "SELECT * FROM folder_standing").is_empty());
+}
+
+/// Each text that comes can be cancelled, also when another one of the same folder came after it or ended before it.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_descriptions_at_the_same_time() {
+    let case = Model::new(2);
+    let wait = async |ms| tokio::time::sleep(std::time::Duration::from_millis(ms)).await;
+    let writes = async || {
+        case.core
+            .folder_overview("home".into())
+            .await
+            .unwrap()
+            .is_writing
+    };
+    let suggest = || {
+        let core = case.core.clone();
+        tokio::spawn(async move { core.suggest_folder_description("home".into()).await })
+    };
+    let ended = async |n: usize| {
+        for _ in 0..1_000 {
+            if case
+                .runs()
+                .iter()
+                .filter(|r| r["status"] != "running")
+                .count()
+                >= n
+            {
+                return;
+            }
+            wait(10).await;
+        }
+        panic!("{:?}", case.runs());
+    };
+    case.model("notes-1500");
+    let first = suggest();
+    wait(300).await;
+    let second = suggest();
+    // The second one takes the place of the first one, and its end does not hide the second one.
+    assert!(matches!(first.await.unwrap(), Err(CoreError::Cancelled)));
+    ended(1).await;
+    assert!(writes().await, "the second one still comes");
+    assert!(second.await.unwrap().is_ok());
+    ended(2).await;
+    assert!(!writes().await);
+
+    // The form closes: only its text ends, and the text about the folder goes on.
+    let core = case.core.clone();
+    let standing = tokio::spawn(async move { core.write_folder_standing("home".into()).await });
+    wait(300).await;
+    let third = suggest();
+    wait(300).await;
+    case.core.cancel_folder_description("home".into());
+    assert!(matches!(third.await.unwrap(), Err(CoreError::Cancelled)));
+    assert!(writes().await, "the text about the folder");
+    assert!(standing.await.unwrap().is_ok());
+
+    // All of them.
+    case.model("notes-5000");
+    let core = case.core.clone();
+    let standing = tokio::spawn(async move { core.write_folder_standing("home".into()).await });
+    wait(300).await;
+    let fourth = suggest();
+    wait(300).await;
+    case.core.cancel_folder_text("home".into());
+    assert!(matches!(standing.await.unwrap(), Err(CoreError::Cancelled)));
+    assert!(matches!(fourth.await.unwrap(), Err(CoreError::Cancelled)));
+    ended(6).await;
+    assert!(!writes().await);
+
+    // The app ends.
+    let fifth = suggest();
+    wait(300).await;
+    let core = case.core.clone();
+    tokio::task::spawn_blocking(move || core.stop())
+        .await
+        .unwrap();
+    assert!(fifth.await.unwrap().is_err());
+    let all = case.runs();
+    assert!(all.iter().all(|r| r["status"] != "running"), "{all:?}");
 }
 
 /// The same with a real model on the fictional meetings of the old chat eval, in both engines. By hand, with the GPU

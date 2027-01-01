@@ -6,12 +6,18 @@ import SwiftUI
 /// What the meetings of the open folder say together.
 @MainActor @Observable final class FolderModel {
     enum Tab { case overview, meetings }
-    /// A decision or a question that the person took away, for the way back.
-    struct Hidden: Equatable { let kind: FolderItemKind, key: String }
+    /// A decision or a question that the person took away, for the way back. `at`: its row in the list.
+    struct Hidden: Equatable { let kind: FolderItemKind, key: String, at: Int }
+    enum Part { case standing, tasks, decisions, questions }
+    /// What did not work, and where: in this part, at the item with this key.
+    struct Fault: Equatable { let words: String, part: Part; var key: String? }
 
     let id: String
     private(set) var overview: FolderOverview?
-    private(set) var fault: String?
+    /// The app cannot read the folder. It goes away with the next answer.
+    private(set) var readFault: String?
+    /// It stays until the person does something else.
+    private(set) var fault: Fault?
     /// The person asked for a text, and no model is there.
     private(set) var needsModel = false
     /// The person asked for a text, and it did not come yet.
@@ -25,42 +31,72 @@ import SwiftUI
     var long: Set<String> = []
     /// It is gone after `close`, so nothing can call it any more.
     @ObservationIgnored private var core: OpenstyleCore?
-    @ObservationIgnored private var work: [Task<Void, Never>] = []
+    /// All that still works, by its number.
+    @ObservationIgnored private var work: [Int: Task<Void, Never>] = [:]
+    @ObservationIgnored private var started = 0
+    /// The number of the last question to the core, and of the newest answer.
+    @ObservationIgnored private var asked = 0
+    @ObservationIgnored private var answered = 0
 
     init(_ core: OpenstyleCore, _ id: String) { (self.core, self.id) = (core, id) }
 
     func close() {
         core = nil
-        for task in work { task.cancel() }
-        work = []
+        for task in work.values { task.cancel() }
+        work = [:]
     }
+    var works: Int { work.count }
 
-    var tab: Tab { chosenTab ?? ((overview?.summarized ?? 0) > 0 ? .overview : .meetings) }
+    /// `nil`: nobody knows yet.
+    var tab: Tab? {
+        if let chosenTab { return chosenTab }
+        if let overview { return overview.summarized > 0 ? .overview : .meetings }
+        return readFault == nil ? nil : .overview
+    }
     var writes: Bool { asks || overview?.isWriting == true }
 
-    private func run(_ step: @escaping @MainActor (FolderModel, OpenstyleCore) async -> Void) {
-        work = work.suffix(8) + [Task { [weak self] in
+    @discardableResult private func run(_ step: @escaping @MainActor (FolderModel, OpenstyleCore) async -> Void) -> Task<Void, Never>? {
+        guard core != nil else { return nil }
+        started += 1
+        let number = started
+        let task = Task { [weak self] in
             // The folder can close before this starts.
-            guard !Task.isCancelled, let self, let core else { return }
-            await step(self, core)
-        }]
+            if !Task.isCancelled, let self, let core { await step(self, core) }
+            self?.work[number] = nil
+        }
+        work[number] = task
+        return task
     }
 
     func load() { run { model, core in await model.read(core) } }
 
     private func read(_ core: OpenstyleCore) async {
-        do {
-            let now = try await core.folderOverview(id: id)
-            if self.core != nil, now != overview { overview = now }
-        } catch { if self.core != nil, overview == nil { fault = DictationFlow.words(error) } }
+        asked += 1
+        let number = asked
+        let answer: Result<FolderOverview, Error>
+        do { answer = .success(try await core.folderOverview(id: id)) } catch { answer = .failure(error) }
+        // A newer answer is there already.
+        guard self.core != nil, number > answered else { return }
+        answered = number
+        switch answer {
+        case let .success(now):
+            readFault = nil
+            if now != overview { overview = now }
+            if needsModel, hasModel { needsModel = false }
+        case let .failure(error): readFault = DictationFlow.words(error)
+        }
     }
+    private var hasModel: Bool { (try? core?.defaultModel(kind: .llm)) != nil }
 
     /// As long as the page is there: a model also writes by itself after a new summary.
     func watch() async {
-        while !Task.isCancelled, let core {
-            await read(core)
-            try? await Task.sleep(for: .seconds(writes ? 1 : 4))
+        let task = run { model, core in
+            while !Task.isCancelled {
+                await model.read(core)
+                try? await Task.sleep(for: .seconds(model.writes ? 1 : 4))
+            }
         }
+        await withTaskCancellationHandler { await task?.value } onCancel: { task?.cancel() }
     }
 
     func write() {
@@ -71,27 +107,45 @@ import SwiftUI
             do { _ = try await core.writeFolderStanding(id: model.id) } catch CoreError.Cancelled {} catch CoreError.Setup { needs = true } catch { words = DictationFlow.words(error) }
             guard model.core != nil else { return }
             await model.read(core)
-            (model.asks, model.fault, model.needsModel) = (false, words, needs)
+            (model.asks, model.needsModel) = (false, needs)
+            if let words { model.fault = Fault(words: words, part: .standing) }
         }
     }
 
+    /// The person goes to the models now.
+    func choosesModel() { needsModel = false }
+
     func cancel() { core?.cancelFolderText(id: id) }
 
-    func finish(_ task: FolderItem, _ done: Bool) { change { try $0.finishFolderTask(folder: $1, key: task.key, done: done) } }
+    func finish(_ task: FolderItem, _ done: Bool) { change(.tasks, task.key) { try $0.finishFolderTask(folder: $1, key: task.key, done: done) } }
 
     func hide(_ item: FolderItem, _ kind: FolderItemKind) {
-        if change({ try $0.hideFolderItem(folder: $1, kind: kind, key: item.key, hidden: true) }) { hidden = Hidden(kind: kind, key: item.key) }
+        let at = items(kind).firstIndex { $0.key == item.key } ?? 0
+        if change(Self.part(kind), item.key, { try $0.hideFolderItem(folder: $1, kind: kind, key: item.key, hidden: true) }) { hidden = Hidden(kind: kind, key: item.key, at: at) }
     }
 
     func bringBack() {
         guard let hidden else { return }
-        if change({ try $0.hideFolderItem(folder: $1, kind: hidden.kind, key: hidden.key, hidden: false) }) { self.hidden = nil }
+        if change(Self.part(hidden.kind), hidden.key, { try $0.hideFolderItem(folder: $1, kind: hidden.kind, key: hidden.key, hidden: false) }) { self.hidden = nil }
     }
 
-    @discardableResult private func change(_ step: (OpenstyleCore, String) throws -> Void) -> Bool {
+    static func part(_ kind: FolderItemKind) -> Part { kind == .decision ? .decisions : .questions }
+    private func items(_ kind: FolderItemKind) -> [FolderItem] { (kind == .decision ? overview?.decisions : overview?.questions) ?? [] }
+
+    /// What the list shows. `nil`: the place of the item that the person took away.
+    func rows(_ kind: FolderItemKind) -> [FolderItem?] {
+        let all = items(kind)
+        guard let hidden, hidden.kind == kind else { return all }
+        var rows: [FolderItem?] = all.filter { $0.key != hidden.key }
+        rows.insert(nil, at: min(hidden.at, rows.count))
+        return rows
+    }
+
+    /// When it does not work, all stays as it is, also the way back.
+    @discardableResult private func change(_ part: Part, _ key: String, _ step: (OpenstyleCore, String) throws -> Void) -> Bool {
         guard let core else { return false }
-        hidden = nil
-        do { try step(core, id); fault = nil } catch { fault = DictationFlow.words(error); return false }
+        do { try step(core, id) } catch { fault = Fault(words: DictationFlow.words(error), part: part, key: key); return false }
+        (hidden, fault) = (nil, nil)
         load()
         return true
     }
@@ -103,8 +157,7 @@ struct FolderOverviewView: View {
     let onOpen: (String) -> Void, onModels: () -> Void
 
     var body: some View {
-        if model.needsModel { OSNotice("This needs an AI model.", tone: .neutral) { OSButton("Choose a model", size: .xs, action: onModels) } }
-        if let fault = model.fault { OSNotice(fault, tone: .destructive) }
+        if let fault = model.readFault { OSNotice(fault, tone: .destructive) }
         if let all = model.overview {
             if all.summarized == 0 {
                 OSEmptyState("Nothing to show yet", note: "Summarize a meeting of this folder. Then its tasks, decisions and questions come here.", symbol: .document)
@@ -113,7 +166,6 @@ struct FolderOverviewView: View {
                 Tasks(model: model, tasks: all.tasks, onOpen: onOpen)
                 list("Decisions", all.decisions, .decision, "No decisions yet.")
                 list("Open questions", all.questions, .question, "No open questions.")
-                if let hidden = model.hidden { OSNotice(hidden.kind == .decision ? "The decision does not show any more." : "The question does not show any more.", tone: .neutral) { OSButton("Undo", size: .xs) { model.bringBack() } } }
                 OSSection("Latest meetings") {
                     Short(all.moments.filter { $0.text != nil }, id: \.meeting.id, what: "meetings", in: model) { OSItemRow($0.text ?? "", sources: [$0.meeting.source], onOpen: { onOpen($0.id) }) }
                 }
@@ -125,6 +177,8 @@ struct FolderOverviewView: View {
 
     private func standing(_ all: FolderOverview) -> some View {
         OSSection("Where it stands") {
+            if model.needsModel { OSNotice("This needs an AI model.", tone: .neutral) { OSButton("Choose a model", size: .xs) { model.choosesModel(); onModels() } } }
+            Broken(model: model, part: .standing)
             if model.writes {
                 OSJobCard("An AI model reads the summaries", progress: nil, cancel: "Cancel") { model.cancel() }
             } else if let s = all.standing {
@@ -138,11 +192,31 @@ struct FolderOverviewView: View {
     }
 
     private func list(_ title: String, _ items: [FolderItem], _ kind: FolderItemKind, _ empty: String) -> some View {
-        OSSection(title) {
-            if items.isEmpty { Text(empty).osText(.body, OSColor.Neutral.mutedForeground) } else {
-                Short(items, id: \.key, what: title.lowercased(), in: model) { item in
-                    OSItemRow(item.text, details: item.more, sources: item.sources, onOpen: { onOpen($0.id) }) { OSIconButton("Do not show “\(item.text)”", symbol: .close, size: .xs) { model.hide(item, kind) } }
+        let rows = model.rows(kind), part = FolderModel.part(kind)
+        return OSSection(title) {
+            Broken(model: model, part: part, besides: rows.map { $0?.key ?? model.hidden?.key })
+            if rows.isEmpty { Text(empty).osText(.body, OSColor.Neutral.mutedForeground) } else {
+                Short(rows, id: \.rowKey, count: items.count, what: title.lowercased(), in: model) { item in
+                    if let item {
+                        OSItemRow(item.text, details: item.more, sources: item.sources, onOpen: { onOpen($0.id) }) { OSIconButton("Do not show “\(item.text)”", symbol: .close, size: .xs) { model.hide(item, kind) } }
+                        Broken(model: model, part: part, key: item.key)
+                    } else {
+                        // Where the person looks: in the place of the row that went away.
+                        OSRow(kind == .decision ? "The decision does not show any more." : "The question does not show any more.") { EmptyView() } trailing: { OSButton("Undo", size: .xs) { model.bringBack() } }
+                        Broken(model: model, part: part, key: model.hidden?.key)
+                    }
                 }
+            }
+        }
+    }
+
+    /// What did not work: below the row of its item, or at the top of its part when the item has no row (any more).
+    private struct Broken: View {
+        let model: FolderModel, part: FolderModel.Part
+        var key: String?, besides: [String?] = []
+        var body: some View {
+            if let fault = model.fault, fault.part == part, key == nil ? !besides.contains(fault.key) || fault.key == nil : key == fault.key {
+                OSNotice(fault.words, tone: .destructive).padding(key == nil ? 0 : OSSpace.space3)
             }
         }
     }
@@ -157,6 +231,7 @@ struct FolderOverviewView: View {
         var body: some View {
             let done = tasks.filter(\.done), open = tasks.filter { !$0.done }
             OSSection("To do") {
+                Broken(model: model, part: .tasks, besides: tasks.map(\.key))
                 if open.isEmpty { Text(done.isEmpty ? "No tasks yet." : "All tasks are done.").osText(.body, OSColor.Neutral.mutedForeground) } else { list(open, "tasks") }
                 // Below the open ones, so that they never hide behind "Show all".
                 if model.showsDone, !done.isEmpty { list(done, "done tasks") }
@@ -168,6 +243,7 @@ struct FolderOverviewView: View {
         private func list(_ tasks: [FolderItem], _ what: String) -> some View {
             Short(tasks, id: \.key, what: what, in: model) { task in
                 OSItemRow(task.text, details: [task.owner, task.due].compactMap { $0 } + task.more, sources: task.sources, done: Binding { task.done } set: { model.finish(task, $0) }, onOpen: { onOpen($0.id) })
+                Broken(model: model, part: .tasks, key: task.key)
             }
         }
     }
@@ -180,14 +256,16 @@ struct FolderOverviewView: View {
         let what: String
         let row: (Item) -> Row
         let model: FolderModel
+        /// Without the place of an item that went away.
+        let count: Int
         private var all: Bool { model.long.contains(what) }
 
-        init(_ items: [Item], id: KeyPath<Item, ID>, what: String, in model: FolderModel, @ViewBuilder row: @escaping (Item) -> Row) { (self.items, self.id, self.what, self.model, self.row) = (items, id, what, model, row) }
+        init(_ items: [Item], id: KeyPath<Item, ID>, count: Int? = nil, what: String, in model: FolderModel, @ViewBuilder row: @escaping (Item) -> Row) { (self.items, self.id, self.count, self.what, self.model, self.row) = (items, id, count ?? items.count, what, model, row) }
 
         var body: some View {
             VStack(alignment: .leading, spacing: OSSpace.space2) {
-                OSList { ForEach(all ? items : Array(items.prefix(Self.most)), id: id, content: row) }
-                if items.count > Self.most { OSButton(all ? "Show fewer" : "Show all \(items.count)", kind: .ghost, size: .xs) { if all { model.long.remove(what) } else { model.long.insert(what) } }.accessibilityLabel(all ? "Show fewer \(what)" : "Show all \(items.count) \(what)") }
+                OSList { ForEach(all ? items : Array(items.prefix(Self.most)), id: id, content: { item in VStack(alignment: .leading, spacing: 0) { row(item) } }) }
+                if items.count > Self.most { OSButton(all ? "Show fewer" : "Show all \(count)", kind: .ghost, size: .xs) { if all { model.long.remove(what) } else { model.long.insert(what) } }.accessibilityLabel(all ? "Show fewer \(what)" : "Show all \(count) \(what)") }
             }
         }
     }
@@ -195,6 +273,10 @@ struct FolderOverviewView: View {
 
 extension ItemMeeting {
     var source: OSItemSource { OSItemSource(id: id, title: [title.flatMap { $0.isEmpty ? nil : $0 } ?? "Meeting", startedAt.map(Meeting.day)].compactMap { $0 }.joined(separator: " · ")) }
+}
+
+private extension FolderItem? {
+    var rowKey: String { self?.key ?? "away" }
 }
 
 extension FolderItem {

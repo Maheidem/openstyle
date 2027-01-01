@@ -61,7 +61,7 @@ impl Folder {
     /// The newest ones with a summary. At the same time, those with the smaller id first, as in the Electron app.
     fn newest(&self) -> impl Iterator<Item = &Meeting> {
         let all = self.meetings.iter().zip(&self.rows);
-        let mut all: Vec<_> = all.filter(|(_, r)| r.summary_at.is_some()).collect();
+        let mut all: Vec<_> = all.filter(|(_, r)| r.has_summary).collect();
         all.sort_by_key(|(_, r)| std::cmp::Reverse(r.at));
         all.into_iter().map(|(m, _)| m).take(NOTES)
     }

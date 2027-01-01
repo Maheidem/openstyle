@@ -1,6 +1,6 @@
 //! The rows behind the overview of a folder (`folder-overview.ts`, `folder-standing.ts`).
 
-use crate::{Db, Error};
+use crate::{Db, Error, library::GONE};
 use rusqlite::{OptionalExtension, Row, params};
 
 /// A meeting of the folder, with its summary when it has one.
@@ -17,9 +17,10 @@ pub struct InFolder {
     /// As JSON.
     pub summary: Option<String>,
     pub markdown: Option<String>,
-    pub summary_at: Option<i64>,
-    /// For the order: when it began, else when its row came.
-    pub at: i64,
+    /// A summary is there, perhaps without its time.
+    pub has_summary: bool,
+    /// For the order: when it began, else when its row came. An old row can have neither.
+    pub at: Option<i64>,
 }
 
 /// What the model wrote about a folder. All lists are JSON.
@@ -40,7 +41,7 @@ impl Db {
     /// Of these folders, the oldest first.
     pub fn meetings_of(&self, folders: &[String]) -> Result<Vec<InFolder>, Error> {
         let sql = "SELECT m.id, m.folder_id, m.title, m.started_at, m.duration_ms, m.language, m.calendar_attendees,
-                s.summary_json, s.markdown, s.created_at, COALESCE(m.started_at, m.created_at)
+                s.summary_json, s.markdown, s.meeting_id IS NOT NULL, COALESCE(m.started_at, m.created_at)
             FROM meetings m LEFT JOIN meeting_summaries s ON s.meeting_id = m.id
             WHERE m.folder_id IN (SELECT value FROM json_each(?1))
             ORDER BY COALESCE(m.started_at, m.created_at), m.id";
@@ -55,7 +56,7 @@ impl Db {
                 guests: r.get(6)?,
                 summary: r.get(7)?,
                 markdown: r.get(8)?,
-                summary_at: r.get(9)?,
+                has_summary: r.get(9)?,
                 at: r.get(10)?,
             })
         };
@@ -158,8 +159,9 @@ impl Db {
         Ok(self.conn.query_row(sql, [folder], row).optional()?)
     }
 
+    /// An error when the folder went away in the meantime: then nothing is saved.
     pub fn save_standing(&self, folder: &str, s: &Standing) -> Result<(), Error> {
-        self.conn.execute(
+        let saved = self.conn.execute(
             "INSERT INTO folder_standing (folder_id, input_hash, bullets_json, decisions_json, questions_json, generated_at)
              SELECT id, ?2, ?3, ?4, ?5, ?6 FROM meeting_folders WHERE id = ?1
              ON CONFLICT(folder_id) DO UPDATE SET input_hash = excluded.input_hash, bullets_json = excluded.bullets_json,
@@ -167,7 +169,7 @@ impl Db {
                generated_at = excluded.generated_at",
             params![folder, s.input_hash, s.points, s.decisions, s.questions, s.at],
         )?;
-        Ok(())
+        if saved == 0 { Err(GONE) } else { Ok(()) }
     }
 
     /// Only the newest runs of folders stay in the record.

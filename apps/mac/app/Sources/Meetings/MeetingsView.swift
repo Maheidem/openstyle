@@ -368,10 +368,11 @@ struct FolderPage: View {
         }
         OSFolderColorPicker("Color", selection: Binding { folder.shown } set: { if $0 != folder.shown { model.color(folder, $0) } }, none: "No color") { $0.name }
         if folder.meetings > 0, let about = model.about {
-            OSSegments("Show", selection: Binding { about.tab } set: { about.chosenTab = $0 }, options: [(.overview, "Overview"), (.meetings, "Meetings")]).fixedSize()
+            OSSegments("Show", selection: Binding { about.tab ?? .overview } set: { about.chosenTab = $0 }, options: [(.overview, "Overview"), (.meetings, "Meetings")]).fixedSize()
                 .task(id: folder.id) { await about.watch() }
         }
-        if folder.meetings > 0, let about = model.about, about.tab == .overview {
+        if folder.meetings > 0, let about = model.about, about.tab != .meetings {
+            // Nothing until the first answer says which one comes first.
             FolderOverviewView(model: about, onOpen: { model.show(meeting: $0) }, onModels: { app.page = .models })
         } else if folder.meetings == 0 {
             OSEmptyState("This folder is empty", note: "Start a recording while it is open, or drag a meeting onto it.", symbol: .folder)
@@ -584,9 +585,9 @@ struct MoveForm: View {
 struct DescriptionForm: View {
     let model: MeetingsModel, folder: MeetingFolder
     @State private var text: String
-    @State private var asks = false
     @State private var fault: MeetingsModel.Fault?
     @FocusState private var focused: Bool
+    private var asks: Bool { model.suggests }
 
     init(model: MeetingsModel, folder: MeetingFolder) {
         (self.model, self.folder) = (model, folder)
@@ -602,7 +603,7 @@ struct DescriptionForm: View {
                 if folder.meetings > 0 { OSButton(asks ? "Writing…" : "Suggest", symbol: .sparkles, kind: .ghost) { suggest() }.disabled(asks) }
                 Spacer(minLength: 0)
                 OSButton("Cancel") { model.describes = nil }.keyboardShortcut(.cancelAction)
-                OSButton("Save", kind: .primary) { model.describes = nil; model.describe(folder, text) }
+                OSButton("Save", kind: .primary) { model.describes = nil; model.describe(folder, text) }.disabled(asks)
             }
         }
         .takesFocus($focused)
@@ -610,13 +611,12 @@ struct DescriptionForm: View {
 
     /// The person can change it before it is saved.
     private func suggest() {
-        (asks, fault) = (true, nil)
-        Task {
-            switch await model.suggestDescription(folder) {
+        fault = nil
+        model.suggestDescription(folder) {
+            switch $0 {
             case let .success(new): text = new
             case let .failure(f): fault = f
             }
-            asks = false
         }
     }
 }

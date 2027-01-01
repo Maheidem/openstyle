@@ -46,7 +46,10 @@ import OpenstyleDesignSystem
     enum Moves: Equatable { case folder(MeetingFolder), meeting(Meeting) }
     var moves: Moves?
     /// The folder whose description the person writes.
-    var describes: MeetingFolder?
+    var describes: MeetingFolder? { didSet { if describes == nil { endSuggestion() } } }
+    private var suggestion: Task<Void, Never>?
+    var suggests: Bool { suggestion != nil }
+    @ObservationIgnored private var stopSuggestion: (() -> Void)?
     // The same work on many meetings.
     private(set) var batch: MeetingBatch?
     /// The person closed the result of this one.
@@ -384,9 +387,24 @@ import OpenstyleDesignSystem
     }
 
     /// From the summaries, for the person to change.
-    func suggestDescription(_ folder: MeetingFolder) async -> Result<String, Fault> {
-        guard let core else { return .failure(Fault(words: "")) }
-        do { return .success(try await core.suggestFolderDescription(id: folder.id)) } catch CoreError.Setup { return .failure(Fault(words: "This needs an AI model. Choose one under Models.", isBroken: false)) } catch { return .failure(Fault(words: DictationFlow.words(error))) }
+    func suggestDescription(_ folder: MeetingFolder, _ end: @escaping @MainActor (Result<String, Fault>) -> Void) {
+        guard let core, suggestion == nil else { return }
+        stopSuggestion = { core.cancelFolderDescription(id: folder.id) }
+        suggestion = Task { [weak self] in
+            guard !Task.isCancelled else { return }
+            let result: Result<String, Fault>
+            do { result = .success(try await core.suggestFolderDescription(id: folder.id)) } catch CoreError.Setup { result = .failure(Fault(words: "This needs an AI model. Choose one under Models.", isBroken: false)) } catch { result = .failure(Fault(words: DictationFlow.words(error))) }
+            // After the form closed, nobody waits for it, and another suggestion can be there.
+            guard !Task.isCancelled, let self else { return }
+            (suggestion, stopSuggestion) = (nil, nil)
+            end(result)
+        }
+    }
+    /// The form is away: the model stops too.
+    private func endSuggestion() {
+        suggestion?.cancel()
+        stopSuggestion?()
+        (suggestion, stopSuggestion) = (nil, nil)
     }
     struct Fault: Error { let words: String; var isBroken = true }
 

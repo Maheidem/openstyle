@@ -597,6 +597,7 @@ impl Flow {
         let prepared = Prepared {
             language: facts.language,
             title: facts.title,
+            folder: facts.folder_id,
             with_folder,
             context: facts.context,
             terms,
@@ -1933,6 +1934,23 @@ impl Core {
         }
     }
 
+    /// The meeting, and the earlier ones that the run read, are in the same folder as at its start. Else the run
+    /// would bring texts of one folder into another one.
+    fn still_in_folder(&self, id: &str, p: &Prepared) -> Result<bool, openstyle_db::Error> {
+        let db = self.db();
+        if db.enhance_facts(id)?.and_then(|f| f.folder_id) != p.folder {
+            return Ok(false);
+        }
+        let (Some(folder), Some(memory)) = (&p.folder, &p.memory) else {
+            return Ok(true);
+        };
+        let there = db.others_in(folder, id)?;
+        Ok(memory
+            .meeting_ids
+            .iter()
+            .all(|m| there.iter().any(|t| t.id == *m)))
+    }
+
     /// Goes on from the save point. One of the Electron app, or of another version, is not read: that run
     /// ends, and the person can start again. All results that it wrote stay.
     fn resume(self: &Arc<Self>, run: &openstyle_db::runs::Run) -> Result<(), CoreError> {
@@ -1964,6 +1982,13 @@ impl Core {
         if run.input_hash.as_ref().is_some_and(|h| *h != same) {
             let text = "The transcript changed since this run started.";
             self.end_run(&run.id, "transcript_changed", text);
+            return Err(invalid(text));
+        }
+        if let Some(p) = &state.prepared
+            && !self.still_in_folder(id, p).map_err(database)?
+        {
+            let text = "The folder of the meeting changed since this run started. Start again.";
+            self.end_run(&run.id, "folder_changed", text);
             return Err(invalid(text));
         }
         self.db().resume_run(&run.id).map_err(database)?;

@@ -70,6 +70,9 @@ pub struct Prepared {
     /// Also with its folder.
     pub with_folder: Option<String>,
     pub terms: Vec<String>,
+    /// Its folder at that time. What the run knows about it stays in this folder.
+    #[serde(default)]
+    pub folder: Option<String>,
     /// Of earlier meetings in the folder.
     #[serde(default)]
     pub memory: Option<crate::memory::Memory>,

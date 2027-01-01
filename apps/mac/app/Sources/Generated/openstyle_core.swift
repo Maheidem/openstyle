@@ -2086,6 +2086,11 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func summarizeMeeting(id: String) throws 
     
     /**
+     * Nobody waits for the description any more.
+     */
+    func cancelFolderDescription(id: String) 
+    
+    /**
      * Also when it started by itself. What was written before stays.
      */
     func cancelFolderText(id: String) 
@@ -2814,6 +2819,18 @@ open func resumeMeeting(id: String)throws   {try rustCallWithError(FfiConverterT
 open func summarizeMeeting(id: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
     uniffi_openstyle_core_fn_method_openstylecore_summarize_meeting(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Nobody waits for the description any more.
+     */
+open func cancelFolderDescription(id: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_cancel_folder_description(
             self.uniffiCloneHandle(),
         FfiConverterString.lower(id),uniffiCallStatus
     )
@@ -4956,6 +4973,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_summarize_meeting() != 14610) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_folder_description() != 38268) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_folder_text() != 51808) {

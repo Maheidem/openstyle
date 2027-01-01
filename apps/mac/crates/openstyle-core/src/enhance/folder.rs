@@ -31,7 +31,8 @@ pub struct Folders {
     waits: Mutex<HashMap<String, u64>>,
     /// One text at a time for each folder.
     turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    writes: Mutex<HashMap<String, Arc<Job>>>,
+    /// All that a model writes now, by the folder. Two different texts of one folder can come at the same time.
+    writes: Mutex<Vec<(String, Work, Arc<Job>)>>,
     /// Some summaries often come one after the other.
     wait: Duration,
 }
@@ -48,7 +49,16 @@ impl Folders {
     }
 
     pub fn writes(&self, folder: &str) -> bool {
-        lock(&self.writes).contains_key(folder)
+        lock(&self.writes).iter().any(|(f, ..)| f == folder)
+    }
+
+    /// `work`: only these texts. `None`: all about the folder.
+    fn cancel(&self, folder: &str, work: Option<Work>) {
+        let all = lock(&self.writes);
+        let own = all
+            .iter()
+            .filter(|(f, w, _)| f == folder && work.is_none_or(|o| o == *w));
+        own.for_each(|(.., job)| job.cancel());
     }
 
     fn turn(&self, folder: &str) -> Arc<tokio::sync::Mutex<()>> {
@@ -57,18 +67,23 @@ impl Folders {
 }
 
 /// A model writes about this folder, until this value goes.
-struct Writes<'c>(&'c Folders, String);
+struct Writes(Arc<Core>, Arc<Job>);
 
-impl<'c> Writes<'c> {
-    fn new(all: &'c Folders, folder: &str, job: &Arc<Job>) -> Self {
-        lock(&all.writes).insert(folder.into(), job.clone());
-        Self(all, folder.into())
+impl Writes {
+    /// A new description takes the place of one that still comes.
+    fn new(core: &Arc<Core>, folder: &str, work: Work, job: &Arc<Job>) -> Self {
+        if work == Work::Description {
+            core.folders.cancel(folder, Some(work));
+        }
+        let own = (folder.to_owned(), work, job.clone());
+        lock(&core.folders.writes).push(own);
+        Self(core.clone(), job.clone())
     }
 }
 
-impl Drop for Writes<'_> {
+impl Drop for Writes {
     fn drop(&mut self) {
-        lock(&self.0.writes).remove(&self.1);
+        lock(&self.0.folders.writes).retain(|(.., job)| !Arc::ptr_eq(job, &self.1));
     }
 }
 
@@ -176,11 +191,14 @@ impl Flow {
             questions: Some(Part::stored(&part.questions, &input, id)),
             at: now(),
         };
-        let broken = |_| stop("internal", "The database does not answer.");
+        let not_saved = |e| match e {
+            openstyle_db::Error::Invalid(why) => stop("save_failed", why),
+            _ => stop("internal", "The database does not answer."),
+        };
         self.core
             .db()
             .save_standing(&folder.id, &saved)
-            .map_err(broken)?;
+            .map_err(not_saved)?;
         let counts = json!({
             "bullets": part.points.len(), "decisions": part.decisions.len(),
             "questions": part.questions.len(), "calls": calls.load(Relaxed),
@@ -270,10 +288,11 @@ impl Core {
             stopped: Mutex::default(),
             lost: Mutex::default(),
         };
+        // From here a cancel finds it.
+        let writes = Writes::new(&self, &folder.id, work, &flow.job);
         let (mut tell, done) = tokio::sync::oneshot::channel();
         let work = move || async move {
             let _hold = hold;
-            let writes = Writes::new(&flow.core.folders, &folder.id, &flow.job);
             let write = async {
                 let settings = flow.core.db().settings().unwrap_or_default();
                 let models = flow.models(&settings).await?;
@@ -418,9 +437,12 @@ impl OpenstyleCore {
 
     /// Also when it started by itself. What was written before stays.
     pub fn cancel_folder_text(&self, id: String) {
-        if let Some(job) = lock(&self.0.folders.writes).get(&id) {
-            job.cancel();
-        }
+        self.0.folders.cancel(&id, None);
+    }
+
+    /// Nobody waits for the description any more.
+    pub fn cancel_folder_description(&self, id: String) {
+        self.0.folders.cancel(&id, Some(Work::Description));
     }
 
     /// A description of the folder from its summaries. Nothing is saved: the person can change it first.
