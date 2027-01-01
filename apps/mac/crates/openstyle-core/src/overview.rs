@@ -1,7 +1,7 @@
 //! What the meetings of a folder say together (`folder-overview.ts`). Each read makes it new from the summaries
 //! and from what a model wrote before. No read asks a model.
 
-use crate::{Core, OpenstyleCore, database, transcripts::invalid};
+use crate::{Core, OpenstyleCore, RT, database, transcripts::invalid};
 use openstyle_db::overview::{InFolder, Standing};
 use openstyle_meetings::{
     overview::{self, GIST, Input, Item, Kind, Marks, Meeting, Raw},
@@ -257,13 +257,11 @@ impl Core {
     }
 }
 
-#[uniffi::export]
-impl OpenstyleCore {
-    /// What the meetings of a folder say together.
-    pub fn folder_overview(&self, id: String) -> Result<FolderOverview, CoreError> {
-        let folder = self.0.folder(&id)?;
+impl Core {
+    fn folder_overview(&self, id: &str) -> Result<FolderOverview, CoreError> {
+        let folder = self.folder(id)?;
         let (speakers, tags) = {
-            let db = self.0.db();
+            let db = self.db();
             (
                 db.speakers_of(&folder.scope).map_err(database)?,
                 db.tags_of(&folder.scope).map_err(database)?,
@@ -314,7 +312,7 @@ impl OpenstyleCore {
                     is_old: input.as_ref().is_none_or(|i| i.hash != s.input_hash),
                 }),
             can_write: input.is_some(),
-            is_writing: self.0.folders.writes(&id),
+            is_writing: self.folders.writes(id),
             summarized: folder
                 .meetings
                 .iter()
@@ -337,6 +335,16 @@ impl OpenstyleCore {
                 })
                 .collect(),
         })
+    }
+}
+
+#[uniffi::export]
+impl OpenstyleCore {
+    /// What the meetings of a folder say together. A big folder needs a moment.
+    pub async fn folder_overview(&self, id: String) -> Result<FolderOverview, CoreError> {
+        let core = self.0.clone();
+        let work = RT.spawn_blocking(move || core.folder_overview(&id));
+        work.await.unwrap_or(Err(CoreError::Cancelled))
     }
 
     /// The person marks a task as done, or as open again.

@@ -2229,9 +2229,9 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func finishFolderTask(folder: String, key: String, done: Bool) throws 
     
     /**
-     * What the meetings of a folder say together.
+     * What the meetings of a folder say together. A big folder needs a moment.
      */
-    func folderOverview(id: String) throws  -> FolderOverview
+    func folderOverview(id: String) async throws  -> FolderOverview
     
     /**
      * The person takes a decision or a question away, or brings it back.
@@ -3249,16 +3249,22 @@ open func finishFolderTask(folder: String, key: String, done: Bool)throws   {try
 }
     
     /**
-     * What the meetings of a folder say together.
+     * What the meetings of a folder say together. A big folder needs a moment.
      */
-open func folderOverview(id: String)throws  -> FolderOverview  {
-    return try  FfiConverterTypeFolderOverview_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
-        uniffiCallStatus in
-    uniffi_openstyle_core_fn_method_openstylecore_folder_overview(
-            self.uniffiCloneHandle(),
-        FfiConverterString.lower(id),uniffiCallStatus
-    )
-})
+open func folderOverview(id: String)async throws  -> FolderOverview  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_folder_overview(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(id)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeFolderOverview_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
 }
     
     /**
@@ -5022,7 +5028,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_finish_folder_task() != 9730) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_folder_overview() != 26333) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_folder_overview() != 18075) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_hide_folder_item() != 37368) {

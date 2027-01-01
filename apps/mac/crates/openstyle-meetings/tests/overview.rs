@@ -6,7 +6,7 @@ use common::{Random, compare};
 use openstyle_meetings::{
     enhance::pieces::tokens,
     memory::{self, Place},
-    overview::{self, Input, Kind, Meeting},
+    overview::{self, Input, Kind, Marks, Meeting},
     standing,
 };
 use openstyle_providers::{
@@ -304,4 +304,40 @@ fn what_a_model_knows_of_earlier_meetings() {
     }
     compare("memory_terms", terms);
     compare("memory_text", texts);
+}
+
+/// 300 meetings with 4,800 items. Before each text was read only once, this took more than half a minute, also in a
+/// release build.
+#[test]
+fn a_big_folder() {
+    let mut random = Random(25);
+    let words = [
+        "river", "piano", "ladder", "window", "basket", "candle", "harbour", "engine", "meadow",
+        "pencil", "bridge", "violin", "contract", "price",
+    ];
+    let mut list = |count: usize| -> Vec<String> {
+        let item = |r: &mut Random| {
+            let said: Vec<&str> = (0..14).map(|_| *r.pick(&words)).collect();
+            format!("The team {} {}", said.join(" "), r.below(1000))
+        };
+        (0..count).map(|_| item(&mut random)).collect()
+    };
+    let all: Vec<Meeting> = (0..300)
+        .map(|i| {
+            let tasks: Vec<Value> = list(6).into_iter().map(|t| json!({ "task": t })).collect();
+            let summary =
+                json!({"decisions": list(5), "openQuestions": list(5), "actionItems": tasks});
+            Meeting {
+                id: format!("m{i}"),
+                started_at: Some(i),
+                summary: Some(summary.to_string()),
+                ..Meeting::default()
+            }
+        })
+        .collect();
+    let began = std::time::Instant::now();
+    assert!(overview::input(&all, &Marks::default(), None, None).is_some());
+    let time = began.elapsed();
+    println!("{time:?}");
+    assert!(time.as_secs() < 15, "{time:?}");
 }

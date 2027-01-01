@@ -1,7 +1,7 @@
 //! What the summaries of a folder say together (`folder-overview-pure.ts`, `folder-curation-input.ts`,
 //! `folder-description.ts`): equal items become one, and a model gets short notes.
 
-use crate::enhance::summary::is_same;
+use crate::enhance::summary::Meaning;
 use openstyle_providers::{js, re};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -214,13 +214,17 @@ pub fn group(items: &[Raw], meetings: &[Meeting], by_owner: bool) -> Vec<Item> {
     };
     let start = |m: usize| meetings[m].started_at.unwrap_or(0);
     let mut groups: Vec<Item> = vec![];
+    // Of the first text of each group.
+    let mut read: Vec<(Meaning, Vec<&str>)> = vec![];
     for item in items {
         let key = key(&meetings[item.meeting].id, &item.text);
-        let same = groups.iter_mut().find(|g| {
-            is_same(&g.text, &item.text)
-                && numbers(&g.text) == numbers(&item.text)
+        let (meaning, count) = (Meaning::of(&item.text), numbers(&item.text));
+        let same = groups.iter_mut().zip(&read).find(|(g, (m, n))| {
+            *n == count
+                && m.is_same(&meaning)
                 && (!by_owner || agree(&g.owner, &item.owner) && agree(&g.due, &item.due))
         });
+        let same = same.map(|(g, _)| g);
         let Some(group) = same else {
             groups.push(Item {
                 text: item.text.clone(),
@@ -229,6 +233,7 @@ pub fn group(items: &[Raw], meetings: &[Meeting], by_owner: bool) -> Vec<Item> {
                 meetings: vec![item.meeting],
                 keys: vec![key],
             });
+            read.push((meaning, count));
             continue;
         };
         // The newer meeting knows it better.

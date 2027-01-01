@@ -4,7 +4,10 @@
 use openstyle_providers::{js, re};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::collections::HashSet;
+use std::{
+    collections::HashSet,
+    hash::{DefaultHasher, Hash, Hasher},
+};
 use unicode_normalization::UnicodeNormalization;
 
 /// A longer meeting gets no summary, because it would cost more calls.
@@ -216,13 +219,48 @@ fn content(text: &str) -> HashSet<String> {
 /// Two items say the same in other words. The parts of a long meeting overlap, and a small model repeats
 /// itself.
 pub fn is_same(a: &str, b: &str) -> bool {
-    if same_text(a) == same_text(b) {
-        return true;
+    Meaning::of(a).is_same(&Meaning::of(b))
+}
+
+/// What `is_same` reads of a text. For many comparisons, read each text only once.
+pub struct Meaning {
+    text: String,
+    /// A number for each word of `content`, sorted.
+    words: Vec<u64>,
+}
+
+impl Meaning {
+    pub fn of(text: &str) -> Self {
+        let number = |word: String| {
+            let mut hasher = DefaultHasher::new();
+            word.hash(&mut hasher);
+            hasher.finish()
+        };
+        let mut words: Vec<u64> = content(text).into_iter().map(number).collect();
+        words.sort_unstable();
+        Self {
+            text: same_text(text),
+            words,
+        }
     }
-    let (a, b) = (content(a), content(b));
-    let small = a.len().min(b.len());
-    let need = if small >= 5 { 0.7 } else { 0.8 };
-    small >= 3 && a.intersection(&b).count() as f64 / small as f64 >= need
+
+    pub fn is_same(&self, other: &Self) -> bool {
+        if self.text == other.text {
+            return true;
+        }
+        let small = self.words.len().min(other.words.len());
+        let need = if small >= 5 { 0.7 } else { 0.8 };
+        if small < 3 {
+            return false;
+        }
+        let (mut a, mut b, mut shared) = (0, 0, 0);
+        while let (Some(x), Some(y)) = (self.words.get(a), other.words.get(b)) {
+            shared += usize::from(x == y);
+            a += usize::from(x <= y);
+            b += usize::from(y <= x);
+        }
+        shared as f64 / small as f64 >= need
+    }
 }
 
 /// The decision is only a task of the other list.

@@ -234,13 +234,13 @@ impl Case {
         }
     }
 
-    fn compare(&self, when: &str) {
+    async fn compare(&self, when: &str) {
         let steps = FOLDERS
             .iter()
             .flat_map(|f| [json!(["overview", f]), json!(["standing", f])]);
         let theirs = electron(&self.copy, &steps.collect::<Vec<_>>());
         for (folder, theirs) in FOLDERS.iter().zip(theirs.chunks(2)) {
-            let own = as_electron(&self.core.folder_overview(folder.to_string()).unwrap());
+            let own = as_electron(&self.core.folder_overview(folder.to_string()).await.unwrap());
             let (o, s) = (&theirs[0], &theirs[1]);
             let theirs = json!({
                 "summarized": o["counts"]["summarized"], "action_items": o["action_items"], "decisions": o["decisions"], "open_questions": o["open_questions"],
@@ -254,15 +254,15 @@ impl Case {
     }
 }
 
-#[test]
-fn the_same_overview_as_the_electron_app() {
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_overview_as_the_electron_app() {
     let mut marked = 0;
     for seed in 1..=6 {
         let case = Case::new(seed);
-        case.compare("new");
+        case.compare("new").await;
         let mut steps = vec![];
         for folder in ["work", "inner"] {
-            let all = case.core.folder_overview(folder.into()).unwrap();
+            let all = case.core.folder_overview(folder.into()).await.unwrap();
             for task in all.tasks.iter().step_by(2) {
                 case.core
                     .finish_folder_task(folder.into(), task.key.clone(), true)
@@ -283,7 +283,7 @@ fn the_same_overview_as_the_electron_app() {
         }
         marked += steps.len();
         assert!(electron(&case.copy, &steps).iter().all(|done| done == true));
-        case.compare("after the marks");
+        case.compare("after the marks").await;
 
         // A model wrote about the folder: some of its items are about a meeting that is not here.
         let list = r#"[{"text":" The lamp costs 95 euros. ","source_ids":["m01","m02","m03","m04","m05","gone"]},{"text":"Nobody said it","source_ids":["gone"]},{"text":"the lamp costs 95  euros.","source_ids":["m01","m02","m03","m04","m05"]},{"text":"","source_ids":[]}]"#;
@@ -295,8 +295,8 @@ fn the_same_overview_as_the_electron_app() {
                 ),
             );
         }
-        case.compare("after a model");
-        let written = case.core.folder_overview("work".into()).unwrap();
+        case.compare("after a model").await;
+        let written = case.core.folder_overview("work".into()).await.unwrap();
         assert!(written.curated && written.standing.unwrap().is_old);
         if let Some(item) = written.decisions.first() {
             for hidden in [true, false] {
@@ -315,18 +315,18 @@ fn the_same_overview_as_the_electron_app() {
                     ),
                     [json!(true)]
                 );
-                case.compare("a curated item");
+                case.compare("a curated item").await;
             }
         }
     }
     assert!(marked > 60, "{marked} marks");
 }
 
-#[test]
-fn what_is_not_there() {
+#[tokio::test(flavor = "multi_thread")]
+async fn what_is_not_there() {
     let case = Case::new(3);
     let core = &case.core;
-    assert!(core.folder_overview("gone".into()).is_err());
+    assert!(core.folder_overview("gone".into()).await.is_err());
     assert!(
         core.finish_folder_task("work".into(), "0123456789abcdef".into(), true)
             .is_err()
@@ -337,7 +337,7 @@ fn what_is_not_there() {
                 .is_err()
         );
     }
-    let empty = core.folder_overview("empty".into()).unwrap();
+    let empty = core.folder_overview("empty".into()).await.unwrap();
     assert!(!empty.can_write && empty.tasks.is_empty() && empty.standing.is_none());
 }
 
@@ -523,7 +523,7 @@ async fn a_text_that_comes_by_itself() {
         );
     }
     // What is written stays, and a folder without a change does not ask again.
-    let standing = case.core.folder_overview("inner".into()).unwrap();
+    let standing = case.core.folder_overview("inner".into()).await.unwrap();
     assert!(standing.curated && !standing.is_writing && !standing.standing.unwrap().is_old);
     case.core.move_meetings(vec!["m00".into()], None).unwrap();
     assert_eq!(until(2).await.len(), 2);
@@ -537,6 +537,7 @@ async fn a_text_that_comes_by_itself() {
     assert!(
         case.core
             .folder_overview("home".into())
+            .await
             .unwrap()
             .standing
             .is_none()
