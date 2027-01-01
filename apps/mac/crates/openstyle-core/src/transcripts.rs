@@ -175,6 +175,7 @@ impl Drop for Slot {
     fn drop(&mut self) {
         self.core.leave_aligner(&self.id, self.job.cancelled());
         self.core.jobs.running().remove(&self.id);
+        self.core.search.changed(&self.id);
     }
 }
 
@@ -207,6 +208,11 @@ impl Jobs {
             .iter()
             .filter(|(_, j)| kinds.contains(&j.now().kind));
         all.next().map(|(id, _)| id.clone())
+    }
+
+    /// Nothing works on a meeting.
+    pub fn rest(&self) -> bool {
+        self.running().is_empty()
     }
 
     pub fn is_free(&self, meeting: &str) -> bool {

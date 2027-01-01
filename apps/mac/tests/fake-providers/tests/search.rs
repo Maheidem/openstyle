@@ -1,0 +1,858 @@
+//! The search through the API of Swift, with false models: the index that keeps itself fresh, and the same
+//! places as the Electron app. All texts are made.
+
+mod common;
+
+use common::{Fake, pids, worker};
+use openstyle_core::{
+    search::{Ask, Scope, Way, Within},
+    *,
+};
+use serde_json::{Value, json};
+use std::{
+    io::Write,
+    path::{Path, PathBuf},
+    process::{Command, Stdio},
+    sync::Arc,
+    time::Duration,
+};
+
+const MODEL: &str = "embeddinggemma-2-bf16-text";
+const SUBJECTS: [&str; 12] = [
+    "the price of the lamp",
+    "o farol de Lisboa",
+    "the release on Friday",
+    "a segunda versão do contrato",
+    "the numbers from March",
+    "les clés du bureau",
+    "the garden and the gate",
+    "das Angebot für Søren",
+    "the budget for the second year",
+    "uma reunião com a equipe",
+    "the 3.5 percent of Dr. Souza",
+    "会議は金曜日です。予算を見ます。",
+];
+
+struct NoSecrets;
+impl SecretStore for NoSecrets {
+    fn get(&self, _: String) -> Result<Option<String>, CoreError> {
+        Ok(None)
+    }
+    fn set(&self, _: String, _: Option<String>) -> Result<(), CoreError> {
+        Ok(())
+    }
+}
+
+struct Random(u64);
+impl Random {
+    fn below(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % n as u64) as usize
+    }
+    fn text(&mut self, parts: usize) -> String {
+        let all = (0..1 + self.below(parts)).map(|_| {
+            let words = [
+                "We talk about",
+                "Falamos sobre",
+                "And then",
+                "Nobody knows",
+                "\"Yes\", and",
+            ];
+            let end = [". ", "? ", ", ", ".\n", " "][self.below(5)];
+            format!("{} {}{end}", words[self.below(5)], SUBJECTS[self.below(12)])
+        });
+        all.collect()
+    }
+}
+
+struct Case {
+    dir: tempfile::TempDir,
+    fake: Fake,
+    worker: PathBuf,
+    core: Arc<OpenstyleCore>,
+}
+
+fn text(path: impl AsRef<Path>) -> String {
+    path.as_ref().to_string_lossy().into_owned()
+}
+
+impl Case {
+    fn new() -> Self {
+        let (dir, fake, worker) = (tempfile::tempdir().unwrap(), Fake::start(), worker());
+        let programs = Programs {
+            mlx_worker: Some(text(&worker)),
+            hf_home: Some(text(dir.path().join("hf"))),
+            false_cloud: Some(format!("{}/v1", fake.url)),
+            ..Programs::default()
+        };
+        Self::of(dir, fake, worker, programs)
+    }
+
+    fn of(dir: tempfile::TempDir, fake: Fake, worker: PathBuf, programs: Programs) -> Self {
+        let vec0 = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
+        );
+        let data = text(dir.path().join("data"));
+        let core = OpenstyleCore::new(data, vec0.into(), programs, Arc::new(NoSecrets)).unwrap();
+        Self {
+            dir,
+            fake,
+            worker,
+            core,
+        }
+    }
+
+    fn file(&self) -> PathBuf {
+        self.dir.path().join("data/openstyle-native.sqlite")
+    }
+
+    fn sql_in(&self, file: &Path, sql: &str) -> String {
+        let mut child = Command::new("/usr/bin/sqlite3")
+            .args(["-json", "-cmd", ".timeout 5000"])
+            .arg(file)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let sql = format!("PRAGMA trusted_schema = ON; PRAGMA foreign_keys = ON;\n{sql}");
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(sql.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(out.status.success());
+        String::from_utf8(out.stdout).unwrap()
+    }
+    fn sql(&self, sql: &str) -> String {
+        self.sql_in(&self.file(), sql)
+    }
+
+    async fn load(&self, provider: &str, id: &str) {
+        self.core
+            .download_model(provider.into(), id.into())
+            .unwrap();
+        let repo = self.dir.path().join("hf/hub");
+        let name = if provider.ends_with("embed") {
+            "embeddinggemma"
+        } else {
+            "Reranker"
+        };
+        for _ in 0..2_000 {
+            let there = std::fs::read_dir(&repo).into_iter().flatten().flatten();
+            let there = there.filter(|e| e.file_name().to_string_lossy().contains(name));
+            let snapshots = there.flat_map(|e| {
+                std::fs::read_dir(e.path().join("snapshots"))
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+            });
+            if snapshots
+                .into_iter()
+                .any(|s| s.path().join("model.safetensors").exists())
+            {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        panic!("{id} does not come");
+    }
+
+    /// With the model of the search.
+    async fn ready(&self) {
+        self.load("local-mlx-embed", MODEL).await;
+        self.core
+            .use_search_model(Some(MODEL.into()))
+            .await
+            .unwrap();
+    }
+
+    async fn until(&self, what: &str, good: impl Fn(&SearchStatus) -> bool) -> SearchStatus {
+        for _ in 0..1_500 {
+            let status = self.core.search_status().unwrap();
+            if good(&status) {
+                return status;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("{what}: {:?}", self.core.search_status());
+    }
+
+    /// The requests to the model of the search, without those that only ask.
+    fn embedded(&self) -> Vec<String> {
+        let calls =
+            std::fs::read_to_string(self.worker.with_file_name("finder.calls")).unwrap_or_default();
+        let _ = std::fs::write(self.worker.with_file_name("finder.calls"), "");
+        calls
+            .lines()
+            .filter(|l| l.contains("title: none"))
+            .map(Into::into)
+            .collect()
+    }
+    fn mode(&self, mode: &str) {
+        std::fs::write(self.worker.with_file_name("finder.mode"), mode).unwrap();
+    }
+
+    async fn ask(&self, question: &str, within: MeetingsIn) -> Vec<SearchHit> {
+        self.core
+            .search_meetings(question.into(), within, vec![], 10)
+            .await
+            .unwrap()
+    }
+
+    /// Meetings with texts, tags, folders and summaries.
+    fn fill(&self, count: usize) {
+        let mut random = Random(9);
+        let mut sql = String::from(
+            "BEGIN; INSERT INTO meeting_folders (id, name, parent_id, created_at, updated_at) VALUES ('work', 'Work', NULL, 1, 1), ('inner', 'Inner', 'work', 1, 1), ('home', 'Home', NULL, 1, 1);
+             INSERT INTO tags (id, name, created_at) VALUES ('t1', 'money', 1), ('t2', 'urgent', 1);\n",
+        );
+        let quoted = |t: &str| format!("'{}'", t.replace('\'', "''"));
+        for m in 0..count {
+            let folder = ["NULL", "'work'", "'inner'", "'home'"][m % 4];
+            let title = if m % 5 == 4 {
+                "NULL".into()
+            } else {
+                quoted(&format!("Talk {m}: {}", SUBJECTS[m % 12]))
+            };
+            let language = ["NULL", "'en'", "'pt'", "'auto'", "'ja'"][m % 5];
+            sql += &format!(
+                "INSERT INTO meetings (id, title, status, started_at, created_at, folder_id, language) VALUES ('m{m:02}', {title}, 'summarized', {}, 5, {folder}, {language});\n",
+                m * 1_000
+            );
+            for s in 0..1 + random.below(40) {
+                let long = if random.below(15) == 0 { 70 } else { 3 };
+                let (own, better) = (random.text(long), random.below(3) == 0);
+                let better = if better {
+                    quoted(&random.text(3))
+                } else {
+                    "NULL".into()
+                };
+                let source = ["'mic'", "'system'"][random.below(2)];
+                sql += &format!(
+                    "INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, enhanced_text, status) VALUES ('m{m:02}:{s}', 'm{m:02}', {source}, {s}, {}, {}, {}, {better}, 'ok');\n",
+                    s * 9_000,
+                    s * 9_000 + 8_000,
+                    quoted(&own)
+                );
+            }
+            if m % 3 == 0 {
+                sql += &format!(
+                    "INSERT INTO meeting_summaries (meeting_id, markdown, created_at) VALUES ('m{m:02}', {}, 1);\n",
+                    quoted(&format!("# Summary\n\n{}", random.text(50)))
+                );
+            }
+            for (n, tag) in [(2, "t1"), (7, "t2")] {
+                if m % n == 0 {
+                    sql += &format!(
+                        "INSERT INTO meeting_tags (meeting_id, tag_id, source, created_at) VALUES ('m{m:02}', '{tag}', 'user', 1);\n"
+                    );
+                }
+            }
+        }
+        self.sql(&(sql + "COMMIT;"));
+    }
+
+    /// The code of the Electron app on a copy of the database.
+    fn electron(&self, file: &Path, mode: &str, questions: &[Value]) -> Vec<Value> {
+        let tool = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tools/electron-db/search.mjs"
+        );
+        let mut child = Command::new("node")
+            .args([tool, &text(file), mode])
+            .env("TMPDIR", std::env::temp_dir())
+            .env(
+                "HF_HOME",
+                std::env::var("OPENSTYLE_REAL_HF_HOME")
+                    .map_or(self.dir.path().join("hf"), Into::into),
+            )
+            .env("HF_HUB_OFFLINE", "1")
+            .env("OPENSTYLE_MLX_EMBED_WORKER", &self.worker)
+            .env("OPENSTYLE_MLX_RERANK_WORKER", &self.worker)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("node");
+        let input: String = questions.iter().map(|q| format!("{q}\n")).collect();
+        child
+            .stdin
+            .take()
+            .unwrap()
+            .write_all(input.as_bytes())
+            .unwrap();
+        let out = child.wait_with_output().unwrap();
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        let out = String::from_utf8(out.stdout).unwrap();
+        let lines = out.lines().filter_map(|l| l.strip_prefix('\u{1e}'));
+        lines.map(|l| serde_json::from_str(l).unwrap()).collect()
+    }
+}
+
+/// All but the time.
+const INDEX: &str = "SELECT c.meeting_id, ordinal, kind, segment_ids, char_start, char_end, start_ms, end_ms, token_estimate, text_hash, model_id
+    FROM meeting_chunks c ORDER BY 1, 2;
+  SELECT meeting_id, model_id, source_hash, folder_key, chunk_count, error_kind, attempts FROM meeting_index_state ORDER BY 1;";
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_as_the_electron_app() {
+    let case = Case::new();
+    case.fill(24);
+    let copy = case.dir.path().join("copy.db");
+    case.sql(&format!("VACUUM INTO '{}';", text(&copy)));
+    case.load("local-mlx-rerank", "qwen3-reranker-0.6b").await;
+    case.ready().await;
+    case.until("the index", |s| s.ready == 24).await;
+    case.sql_in(
+        &copy,
+        &format!("INSERT INTO settings (key, value) VALUES ('search_embedding_model', '{MODEL}');"),
+    );
+    let done = case.electron(&copy, "index", &[]);
+    assert!(done.iter().all(|d| d[1] == "indexed"), "{done:?}");
+    let (own, theirs) = (case.sql(INDEX), case.sql_in(&copy, INDEX));
+    assert!(own.lines().count() > 150);
+    for (own, theirs) in own.lines().zip(theirs.lines()) {
+        assert_eq!(own, theirs);
+    }
+    assert_eq!(own, theirs);
+
+    // The Electron app finds nothing to do in the index that Rust made: nobody waits for a new one.
+    let moved = case.dir.path().join("moved.db");
+    case.sql(&format!("VACUUM INTO '{}';", text(&moved)));
+    let again = case.electron(&moved, "index", &[]);
+    assert!(again.iter().all(|d| d[1] == "done"), "{again:?}");
+
+    let folder = |id: &str| {
+        (
+            Within::Folder(id.into()),
+            json!({"kind": "folder", "folderId": id}),
+        )
+    };
+    let places = [
+        (Within::All, json!({"kind": "all"})),
+        (Within::NoFolder, json!({"kind": "unfiled"})),
+        folder("work"),
+        folder("inner"),
+        folder("gone"),
+        (
+            Within::Meeting("m03".into()),
+            json!({"kind": "meeting", "meetingId": "m03"}),
+        ),
+    ];
+    let not: [&[&str]; 3] = [
+        &[],
+        &["m01", "m02"],
+        &["m01", "m02", "m03", "m05", "m06", "m07", "m09", "m01"],
+    ];
+    let mut asked = vec![];
+    for (n, subject) in SUBJECTS.iter().enumerate() {
+        for (p, (within, scope)) in places.iter().enumerate() {
+            let (not, tags): (_, &[&str]) = (
+                not[(n + p) % 3],
+                [&[][..], &["money"], &["money", "urgent"]][n % 3],
+            );
+            let time = (n % 4 == 1).then_some((3_000, 15_000));
+            let (mut question, way) = match n % 4 {
+                0 | 1 => (json!({"mode": "dense"}), Way::Near),
+                2 => (json!({"mode": "hybrid"}), Way::NearAndWords { answers: 0 }),
+                _ => (
+                    json!({"mode": "hybrid", "rerank": {"candidates": 15}}),
+                    Way::NearAndWords { answers: 15 },
+                ),
+            };
+            question["query"] = json!({"kind": "text", "text": format!("What about {subject}?")});
+            if p == 0 && n % 2 == 0 {
+                question["query"] = json!({"kind": "meeting", "meetingId": "m04"});
+            }
+            question["scope"] = scope.clone();
+            question["tags"] = json!(tags);
+            question["excludeMeetingIds"] = json!(not);
+            question["k"] = json!(8);
+            if let Some((from, to)) = time {
+                question["dateRange"] = json!({"fromMs": from, "toMs": to});
+            }
+            let all = |t: &[&str]| t.iter().map(|t| t.to_string()).collect();
+            let scope = Scope {
+                within: within.clone(),
+                tags: all(tags),
+                time,
+                not: all(not),
+            };
+            asked.push((question, scope, way));
+        }
+    }
+    let questions: Vec<Value> = asked.iter().map(|a| a.0.clone()).collect();
+    // On the same rows: two places with the same score stand in the order of their row numbers.
+    let theirs = case.electron(&moved, "ask", &questions);
+    assert_eq!(theirs.len(), asked.len());
+    let (mut full, mut answered) = (0, 0);
+    for ((question, scope, way), theirs) in asked.iter().zip(&theirs) {
+        let ask = match question["query"]["text"].as_str() {
+            Some(text) => Ask::Text(text),
+            None => Ask::Like("m04"),
+        };
+        let own = case.core.find_places(ask, scope, *way, 8).await.unwrap();
+        let theirs = theirs.as_array().unwrap();
+        full += usize::from(!theirs.is_empty());
+        let names = |h: &Value| json!([h[0], h[1], h[2], h[3], h[6]]);
+        let places: Vec<Value> = own
+            .iter()
+            .map(|(h, text)| {
+                json!([
+                    h.piece.meeting,
+                    h.piece.ordinal,
+                    h.piece.kind,
+                    h.piece.start_ms,
+                    text
+                ])
+            })
+            .collect();
+        assert_eq!(
+            places,
+            theirs.iter().map(names).collect::<Vec<_>>(),
+            "{question}"
+        );
+        for ((own, _), theirs) in own.iter().zip(theirs) {
+            assert!(
+                (own.score - theirs[4].as_f64().unwrap()).abs() < 1e-6,
+                "{question}"
+            );
+            assert_eq!(own.answers, theirs[5].as_f64(), "{question}");
+            answered += usize::from(own.answers.is_some());
+        }
+    }
+    assert!(
+        full > 45 && answered > 50,
+        "{full} with a place, {answered} with an answer"
+    );
+    let core = case.core.clone();
+    tokio::task::spawn_blocking(move || core.stop())
+        .await
+        .unwrap();
+    assert_eq!(pids(&case.worker).len(), 0, "nothing runs after the end");
+}
+
+/// Each change comes into the index by itself, and only new texts go to the model.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_index_stays_fresh() {
+    let case = Case::new();
+    case.fill(8);
+    let off = case
+        .core
+        .search_meetings("lamp".into(), MeetingsIn::All, vec![], 5)
+        .await;
+    assert!(matches!(off, Err(CoreError::Setup { text }) if text.contains("Models")));
+    assert_eq!(
+        case.core.search_status().unwrap(),
+        SearchStatus {
+            model: None,
+            ready: 0,
+            meetings: 8,
+            failed: 0
+        }
+    );
+    let too_early = case.core.use_search_model(Some(MODEL.into())).await;
+    assert!(matches!(too_early, Err(CoreError::Setup { .. })));
+    case.ready().await;
+    let status = case.until("the index", |s| s.ready == 8).await;
+    assert_eq!(status.model.as_deref(), Some(MODEL));
+    assert!(!case.embedded().is_empty());
+
+    // A title: only the piece with the title is new.
+    case.core
+        .rename_meeting("m01".into(), "Zebra crossing".into())
+        .unwrap();
+    let began = std::time::Instant::now();
+    for _ in 0..500 {
+        if case.ask("zebra crossing", MeetingsIn::All).await[0].place == SearchPlace::Title {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(
+        began.elapsed() < Duration::from_secs(2),
+        "told at once, and not found by a look at all meetings"
+    );
+    let first = &case.ask("zebra crossing", MeetingsIn::All).await[0];
+    assert_eq!(
+        (&*first.meeting, first.place, &*first.text),
+        ("m01", SearchPlace::Title, "Zebra crossing")
+    );
+    assert_eq!(first.title.as_deref(), Some("Zebra crossing"));
+    let calls = case.embedded();
+    assert_eq!(calls.len(), 1, "{calls:?}");
+    assert!(calls[0].starts_with("embed 1 "), "{calls:?}");
+
+    // A move: found in the new folder at once, and the model is not asked.
+    case.core
+        .move_meetings(vec!["m01".into()], Some("home".into()))
+        .unwrap();
+    let home = || MeetingsIn::Folder { id: "home".into() };
+    assert_eq!(case.ask("zebra crossing", home()).await[0].meeting, "m01");
+    assert!(
+        case.ask("zebra crossing", MeetingsIn::NoFolder)
+            .await
+            .iter()
+            .all(|h| h.meeting != "m01")
+    );
+    let inside = case
+        .ask("release", MeetingsIn::Folder { id: "work".into() })
+        .await;
+    let inner = |h: &SearchHit| h.folder.as_deref() == Some("inner");
+    assert!(
+        inside.iter().any(inner)
+            && inside
+                .iter()
+                .all(|h| inner(h) || h.folder.as_deref() == Some("work"))
+    );
+    tokio::time::sleep(Duration::from_millis(4_500)).await; // a look at all meetings
+    assert_eq!(case.embedded(), Vec::<String>::new());
+
+    // A tag, and a meeting that is gone.
+    case.core
+        .set_meeting_tags("m01".into(), vec!["stripes".into()])
+        .unwrap();
+    let tagged = case
+        .core
+        .search_meetings("zebra".into(), MeetingsIn::All, vec!["stripes".into()], 50)
+        .await;
+    assert!(tagged.unwrap().iter().all(|h| h.meeting == "m01"));
+    case.core.delete_meeting("m01".into()).await.unwrap();
+    assert!(
+        case.ask("zebra crossing", MeetingsIn::All)
+            .await
+            .iter()
+            .all(|h| h.meeting != "m01")
+    );
+    case.until("seven", |s| s.ready == 7 && s.meetings == 7)
+        .await;
+
+    // Something outside this app changed a text: the next look at all meetings finds it.
+    case.sql("UPDATE meeting_segments SET enhanced_text = 'A giraffe in the kitchen.' WHERE id = 'm02:0';");
+    let mut found = false;
+    for _ in 0..400 {
+        found = case.ask("giraffe kitchen", MeetingsIn::All).await[0]
+            .text
+            .contains("giraffe");
+        if found {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert!(found);
+    assert!(matches!(
+        case.ask("giraffe", MeetingsIn::All).await[0].place,
+        SearchPlace::Transcript { .. }
+    ));
+    assert!(case.ask("  ", MeetingsIn::All).await.is_empty());
+
+    case.core.use_search_model(None).await.unwrap();
+    assert_eq!(case.core.search_status().unwrap().ready, 0);
+    assert!(case.fake.seen().is_empty(), "nothing left this Mac");
+}
+
+/// A fault of the model is no end: the meeting comes again, and the others go on.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_that_fails() {
+    let case = Case::new();
+    case.ready().await;
+    case.mode("short");
+    case.fill(3);
+    let status = case.until("the faults", |s| s.failed == 3).await;
+    assert_eq!(status.ready, 0);
+    let kinds =
+        case.sql("SELECT DISTINCT error_kind AS k, attempts AS a FROM meeting_index_state;");
+    assert!(
+        kinds.contains(r#"[{"k":"embed_bad_response","a":1}]"#),
+        "{kinds}"
+    );
+    let asked = case
+        .core
+        .search_meetings("lamp".into(), MeetingsIn::All, vec![], 5)
+        .await;
+    assert!(matches!(asked, Err(CoreError::Helper { .. })));
+    case.mode("");
+    assert!(
+        case.ask("lamp", MeetingsIn::All).await.is_empty(),
+        "the rows are not there yet"
+    );
+    // Its time has come.
+    case.sql("UPDATE meeting_index_state SET indexed_at = indexed_at - 61000;");
+    case.until("all", |s| s.ready == 3 && s.failed == 0).await;
+}
+
+/// After the last try, a meeting waits for another text. Here another app writes it, so nobody tells it.
+#[tokio::test(flavor = "multi_thread")]
+async fn another_text_after_the_last_try() {
+    let case = Case::new();
+    case.ready().await;
+    case.mode("short");
+    case.fill(1);
+    case.until("the fault", |s| s.failed == 1).await;
+    // Four failures: there is no next time.
+    case.sql("UPDATE meeting_index_state SET attempts = 4, indexed_at = 1;");
+    case.mode("");
+    case.embedded();
+    tokio::time::sleep(Duration::from_millis(5_000)).await; // a look at all meetings
+    let status = case.core.search_status().unwrap();
+    assert_eq!(
+        (status.ready, status.failed),
+        (0, 1),
+        "the same text does not come again"
+    );
+    assert!(case.embedded().is_empty());
+    case.sql("UPDATE meeting_segments SET text = 'A giraffe in the kitchen.' WHERE id = 'm00:0';");
+    let status = case.until("the new text", |s| s.ready == 1).await;
+    assert_eq!(status.failed, 0);
+    let found = case.ask("giraffe kitchen", MeetingsIn::All).await;
+    assert!(found[0].text.contains("giraffe"));
+}
+
+/// The end of the app: each way to the models is closed, and no program runs or starts.
+#[tokio::test(flavor = "multi_thread")]
+async fn nothing_after_the_end() {
+    let case = Case::new();
+    case.fill(4);
+    case.load("local-mlx-rerank", "qwen3-reranker-0.6b").await;
+    case.ready().await;
+    case.until("the index", |s| s.ready == 4).await;
+    assert_eq!(pids(&case.worker).len(), 1);
+    // A search runs in this moment.
+    case.mode("slow");
+    let core = case.core.clone();
+    let late = tokio::spawn(async move {
+        core.search_meetings("lamp".into(), MeetingsIn::All, vec![], 5)
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(200)).await;
+    let (core, began) = (case.core.clone(), std::time::Instant::now());
+    tokio::task::spawn_blocking(move || core.stop())
+        .await
+        .unwrap();
+    assert!(began.elapsed() < Duration::from_secs(10));
+    assert!(matches!(late.await.unwrap(), Err(CoreError::Cancelled)));
+    case.mode("");
+    assert_eq!(pids(&case.worker).len(), 0);
+    let _ = std::fs::write(case.worker.with_file_name("finder.calls"), "");
+    case.sql("UPDATE meeting_segments SET text = 'Another text.';");
+    let search = case
+        .core
+        .search_meetings("lamp".into(), MeetingsIn::All, vec![], 5)
+        .await;
+    assert!(matches!(search, Err(CoreError::Cancelled)), "{search:?}");
+    for id in [Some(MODEL.to_owned()), None] {
+        let used = case.core.use_search_model(id).await;
+        assert!(matches!(used, Err(CoreError::Cancelled)), "{used:?}");
+    }
+    for way in [Way::Near, Way::NearAndWords { answers: 5 }] {
+        let found = case
+            .core
+            .find_places(Ask::Text("lamp"), &Scope::default(), way, 5)
+            .await;
+        assert!(matches!(found, Err(CoreError::Cancelled)));
+    }
+    tokio::time::sleep(Duration::from_millis(4_500)).await; // the time of a look at all meetings
+    assert_eq!(pids(&case.worker).len(), 0, "no program starts again");
+    let calls = std::fs::read_to_string(case.worker.with_file_name("finder.calls"));
+    assert_eq!(calls.unwrap_or_default(), "");
+}
+
+/// The gate of phase 3-1: the 147 searches of the old chat eval with the real models, in both engines. By hand:
+///
+///   OPENSTYLE_REAL_WORKER=<program> OPENSTYLE_REAL_HF_HOME=<an own folder> \
+///   cargo nextest run -p fake-providers --test search --run-ignored only --no-capture
+///
+/// Take the GPU lock first. What is missing in that folder comes from Hugging Face: about 1.8 GB.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the real worker, real models and the GPU"]
+async fn real_searches() {
+    use openstyle_providers::{local, models};
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+    let (worker, home) = (var("OPENSTYLE_REAL_WORKER"), var("OPENSTYLE_REAL_HF_HOME"));
+    let began = std::time::Instant::now();
+    let downloads = Arc::new(models::Models::new(local::Programs {
+        models: Some(home.clone().into()),
+        ..Default::default()
+    }));
+    for (provider, id) in [
+        ("local-mlx-embed", MODEL),
+        ("local-mlx-rerank", "qwen3-reranker-0.6b"),
+    ] {
+        downloads.download(provider, id).unwrap();
+        loop {
+            match downloads.state(provider, id).unwrap() {
+                models::State::Downloading { .. } => {
+                    tokio::time::sleep(Duration::from_millis(500)).await
+                }
+                end => break assert_eq!(end, models::State::Ready, "{id}"),
+            }
+        }
+    }
+    println!("models: {:.0?}", began.elapsed());
+    let programs = Programs {
+        mlx_worker: Some(worker.clone()),
+        hf_home: Some(home),
+        ..Programs::default()
+    };
+    let case = Case::of(
+        tempfile::tempdir().unwrap(),
+        Fake::start(),
+        worker.into(),
+        programs,
+    );
+    let tool = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/electron-db/chat-corpus.mjs"
+    );
+    let out = Command::new("node")
+        .arg(tool)
+        .arg(case.file())
+        .env("TMPDIR", std::env::temp_dir())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = String::from_utf8(out.stdout).unwrap();
+    let lines = out.lines().filter_map(|l| l.strip_prefix('\u{1e}'));
+    let searches: Vec<Value> = lines.map(|l| serde_json::from_str(l).unwrap()).collect();
+    assert_eq!(searches.len(), 147);
+    let copy = case.dir.path().join("copy.db");
+    case.sql(&format!("VACUUM INTO '{}';", text(&copy)));
+    case.sql_in(
+        &copy,
+        &format!("INSERT INTO settings (key, value) VALUES ('search_embedding_model', '{MODEL}');"),
+    );
+
+    let began = std::time::Instant::now();
+    case.core
+        .use_search_model(Some(MODEL.into()))
+        .await
+        .unwrap();
+    println!("start of the model: {:.1?}", began.elapsed());
+    let began = std::time::Instant::now();
+    let status = loop {
+        let status = case.core.search_status().unwrap();
+        if status.ready + status.failed == 30 {
+            break status;
+        }
+        assert!(began.elapsed() < Duration::from_secs(300), "{status:?}");
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    };
+    assert_eq!(status.ready, 30);
+    println!("index: {:.1?} in Rust", began.elapsed());
+    let began = std::time::Instant::now();
+    case.electron(&copy, "index", &[]);
+    println!(
+        "index: {:.1?} in the Electron code, with the start of node and of the model",
+        began.elapsed()
+    );
+    assert_eq!(case.sql(INDEX), case.sql_in(&copy, INDEX), "the same index");
+    let moved = case.dir.path().join("moved.db");
+    case.sql(&format!("VACUUM INTO '{}';", text(&moved)));
+
+    let day = |date: &Value, after: i64| {
+        let days = date
+            .as_str()?
+            .splitn(3, '-')
+            .map(|n| n.parse().unwrap())
+            .collect::<Vec<i64>>();
+        // The corpus is from August to October 2026. The number is its 1 September.
+        let before = [(8, -31), (9, 0), (10, 30)]
+            .iter()
+            .find(|(m, _)| *m == days[1])
+            .expect("its month")
+            .1;
+        Some(1_788_220_800_000 + (before + days[2] - 1 + after) * 86_400_000)
+    };
+    let ways = [
+        ("near", json!({"mode": "dense"}), Way::Near),
+        (
+            "and words",
+            json!({"mode": "hybrid"}),
+            Way::NearAndWords { answers: 0 },
+        ),
+        (
+            "and the second model",
+            json!({"mode": "hybrid", "rerank": {"candidates": 30}}),
+            Way::NearAndWords { answers: 30 },
+        ),
+    ];
+    for (name, mode, way) in ways {
+        let scopes = searches.iter().map(|s| Scope {
+            time: day(&s["dateFrom"], 0).zip(day(&s["dateTo"], 1)),
+            ..Scope::default()
+        });
+        let scopes: Vec<Scope> = scopes.collect();
+        let question = |(s, scope): (&Value, &Scope)| {
+            let mut question = mode.clone();
+            question["query"] = json!({"kind": "text", "text": s["text"]});
+            question["scope"] = json!({"kind": "all"});
+            question["k"] = json!(10);
+            if let Some((from, to)) = scope.time {
+                question["dateRange"] = json!({"fromMs": from, "toMs": to});
+            }
+            question
+        };
+        let questions: Vec<Value> = searches.iter().zip(&scopes).map(question).collect();
+        let theirs = case.electron(&moved, "ask", &questions);
+        let (mut same, mut places, mut first, mut ten, mut largest) = (0, 0, 0, 0, 0_f64);
+        let began = std::time::Instant::now();
+        let mut other = vec![];
+        for ((search, scope), theirs) in searches.iter().zip(&scopes).zip(&theirs) {
+            let ask = Ask::Text(search["text"].as_str().unwrap());
+            let own = case.core.find_places(ask, scope, way, 10).await.unwrap();
+            let own_places: Vec<Value> = own
+                .iter()
+                .map(|(h, _)| json!([h.piece.meeting, h.piece.ordinal]))
+                .collect();
+            let theirs = theirs.as_array().unwrap();
+            let their_places: Vec<Value> = theirs.iter().map(|h| json!([h[0], h[1]])).collect();
+            places += own_places.len();
+            match own_places == their_places {
+                true => same += 1,
+                false => other.push(format!(
+                    "{}: {own_places:?}\n{their_places:?}",
+                    search["id"]
+                )),
+            }
+            for ((h, _), theirs) in own.iter().zip(theirs) {
+                largest = largest.max((h.score - theirs[4].as_f64().unwrap()).abs());
+            }
+            let good = |(h, _): &(openstyle_core::search::Hit, String)| {
+                let inside: Vec<Value> = serde_json::from_str(&h.piece.segments).unwrap();
+                search["good"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .any(|g| inside.contains(g))
+            };
+            first += usize::from(own.first().is_some_and(good));
+            ten += usize::from(own.iter().any(good));
+        }
+        println!(
+            "{name}: {same} of 147 searches equal, {places} places, largest difference of a score {largest:.1e}; right at the first place {first}, in the first ten {ten}; {:.0?} for each in Rust",
+            began.elapsed() / 147
+        );
+        assert!(
+            other.is_empty(),
+            "{}",
+            other[..other.len().min(3)].join("\n\n")
+        );
+    }
+    let core = case.core.clone();
+    tokio::task::spawn_blocking(move || core.stop())
+        .await
+        .unwrap();
+}

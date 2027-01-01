@@ -6,11 +6,12 @@ struct ModelsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: OSSpace.space5) {
-            OSPageHeader("Models", subtitle: "What turns your voice into text, and what corrects the text.")
+            OSPageHeader("Models", subtitle: "What turns your voice into text, corrects it, and finds it again.")
             if let fault = model.fault ?? model.keyFault { OSNotice(fault, tone: .destructive) }
             OSList {
                 chosen(.voice, "Voice", "No model yet. A dictation gives no text without one.")
                 chosen(.llm, "Language, for the cleanup", "No model. You get the words as you said them.")
+                if let finder = model.finder { self.finder(finder) }
             }
             OSSection("API keys") {
                 OSList {
@@ -61,6 +62,26 @@ struct ModelsView: View {
         }
     }
 
+    /// There is only one, so it needs no list.
+    private func finder(_ finder: SearchModel) -> some View {
+        let size = Int64(finder.sizeBytes).formatted(.byteCount(style: .file).locale(Locale(identifier: "en")))
+        return OSRow(finder.chosen ? finder.name : "Not chosen", note: finder.chosen ? "Search in your meetings" : "Search in your meetings · It finds a place by its meaning. \(finder.name), \(size), works on this Mac.", symbol: .search) {
+            switch finder.state {
+            case let .downloading(done, total, _): OSProgress("Download of \(finder.name)", value: total == 0 ? 0 : Double(done) / Double(total))
+            case let .failed(text): OSStatus(text, tone: .destructive)
+            default: EmptyView()
+            }
+        } trailing: {
+            switch finder.state {
+            case .ready:
+                if finder.chosen { OSActiveBadge("In use"); OSButton("Turn off", size: .sm) { model.stopFinder() }.accessibilityLabel("Turn off the search model") } else { OSButton("Use", size: .sm, loading: model.startsFinder) { model.useFinder() }.accessibilityLabel("Use the search model") }
+            case .downloading: OSButton("Cancel", size: .sm) { model.cancelFinder() }.accessibilityLabel("Cancel the download of the search model")
+            case .failed: OSButton("Try again", size: .sm) { model.downloadFinder() }.accessibilityLabel("Download the search model again")
+            case .notDownloaded, .needsKey: OSButton("Download", size: .sm) { model.downloadFinder() }.accessibilityLabel("Download the search model")
+            }
+        }
+    }
+
     private func memory(_ kind: ModelKind, _ title: String) -> some View {
         HStack(spacing: OSSpace.space4) {
             Text(title).osText(.label, OSColor.Neutral.foreground).frame(width: 120, alignment: .leading).accessibilityHidden(true)
@@ -83,7 +104,7 @@ struct ModelList: View {
         VStack(alignment: .leading, spacing: OSSpace.space4) {
             OSSearchField("Search models", text: $model.search, clearLabel: "Clear search")
                 .focused($searches)
-                .onAppear { searches = startsInSearch }
+                .takesFocus($searches, if: startsInSearch)
             let groups = model.groups(kind)
             if groups.isEmpty { OSEmptyState("No model matches", note: "Nothing matches “\(model.search)”.", symbol: .search) }
             OSModalScroll {

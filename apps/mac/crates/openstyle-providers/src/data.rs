@@ -17,6 +17,9 @@ pub struct Data {
     pub whisper_models: Vec<WhisperModel>,
     pub coreml_models: Vec<CoreMlModel>,
     pub llm_models: Vec<LlmModel>,
+    pub embed_models: Vec<FindModel>,
+    /// Nobody chooses it: Ask uses it when it is there.
+    pub rerank_model: FindModel,
     pub retired_models: HashMap<String, String>,
     pub presets: Vec<Preset>,
     pub instruct_profiles: HashMap<String, Map<String, Value>>,
@@ -154,6 +157,21 @@ pub struct LlmModel {
     pub peak_bytes: u64,
     /// It makes the model faster. The download takes both.
     pub draft_hf_id: Option<String>,
+    #[serde(flatten)]
+    pub card: Card,
+}
+
+/// A model of the search.
+#[derive(Deserialize)]
+pub struct FindModel {
+    pub id: String,
+    pub hf_id: String,
+    /// Only this commit: the vectors of another one do not fit to those in the index.
+    pub revision: String,
+    pub files: Vec<String>,
+    /// How many numbers a vector has.
+    #[serde(default)]
+    pub dims: usize,
     #[serde(flatten)]
     pub card: Card,
 }

@@ -60,7 +60,7 @@ import OpenstyleDesignSystem
     private var lastChosen: String?
     /// The question which event of the calendar a meeting is.
     var picker: EventPicker?
-    let imports: MeetingImport
+    let imports: MeetingImport, search: MeetingSearch
     /// A meeting goes away now, which can need a moment.
     private(set) var deletes: Set<String> = []
     /// The page of the meetings is in sight.
@@ -76,10 +76,11 @@ import OpenstyleDesignSystem
     @ObservationIgnored private let player: @MainActor () -> SoundPlayer
 
     init(_ core: OpenstyleCore, player: @escaping @MainActor () -> SoundPlayer = { MacPlayer() }) {
-        (self.core, self.player, imports) = (core, player, MeetingImport(core))
+        (self.core, self.player, imports, search) = (core, player, MeetingImport(core), MeetingSearch(core))
         imports.ask = { [weak self] in self?.picker = $0 }
         imports.onStart = { [weak self] in if let self { importedFrom = open } }
         imports.onImported = { [weak self] in self?.imported($0) }
+        search.onShow = { [weak self] in self?.page?.quiet() } // its player is out of sight
         load()
     }
 
@@ -215,8 +216,8 @@ import OpenstyleDesignSystem
         watch?.cancel()
         watch = nil
         if let page, now[page.id] != nil { page.inspector?.load() }
-        // An end changes the state of its meeting.
-        if !done.isEmpty { return load() }
+        // An end changes the state of its meeting, and its texts.
+        if !done.isEmpty { search.look(); return load() }
         guard !now.isEmpty || batch?.active == true else { return }
         watch = Task { [weak self] in
             try? await Task.sleep(for: .seconds(1))
@@ -228,6 +229,7 @@ import OpenstyleDesignSystem
     func close() {
         core = nil
         imports.close()
+        search.close()
         picker?.close()
         (picker, naming, nameFault, toDelete, folderToDelete, moves, describes, wish) = (nil, nil, nil, nil, nil, nil, nil, nil)
         (chooses, batch, left, jobs, deletes) = (false, nil, [], [:], [])
@@ -244,16 +246,23 @@ import OpenstyleDesignSystem
         load()
     }
 
-    func show(folder id: String) { chooses = false; (open, naming) = (.folder(id), nil); expanded.insert(id); load() }
+    /// The place that a search found.
+    func open(_ hit: SearchHit) {
+        show(meeting: hit.meeting)
+        page?.show(hit, for: search.asked?.words ?? [])
+    }
+
+    func show(folder id: String) { search.leave(); chooses = false; (open, naming) = (.folder(id), nil); expanded.insert(id); load() }
 
     /// Its folder opens too, so that the row is in sight.
     func show(meeting id: String) {
+        search.leave()
         (open, naming) = (.meeting(id), nil)
         if let meeting = try? core?.meeting(id: id) { expand(meeting.folder) }
         load()
     }
 
-    func back() { (open, naming, meeting) = (.nothing, nil, nil); turnPage() }
+    func back() { search.leave(); (open, naming, meeting) = (.nothing, nil, nil); turnPage() }
 
     private func expand(_ id: String?) {
         expanded.insert(id)

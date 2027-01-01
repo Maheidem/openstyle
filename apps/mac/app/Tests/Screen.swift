@@ -156,6 +156,20 @@ extension Screen {
     }
 }
 
+extension Screen {
+    /// A WAV file with one second of silence.
+    func sound(_ id: String, _ files: [String] = ["mic.wav", "system.wav"]) throws -> String {
+        let folder = dir.appending(path: "meetings/\(id)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        func bytes<T: FixedWidthInteger>(_ n: T) -> Data { withUnsafeBytes(of: n.littleEndian) { Data($0) } }
+        let size: UInt32 = 32_000
+        var wav = Data("RIFF".utf8) + bytes(size + 36) + Data("WAVEfmt ".utf8) + bytes(UInt32(16)) + bytes(UInt16(1)) + bytes(UInt16(1))
+        wav += bytes(UInt32(16_000)) + bytes(UInt32(32_000)) + bytes(UInt16(2)) + bytes(UInt16(16)) + Data("data".utf8) + bytes(size) + Data(count: Int(size))
+        for file in files { try wav.write(to: folder.appending(path: file)) }
+        return folder.path
+    }
+}
+
 /// What VoiceOver finds in a view. The tests press the controls through it, so a control without a name fails.
 @MainActor struct Voice {
     /// The elements of SwiftUI have the methods, but they do not declare the protocol.

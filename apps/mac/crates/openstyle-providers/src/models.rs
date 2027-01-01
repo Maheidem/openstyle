@@ -116,11 +116,25 @@ struct File {
     sha256: Option<String>,
 }
 
+/// A repository of Hugging Face.
+struct Repo {
+    id: String,
+    /// `None`: the newest one.
+    revision: Option<String>,
+    /// The names of the files that the app needs. Empty: all.
+    files: Vec<String>,
+}
+
+impl Repo {
+    fn there(&self, programs: &Programs) -> bool {
+        programs.has_version(&self.id, self.revision.as_deref())
+    }
+}
+
 enum Job {
     /// One file, with its name in the repository.
     Whisper(String, PathBuf),
-    /// Repositories, and whether only the files of mlx-lm count.
-    Hub(Vec<String>, bool),
+    Hub(Vec<Repo>),
     CoreMl(&'static CoreMlModel, PathBuf),
 }
 
@@ -191,7 +205,7 @@ impl Models {
                 let known = DATA.whisper_models.iter().find(|m| m.file == *file);
                 known.is_some_and(|m| size.is_ok_and(|s| s as f64 >= m.card.size as f64 * 0.95))
             }
-            Job::Hub(repos, _) => repos.iter().all(|r| self.programs.has_model(r)),
+            Job::Hub(repos) => repos.iter().all(|r| r.there(&self.programs)),
             Job::CoreMl(model, folder) => speech::coreml_there(model, folder),
         }
     }
@@ -211,19 +225,34 @@ impl Models {
             "local-mlx" => {
                 let all = DATA.asr_models.iter().chain([&DATA.aligner]);
                 let model = all.into_iter().find(|m| m.id == id);
-                Ok(Job::Hub(
-                    vec![model.ok_or_else(unknown)?.hf_id.clone()],
-                    false,
-                ))
+                Ok(Job::Hub(vec![Repo {
+                    id: model.ok_or_else(unknown)?.hf_id.clone(),
+                    revision: None,
+                    files: vec![],
+                }]))
             }
             "local-mlx-llm" => {
                 let model = DATA.llm_models.iter().find(|m| m.id == id);
                 let model = model.ok_or_else(unknown)?;
                 let repos = [Some(&model.hf_id), model.draft_hf_id.as_ref()];
-                Ok(Job::Hub(
-                    repos.into_iter().flatten().cloned().collect(),
-                    true,
-                ))
+                let repo = |id: &String| Repo {
+                    id: id.clone(),
+                    revision: None,
+                    files: LLM_FILES.map(Into::into).into(),
+                };
+                Ok(Job::Hub(repos.into_iter().flatten().map(repo).collect()))
+            }
+            "local-mlx-embed" | "local-mlx-rerank" => {
+                let all = match provider {
+                    "local-mlx-embed" => &*DATA.embed_models,
+                    _ => std::slice::from_ref(&DATA.rerank_model),
+                };
+                let model = all.iter().find(|m| m.id == id).ok_or_else(unknown)?;
+                Ok(Job::Hub(vec![Repo {
+                    id: model.hf_id.clone(),
+                    revision: Some(model.revision.clone()),
+                    files: model.files.clone(),
+                }]))
             }
             "local-coreml" => {
                 let model = DATA.coreml_models.iter().find(|m| m.id == id);
@@ -264,9 +293,7 @@ impl Models {
             }
             match result {
                 Ok(()) => entries.remove(&name),
-                Err(e) => {
-                    entries.insert(name, Entry::Failed(js::first(&e.to_string(), 300).into()))
-                }
+                Err(e) => entries.insert(name, Entry::Failed(js::first(&told(&e), 300).into())),
             };
         });
         entries.insert(key, Entry::Runs(progress, work.abort_handle()));
@@ -288,7 +315,9 @@ impl Models {
     async fn run(&self, job: &Job, progress: &Progress) -> Result<(), Error> {
         match job {
             Job::Whisper(file, folder) => {
-                let (sha, files) = self.list("ggerganov/whisper.cpp", |p| p == file).await?;
+                let (sha, files) = self
+                    .list("ggerganov/whisper.cpp", None, |p| p == file)
+                    .await?;
                 let known = files.first();
                 let known = known.ok_or_else(|| Error::Answer(format!("{file} is not there")))?;
                 self.room(folder, known.size, progress)?;
@@ -296,11 +325,14 @@ impl Models {
                 self.fetch(repo, &sha, known, folder, &folder.join(file), progress)
                     .await
             }
-            Job::Hub(repos, llm) => {
+            Job::Hub(repos) => {
                 let mut all = vec![];
-                for repo in repos.iter().filter(|r| !self.programs.has_model(r)) {
-                    let wanted = |p: &str| !llm || LLM_FILES.iter().any(|glob| fits(glob, p));
-                    all.push((repo, self.list(repo, wanted).await?));
+                for repo in repos.iter().filter(|r| !r.there(&self.programs)) {
+                    let wanted = |p: &str| {
+                        repo.files.is_empty() || repo.files.iter().any(|glob| fits(glob, p))
+                    };
+                    let revision = repo.revision.as_deref();
+                    all.push((repo, self.list(&repo.id, revision, wanted).await?));
                 }
                 let hub = self.programs.hub_folder();
                 let hub = hub.ok_or_else(|| Error::Setup("There is no model folder.".into()))?;
@@ -315,7 +347,7 @@ impl Models {
                 self.whispernotes(model, folder, progress).await
             }
             Job::CoreMl(model, folder) => {
-                let (sha, files) = self.list(&model.hf_id, |p| model.wants(p)).await?;
+                let (sha, files) = self.list(&model.hf_id, None, |p| model.wants(p)).await?;
                 let parent = folder.parent().expect("a folder in a folder");
                 self.room(parent, files.iter().map(|f| f.size).sum(), progress)?;
                 let part = part_folder(parent)?;
@@ -336,13 +368,15 @@ impl Models {
         own.unwrap_or("https://huggingface.co")
     }
 
-    /// The commit of `main` and its files.
+    /// The commit of `revision`, or of `main`, and its files.
     async fn list(
         &self,
         repo: &str,
+        revision: Option<&str>,
         wanted: impl Fn(&str) -> bool,
     ) -> Result<(String, Vec<File>), Error> {
-        let url = format!("{}/api/models/{repo}?blobs=true", self.hub());
+        let at = revision.map_or(String::new(), |r| format!("/revision/{r}"));
+        let url = format!("{}/api/models/{repo}{at}?blobs=true", self.hub());
         let response = self.client.get(url).timeout(Duration::from_secs(30)).send();
         let response = good(response.await.map_err(lost)?)?;
         let strange = || Error::Answer(format!("The file list of {repo} is not valid."));
@@ -350,7 +384,7 @@ impl Models {
         let hex = |text: &str| !text.is_empty() && text.bytes().all(|b| b.is_ascii_hexdigit());
         let sha = list["sha"]
             .as_str()
-            .filter(|s| hex(s))
+            .filter(|s| hex(s) && revision.is_none_or(|r| r == *s))
             .ok_or_else(strange)?;
         let mut files = vec![];
         for file in list["siblings"].as_array().ok_or_else(strange)? {
@@ -399,7 +433,9 @@ impl Models {
     async fn snapshot(
         &self,
         hub: &Path,
-        repo: &str,
+        Repo {
+            id: repo, revision, ..
+        }: &Repo,
         sha: &str,
         files: &[File],
         progress: &Progress,
@@ -416,7 +452,11 @@ impl Models {
         let list = json!({ "files": list.collect::<Vec<_>>() }).to_string();
         progress.last(|| {
             std::fs::write(root.join(MANIFEST), list).map_err(disk)?;
-            std::fs::write(root.join("refs/main"), sha).map_err(disk)
+            match revision {
+                // An old commit is not `main`.
+                Some(_) => Ok(()),
+                None => std::fs::write(root.join("refs/main"), sha).map_err(disk),
+            }
         })?;
         for file in files {
             let blob = blobs.join(&file.blob);
@@ -525,7 +565,7 @@ impl Models {
         let weights = "cohere-transcribe-2-nano-coreml.zip";
         let runtime = "nano-runtime.zip";
         let wanted = |p: &str| p == weights || p == runtime;
-        let (sha, files) = self.list(&model.hf_id, wanted).await?;
+        let (sha, files) = self.list(&model.hf_id, None, wanted).await?;
         let parent = folder.parent().expect("a folder in a folder");
         let size: u64 = files.iter().map(|f| f.size).sum();
         self.room(parent, size * 3, progress)?;
@@ -735,17 +775,24 @@ async fn short(mut response: Response) -> Result<Vec<u8>, Error> {
     Ok(all)
 }
 
+/// What the person reads under the model.
+fn told(error: &Error) -> String {
+    match error {
+        Error::Refused(_, 404, _) => error.words(),
+        Error::Refused(who, status, text) => {
+            format!("{who} refused the download (HTTP {status}). {text}")
+        }
+        _ => error.to_string(),
+    }
+}
+
 fn good(response: Response) -> Result<Response, Error> {
     let status = response.status();
     if !status.is_success() {
-        let text = match status.as_u16() {
-            404 => "It is not there any more. Update Openstyle.",
-            _ => "Try again in a few minutes.",
-        };
         return Err(Error::Refused(
             "Hugging Face".into(),
             status.as_u16(),
-            text.into(),
+            "Try again in a few minutes.".into(),
         ));
     }
     // A company network can answer with its own page.
@@ -784,9 +831,9 @@ fn fits(glob: &str, path: &str) -> bool {
     }
 }
 
-/// The repository is in the cache with all its files. Without the list of a download, each link must
+/// The repository is in the cache with all its files, at this commit when one is given. Without the list of a download, each link must
 /// lead to a file and one must hold weights.
-pub fn complete(repo: &Path) -> bool {
+pub fn complete(repo: &Path, revision: Option<&str>) -> bool {
     let list = std::fs::read(repo.join(MANIFEST)).ok();
     let list = list.and_then(|l| serde_json::from_slice::<Value>(&l).ok());
     let list = list.as_ref().and_then(|l| l["files"].as_array());
@@ -797,7 +844,9 @@ pub fn complete(repo: &Path) -> bool {
     let versions = std::fs::read_dir(repo.join("snapshots"))
         .into_iter()
         .flatten();
-    let mut versions = versions.flatten().map(|v| v.path()).filter(|v| v.is_dir());
+    let wanted = |v: &std::fs::DirEntry| revision.is_none_or(|r| v.file_name() == r);
+    let versions = versions.flatten().filter(wanted).map(|v| v.path());
+    let mut versions = versions.filter(|v| v.is_dir());
     !partial
         && versions.any(|version| match list {
             Some(list) => list.iter().all(|f| {

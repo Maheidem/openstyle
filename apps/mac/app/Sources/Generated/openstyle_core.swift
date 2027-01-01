@@ -2214,6 +2214,29 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func startMeeting(options: MeetingOptions, listener: MeetingListener) async throws  -> MeetingStart
     
     /**
+     * The best places first, by their meaning and not only by their words. Only inside `within`, and with
+     * one of the tags when there are some.
+     */
+    func searchMeetings(question: String, within: MeetingsIn, tags: [String], most: UInt32) async throws  -> [SearchHit]
+    
+    /**
+     * The models of the search, with the state of their downloads. `download_model` takes their choice.
+     */
+    func searchModels()  -> [SearchModel]
+    
+    func searchStatus() throws  -> SearchStatus
+    
+    /**
+     * The words of a question that say something, for example to mark them in a text.
+     */
+    func searchWords(question: String)  -> [String]
+    
+    /**
+     * The person chooses this model of the search, or none. It loads once, so that a fault shows now.
+     */
+    func useSearchModel(id: String?) async throws 
+    
+    /**
      * Adds a server of the person and gives its id. A model of it is `server/<id>/<model>`. An
      * address that is already there keeps its id, and takes the new key when there is one. Without
      * a key it keeps the state that it has: `set_server_key` removes a key.
@@ -3144,6 +3167,79 @@ open func startMeeting(options: MeetingOptions, listener: MeetingListener)async 
             completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
             freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
             liftFunc: FfiConverterTypeMeetingStart_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
+     * The best places first, by their meaning and not only by their words. Only inside `within`, and with
+     * one of the tags when there are some.
+     */
+open func searchMeetings(question: String, within: MeetingsIn, tags: [String], most: UInt32)async throws  -> [SearchHit]  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_search_meetings(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(question),FfiConverterTypeMeetingsIn_lower(within),FfiConverterSequenceString.lower(tags),FfiConverterUInt32.lower(most)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeSearchHit.lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
+     * The models of the search, with the state of their downloads. `download_model` takes their choice.
+     */
+open func searchModels() -> [SearchModel]  {
+    return try!  FfiConverterSequenceTypeSearchModel.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_search_models(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func searchStatus()throws  -> SearchStatus  {
+    return try  FfiConverterTypeSearchStatus_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_search_status(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The words of a question that say something, for example to mark them in a text.
+     */
+open func searchWords(question: String) -> [String]  {
+    return try!  FfiConverterSequenceString.lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_search_words(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(question),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The person chooses this model of the search, or none. It loads once, so that a fault shows now.
+     */
+open func useSearchModel(id: String?)async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_use_search_model(
+                        self.uniffiCloneHandle(),FfiConverterOptionString.lower(id)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_void,
+            completeFunc: ffi_openstyle_core_rust_future_complete_void,
+            freeFunc: ffi_openstyle_core_rust_future_free_void,
+            liftFunc: { $0 },
             errorHandler: FfiConverterTypeCoreError_lift
         )
 }
@@ -4493,6 +4589,56 @@ fileprivate struct FfiConverterSequenceTypeOwnServer: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeSearchHit: FfiConverterRustBuffer {
+    typealias SwiftType = [SearchHit]
+
+    public static func write(_ value: [SearchHit], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSearchHit.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SearchHit] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SearchHit]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSearchHit.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeSearchModel: FfiConverterRustBuffer {
+    typealias SwiftType = [SearchModel]
+
+    public static func write(_ value: [SearchModel], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeSearchModel.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [SearchModel] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [SearchModel]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeSearchModel.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeSummaryVersion: FfiConverterRustBuffer {
     typealias SwiftType = [SummaryVersion]
 
@@ -4760,6 +4906,21 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_start_meeting() != 21979) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_search_meetings() != 41696) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_search_models() != 21975) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_search_status() != 33229) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_search_words() != 50951) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_use_search_model() != 24369) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_add_server() != 39876) {

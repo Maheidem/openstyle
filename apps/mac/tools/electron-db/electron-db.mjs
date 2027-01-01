@@ -2,10 +2,11 @@
 //
 //   node electron-db.mjs make  <new file> [chunks]   a database that the server code made and filled
 //   node electron-db.mjs check <file>                what the server code reads from it, as JSON
+//   node electron-db.mjs find <file> < questions     what its search finds, one JSON line for each
 //   node electron-db.mjs dictation <file>            the same for the rows of a dictation
 //
 // It runs apps/server/src directly, so a new schema in the server shows up in the Rust tests.
-import { existsSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, resolve, sep } from "node:path";
 import { server, vec0 } from "./source.mjs";
@@ -63,6 +64,23 @@ if (mode === "make") {
       history,
     }),
   );
+} else if (mode === "find") {
+  const { moveMeetingIndex } = await server("search/indexer.ts");
+  for (const line of readFileSync(0, "utf8").split("\n").filter(Boolean)) {
+    const { rule, ...q } = JSON.parse(line);
+    const answer = {
+      nearest: () =>
+        vec
+          .knn(db, { ...q, vector: vector(q.of) })
+          .map((h) => [h.chunkId, h.meetingId, h.distance]),
+      words: () =>
+        fts
+          .ftsSearch(db, q)
+          .map((h) => [h.chunkId, h.meetingId, h.ordinal, h.kind, h.startMs]),
+      move: () => moveMeetingIndex(db, q.meeting, q.folder),
+    }[rule]();
+    console.log(`\u001e${JSON.stringify(answer)}`);
+  }
 } else {
   const one = (sql, ...values) =>
     Object.values(db.prepare(sql).get(...values))[0];

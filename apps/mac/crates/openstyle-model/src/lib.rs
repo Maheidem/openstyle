@@ -891,3 +891,54 @@ pub enum LlmCalls {
     /// The calls of the run that made the summary which is there now.
     Summary,
 }
+
+/// A place in a meeting that a search found.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct SearchHit {
+    pub id: i64,
+    pub meeting: String,
+    pub title: Option<String>,
+    pub started_at: Option<i64>,
+    pub folder: Option<String>,
+    pub place: SearchPlace,
+    /// The texts of the transcript there. Empty for a title and a summary.
+    pub segments: Vec<String>,
+    /// At most 400 characters of the text there.
+    pub text: String,
+    /// How near it is to the question: 1 is the same.
+    pub score: f64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum SearchPlace {
+    Transcript {
+        start_ms: i64,
+        end_ms: i64,
+    },
+    /// The title and the tags.
+    Title,
+    Summary,
+}
+
+/// What the search can do now.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SearchStatus {
+    /// The model of the search. `None`: the person has chosen none, or it is not on this Mac.
+    pub model: Option<String>,
+    /// Meetings that can be found, and all that have a text.
+    pub ready: u32,
+    pub meetings: u32,
+    /// Those that did not work. Openstyle tries them again.
+    pub failed: u32,
+}
+
+/// A model that makes the search possible.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct SearchModel {
+    /// For `use_search_model`. Its provider for `download_model` is `local-mlx-embed`.
+    pub id: String,
+    pub name: String,
+    pub size_bytes: u64,
+    pub chosen: bool,
+    pub state: ModelState,
+}

@@ -150,3 +150,7 @@ apps/mac/target/
 apps/mac/build/
 apps/mac/app/*.xcodeproj
 apps/mac/app/Info.plist
+
+# Python
+__pycache__/
+*.pyc

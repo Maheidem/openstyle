@@ -757,11 +757,47 @@ With `OpenstyleDesignSystem` 1.5.5.
 
 **Found by the CI on macOS 15, and corrected:** after a person made one folder, the field for the next one had the old name in it. Each field for a name has an identity of its own now. macOS 27 does not show the fault, so only the CI can prove the correction (`testEachNameStartsNew`, `testThePersonCanTypeAtOnce`). That SwiftUI kept the state of the old row is the probable cause, and not a proven one.
 
-**Waits for design system 1.5.6:** `OSNameField` can lose the cursor in the same way, in about the same few cases.
-
 **Tests on a Mac of the development:** run `scripts/screens` from a folder outside `~/Documents`. Inside it, each failed check needed more than a minute, because the test app waited to open files of its own build.
 
 **Not here (phase 3):** earlier meetings of the folder for the summary, the live transcript, Ask, and the settings of these.
 
 **Not proven:** a real recording with its permissions, a real calendar, and a file that a person drags with the mouse. The tests use false programs and call the same functions.
 
+## 24. Phase 3-1 Evidence: The Search in the Meetings (2027-01-01)
+
+With `OpenstyleDesignSystem` 1.5.6.
+
+| What | File |
+|---|---|
+| Cuts the texts into pieces, and the words of a question | `crates/openstyle-search` |
+| The rows, the words (FTS5) and the vectors (`vec0`) | `crates/openstyle-db/src/index.rs` |
+| The two models, each in its own program and at one commit | `crates/openstyle-providers/src/finder.rs` |
+| The question, and the task that keeps the index fresh | `crates/openstyle-core/src/search.rs` |
+| The field, the results, and the place in the meeting | `app/Sources/Meetings/MeetingSearch.swift` |
+| The model in Models | `app/Sources/Screens/ModelsView.swift` |
+
+**Gate: no difference.** The corpus and the 147 searches of the old chat eval come from the history of git (`5f1a5103~1`, `tools/electron-db/chat-corpus.mjs`): 30 made meetings with 2,689 texts. Both engines made their index and answered with the real models. Each search ran in three ways, and each gave ten places:
+
+| Way | Equal | The right place is first | It is in the first ten |
+|---|---|---|---|
+| Only the meaning (the search page) | 147 of 147 | 42 | 85 |
+| And the words | 147 of 147 | 32 | 101 |
+| And the second model, for Ask | 147 of 147 | 58 | 128 |
+
+The places, their order and their scores are the same. The index has the same rows, and the Electron code finds nothing to do in an index that Rust made. So the index of a person can stay after the move. `tests/fake-providers/tests/search.rs` does the same in each run of the tests with false models, also with folders, tags, times and left out meetings.
+
+- **The same cuts:** the Electron app cuts long texts with the rules of ICU. `icu_segmenter` gives the same sentences as ICU 74 (Electron 39) and ICU 79 in 4,000 made texts of 8 languages. Words differ in Japanese and Chinese, but they count only inside one sentence of more than 400 tokens. Such a meeting gets a new index by itself.
+- **The index:** one task, one meeting at a time, the newest first. It waits for a dictation and for the work on meetings. Only a new text goes to the model. All rows of a meeting change at once. A move takes the vectors along at once.
+- **Different from the Electron app:** it looks at all texts again every five minutes and not one meeting each second, because each change inside the app tells it directly.
+- **Speed** (M5 Max): the model starts in 1.5 s, the index of the 30 meetings needs 2.0 s, and a search 9 ms. With the second model, 30 texts need about 0.6 s.
+- **The page:** the field is above the list, for all meetings or for the open folder. A click on a result opens the meeting at the text with the most words of the question, and marks it. Words that say nothing, for example "the", are not marked.
+- **With design system 1.5.6**, a field for a name has the cursor also after the window changed its size (`testTheCursorAfterAChangeOfTheWindow`).
+- **The model:** one row in Models. One click loads it, and then it is in use. The second model has no row: it comes with Ask in phase 3-4.
+
+- **The memory:** both models are in the pool of the language models (`Pool::help`). An idle one goes first, and a language model waits only for the end of its short work, so a dictation always gets its place. When the model of the dictation needs all of it, the search says so, and the index waits. In the Electron app they are not in its pool.
+- **The cache of the shared worker:** `mlx_asr_server.py` did not empty the cache of MLX after an answer of the embedding model. During the index of 30 meetings it grew to 7.7 GB here and to 6.4 GB in the Electron app, and to 14 GB in a test with 40 requests. Now it empties it, in both apps (`mx.clear_cache()`): the peaks are 1.7 GB and 2.2 GB, and the vectors are the same. The pool counts 2.3 GiB.
+- **After the last try** of a meeting that failed, only another text brings it back, also when another program wrote it.
+- **The end of the app:** a search stops, and no program starts again (`nothing_after_the_end`).
+- **Only one mark:** while the sound plays, its turn is marked, and the place of the search is not.
+
+**Not proven:** real meetings of a person, and the time of a first index for hundreds of meetings.

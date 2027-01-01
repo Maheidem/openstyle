@@ -23,9 +23,9 @@ import XCTest
 
     private func show(_ page: Page, height: CGFloat = 1_300) { screen.model.page = page; screen.app.window?.setContentSize(NSSize(width: 1_080, height: height)); view.settle() }
     /// The person can type at once: the field has the focus and its blue ring.
-    private func typesAt(_ place: String, file: StaticString = #filePath, line: UInt = #line) {
+    private func typesAt(_ place: String, file: StaticString = #filePath, line: UInt = #line) async {
+        await screen.until("the cursor: \(place)", .seconds(3), file: file, line: line) { self.screen.app.window?.firstResponder is NSTextView }
         view.settle()
-        XCTAssertTrue(screen.app.window?.firstResponder is NSTextView, place, file: file, line: line)
     }
     private func eachControlHasAName(_ place: String, file: StaticString = #filePath, line: UInt = #line) {
         for control in view.voices.filter(\.isControl) where control.label.isEmpty { XCTFail("\(place): \(control.role?.rawValue ?? "") without a name", file: file, line: line) }
@@ -101,18 +101,24 @@ import XCTest
         XCTAssertEqual(models.problem(.voice), "It needs an API key.")
     }
 
-    func testTheFormsStartInTheirField() throws {
+    func testTheFormsStartInTheirField() async throws {
         Voice.turn(on: false)
         for (form, name) in [(ModelsModel.Form.key(provider: "deepgram"), "key"), (.server, "server")] {
             models.form = form
-            typesAt(name)
+            await typesAt(name)
             try view.picture("models-focus-\(name)")
             models.form = nil
-            view.settle()
+            await screen.until("the form is away") { !(self.screen.app.window?.firstResponder is NSTextView) }
         }
         models.picks = .voice
-        typesAt("search")
+        await typesAt("search")
         try view.picture("models-focus-search")
+        models.picks = nil
+        await screen.until("the list is away") { !(self.screen.app.window?.firstResponder is NSTextView) }
+        // On the page of the first run, the same list takes no cursor.
+        screen.model.setup = .model
+        try await Task.sleep(for: .milliseconds(600))
+        XCTAssertFalse(screen.app.window?.firstResponder is NSTextView)
     }
 
     /// The smallest window: the title, the search and the button stay visible, and the rows scroll.
@@ -337,6 +343,10 @@ import XCTest
         init() { super.init(noHandle: NoHandle()) }
         required init(unsafeFromHandle handle: UInt64) { fatalError("only in this test") }
         override func models() throws -> [ModelEntry] { calls += 1; return [] }
+        override func searchModels() -> [SearchModel] { calls += 1; return [SearchModel(id: "s", name: "S", sizeBytes: 1, chosen: false, state: .ready)] }
+        override func useSearchModel(id: String?) async throws { calls += 1 }
+        override func downloadModel(provider: String, id: String) throws { calls += 1 }
+        override func cancelDownload(provider: String, id: String) -> Bool { calls += 1; return true }
         override func defaultModel(kind: ModelKind) throws -> ModelChoice? { calls += 1; return nil }
         override func setDefaultModel(kind: ModelKind, model: ModelChoice) throws { calls += 1 }
         override func servers() throws -> [OwnServer] { calls += 1; return [OwnServer(id: "1", address: "http://127.0.0.1:1", hasKey: false, keyFault: nil)] }
@@ -359,7 +369,9 @@ import XCTest
         models.secret = "a-key"
         models.saveForm()
         await screen.until("asked") { core.answer != nil }
+        (models.picks, models.toRemove) = (.voice, .key(provider: "groq"))
         models.close()
+        XCTAssertTrue(models.picks == nil && models.form == nil && models.toRemove == nil, "no form stays open")
         XCTAssertFalse(models.checking)
         (core.calls, changes) = (0, 0)
         core.answer?.resume(returning: nil)
@@ -369,6 +381,8 @@ import XCTest
         await models.askServers()
         await models.open()
         models.keep(.voice, 5)
+        for step in [models.useFinder, models.stopFinder, models.downloadFinder, models.cancelFinder] { step() }
+        try await Task.sleep(for: .milliseconds(50))
         models.remove(.key(provider: "groq"))
         models.saveForm()
         XCTAssertEqual([core.calls, changes], [0, 0])
@@ -381,6 +395,7 @@ import XCTest
             models.form = form
             (models.secret, models.address) = ("a-key", "http://127.0.0.1:1")
             models.saveForm()
+            models.useFinder()
             models.close()
             core.calls = 0
             try await Task.sleep(for: .milliseconds(50))

@@ -14,6 +14,8 @@ use sha2::{Digest, Sha256};
 use std::{sync::Mutex, time::Duration};
 
 static MODE: Mutex<String> = Mutex::new(String::new());
+/// The commit that somebody asked for.
+static PINNED: Mutex<String> = Mutex::new(String::new());
 const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 
 pub fn mode() -> String {
@@ -50,7 +52,21 @@ fn content(path: &str, size: usize) -> Vec<u8> {
     all
 }
 
+/// The list of one commit. Its files come from there too.
+async fn list_of(
+    Path((org, name, sha)): Path<(String, String, String)>,
+    headers: HeaderMap,
+) -> Response {
+    *PINNED.lock().unwrap() = sha.clone();
+    let sha = if mode() == "other-commit" { SHA } else { &sha };
+    answer(&org, &name, sha, headers)
+}
+
 async fn list(Path((org, name)): Path<(String, String)>, headers: HeaderMap) -> Response {
+    answer(&org, &name, SHA, headers)
+}
+
+fn answer(org: &str, name: &str, sha: &str, headers: HeaderMap) -> Response {
     // Nobody may send a key here.
     assert!(headers.get("authorization").is_none());
     let siblings = files(&format!("{org}/{name}")).into_iter().map(|(path, size)| {
@@ -73,12 +89,12 @@ async fn list(Path((org, name)): Path<(String, String)>, headers: HeaderMap) -> 
     if mode() == "endless-list" {
         return " ".repeat(10 << 20).into_response();
     }
-    Json(json!({ "sha": SHA, "siblings": siblings })).into_response()
+    Json(json!({ "sha": sha, "siblings": siblings })).into_response()
 }
 
 /// Hugging Face sends each large file from another address.
 async fn resolve(Path((org, name, sha, path)): Path<(String, String, String, String)>) -> Response {
-    if sha != SHA {
+    if sha != SHA && sha != *PINNED.lock().unwrap() {
         return StatusCode::NOT_FOUND.into_response();
     }
     let path = path.replace('%', "%25").replace(' ', "%20");
@@ -136,6 +152,7 @@ pub fn routes<S: Clone + Send + Sync + 'static>() -> Router<S> {
     Router::new()
         .route("/hub/{mode}", post(set))
         .route("/api/models/{org}/{name}", get(list))
+        .route("/api/models/{org}/{name}/revision/{sha}", get(list_of))
         .route("/{org}/{name}/resolve/{sha}/{*path}", get(resolve))
         .route("/cdn/{org}/{name}/{*path}", get(cdn))
 }

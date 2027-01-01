@@ -150,12 +150,16 @@ impl OpenstyleCore {
         id: String,
         tags: Vec<String>,
     ) -> Result<Vec<String>, CoreError> {
-        self.0.db().set_tags(&id, &tags).map_err(database)
+        let tags = self.0.db().set_tags(&id, &tags).map_err(database)?;
+        self.0.search.changed(&id);
+        Ok(tags)
     }
 
     /// From now on no model writes over the title.
     pub fn rename_meeting(&self, id: String, title: String) -> Result<(), CoreError> {
-        self.0.db().rename_meeting(&id, &title).map_err(database)
+        self.0.db().rename_meeting(&id, &title).map_err(database)?;
+        self.0.search.changed(&id);
+        Ok(())
     }
 
     /// What the models should know about the meeting. Empty: nothing.
@@ -171,7 +175,12 @@ impl OpenstyleCore {
         event: Option<MeetingEvent>,
     ) -> Result<(), CoreError> {
         let event = event.map(row_event);
-        self.0.db().set_event(&id, event.as_ref()).map_err(database)
+        self.0
+            .db()
+            .set_event(&id, event.as_ref())
+            .map_err(database)?;
+        self.0.search.changed(&id); // the title can come from the event
+        Ok(())
     }
 
     /// With its sound, its text and all else. It cancels the work on it. Ask the person first.

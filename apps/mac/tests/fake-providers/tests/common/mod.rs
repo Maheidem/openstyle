@@ -91,13 +91,15 @@ pub fn models(worker: &std::path::Path) -> usize {
 /// A Hugging Face folder with these models, as far as the app looks: one file for each.
 pub fn hf_home(models: &[&str]) -> tempfile::TempDir {
     let home = tempfile::tempdir().unwrap();
-    for model in models {
-        let name = format!("hub/models--{}/snapshots/1", model.replace('/', "--"));
-        let folder = home.path().join(name);
-        std::fs::create_dir_all(&folder).unwrap();
-        std::fs::write(folder.join("model.safetensors"), "{}").unwrap();
-    }
+    models.iter().for_each(|m| add_model(home.path(), m));
     home
+}
+
+pub fn add_model(home: &std::path::Path, model: &str) {
+    let name = format!("hub/models--{}/snapshots/1", model.replace('/', "--"));
+    let folder = home.join(name);
+    std::fs::create_dir_all(&folder).unwrap();
+    std::fs::write(folder.join("model.safetensors"), "{}").unwrap();
 }
 
 pub const ASR: [&str; 5] = [
@@ -113,4 +115,19 @@ pub const LLM: &str = "mlx-community/gemma-4-E2B-it-qat-4bit";
 pub fn cleanup(wait: Duration, programs: Programs) -> openstyle_providers::cleanup::Cleanup {
     let pool = Arc::new(Pool::new(programs, Local::default()));
     openstyle_providers::cleanup::Cleanup::new(Http::new(wait), pool, Arc::<Lanes>::default())
+}
+
+/// A folder with a database that is open here. Never with `fs::copy`: when this process closes a file, macOS takes
+/// away all of its locks on that file, also those of SQLite. Then the next program cuts the shared file of the
+/// database, and this process dies with SIGBUS.
+pub fn copy(from: &std::path::Path, to: &std::path::Path) {
+    let mut command = Command::new("/bin/cp");
+    assert!(
+        command
+            .arg("-R")
+            .args([from, to])
+            .status()
+            .unwrap()
+            .success()
+    );
 }

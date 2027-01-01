@@ -4136,6 +4136,267 @@ public func FfiConverterTypeRecordingState_lift(_ buf: RustBuffer) throws -> Rec
 }
 
 
+/**
+ * A place in a meeting that a search found.
+ */
+public struct SearchHit: Equatable, Hashable {
+    public var id: Int64
+    public var meeting: String
+    public var title: String?
+    public var startedAt: Int64?
+    public var folder: String?
+    public var place: SearchPlace
+    /**
+     * The texts of the transcript there. Empty for a title and a summary.
+     */
+    public var segments: [String]
+    /**
+     * At most 400 characters of the text there.
+     */
+    public var text: String
+    /**
+     * How near it is to the question: 1 is the same.
+     */
+    public var score: Double
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: Int64, meeting: String, title: String?, startedAt: Int64?, folder: String?, place: SearchPlace, 
+        /**
+         * The texts of the transcript there. Empty for a title and a summary.
+         */segments: [String], 
+        /**
+         * At most 400 characters of the text there.
+         */text: String, 
+        /**
+         * How near it is to the question: 1 is the same.
+         */score: Double) {
+        self.id = id
+        self.meeting = meeting
+        self.title = title
+        self.startedAt = startedAt
+        self.folder = folder
+        self.place = place
+        self.segments = segments
+        self.text = text
+        self.score = score
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SearchHit: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSearchHit: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SearchHit {
+        return
+            try SearchHit(
+                id: FfiConverterInt64.read(from: &buf), 
+                meeting: FfiConverterString.read(from: &buf), 
+                title: FfiConverterOptionString.read(from: &buf), 
+                startedAt: FfiConverterOptionInt64.read(from: &buf), 
+                folder: FfiConverterOptionString.read(from: &buf), 
+                place: FfiConverterTypeSearchPlace.read(from: &buf), 
+                segments: FfiConverterSequenceString.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf), 
+                score: FfiConverterDouble.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SearchHit, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterString.write(value.meeting, into: &buf)
+        FfiConverterOptionString.write(value.title, into: &buf)
+        FfiConverterOptionInt64.write(value.startedAt, into: &buf)
+        FfiConverterOptionString.write(value.folder, into: &buf)
+        FfiConverterTypeSearchPlace.write(value.place, into: &buf)
+        FfiConverterSequenceString.write(value.segments, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterDouble.write(value.score, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchHit_lift(_ buf: RustBuffer) throws -> SearchHit {
+    return try FfiConverterTypeSearchHit.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSearchHit_lower(_ value: SearchHit) -> RustBuffer {
+    return FfiConverterTypeSearchHit.lower(value)
+}
+
+
+/**
+ * A model that makes the search possible.
+ */
+public struct SearchModel: Equatable, Hashable {
+    /**
+     * For `use_search_model`. Its provider for `download_model` is `local-mlx-embed`.
+     */
+    public var id: String
+    public var name: String
+    public var sizeBytes: UInt64
+    public var chosen: Bool
+    public var state: ModelState
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * For `use_search_model`. Its provider for `download_model` is `local-mlx-embed`.
+         */id: String, name: String, sizeBytes: UInt64, chosen: Bool, state: ModelState) {
+        self.id = id
+        self.name = name
+        self.sizeBytes = sizeBytes
+        self.chosen = chosen
+        self.state = state
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SearchModel: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSearchModel: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SearchModel {
+        return
+            try SearchModel(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                sizeBytes: FfiConverterUInt64.read(from: &buf), 
+                chosen: FfiConverterBool.read(from: &buf), 
+                state: FfiConverterTypeModelState.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SearchModel, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterUInt64.write(value.sizeBytes, into: &buf)
+        FfiConverterBool.write(value.chosen, into: &buf)
+        FfiConverterTypeModelState.write(value.state, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchModel_lift(_ buf: RustBuffer) throws -> SearchModel {
+    return try FfiConverterTypeSearchModel.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSearchModel_lower(_ value: SearchModel) -> RustBuffer {
+    return FfiConverterTypeSearchModel.lower(value)
+}
+
+
+/**
+ * What the search can do now.
+ */
+public struct SearchStatus: Equatable, Hashable {
+    /**
+     * The model of the search. `None`: the person has chosen none, or it is not on this Mac.
+     */
+    public var model: String?
+    /**
+     * Meetings that can be found, and all that have a text.
+     */
+    public var ready: UInt32
+    public var meetings: UInt32
+    /**
+     * Those that did not work. Openstyle tries them again.
+     */
+    public var failed: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The model of the search. `None`: the person has chosen none, or it is not on this Mac.
+         */model: String?, 
+        /**
+         * Meetings that can be found, and all that have a text.
+         */ready: UInt32, meetings: UInt32, 
+        /**
+         * Those that did not work. Openstyle tries them again.
+         */failed: UInt32) {
+        self.model = model
+        self.ready = ready
+        self.meetings = meetings
+        self.failed = failed
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension SearchStatus: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSearchStatus: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SearchStatus {
+        return
+            try SearchStatus(
+                model: FfiConverterOptionString.read(from: &buf), 
+                ready: FfiConverterUInt32.read(from: &buf), 
+                meetings: FfiConverterUInt32.read(from: &buf), 
+                failed: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: SearchStatus, into buf: inout [UInt8]) {
+        FfiConverterOptionString.write(value.model, into: &buf)
+        FfiConverterUInt32.write(value.ready, into: &buf)
+        FfiConverterUInt32.write(value.meetings, into: &buf)
+        FfiConverterUInt32.write(value.failed, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchStatus_lift(_ buf: RustBuffer) throws -> SearchStatus {
+    return try FfiConverterTypeSearchStatus.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSearchStatus_lower(_ value: SearchStatus) -> RustBuffer {
+    return FfiConverterTypeSearchStatus.lower(value)
+}
+
+
 public struct ServerCheck: Equatable, Hashable {
     public var answer: ServerAnswer
     public var models: [ServerModel]
@@ -6193,6 +6454,86 @@ public func FfiConverterTypeModelState_lift(_ buf: RustBuffer) throws -> ModelSt
 #endif
 @Sendable public func FfiConverterTypeModelState_lower(_ value: ModelState) -> RustBuffer {
     return FfiConverterTypeModelState.lower(value)
+}
+
+
+
+
+public enum SearchPlace: Equatable, Hashable {
+    
+    case transcript(startMs: Int64, endMs: Int64
+    )
+    /**
+     * The title and the tags.
+     */
+    case title
+    case summary
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension SearchPlace: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeSearchPlace: FfiConverterRustBuffer {
+    typealias SwiftType = SearchPlace
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SearchPlace {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .transcript(startMs: try FfiConverterInt64.read(from: &buf), endMs: try FfiConverterInt64.read(from: &buf)
+        )
+        
+        case 2: return .title
+        
+        case 3: return .summary
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: SearchPlace, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .transcript(startMs,endMs):
+            writeInt(&buf, Int32(1))
+            FfiConverterInt64.write(startMs, into: &buf)
+            FfiConverterInt64.write(endMs, into: &buf)
+            
+        
+        case .title:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .summary:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeSearchPlace_lift(_ buf: RustBuffer) throws -> SearchPlace {
+    return try FfiConverterTypeSearchPlace.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeSearchPlace_lower(_ value: SearchPlace) -> RustBuffer {
+    return FfiConverterTypeSearchPlace.lower(value)
 }
 
 

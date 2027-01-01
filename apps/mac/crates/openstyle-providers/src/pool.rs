@@ -10,7 +10,7 @@ use std::{
     collections::HashMap,
     sync::{
         Arc, LazyLock, Mutex, MutexGuard,
-        atomic::{AtomicU64, Ordering::Relaxed},
+        atomic::{AtomicBool, AtomicU64, Ordering::Relaxed},
     },
     time::{Duration, Instant},
 };
@@ -80,6 +80,10 @@ static RAM: LazyLock<u64> = LazyLock::new(|| {
     bytes.unwrap_or(8 << 30)
 });
 
+pub fn ram() -> u64 {
+    *RAM
+}
+
 fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
     of.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -116,11 +120,16 @@ impl Drop for Abandoned {
 struct Entry {
     local: Local,
     used: Instant,
+    peak: u64,
+    /// A small model of the search. Its work is short, so it never stands in the way of a language model.
+    helps: bool,
 }
 
 pub struct Pool {
     programs: Programs,
     models: Mutex<HashMap<&'static str, Entry>>,
+    /// Written under the lock of `models`.
+    ended: AtomicBool,
     /// One start after the other, so that two models do not take the same room.
     start: tokio::sync::Mutex<()>,
     pinned: Mutex<Option<String>>,
@@ -144,6 +153,7 @@ impl Pool {
         Self {
             programs,
             models: Mutex::default(),
+            ended: AtomicBool::default(),
             start: tokio::sync::Mutex::default(),
             pinned: Mutex::default(),
             reserved: Arc::default(),
@@ -185,19 +195,24 @@ impl Pool {
         keep: Keep,
         work: impl AsyncFnOnce(u16) -> Result<T, Error>,
     ) -> Result<T, Error> {
-        let local = self.local(model);
+        let local = self.local(&model.id, model.peak_bytes, false);
         let mut abandoned = Abandoned(Some((local, &model.id, Handle::current())));
         let result = self.run(model, keep, async |r| r.long(work).await).await;
         abandoned.0 = None;
         result
     }
 
-    fn local(&self, model: &'static LlmModel) -> Local {
+    fn local(&self, id: &'static str, peak: u64, helps: bool) -> Local {
         let mut models = self.models();
-        let entry = models.entry(&model.id).or_insert_with(|| Entry {
+        let entry = models.entry(id).or_insert_with(|| Entry {
             local: Local::default(),
             used: Instant::now(),
+            peak,
+            helps,
         });
+        if self.ended.load(Relaxed) {
+            entry.local.refuse();
+        }
         entry.used = Instant::now();
         entry.local.clone()
     }
@@ -232,24 +247,51 @@ impl Pool {
         if !self.programs.has_model(&model.hf_id) {
             return Err(Error::Missing(model.id.clone()));
         }
-        let local = self.local(model);
+        let local = self.local(&model.id, model.peak_bytes, false);
+        self.within(
+            &model.id,
+            model.peak_bytes,
+            &local,
+            keep,
+            |port| self.spec(model, port),
+            work,
+        )
+        .await
+    }
+
+    /// The same for a small model of the search. It takes only memory that is free, or that an idle model gives
+    /// back, and it goes as soon as a language model needs its place.
+    pub async fn help<T>(
+        &self,
+        (id, peak): (&'static str, u64),
+        keep: Keep,
+        spec: impl Fn(u16) -> Result<openstyle_workers::Spec, Error>,
+        work: impl AsyncFnOnce(&mut Running) -> Result<T, Error>,
+    ) -> Result<T, Error> {
+        let local = self.local(id, peak, true);
+        self.within(id, peak, &local, keep, spec, work).await
+    }
+
+    async fn within<T>(
+        &self,
+        id: &'static str,
+        peak: u64,
+        local: &Local,
+        keep: Keep,
+        spec: impl Fn(u16) -> Result<openstyle_workers::Spec, Error>,
+        work: impl AsyncFnOnce(&mut Running) -> Result<T, Error>,
+    ) -> Result<T, Error> {
         if local.state() == State::Stopped {
             let _one = self.start.lock().await;
             if local.state() == State::Stopped {
-                while !self.make_room(model).await? {}
-                let start = local.with(
-                    &model.id,
-                    keep,
-                    |port| self.spec(model, port),
-                    async |r| Ok(r.gpu),
-                );
+                while !self.make_room(id, peak).await? {}
+                let start = local.with(id, keep, &spec, async |r| Ok(r.gpu));
                 if let Some(gpu) = start.await? {
                     self.gpu.store(gpu, Relaxed);
                 }
             }
         }
-        let spec = |port| self.spec(model, port);
-        local.with(&model.id, keep, spec, work).await
+        local.with(id, keep, spec, work).await
     }
 
     fn spec(&self, model: &LlmModel, port: u16) -> Result<openstyle_workers::Spec, Error> {
@@ -276,45 +318,47 @@ impl Pool {
     }
 
     /// False: look again, because something changed.
-    async fn make_room(&self, model: &LlmModel) -> Result<bool, Error> {
+    async fn make_room(&self, id: &str, peak: u64) -> Result<bool, Error> {
         let all = self
             .models()
             .iter()
-            .map(|(id, e)| (*id, e.local.clone(), e.used))
+            .map(|(id, e)| (*id, e.local.clone(), e.used, (e.peak, e.helps)))
             .collect::<Vec<_>>();
         let running = all
             .iter()
-            .filter(|(_, local, _)| local.state() != State::Stopped);
+            .filter(|(_, local, ..)| local.state() != State::Stopped);
         let running: Vec<Member> = running
-            .filter_map(|(id, local, used)| {
-                Some(Member {
-                    id: (*id).into(),
-                    peak: find(id)?.peak_bytes,
-                    used: used.duration_since(self.born).as_millis() as u64,
-                    busy: local.state() == State::Busy,
-                    pinned: self.stays(id),
-                })
+            .map(|(id, local, used, (peak, helps))| Member {
+                id: (*id).into(),
+                peak: *peak,
+                used: match helps {
+                    true => 0, // the first one to go
+                    false => used.duration_since(self.born).as_millis() as u64,
+                },
+                // `stop_unless` waits for the end of its short work.
+                busy: !helps && local.state() == State::Busy,
+                pinned: self.stays(id),
             })
             .collect();
         let mut limit = budget(
-            self.programs.ram.unwrap_or_else(|| *RAM),
+            self.programs.ram.unwrap_or_else(ram),
             self.speech.state() != State::Stopped,
         );
         let gpu = self.gpu.load(Relaxed);
         if gpu > 0 {
             limit = limit.min(gpu as f64);
         }
-        let gone = plan(&running, &model.id, model.peak_bytes, limit as i64);
+        let gone = plan(&running, id, peak, limit as i64);
         let gone = gone.map_err(|(ways, needed)| {
             Error::NoRoom(format!(
                 "Not enough memory to load the local model {}: {:.1} GiB needed, {:.1} GiB budget. These models are in use: {}.",
-                model.id,
+                id,
                 needed as f64 / GIB,
                 limit / GIB,
                 ways.join(", ")
             ))
         })?;
-        for (id, local, _) in all.iter().filter(|(id, _, _)| gone.iter().any(|g| g == id)) {
+        for (id, local, ..) in all.iter().filter(|(id, ..)| gone.iter().any(|g| g == id)) {
             // A dictation can have come in the meantime.
             if !local.stop_unless(|| self.stays(id)).await {
                 return Ok(false);
@@ -325,13 +369,28 @@ impl Pool {
 
     /// A model starts now.
     pub fn loading(&self) -> bool {
-        self.models().values().any(|e| e.local.loading())
+        let models = self.models();
+        models.values().any(|e| !e.helps && e.local.loading())
     }
 
-    pub async fn stop(&self) {
-        let all: Vec<Local> = self.models().values().map(|e| e.local.clone()).collect();
-        for local in all {
+    /// Stops this model. The next use starts it again.
+    pub async fn stop_one(&self, id: &str) {
+        let local = self.models().get(id).map(|e| e.local.clone());
+        if let Some(local) = local {
             local.stop().await;
+        }
+    }
+
+    /// The app ends: stops all of them, and none starts again.
+    pub async fn stop(&self) {
+        let all: Vec<Local> = {
+            let models = self.models();
+            self.ended.store(true, Relaxed);
+            models.values().map(|e| e.local.clone()).collect()
+        };
+        all.iter().for_each(Local::refuse);
+        for local in all {
+            local.end().await;
         }
     }
 }

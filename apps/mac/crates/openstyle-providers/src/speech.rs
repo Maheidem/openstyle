@@ -137,10 +137,11 @@ impl Speech {
         self.mlx.loading() || self.whisper.loading() || self.coreml.loading()
     }
 
+    /// The app ends: none of them starts again.
     pub async fn stop(&self) {
-        self.mlx.stop().await;
-        self.whisper.stop().await;
-        self.coreml.stop().await;
+        self.mlx.end().await;
+        self.whisper.end().await;
+        self.coreml.end().await;
     }
 
     /// The aligner is on the disk, and this build can run it.

@@ -18,20 +18,29 @@ struct MeetingsView: View {
                     Rectangle().fill(OSColor.Neutral.border).frame(width: OSSize.hairline)
                     side(back: false)
                 }
-            } else if model.open == .nothing || model.naming != nil { // the field for a name is in the list
+            } else if model.open == .nothing && !model.search.shows || model.naming != nil { // the field for a name is in the list
                 list(alone: true)
             } else {
                 side(back: true)
             }
         }
-        .onAppear { model.load(); flow.look() }
+        .onAppear { model.load(); flow.look(); model.search.look() }
+        .onDisappear { model.search.rest() }
     }
 
     /// `alone`: there is no other column.
     private func list(alone: Bool) -> some View { MeetingList(app: app, model: model, flow: flow, alone: alone) }
 
     @ViewBuilder private func side(back: Bool) -> some View {
-        if case .meeting = model.open, let page = model.page {
+        if model.search.shows, let asked = model.search.asked {
+            OSPage {
+                VStack(alignment: .leading, spacing: OSSpace.space5) {
+                    if back { HStack { OSButton("All meetings", symbol: .chevronLeft, kind: .ghost, size: .sm) { model.search.leave(); model.back() } } }
+                    SearchResults(model: model, search: model.search, asked: asked)
+                }
+            }
+            .id(asked.question)
+        } else if case .meeting = model.open, let page = model.page {
             MeetingScreen(app: app, list: model, flow: flow, page: page, back: back).id(page.id)
         } else {
             OSPage { detail(back: back) }.id(model.open)
@@ -65,6 +74,7 @@ private struct MeetingList: View {
     let app: AppModel
     let model: MeetingsModel, flow: MeetingFlow
     let alone: Bool
+    private var folder: MeetingFolder? { if case let .folder(id) = model.open { model.folder(id) } else { nil } }
 
     var body: some View {
         ScrollViewReader { scroll in
@@ -72,6 +82,7 @@ private struct MeetingList: View {
                 VStack(alignment: .leading, spacing: OSSpace.space4) {
                     Text("Meetings").osText(.sectionTitle, OSColor.Neutral.foreground).accessibilityAddTraits(.isHeader)
                     MeetingRecorder(app: app, model: model, flow: flow)
+                    if model.total > 0 { SearchBar(app: app, search: model.search, folder: folder) }
                     ImportCard(app: app, model: model, button: alone || model.total > 0 || model.open != .nothing)
                     BatchNews(model: model)
                     MeetingFolders(model: model, flow: flow)

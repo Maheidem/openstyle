@@ -11,6 +11,7 @@ openstyle-db.workspace = true
 openstyle-meetings.workspace = true
 openstyle-model.workspace = true
 openstyle-providers.workspace = true
+openstyle-search.workspace = true
 openstyle-workers.workspace = true
 serde.workspace = true
 serde_json.workspace = true

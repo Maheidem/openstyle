@@ -18,6 +18,13 @@ import OpenstyleDesignSystem
     private(set) var chosen: [ModelKind: ModelChoice] = [:]
     private(set) var entries: [ModelEntry] = []
     private(set) var servers: [Server] = []
+    /// The one of the search in the meetings.
+    private(set) var finder: SearchModel?
+    /// It loads for the first time.
+    private(set) var startsFinder = false
+    /// The person wants it, and its download is on its way.
+    @ObservationIgnored private var wantsFinder = false
+    @ObservationIgnored private var starts: Task<Void, Never>?
     private(set) var providers: [Provider] = []
     /// Minutes. `forever`: until the app ends.
     private(set) var keeps: [ModelKind: Double] = [:]
@@ -55,13 +62,17 @@ import OpenstyleDesignSystem
         changed = {}
         watch?.cancel()
         check?.cancel()
-        (watch, checking) = (nil, false)
+        starts?.cancel()
+        (watch, checking, startsFinder, wantsFinder) = (nil, false, false, false)
+        // No form stays open over a window without its core.
+        (picks, form, toRemove) = (nil, nil, nil)
     }
 
     /// True when it asks the servers, because a key can be read again.
     @discardableResult func load() -> Bool {
         guard let core else { return false }
         entries = (try? core.models()) ?? []
+        finder = core.searchModels().first
         chosen = [:]
         for kind in [ModelKind.voice, .llm] { chosen[kind] = (try? core.defaultModel(kind: kind)) ?? nil }
         let old = Dictionary(uniqueKeysWithValues: servers.map { ($0.id, $0) })
@@ -82,13 +93,14 @@ import OpenstyleDesignSystem
             keeps[kind] = minutes < 0 ? Self.forever : min(minutes.rounded(), 10)
         }
         lastTry = Date() // the dialog of macOS is closed now
+        if wantsFinder, finder?.state == .ready { useFinder() }
         follow()
         return answersAgain
     }
 
     /// Looks at the downloads as long as there is one.
     private func follow() {
-        guard watch == nil, entries.contains(where: { if case .downloading = $0.state { true } else { false } }) else { return }
+        guard watch == nil, (entries.map(\.state) + [finder?.state].compactMap { $0 }).contains(where: { if case .downloading = $0 { true } else { false } }) else { return }
         watch = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(400))
             guard let self, !Task.isCancelled else { return }
@@ -185,6 +197,35 @@ import OpenstyleDesignSystem
     func download(_ line: Line) { change { try $0.downloadModel(provider: line.choice.provider, id: line.choice.id) } }
     /// Ends the download, or closes its error.
     func cancel(_ line: Line) { change { _ = $0.cancelDownload(provider: line.choice.provider, id: line.choice.id) } }
+
+    /// One click: after the download it is used at once.
+    func downloadFinder() {
+        guard let finder else { return }
+        wantsFinder = true
+        change { try $0.downloadModel(provider: "local-mlx-embed", id: finder.id) }
+    }
+    func cancelFinder() {
+        guard let finder else { return }
+        wantsFinder = false
+        change { _ = $0.cancelDownload(provider: "local-mlx-embed", id: finder.id) }
+    }
+    func useFinder() { setFinder(finder?.id) }
+    func stopFinder() { setFinder(nil) }
+    private func setFinder(_ id: String?) {
+        guard core != nil, !startsFinder else { return }
+        (startsFinder, wantsFinder) = (true, false)
+        starts = Task { [weak self] in
+            // The app can end before this starts.
+            guard !Task.isCancelled, let core = self?.core else { return }
+            var words: String?
+            do { try await core.useSearchModel(id: id) } catch { words = DictationFlow.words(error) }
+            guard !Task.isCancelled, let self, self.core != nil else { return }
+            startsFinder = false
+            load()
+            fault = words
+            changed()
+        }
+    }
 
     func keep(_ kind: ModelKind, _ minutes: Double) {
         let text = minutes >= Self.forever ? "-1" : String(Int(minutes))

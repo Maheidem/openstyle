@@ -3,6 +3,7 @@
 //! development build can open the data of the released app by mistake.
 
 pub mod enhance;
+pub mod index;
 pub mod library;
 mod meetings;
 mod record;

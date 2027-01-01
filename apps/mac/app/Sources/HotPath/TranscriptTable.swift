@@ -114,6 +114,7 @@ extension TranscriptEngine {
                 scroll.layoutSubtreeIfNeeded() // else it moves the text later
             }
             if atTop { start() }
+            reach()
             placeBar()
             tell()
         }
@@ -146,6 +147,7 @@ extension TranscriptEngine {
         if turn != nil { DispatchQueue.main.async { [self] in tell() } }
     }
     @objc private func scrolled() {
+        if arranging == 0 { wanted = nil }
         // While the head gets its height, AppKit moves the text by some points. All other moves are a wish.
         if !moved, scroll.contentView.bounds.minY != 0 {
             if arranging > 0 { return start() }
@@ -185,8 +187,14 @@ extension TranscriptEngine {
     }
 
     func go(to id: String) {
-        moved = true
-        guard let row = turns.firstIndex(where: { $0.id == id }) else { return }
+        (moved, wanted) = (true, id)
+        reach()
+    }
+    /// The turn to show, until the person scrolls. The page can open with it, before the view has its size, its head and the heights of the texts.
+    private var wanted: String?
+    private func reach() {
+        guard let wanted, width > 0, let row = turns.firstIndex(where: { $0.id == wanted }) else { return }
+        defer { self.wanted = wanted } // this move is not one of the person
         let place = table.rect(ofRow: row + Self.before), room = scroll.contentView.bounds.height
         scroll.contentView.scroll(to: NSPoint(x: 0, y: min(max(0, place.midY - room / 2), max(0, table.frame.height - room))))
         scroll.reflectScrolledClipView(scroll.contentView)
@@ -266,7 +274,13 @@ extension TranscriptEngine {
     private func fit() {
         let room = scroll.contentView.bounds
         // SwiftUI gives the view its size in steps, and in between AppKit scrolls to the end.
-        defer { if !moved, room.height > 0, width > 0 { DispatchQueue.main.async { [self] in if !moved { start() } } } }
+        let wish = wanted
+        defer {
+            if room.height > 0, width > 0 {
+                wanted = wish // the new size moved the text, and not the person
+                DispatchQueue.main.async { [self] in if !moved { start() } else { reach() } }
+            }
+        }
         let new = room.width
         guard new > 0, new != width else { return }
         // At the first layout there is no place to keep.

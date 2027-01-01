@@ -413,6 +413,7 @@ impl Db {
             if tx.execute(sql, params![id, folder])? == 0 {
                 return Err(NO_MEETING);
             }
+            self.move_index(id, folder.unwrap_or_default())?;
         }
         tx.commit()?;
         Ok(())

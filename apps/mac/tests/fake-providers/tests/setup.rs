@@ -281,7 +281,10 @@ async fn downloads_that_go_wrong() {
     let case = Case::new();
     for (mode, reason) in [
         ("html", "web page"),
-        ("gone", "404"),
+        (
+            "gone",
+            "This model is not there any more. Update Openstyle.",
+        ),
         ("wrong", "arrived with an error"),
         ("evil", "not valid"),
         ("question", "not valid"),

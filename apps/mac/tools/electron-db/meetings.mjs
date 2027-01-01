@@ -43,6 +43,10 @@ const unit = await server("meetings/workflow/unit.ts");
 const faults = await server("llm/gateway-errors.ts");
 const types = await server("meetings/workflow/types.ts");
 const { inputHash } = await server("meetings/input-hash.ts");
+const chunker = await server("search/chunker.ts");
+const fts = await server("search/fts.ts");
+const retrieve = await server("search/retrieve.ts");
+const embedder = await server("search/embedder.ts");
 
 /** One question with answers from a list, through the route of the app. */
 async function route(c) {
@@ -374,6 +378,17 @@ const rules = {
       turns,
       source ?? undefined,
     ),
+  chunks: (segments, language) => chunker.buildChunks(segments, language),
+  chunk_hash: chunker.chunkTextHash,
+  fts_query: fts.ftsQuery,
+  fuse: (lists) => retrieve.rrf(lists),
+  small: (v) => {
+    try {
+      return [...embedder.quantizeInt8(Float32Array.from(v))];
+    } catch {
+      return null;
+    }
+  },
 };
 
 for await (const line of createInterface({ input: process.stdin })) {

@@ -541,6 +541,11 @@ import XCTest
             await screen.until("the cursor in round \(round)", .seconds(3)) { window.firstResponder is NSTextView }
             model.describes = nil
             try await Task.sleep(for: .milliseconds(400))
+            // The field of the design system, since its version 1.5.6.
+            model.add(in: nil)
+            await screen.until("the cursor for a name in round \(round)", .seconds(3)) { window.firstResponder is NSTextView }
+            model.naming = nil
+            try await Task.sleep(for: .milliseconds(300))
         }
     }
 
@@ -602,8 +607,8 @@ import XCTest
         // The controls behind the question are off. A field is a view of AppKit, so it can say so.
         model.add(in: nil)
         view.settle()
-        let field = try XCTUnwrap(Self.texts(view).first)
-        XCTAssertTrue(field.isEnabled)
+        // Not the field of the search: it is off without its model.
+        let field = try XCTUnwrap(Self.texts(view).first(where: \.isEnabled))
         model.toDelete = try core.meeting(id: "talk")
         view.settle()
         XCTAssertFalse(field.isEnabled)
@@ -706,7 +711,14 @@ import XCTest
 
     /// Counts each call of both models to the core. A start answers only when the test says so.
     private final class CountingCore: OpenstyleCore {
-        var calls: [String] = [], listener: MeetingListener?, answer: CheckedContinuation<MeetingStart, Error>?
+        var listener: MeetingListener?, answer: CheckedContinuation<MeetingStart, Error>?
+        /// The calls that wait for an answer come from some threads at once.
+        var calls: [String] {
+            get { lock.withLock { all } }
+            _modify { lock.lock(); defer { lock.unlock() }; yield &all }
+        }
+        private var all: [String] = []
+        private let lock = NSLock()
         var fails = false
 
         init() { super.init(noHandle: NoHandle()) }
@@ -761,6 +773,10 @@ import XCTest
         override func llmRuns(meeting: String, most: UInt32) throws -> [LlmRun] { calls.append("runs"); return [] }
         override func llmRun(meeting: String, run: String) throws -> LlmRun? { calls.append("run"); return nil }
         override func llmCalls(meeting: String, which: LlmCalls, whole: Bool, most: UInt32) throws -> [LlmCall] { calls.append("calls"); return [] }
+        override func searchStatus() throws -> SearchStatus { calls.append("search status"); return SearchStatus(model: "m", ready: 1, meetings: 2, failed: 0) }
+        override func searchWords(question: String) -> [String] { calls.append("search words"); return [] }
+        override func searchMeetings(question: String, within: MeetingsIn, tags: [String], most: UInt32) async throws -> [SearchHit] { calls.append("search"); return [] }
+        static let hit = SearchHit(id: 1, meeting: "a", title: nil, startedAt: 1, folder: nil, place: .transcript(startMs: 0, endMs: 1), segments: ["l"], text: "Hi.", score: 1)
         override func dictationHotkeys() throws -> [DictationHotkey] { calls.append("hotkeys"); return [] }
         override func ownLanguages() throws -> [String] { calls.append("own languages"); return [] }
         override func setOwnLanguages(codes: [String]) throws { calls.append("set languages") }
@@ -824,6 +840,12 @@ import XCTest
         model.imports.take(URL(fileURLWithPath: "/nowhere/a.wav"), in: nil)
         try await Task.sleep(for: .milliseconds(30))
         model.imports.cancel()
+        model.search.look()
+        model.search.text = "hi"
+        model.search.ask(in: nil)
+        try await Task.sleep(for: .milliseconds(30))
+        model.search.comeBack()
+        model.open(CountingCore.hit)
         model.show(folder: "f")
         model.startBatch(.init(work: .summarize, of: .folder(id: "f"), count: 1))
         model.cancelBatch()
@@ -862,7 +884,7 @@ import XCTest
         core.listener?.ended(meeting: CountingCore.one)
         await screen.until("idle") { flow.phase == .idle }
         await screen.until("devices") { core.calls.contains("devices") }
-        let all: Set = ["folders", "meetings", "meeting", "job", "add", "rename folder", "rename meeting", "color", "describe", "move folder", "move meetings", "delete folder", "delete meeting", "left", "batch", "start batch", "cancel batch", "transcript", "notes", "versions", "sound", "model", "all tags", "tags", "transcribe", "retry", "enhance", "summarize", "go on", "cancel", "find speakers", "new title", "context", "language", "languages", "name speaker", "merge speaker", "import", "setting", "event", "events", "runs", "run", "calls", "pause", "resume", "woke", "stop", "devices"]
+        let all: Set = ["search status", "search words", "search", "folders", "meetings", "meeting", "job", "add", "rename folder", "rename meeting", "color", "describe", "move folder", "move meetings", "delete folder", "delete meeting", "left", "batch", "start batch", "cancel batch", "transcript", "notes", "versions", "sound", "model", "all tags", "tags", "transcribe", "retry", "enhance", "summarize", "go on", "cancel", "find speakers", "new title", "context", "language", "languages", "name speaker", "merge speaker", "import", "setting", "event", "events", "runs", "run", "calls", "pause", "resume", "woke", "stop", "devices"]
         // Some calls come from a task of their own, a moment later.
         await screen.until("all calls") { all.isSubset(of: core.calls) }
         XCTAssertEqual(all.subtracting(core.calls), [])
