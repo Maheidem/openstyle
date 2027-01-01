@@ -444,6 +444,24 @@ fn what_the_list_says_about_a_meeting() {
     }
 }
 
+/// A meeting of the person without a title and without an event: there is nothing to take away.
+#[test]
+fn no_event_to_take_away() {
+    let dir = tempfile::tempdir().unwrap();
+    let (own, other) = (dir.path().join("own"), dir.path().join("other"));
+    let sql = "INSERT INTO meetings (id, status, title_source) VALUES ('a', 'recorded', 'user')";
+    for folder in [&own, &other] {
+        std::fs::create_dir_all(folder).unwrap();
+        open(folder).conn.execute(sql, []).unwrap();
+    }
+    open(&own).set_event("a", None).unwrap();
+    routes(
+        &other.join("openstyle-native.sqlite"),
+        &[json!(["DELETE", "/a/calendar", null])],
+    );
+    assert_eq!(state(&open(&own)), state(&open(&other)));
+}
+
 /// A new name keeps a color that this app never shows, and a delete takes all with it.
 #[test]
 fn a_color_stays_and_a_meeting_goes() {

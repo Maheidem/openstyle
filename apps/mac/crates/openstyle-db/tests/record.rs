@@ -373,6 +373,34 @@ fn the_same_record_as_the_electron_app() {
     assert!(count.iter().all(|c| *c > 20));
 }
 
+/// The calls of the summary that is there now, and not of an older or newer try.
+#[test]
+fn the_calls_of_this_summary() {
+    let dir = tempfile::tempdir().unwrap();
+    let vec0 = Path::new(ROOT).join("../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib");
+    let db = Db::open_or_create(dir.path(), &vec0).unwrap();
+    db.conn
+        .execute_batch(
+            "INSERT INTO meetings (id, status) VALUES ('a', 'summarized');
+        INSERT INTO meeting_summaries (meeting_id, created_at) VALUES ('a', 77);",
+        )
+        .unwrap();
+    for (n, text) in [(1, "76"), (2, "77"), (3, "78")] {
+        db.conn.execute_batch(&format!("INSERT INTO llm_runs (id, scope, scope_id, meeting_id, kind, started_by, status, graph_version, resume_count, lost_records, started_at, updated_at) VALUES ('r{n}', 'meeting', 'a', 'a', 'summarize', 'auto', 'succeeded', 1, 0, 0, {n}, 1);
+            INSERT INTO llm_calls (id, run_id, scope, scope_id, step_key, node, attempt, messages_json, schema_name, schema_version, schema_json, params_json, started_at, finished_at) VALUES ({n}, 'r{n}', 'meeting', 'a', 'overview', 'summarize', 1, '[]', 'x', 1, '{{}}', '{{}}', {n}, 1);
+            INSERT INTO llm_call_links (call_id, scope, scope_id, target_type, target_id, seq, outcome, applied_text, created_at) VALUES ({n}, 'meeting', 'a', 'summary', 'a', 0, 'applied', '{text}', {n});")).unwrap();
+    }
+    let own = db
+        .llm_calls("a", &LlmCalls::Summary, false, 9, &[])
+        .unwrap();
+    assert_eq!(own.iter().map(|c| c.id).collect::<Vec<_>>(), [2]);
+    let theirs = routes(
+        &dir.path().join("openstyle-native.sqlite"),
+        &["/a/llm-calls?target_type=summary".into()],
+    );
+    assert_eq!(theirs[0][1]["calls"][0]["id"], 2);
+}
+
 /// A name from voices that changed is marked, and one from the voices of now is not.
 #[test]
 fn names_of_older_voices() {
