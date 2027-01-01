@@ -48,6 +48,7 @@ const fts = await server("search/fts.ts");
 const overview = await server("meetings/folder-overview-pure.ts");
 const notes = await server("meetings/folder-description.ts");
 const standing = await server("meetings/folder-standing.ts");
+const memory = await server("meetings/workflow/folder-memory.ts");
 const retrieve = await server("search/retrieve.ts");
 const embedder = await server("search/embedder.ts");
 
@@ -409,6 +410,14 @@ const rules = {
     }),
   folder_description: notes.cleanDescription,
   folder_points: standing.cleanBullets,
+  memory_terms: (texts, own) => {
+    const terms = memory.extractFolderTerms(texts);
+    return [terms, memory.mergeTerms(own, terms)];
+  },
+  memory_text: (places) => {
+    const built = memory.buildFolderMemoryBlock(places);
+    return built && [built.block, built.used.map((u) => u.chunkId)];
+  },
   folder_items: (raw, names, most) =>
     standing
       .cleanCuratedItems(raw, new Map(names), most)

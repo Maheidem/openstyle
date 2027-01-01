@@ -11,6 +11,7 @@ pub mod folders;
 pub mod frames;
 pub mod import;
 pub mod language;
+pub mod memory;
 pub mod merge;
 pub mod names;
 pub mod overview;

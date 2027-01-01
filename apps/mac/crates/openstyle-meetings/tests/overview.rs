@@ -5,6 +5,7 @@ mod common;
 use common::{Random, compare};
 use openstyle_meetings::{
     enhance::pieces::tokens,
+    memory::{self, Place},
     overview::{self, Input, Kind, Meeting},
     standing,
 };
@@ -250,4 +251,57 @@ fn what_the_model_reads_and_writes() {
     compare("folder_description", descriptions);
     compare("folder_points", all_points);
     compare("folder_items", all_items);
+}
+
+#[test]
+fn what_a_model_knows_of_earlier_meetings() {
+    const WORDS: [&str; 30] = [
+        "Ana", "Souza", "ana", "iPhone", "ecoATM", "CRM", "The", "We", "we", "Monday", "maio",
+        "Não", "Então", "É", "Søren", "O'Neil", "Jean-Luc", "x", "X", "会議", "K8s", "Ok", "said",
+        "price", "I'm", "Opnstyle", "ß", "ǅ", "2026", "𝐀b",
+    ];
+    const MARKS: [&str; 12] = [
+        " ", " ", " ", " ", " ", ". ", "! ", "\n", " - ", ": ", "… ", ", ",
+    ];
+    let mut random = Random(24);
+    let say = |r: &mut Random, most: usize| {
+        let words = (0..r.below(most)).map(|_| format!("{}{}", r.pick(&WORDS), r.pick(&MARKS)));
+        words.collect::<String>()
+    };
+    let (mut terms, mut texts) = (vec![], vec![]);
+    for i in 0..1200 {
+        let said: Vec<String> = (0..random.below(5)).map(|_| say(&mut random, 40)).collect();
+        let own: Vec<String> = (0..random.below(4))
+            .map(|_| (*random.pick(&WORDS)).into())
+            .collect();
+        let found = memory::terms(said.iter().map(String::as_str));
+        let all = memory::with_terms(own.clone(), &found);
+        terms.push((vec![json!(said), json!(own)], json!([found, all])));
+        let places: Vec<Place> = (0..random.below(7))
+            .map(|n| {
+                // At noon in the time zone of the test, which is that of node too.
+                let day = 1 + random.below(28);
+                let at = (random.below(6) > 0).then(|| 1_772_280_000_000 + day as i64 * 86_400_000);
+                Place {
+                    id: (n * 7 % 5) as i64 + i * 10,
+                    meeting: format!("m{}", random.below(4)),
+                    kind: if random.below(2) == 0 {
+                        "summary"
+                    } else {
+                        "transcript"
+                    }
+                    .into(),
+                    at,
+                    day: at.map(|t| openstyle_meetings::calendar::iso(t)[..10].into()),
+                    text: say(&mut random, 90),
+                }
+            })
+            .collect();
+        let rows = places.iter().map(|p| json!({"chunkId": p.id, "meetingId": p.meeting, "kind": p.kind, "at": p.at, "text": p.text}));
+        let rows: Vec<Value> = rows.collect();
+        let own = memory::memory("m", places).map(|m| json!([m.text, m.chunk_ids]));
+        texts.push((vec![json!(rows)], json!(own)));
+    }
+    compare("memory_terms", terms);
+    compare("memory_text", texts);
 }
