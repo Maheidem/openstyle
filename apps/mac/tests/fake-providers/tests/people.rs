@@ -600,7 +600,9 @@ async fn the_same_profiles_as_the_electron_app() {
             steps.push(json!(["write", name]));
             let profile = case.core.person_profile(id.clone()).await.unwrap();
             failed += usize::from(profile.written_at.is_none());
-            assert!(!profile.is_writing && profile.can_write, "{profile:?}");
+            assert!(!profile.is_writing);
+            // All names of this voice can be other ones by now.
+            assert_eq!(profile.can_write, person.meetings > 0, "{profile:?}");
             for (section, key, items) in [
                 (ProfileSection::Expertise, "expertise", &profile.expertise),
                 (ProfileSection::Style, "style", &profile.style),
