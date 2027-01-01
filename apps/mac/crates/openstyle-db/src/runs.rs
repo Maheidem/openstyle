@@ -72,8 +72,13 @@ fn masked(value: &Value, levels: usize) -> Value {
     match value {
         Value::Array(all) => all.iter().map(below).collect(),
         Value::Object(all) => {
+            // A dropped setting has its name and its value in two fields.
+            let named = all.get("name").and_then(Value::as_str);
+            let named = named.is_some_and(is_secret);
             let one = |(key, v): (&String, &Value)| {
-                let own = secret(key).unwrap_or_else(|| below(v));
+                let own = secret(key)
+                    .or_else(|| (named && key == "value").then(|| json!("***")))
+                    .unwrap_or_else(|| below(v));
                 (hide(key), own)
             };
             Value::Object(all.iter().map(one).collect::<Map<_, _>>())

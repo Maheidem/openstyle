@@ -515,7 +515,7 @@ fn no_secret_in_a_record() {
     };
     let params = json!({ "x-api-key": secret, "headers": [{ "X-Goog-Api-Key": secret, "accessToken": secret, "Authorization": secret }],
         "url": format!("https://a.io?token={secret}"), "max_tokens": 5,
-        "dropped": ["topK", format!("sk-{secret}")], "unknown": { "deep": [format!("sk-{secret}")] }, format!("sk-{secret}"): 1 });
+        "dropped": [{ "name": "password", "value": secret, "reason": "denylist" }, "topK", format!("sk-{secret}")], "unknown": { "deep": [format!("sk-{secret}")] }, format!("sk-{secret}"): 1 });
     let call = Call {
         run: "r".into(),
         step: "chunk:0".into(),
