@@ -103,6 +103,7 @@ import SwiftUI
     func windowWillClose(_ notification: Notification) {
         guard let closed = notification.object as? NSWindow, closed === window else { return }
         closed.makeFirstResponder(nil) // a field gives its text to the model
+        model.meetings.page?.quiet() // without the window, nobody could stop it
         frame = closed.frame
         closed.contentView = NSView()
         window = nil

@@ -346,6 +346,8 @@ import XCTest
         override func serverModels(id: String) async throws -> ServerCheck { calls += 1; return ServerCheck(answer: .omlx, models: []) }
         override func checkApiKey(provider: String, key: String) async -> String? { calls += 1; return await withCheckedContinuation { answer = $0 } }
         override func setApiKey(provider: String, key: String?) throws { calls += 1 }
+        override func checkServer(address: String, key: String?) async -> ServerCheck { calls += 1; return ServerCheck(answer: .omlx, models: []) }
+        override func addServer(address: String, key: String?) throws -> String { calls += 1; return "1" }
     }
 
     /// A key that the provider checks while the app ends is not saved, and nothing asks the core any more.
@@ -370,6 +372,21 @@ import XCTest
         models.remove(.key(provider: "groq"))
         models.saveForm()
         XCTAssertEqual([core.calls, changes], [0, 0])
+    }
+
+    /// The app ends in the same moment, before the work of the form began.
+    func testAFormThatIsSavedAtTheEnd() async throws {
+        for form in [ModelsModel.Form.key(provider: "groq"), .server] {
+            let core = Counting(), models = ModelsModel(core)
+            models.form = form
+            (models.secret, models.address) = ("a-key", "http://127.0.0.1:1")
+            models.saveForm()
+            models.close()
+            core.calls = 0
+            try await Task.sleep(for: .milliseconds(50))
+            XCTAssertEqual(core.calls, 0, "\(form)")
+            XCTAssertNil(core.answer)
+        }
     }
 
     /// The clock that looks for a permission ends with the app.

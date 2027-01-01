@@ -207,9 +207,11 @@ import OpenstyleDesignSystem
 
     /// Asks the provider or the server first. `anyway`: the person saves a key that nobody could check.
     func saveForm(anyway: Bool = false) {
-        guard let form, !checking, let core else { return }
+        guard let form, !checking, core != nil else { return }
         checking = true
         check = Task {
+            // The form or the app can close before this starts, and while an answer is on its way.
+            guard !Task.isCancelled, let core else { return }
             let (secret, address) = (secret, address)
             var problem: String?
             switch form {

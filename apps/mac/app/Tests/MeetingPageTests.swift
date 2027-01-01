@@ -177,6 +177,13 @@ import XCTest
         screen.model.meeting.start(in: nil)
         XCTAssertFalse(page.plays)
         await screen.until("the end of the start") { self.screen.model.meeting.phase == .idle }
+        page.toggleSound()
+        XCTAssertTrue(page.plays)
+        screen.app.window!.close()
+        XCTAssertNil(screen.app.window)
+        XCTAssertFalse(page.plays, "no window, no sound")
+        XCTAssertEqual(player.calls.last, "pause")
+        XCTAssertNotNil(list.page, "the meeting is still open for the next window")
     }
 
     /// It is closed while the files open: no spinner stays.
