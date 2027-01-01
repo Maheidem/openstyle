@@ -6,10 +6,7 @@ use crate::{
     tracks::Open,
 };
 use openstyle_providers::text::is_vocab_leak;
-use std::{
-    sync::atomic::{AtomicBool, Ordering::Relaxed},
-    time::Duration,
-};
+use std::time::Duration;
 
 /// For a shorter piece, the model writes the vocabulary back and not the few words.
 const SHORTEST_WITH_HINT: i64 = 3000;
@@ -36,6 +33,15 @@ pub struct Done {
     pub end_ms: i64,
     pub text: Option<String>,
     pub state: State,
+}
+
+/// How one piece ends.
+enum End {
+    Text(String),
+    /// It failed too often.
+    Failed,
+    /// The model did not get it.
+    Cancelled,
 }
 
 pub enum Fault {
@@ -74,7 +80,7 @@ impl Lane {
 
     async fn run(&mut self, work: &Work<'_, impl Ear>) -> Result<(), String> {
         for index in 0..self.chunks.len() {
-            if work.cancel.load(Relaxed) {
+            if (work.cancelled)() {
                 break;
             }
             let chunk = self.chunks[index].clone();
@@ -99,12 +105,13 @@ impl Lane {
                 None => chunk.end_ms - chunk.start_ms,
             };
             match work.hear(sound, spoken >= SHORTEST_WITH_HINT).await? {
-                Some(text) if text.is_empty() => (work.done)(done(Some(text), State::Empty)),
-                Some(text) if is_vocab_leak(&text, work.vocabulary) => {
+                End::Text(text) if text.is_empty() => (work.done)(done(Some(text), State::Empty)),
+                End::Text(text) if is_vocab_leak(&text, work.vocabulary) => {
                     (work.done)(done(None, State::Filtered));
                 }
-                Some(text) => (work.done)(done(Some(text), State::Ok)),
-                None => (work.done)(done(Some(String::new()), State::Failed)),
+                End::Text(text) => (work.done)(done(Some(text), State::Ok)),
+                End::Failed => (work.done)(done(Some(String::new()), State::Failed)),
+                End::Cancelled => break,
             }
         }
         Ok(())
@@ -115,28 +122,34 @@ pub struct Work<'w, E> {
     pub ear: &'w E,
     /// The words that the model got. A text of only these is no speech.
     pub vocabulary: &'w [String],
-    /// Asked between two pieces. A piece that is on its way comes to its end.
-    pub cancel: &'w AtomicBool,
+    /// Asked before each call of the model. A call that is on its way comes to its end.
+    pub cancelled: &'w (dyn Fn() -> bool + Sync),
     /// Before the second try. It doubles for each next one.
     pub wait: Duration,
     pub done: &'w (dyn Fn(Done) + Sync),
 }
 
 impl<E: Ear> Work<'_, E> {
-    /// `None`: it failed too often.
-    async fn hear(&self, sound: Vec<u8>, hint: bool) -> Result<Option<String>, String> {
+    async fn hear(&self, sound: Vec<u8>, hint: bool) -> Result<End, String> {
         for n in 0..TRIES {
             if n > 0 {
+                if (self.cancelled)() {
+                    return Ok(End::Cancelled);
+                }
                 tokio::time::sleep(self.wait * 2u32.pow(n - 1)).await;
             }
             self.ear.turn().await;
+            // Both waits can be long.
+            if (self.cancelled)() {
+                return Ok(End::Cancelled);
+            }
             match self.ear.hear(sound.clone(), hint).await {
-                Ok(text) => return Ok(Some(text.trim().into())),
+                Ok(text) => return Ok(End::Text(text.trim().into())),
                 Err(Fault::Again) => {}
                 Err(Fault::Stop(text)) => return Err(text),
             }
         }
-        Ok(None)
+        Ok(End::Failed)
     }
 
     /// Both channels at the same time, or one after the other. An error is for the person: nothing more
@@ -161,6 +174,7 @@ impl<E: Ear> Work<'_, E> {
 mod tests {
     use super::*;
     use crate::{segmenter::Span, tracks};
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 
     #[test]
     fn where_nobody_speaks() {
@@ -196,5 +210,68 @@ mod tests {
         // Only the microphone has a room with noise.
         assert!(silent(Channel::Mic, Some(40), speech()));
         assert!(!silent(Channel::System, Some(40), speech()));
+    }
+
+    /// A model that never answers, and a person who cancels in one of the waits.
+    struct Waits<'c> {
+        cancel: &'c AtomicBool,
+        calls: AtomicUsize,
+        /// In the wait for a dictation. Else in the pause after a fault.
+        in_turn: bool,
+    }
+
+    impl Ear for Waits<'_> {
+        async fn hear(&self, _: Vec<u8>, _: bool) -> Result<String, Fault> {
+            self.calls.fetch_add(1, Relaxed);
+            self.cancel.store(!self.in_turn, Relaxed);
+            Err(Fault::Again)
+        }
+        async fn turn(&self) {
+            self.cancel.store(self.in_turn, Relaxed);
+        }
+    }
+
+    #[tokio::test]
+    async fn a_cancel_in_a_wait() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a.wav");
+        let mut track = tracks::Track::create(&file).unwrap();
+        track.push_silence(64_000);
+        track.finish().unwrap();
+        for (in_turn, wanted) in [(true, 0), (false, 1)] {
+            let cancel = AtomicBool::new(false);
+            let ear = Waits {
+                cancel: &cancel,
+                calls: AtomicUsize::new(0),
+                in_turn,
+            };
+            let rows = AtomicUsize::new(0);
+            let chunk = |start_ms| Chunk {
+                start_ms,
+                end_ms: start_ms + 1_000,
+                speaker: None,
+                voiced_ms: None,
+                speech_spans: None,
+            };
+            let mut lanes = [Lane {
+                channel: Channel::System,
+                track: tracks::open(&file).unwrap(),
+                chunks: vec![chunk(0), chunk(2_000)],
+            }];
+            let work = Work {
+                ear: &ear,
+                vocabulary: &[],
+                cancelled: &|| cancel.load(Relaxed),
+                wait: Duration::from_millis(1),
+                done: &|_| _ = rows.fetch_add(1, Relaxed),
+            };
+            work.run(&mut lanes, true).await.unwrap();
+            assert_eq!(
+                ear.calls.load(Relaxed),
+                wanted,
+                "the model gets nothing more"
+            );
+            assert_eq!(rows.load(Relaxed), 0, "and no piece looks as if it failed");
+        }
     }
 }

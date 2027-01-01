@@ -45,6 +45,7 @@ async fn fault(model: &str, seen: &Seen) -> Option<Response> {
         "broken" => refuse(StatusCode::INTERNAL_SERVER_ERROR, "it broke"),
         "busy-twice" if count(seen) < 3 => refuse(StatusCode::TOO_MANY_REQUESTS, "slow down"),
         "refused" => refuse(StatusCode::UNAUTHORIZED, "bad key"),
+        "missing" => refuse(StatusCode::NOT_FOUND, "no such model"),
         "tells-key" => refuse(
             StatusCode::UNAUTHORIZED,
             "wrong\n\tkey: sk-proj-abcdef123456 Bearer k",

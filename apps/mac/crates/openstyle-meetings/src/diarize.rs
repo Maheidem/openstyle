@@ -2,6 +2,7 @@
 //! (`diarize.ts`). Only the sound of the Mac has several voices.
 
 use crate::segmenter::{Span, Turn};
+use crate::works::Works;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -151,8 +152,9 @@ pub fn labels(winners: &[Option<Winner>]) -> Vec<Option<String>> {
 
 /// `fluidaudio-diarize` and the folder with its models. All faults are quiet: a meeting without voices is
 /// better than no meeting.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Diarizer {
+    pub works: Works,
     pub program: PathBuf,
     pub models: PathBuf,
 }
@@ -161,15 +163,9 @@ impl Diarizer {
     async fn run(&self, args: &[&std::ffi::OsStr], limit: Duration) -> Option<String> {
         let mut command = Command::new(&self.program);
         let command = command.args(args).arg("--models-dir").arg(&self.models);
-        let quiet = command
-            .stdin(std::process::Stdio::null())
-            .kill_on_drop(true);
-        let output = tokio::time::timeout(limit, quiet.output())
-            .await
-            .ok()?
-            .ok()?;
-        let good = output.status.success();
-        String::from_utf8(output.stdout).ok().filter(|_| good)
+        let output = tokio::time::timeout(limit, self.works.output(command));
+        let (status, output) = output.await.ok()?.ok()?;
+        String::from_utf8(output).ok().filter(|_| status.success())
     }
 
     /// The models are there and work.

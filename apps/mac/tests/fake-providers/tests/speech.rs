@@ -15,9 +15,13 @@ const TEXT: &str = "um send the report tomorrow at nine am";
 
 /// `folder`: the models of Whisper. The models of the worker stay as long as the test runs.
 fn speech(folder: Option<&std::path::Path>) -> Speech {
+    with(folder, PROGRAM.into())
+}
+
+fn with(folder: Option<&std::path::Path>, worker: std::path::PathBuf) -> Speech {
     let home = common::hf_home(&common::ASR).keep();
     let programs = Programs {
-        mlx: Some(PROGRAM.into()),
+        mlx: Some(worker),
         whisper: Some(PROGRAM.into()),
         whisper_models: folder.map(Into::into),
         models: Some(home),
@@ -166,7 +170,8 @@ async fn a_short_clean_error() {
 /// The worker still works on a dictation that the person cancelled.
 #[tokio::test]
 async fn the_next_dictation_does_not_wait_for_a_cancelled_one() {
-    let speech = speech(None);
+    let worker = common::worker();
+    let speech = with(None, worker.clone());
     let mut r = request("local-mlx", "sensevoice-small", None);
     speech.transcribe(&r).await.unwrap();
     r.hint = say("wait");
@@ -180,7 +185,7 @@ async fn the_next_dictation_does_not_wait_for_a_cancelled_one() {
         "{:?}",
         start.elapsed()
     );
-    assert_eq!(common::models(), 1, "the busy one is gone");
+    assert_eq!(common::models(&worker), 1, "the busy one is gone");
     speech.stop().await;
 }
 
@@ -283,15 +288,16 @@ async fn the_whisper_server_and_its_model_file() {
 /// A person can cancel in the middle. The model must not stay in the memory for ever.
 #[tokio::test]
 async fn an_idle_model_stops_also_after_a_cancel() {
-    let speech = speech(None);
+    let worker = common::worker();
+    let speech = with(None, worker.clone());
     let mut r = request("local-mlx", "sensevoice-small", None);
     r.keep = Some(Duration::from_millis(100));
     r.hint = say("wait");
     let work = tokio::time::timeout(Duration::from_millis(400), speech.transcribe(&r));
     assert!(work.await.is_err(), "cancelled during the work");
-    assert_eq!(common::models(), 1);
+    assert_eq!(common::models(&worker), 1);
     for _ in 0..100 {
-        if common::models() == 0 {
+        if common::models(&worker) == 0 {
             return;
         }
         tokio::time::sleep(Duration::from_millis(50)).await;
@@ -385,4 +391,19 @@ async fn the_core_ml_worker() {
     );
     assert!(!heard.contains("\"mode\""), "{heard}");
     speech.stop().await;
+}
+
+/// All models can find the language of a sound, without one.
+#[test]
+fn models_that_find_the_language() {
+    let finds = openstyle_providers::speech::finds_language;
+    assert!(!finds("local-coreml", "local-coreml/cohere-2-nano-coreml"));
+    for (provider, model) in [
+        ("local-coreml", "local-coreml/parakeet-tdt-0.6b-v3-coreml"),
+        ("local-mlx", "local-mlx/cohere-transcribe-2.0-nano-8bit"),
+        ("server", "server/a/cohere-2-nano-coreml"),
+        ("openai", "whisper-1"),
+    ] {
+        assert!(finds(provider, model), "{model}");
+    }
 }

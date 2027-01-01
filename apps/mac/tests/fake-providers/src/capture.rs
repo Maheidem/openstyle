@@ -147,8 +147,10 @@ pub async fn ffmpeg(folder: &Path) {
 }
 
 /// A false `fluidaudio-diarize`. It prints the file `voices`, or `vad` for `--vad`. Without the file it
-/// fails. The file `probe` can say that the models are missing.
+/// fails, and with the text `wait` it does not answer. The file `probe` can say that the models are
+/// missing.
 pub async fn diarize(folder: &Path) {
+    tell(folder);
     let args: Vec<String> = std::env::args().skip(1).collect();
     let calls = folder.join("diarize.calls");
     let mut log = fs::File::options().create(true).append(true).open(calls);
@@ -162,6 +164,7 @@ pub async fn diarize(folder: &Path) {
         }
     };
     match text {
+        Ok(text) if text == "wait" => tokio::time::sleep(Duration::from_secs(30)).await,
         Ok(text) => println!("{text}"),
         Err(_) => std::process::exit(1),
     }

@@ -51,6 +51,9 @@ impl Error {
                 let who = name(who);
                 match status {
                     401 | 403 => format!("{who} did not accept the API key (HTTP {status})."),
+                    404 => {
+                        format!("{who} does not have this model (HTTP 404). Choose another one.")
+                    }
                     413 => format!("The recording is too long for {who} (HTTP 413)."),
                     429 => format!("{who} is busy (HTTP 429). Wait a moment and try again."),
                     _ => format!("{who} could not transcribe it (HTTP {status}). Try again."),

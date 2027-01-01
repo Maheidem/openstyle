@@ -436,7 +436,7 @@ pub enum MeetingJobKind {
     Transcribe,
     /// Only the pieces that failed.
     Retry,
-    /// Only who speaks. It cannot be cancelled.
+    /// Only who speaks.
     Speakers,
 }
 

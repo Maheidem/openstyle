@@ -20,10 +20,12 @@ const ROOT: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
 
 struct NoSecrets;
 impl SecretStore for NoSecrets {
-    fn get(&self, _: String) -> Option<String> {
-        None
+    fn get(&self, _: String) -> Result<Option<String>, CoreError> {
+        Ok(None)
     }
-    fn set(&self, _: String, _: Option<String>) {}
+    fn set(&self, _: String, _: Option<String>) -> Result<(), CoreError> {
+        Ok(())
+    }
 }
 
 struct Case {
@@ -36,7 +38,7 @@ struct Case {
 impl Case {
     fn new() -> Self {
         let (dir, fake) = (tempfile::tempdir().unwrap(), Fake::start());
-        for name in ["fluidaudio-diarize", "macos-meeting-capture"] {
+        for name in ["fluidaudio-diarize", "macos-meeting-capture", "coreml-asr"] {
             std::os::unix::fs::symlink(common::PROGRAM, dir.path().join(name)).unwrap();
         }
         fs::create_dir_all(dir.path().join("models/silero-vad")).unwrap();
@@ -47,6 +49,8 @@ impl Case {
             whisper_server: Some(common::PROGRAM.into()),
             whisper_models: Some(text(dir.path().join("whisper"))),
             hf_home: Some(text(dir.path().join("hf"))),
+            coreml_worker: Some(text(dir.path().join("coreml-asr"))),
+            coreml_models: Some(text(dir.path().join("coreml"))),
             false_cloud: Some(format!("{}/v1", fake.url)),
             ..Programs::default()
         };
@@ -93,6 +97,29 @@ impl Case {
             Some(text) => fs::write(file, text).unwrap(),
             None => _ = fs::remove_file(file),
         }
+    }
+    /// How many of the helpers still run.
+    fn alive(&self) -> usize {
+        let ids = fs::read_to_string(self.dir.path().join("pids")).unwrap_or_default();
+        let runs = |id: &&str| {
+            let mut kill = Command::new("/bin/kill");
+            kill.args(["-0", *id])
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        };
+        ids.lines().filter(runs).count()
+    }
+    async fn until(&self, what: &str, done: impl Fn() -> bool) {
+        let began = Instant::now();
+        while !done() {
+            assert!(began.elapsed() < Duration::from_secs(5), "{what}");
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+    fn page(&self, id: &str) -> String {
+        fs::read_to_string(self.folder(id).join("transcript.md")).unwrap_or_default()
     }
     fn calls(&self) -> Vec<String> {
         let calls = fs::read_to_string(self.dir.path().join("diarize.calls")).unwrap_or_default();
@@ -742,7 +769,9 @@ async fn voices_and_their_names() {
         case.calls(),
         [
             "--probe",
-            &case.folder("a").join("system.wav").to_string_lossy(),
+            &fs::canonicalize(case.folder("a").join("system.wav"))
+                .unwrap()
+                .to_string_lossy(),
             "--vad"
         ]
     );
@@ -925,4 +954,251 @@ async fn a_real_diarizer() {
         transcript.speakers.len()
     );
     assert_eq!(transcript.speakers.len(), 2);
+}
+
+/// The end of the app and a cancel both end the helper at once, in each phase that uses it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_helper_that_does_not_answer() {
+    for (phase, file) in [
+        ("voices", "voices"),
+        ("speech", "vad"),
+        ("again", "voices"),
+        ("probe", "probe"),
+    ] {
+        for stop in [false, true] {
+            let case = Case::new();
+            case.put("voices", Some(&turns(&VOICES)));
+            case.meeting("a", &[], &sound(7));
+            let again = ["again", "probe"].contains(&phase);
+            if again {
+                case.run("a").await;
+                case.core
+                    .name_speaker("a".into(), "2".into(), Some("Ana".into()))
+                    .unwrap();
+            }
+            case.put(file, Some("wait"));
+            let work = if again {
+                let core = case.core.clone();
+                Some(tokio::spawn(async move {
+                    core.identify_speakers("a".into()).await
+                }))
+            } else {
+                case.core.transcribe_meeting("a".into()).unwrap();
+                None
+            };
+            case.until(phase, || case.alive() == 1).await;
+            tokio::time::sleep(Duration::from_millis(150)).await;
+            let began = Instant::now();
+            if stop {
+                let core = case.core.clone();
+                tokio::task::spawn_blocking(move || core.stop())
+                    .await
+                    .unwrap();
+                assert_eq!(case.alive(), 0, "{phase}");
+                assert!(case.core.meeting_job("a".into()).is_none(), "{phase}");
+                let late = case.core.transcribe_meeting("a".into());
+                assert!(matches!(late, Err(CoreError::Cancelled)), "{phase}");
+            } else {
+                assert!(case.core.cancel_meeting_job("a".into()));
+                case.until(phase, || {
+                    case.core.meeting_job("a".into()).is_none() && case.alive() == 0
+                })
+                .await;
+            }
+            assert!(
+                began.elapsed() < Duration::from_secs(2),
+                "{phase}: {:?}",
+                began.elapsed()
+            );
+            if let Some(work) = work {
+                assert!(
+                    matches!(work.await.unwrap(), Err(CoreError::Cancelled)),
+                    "{phase}"
+                );
+                let names: Vec<_> = case
+                    .transcript("a")
+                    .speakers
+                    .into_iter()
+                    .filter_map(|s| s.name)
+                    .collect();
+                assert_eq!(names, ["Ana"], "{phase}: the old names stay");
+            } else if !stop {
+                assert_eq!(case.state("a").1.as_deref(), Some("Cancelled by user"));
+            }
+        }
+    }
+}
+
+/// A fault stops the work, and the file with the last good transcript stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fault_keeps_the_file() {
+    let case = Case::new();
+    case.meeting("a", &sound(3), &[]);
+    case.run("a").await;
+    let good = case.page("a");
+    assert!(good.contains("garden"));
+    let count = || {
+        case.fake
+            .seen()
+            .iter()
+            .filter(|r| r["path"] == "speech")
+            .count()
+    };
+    for (model, text) in [
+        ("refused", "HTTP 401"),
+        ("missing", "does not have this model"),
+    ] {
+        case.model(model);
+        let before = count();
+        case.run("a").await;
+        let (state, error) = case.state("a");
+        assert_eq!(state, MeetingState::Failed);
+        assert!(error.as_ref().unwrap().contains(text), "{error:?}");
+        assert_eq!(count(), before + 1, "{model}: no second try");
+        assert_eq!(case.page("a"), good, "{model}");
+    }
+    // The same when only the failed pieces are tried again.
+    case.model("broken");
+    case.run("a").await;
+    let page = case.page("a");
+    sql(
+        &case.data(),
+        "DELETE FROM model_configs WHERE model_id LIKE '%/broken'",
+    );
+    case.model("missing");
+    fs::write(case.folder("a").join("transcript.md"), "mine").unwrap();
+    case.core.retry_failed("a".into()).unwrap();
+    case.wait("a").await;
+    assert!(page != "mine" && case.page("a") == "mine");
+}
+
+/// The voices cannot be saved: the texts are still good.
+#[tokio::test(flavor = "multi_thread")]
+async fn voices_that_cannot_be_saved() {
+    let case = Case::new();
+    case.put("voices", Some(&turns(&VOICES)));
+    case.meeting("a", &[], &sound(7));
+    case.run("a").await;
+    case.core
+        .name_speaker("a".into(), "1".into(), Some("Ana".into()))
+        .unwrap();
+    sql(
+        &case.data(),
+        "CREATE TRIGGER no BEFORE INSERT ON meeting_diarizer_turns BEGIN SELECT RAISE(ABORT, 'no'); END",
+    );
+    case.run("a").await;
+    let after = case.transcript("a");
+    assert_eq!(case.state("a"), (MeetingState::Transcribed, None));
+    assert!(!after.lines.is_empty() && after.lines.iter().all(|l| l.speaker.is_none()));
+    assert_eq!(after.lost_names, ["Ana"]);
+}
+
+/// This model cannot find a language. So nothing is asked and nothing is stored.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_that_cannot_find_the_language() {
+    let case = Case::new();
+    for file in [
+        "profile.txt",
+        "data/model/CohereEncoder.mlmodelc",
+        "compare/twin/search/inputs/Frontier.mlmodelc",
+        ".ready.json",
+    ] {
+        let file = case
+            .dir
+            .path()
+            .join("coreml/cohere-2-nano-coreml")
+            .join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "{}").unwrap();
+    }
+    let model =
+        json!({ "provider": "local-coreml", "model_id": "local-coreml/cohere-2-nano-coreml" });
+    case.core
+        .set_setting("meeting_stt_model".into(), Some(model.to_string()))
+        .unwrap();
+    case.core
+        .set_setting("languages".into(), Some("[\"pt\",\"en\"]".into()))
+        .unwrap();
+    case.meeting("a", &sound(3), &[]);
+    case.run("a").await;
+    let first = case.transcript("a");
+    assert_eq!(
+        (case.state("a").0, &first.language),
+        (MeetingState::Transcribed, &None)
+    );
+    // The false worker writes the request that it got as its text, with its number.
+    let asked = |t: &Transcript, part: &str| t.lines.iter().all(|l| l.text.contains(part));
+    assert!(
+        !first.lines.is_empty() && asked(&first, r#""language":"pt""#),
+        "{:?}",
+        first.lines
+    );
+    // The person knows it better.
+    case.core
+        .set_meeting_language("a".into(), Some("en".into()))
+        .unwrap();
+    case.run("a").await;
+    let second = case.transcript("a");
+    assert!(asked(&second, r#""language":"en""#));
+}
+
+/// The row of one meeting names the folder of another one.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_its_own_folder() {
+    let case = Case::new();
+    case.meeting("a", &sound(3), &[]);
+    case.meeting("b", &sound(5), &[]);
+    let folder = case.folder("b");
+    sql(
+        &case.data(),
+        &format!(
+            "UPDATE meetings SET audio_dir = '{}' WHERE id = 'a'",
+            folder.display()
+        ),
+    );
+    assert!(matches!(
+        case.core.transcribe_meeting("a".into()),
+        Err(CoreError::Invalid { .. })
+    ));
+    assert!(!folder.join("transcript.md").exists());
+    // A file that is a link.
+    fs::rename(folder.join("mic.wav"), case.dir.path().join("outside.wav")).unwrap();
+    std::os::unix::fs::symlink(case.dir.path().join("outside.wav"), folder.join("mic.wav"))
+        .unwrap();
+    assert!(case.core.transcribe_meeting("b".into()).is_err());
+}
+
+/// Starts at the same time as the end of the app: each one is refused or ended, and none goes on.
+#[tokio::test(flavor = "multi_thread")]
+async fn starts_at_the_end() {
+    for round in 0..8u64 {
+        let case = Case::new();
+        case.model("sizes-3000");
+        for n in 0..40 {
+            case.meeting(&format!("m{n}"), &sound(3), &[]);
+        }
+        let core = case.core.clone();
+        let starts = std::thread::spawn(move || {
+            (0..40)
+                .filter(|n| core.transcribe_meeting(format!("m{n}")).is_ok())
+                .count()
+        });
+        tokio::time::sleep(Duration::from_millis(round)).await;
+        let (began, core) = (Instant::now(), case.core.clone());
+        tokio::task::spawn_blocking(move || core.stop())
+            .await
+            .unwrap();
+        assert!(
+            began.elapsed() < Duration::from_secs(2),
+            "{:?}",
+            began.elapsed()
+        );
+        let count = starts.join().unwrap();
+        for n in 0..40 {
+            assert!(
+                case.core.meeting_job(format!("m{n}")).is_none(),
+                "{count} started"
+            );
+        }
+    }
 }

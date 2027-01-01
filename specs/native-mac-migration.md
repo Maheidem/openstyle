@@ -483,15 +483,20 @@ The core makes a transcript of a recorded or imported meeting, finds the voices,
 
 **Language: `whatlang` in the place of `tinyld`** (decided 2026-12-31 by the orchestrator). It is a Rust library under the MIT license, and it chooses only between the languages of the person. A test asks both with 50 short made sentences in Portuguese, English, Spanish, French and German, in 250 combinations: `whatlang` is right in 250, `tinyld` in 248. The set is small. When the text does not tell, the first language counts.
 
-**One meeting has one job.** A transcription, a new try and a search for the voices share the same place, so two of them never work on one meeting. A dictation comes first: a meeting that needs a local program waits until 15 seconds have passed without a dictation. A cancel lets the piece on its way end, and keeps what is done.
+**One meeting has one job.** A transcription, a new try and a search for the voices share the same place, so two of them never work on one meeting. A dictation comes first: a meeting that needs a local program waits until 15 seconds have passed without a dictation. A cancel lets the piece on its way end, sends nothing more, and keeps what is done. It ends the search for the voices at once, also when the person started only that. The end of the app stops all of it and waits until each program is gone.
 
 **Different from the Electron app, on purpose:**
 
 - When the speech model does not answer the question for the language, nothing is stored, and the next run asks again. The Electron app stores the first language, and it stays until the person changes it.
-- A wrong key or a missing model ends the run at the first piece. The Electron app tries each piece three times.
+- A wrong key or a missing model (HTTP 401, 403 or 404) ends the run at the first piece. The Electron app tries each piece three times.
+- **A model that cannot find a language**, which is only the Core ML model `cohere-2-nano-coreml`: each request to it must name one. So the app does not ask it for the language, takes the first language of the person for this run, and stores nothing. The Electron app asks it with the first language, and stores for ever what comes back.
+- A search for the voices can be cancelled.
 - When a new search for the voices fails, the old voices and names stay. The Electron app deletes the names also then.
-- A meeting whose sound is not in the folder of this app is not transcribed, because the work writes into that folder.
+- A meeting whose sound is not in its own folder `<data>/meetings/<id>` is not transcribed, because the work writes into that folder.
+- When the voices cannot be saved, the texts stay without them, as in the Electron app. After a fault that ends the run, `transcript.md` stays as it was.
 - The hidden setting `meeting_asr_context` does nothing here. It is off in the Electron app and has no screen.
+
+**ECC review of `6981f0bc`.** It found seven faults: the folder of another meeting, the language of the nano model, a piece after a cancel, a search for voices that outlived the app, a database fault that ended the run, a good `transcript.md` that an error replaced, and useless tries for a missing model. All are corrected, each with a test. A test that counted the processes of other tests now counts only its own.
 
 **Not there yet:**
 

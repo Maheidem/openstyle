@@ -86,6 +86,7 @@ pub async fn run<T: Send + 'static>(work: impl Future<Output = T> + Send + 'stat
 impl Meetings {
     pub fn new(data: &Path, programs: &Programs) -> Self {
         let helper = |name| programs.helpers.as_ref().map(|h| Path::new(h).join(name));
+        let works = Works::default();
         Self {
             folders: Folders::new(data),
             capture: helper("macos-meeting-capture"),
@@ -94,12 +95,13 @@ impl Meetings {
             diarizer: helper("fluidaudio-diarize")
                 .zip(programs.voice_models.as_ref())
                 .map(|(program, models)| Diarizer {
+                    works: works.clone(),
                     program,
                     models: models.into(),
                 }),
             busy: Arc::default(),
             now: Mutex::default(),
-            works: Works::default(),
+            works,
         }
     }
 
@@ -152,9 +154,14 @@ impl Meetings {
         self.now.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
+    /// Nothing new starts from now on.
+    pub fn refuse(&self) {
+        self.works.stop();
+    }
+
     /// Before the app ends: saves the recording, cancels all else, and waits for each program.
     pub async fn stop(&self) {
-        self.works.stop();
+        self.refuse();
         if let Some(live) = self.live() {
             live.stop().await;
         }
@@ -162,7 +169,7 @@ impl Meetings {
     }
 
     /// A place for new work, or the error when the app ends.
-    fn hold(&self) -> Result<Hold, CoreError> {
+    pub fn hold(&self) -> Result<Hold, CoreError> {
         self.works.hold().ok_or(CoreError::Cancelled)
     }
 }

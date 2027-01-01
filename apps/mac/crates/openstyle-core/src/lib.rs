@@ -263,23 +263,25 @@ impl OpenstyleCore {
         self.0.status()
     }
 
-    /// Cancels the dictations and downloads, starts no new dictation, ends the work on the meetings, saves
-    /// the recording, and stops the local models. The app calls it
-    /// before it ends.
+    /// Cancels the dictations, the downloads and the work on the meetings, starts nothing new, saves the
+    /// recording, and stops the local models. The app calls it before it ends.
     pub fn stop(&self) {
         let running = self.0.running().take().unwrap_or_default();
         running
             .iter()
             .filter_map(Weak::upgrade)
             .for_each(|c| c.cancel());
+        // In this order, so that no job can start unseen.
+        self.0.meetings.refuse();
         self.0.jobs.stop();
         self.0.models.stop();
         RT.block_on(async {
-            tokio::join!(
-                self.0.speech.stop(),
-                self.0.cleanup.stop(),
-                self.0.meetings.stop()
-            );
+            let meetings = async {
+                self.0.meetings.stop().await;
+                // No job can start a model again.
+                self.0.speech.stop().await;
+            };
+            tokio::join!(meetings, self.0.cleanup.stop());
         });
     }
 

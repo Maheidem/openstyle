@@ -3357,7 +3357,7 @@ public enum MeetingJobKind: Equatable, Hashable {
      */
     case retry
     /**
-     * Only who speaks. It cannot be cancelled.
+     * Only who speaks.
      */
     case speakers
 
