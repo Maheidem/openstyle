@@ -1091,6 +1091,43 @@ async fn voices_that_cannot_be_saved() {
     assert_eq!(case.state("a"), (MeetingState::Transcribed, None));
     assert!(!after.lines.is_empty() && after.lines.iter().all(|l| l.speaker.is_none()));
     assert_eq!(after.lost_names, ["Ana"]);
+
+    // The same when only the voices are looked for. The old ones stay, and so do their names.
+    let case = Case::new();
+    case.put("voices", Some(&turns(&VOICES)));
+    case.meeting("a", &[], &sound(7));
+    case.run("a").await;
+    case.core
+        .name_speaker("a".into(), "1".into(), Some("Ana".into()))
+        .unwrap();
+    let (before, page) = (case.transcript("a"), case.page("a"));
+    case.put("voices", Some(&turns(&[("X", 0.0, 60.0)])));
+    for (name, event) in [
+        ("turns", "BEFORE INSERT ON meeting_diarizer_turns"),
+        ("names", "BEFORE DELETE ON meeting_speakers"),
+    ] {
+        sql(
+            &case.data(),
+            &format!("CREATE TRIGGER {name} {event} BEGIN SELECT RAISE(ABORT, 'no'); END"),
+        );
+        assert!(
+            !case.core.identify_speakers("a".into()).await.unwrap(),
+            "{name}"
+        );
+        assert_eq!(
+            (case.transcript("a"), case.page("a")),
+            (before.clone(), page.clone()),
+            "{name}"
+        );
+        sql(&case.data(), &format!("DROP TRIGGER {name}"));
+    }
+    assert!(case.core.identify_speakers("a".into()).await.unwrap());
+    assert!(
+        case.transcript("a")
+            .speakers
+            .iter()
+            .all(|s| s.name.is_none())
+    );
 }
 
 /// This model cannot find a language. So nothing is asked and nothing is stored.

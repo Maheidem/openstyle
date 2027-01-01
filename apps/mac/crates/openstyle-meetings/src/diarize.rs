@@ -1,7 +1,7 @@
 //! Who said what: gives each text of the others the voice that the diarizer found at that time
 //! (`diarize.ts`). Only the sound of the Mac has several voices.
 
-use crate::segmenter::{Span, Turn};
+use crate::segmenter::{Span, Speech, Turn, order};
 use crate::works::Works;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -186,24 +186,29 @@ impl Diarizer {
     }
 
     /// Where somebody speaks in a track (`vad.ts`). `None`: nobody knows.
-    pub async fn speech(&self, track: &Path, ms: i64) -> Option<Vec<Span>> {
+    pub async fn speech(&self, track: &Path, ms: i64) -> Option<Vec<Speech>> {
         if !self.models.join("silero-vad").exists() {
             return None;
         }
         let limit = Duration::from_millis((ms / 2).max(60_000) as u64);
         let output = self.run(&["--vad".as_ref(), track.as_ref()], limit).await?;
-        let all: Vec<Value> = serde_json::from_str(&output).ok()?;
-        let span = |s: &Value| {
-            let time = |key: &str| s[key].as_f64().map(|ms| ms.round() as i64);
-            Some(Span {
-                start_ms: time("startMs")?,
-                end_ms: time("endMs")?,
-            })
-        };
-        let all: Option<Vec<Span>> = all.iter().map(span).collect();
-        let mut all = all?;
-        all.retain(|s| s.end_ms > s.start_ms);
-        all.sort_by_key(|s| s.start_ms);
-        Some(all)
+        speech(&output)
     }
+}
+
+/// The answer of the voice detection. One bad time makes all of it unusable, and then each piece goes
+/// out as a whole.
+pub fn speech(output: &str) -> Option<Vec<Speech>> {
+    let all: Vec<Value> = serde_json::from_str(output).ok()?;
+    let span = |s: &Value| {
+        Some(Speech {
+            start_ms: s["startMs"].as_f64()?,
+            end_ms: s["endMs"].as_f64()?,
+        })
+    };
+    let all: Option<Vec<Speech>> = all.iter().map(span).collect();
+    let mut all = all?;
+    all.retain(|s| s.end_ms > s.start_ms);
+    all.sort_by(|a, b| order(a.start_ms, b.start_ms));
+    Some(all)
 }

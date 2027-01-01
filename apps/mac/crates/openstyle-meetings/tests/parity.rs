@@ -8,7 +8,7 @@ use openstyle_meetings::{
     language,
     merge::{self, Merged, Segment, Sync},
     names, repair, repeats,
-    segmenter::{self, Chunk, Span, Turn},
+    segmenter::{self, Chunk, Span, Speech, Turn},
     terms, tracks,
 };
 use openstyle_providers::js;
@@ -85,6 +85,7 @@ fn ask(rule: &str, cases: &[(Vec<Value>, Value)]) -> Vec<Value> {
     let out = String::from_utf8(out.stdout).unwrap();
     let theirs: Vec<Value> = out
         .lines()
+        .filter_map(|l| l.strip_prefix('\u{1e}'))
         .map(|l| serde_json::from_str(l).unwrap())
         .collect();
     assert_eq!(theirs.len(), cases.len(), "{rule}");
@@ -379,11 +380,12 @@ fn pieces_of_speech() {
         std::fs::write(&file, wav(&pcm, rate)).unwrap();
         let chunks = segmenter::segment(&pcm, rate, &turns);
         let found = |r: &mut Random| {
-            let start_ms = r.below(seconds as usize * 1000 + 1) as i64;
-            let end_ms = start_ms + r.below(8000) as i64;
-            Span { start_ms, end_ms }
+            // Also half milliseconds, and a start before the sound.
+            let start_ms = r.below(seconds as usize * 2000 + 1) as f64 / 2.0 - 0.5;
+            let end_ms = start_ms + r.below(16_000) as f64 / 2.0;
+            Speech { start_ms, end_ms }
         };
-        let spans: Vec<Span> = (0..random.below(6)).map(|_| found(&mut random)).collect();
+        let spans: Vec<Speech> = (0..random.below(6)).map(|_| found(&mut random)).collect();
         let spans = (i % 5 != 0).then_some(spans);
         let mut own: Vec<Chunk> = chunks.clone();
         segmenter::attach_speech(&mut own, spans.as_deref());
@@ -1459,4 +1461,43 @@ fn the_language_of_a_short_text() {
         "whatlang {ours}, tinyld {good} of {}",
         cases.len()
     );
+}
+
+/// What the voice detection prints, also broken.
+#[test]
+fn the_output_of_the_voice_detection() {
+    let mut random = Random(151);
+    let mut cases = vec![];
+    for _ in 0..4_000 {
+        let time = |r: &mut Random| match r.below(40) {
+            0 => json!("1"),
+            1 => json!(null),
+            _ => json!(*r.pick(&[
+                0.5,
+                -0.5,
+                -0.0,
+                0.0,
+                0.49999999999999994,
+                1.5,
+                2.5,
+                7.0,
+                1_000.25
+            ])),
+        };
+        let all: Vec<Value> = (0..random.below(6))
+            .map(|_| match random.below(60) {
+                0 => json!(5),
+                1 => json!({ "startMs": 1 }),
+                _ => json!({ "startMs": time(&mut random), "endMs": time(&mut random), "x": 1 }),
+            })
+            .collect();
+        let output = if random.below(50) == 0 {
+            "{}".to_owned()
+        } else {
+            json!(all).to_string()
+        };
+        let own = diarize::speech(&output);
+        cases.push((vec![json!(output)], json!(own)));
+    }
+    compare("vad", cases);
 }

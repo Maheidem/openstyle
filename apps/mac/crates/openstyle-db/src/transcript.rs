@@ -214,13 +214,19 @@ impl Db {
     }
 
     /// The voices of all texts of the Mac, and the turns that they come from: who, start and end.
+    /// `forget`: the old names go away in the same step, because they belong to the old numbers.
     pub fn label_segments(
         &mut self,
         meeting: &str,
         labels: &[Label],
         turns: &[(String, i64, i64)],
+        forget: bool,
     ) -> Result<(), Error> {
         let tx = self.conn.transaction()?;
+        if forget {
+            let sql = "DELETE FROM meeting_speakers WHERE meeting_id = ?1";
+            tx.execute(sql, [meeting])?;
+        }
         for l in labels {
             let sql = "UPDATE meeting_segments SET speaker_label = ?2 WHERE id = ?1";
             tx.prepare_cached(sql)?.execute(params![l.id, l.label])?;
@@ -391,12 +397,5 @@ impl Db {
         Ok(json
             .and_then(|j| serde_json::from_str(&j).ok())
             .unwrap_or_default())
-    }
-
-    /// The voices have new numbers, so the old names do not fit any more.
-    pub fn forget_speakers(&self, meeting: &str) -> Result<(), Error> {
-        let sql = "DELETE FROM meeting_speakers WHERE meeting_id = ?1";
-        self.conn.execute(sql, [meeting])?;
-        Ok(())
     }
 }

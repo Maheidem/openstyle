@@ -9,7 +9,7 @@ use openstyle_providers::text::is_vocab_leak;
 use std::time::Duration;
 
 /// For a shorter piece, the model writes the vocabulary back and not the few words.
-const SHORTEST_WITH_HINT: i64 = 3000;
+const SHORTEST_WITH_HINT: f64 = 3000.0;
 const TRIES: u32 = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,7 +102,7 @@ impl Lane {
                 .map_err(|e| e.to_string())?;
             let spoken = match &chunk.speech_spans {
                 Some(spans) => spans.iter().map(|s| s.end_ms - s.start_ms).sum(),
-                None => chunk.end_ms - chunk.start_ms,
+                None => (chunk.end_ms - chunk.start_ms) as f64,
             };
             match work.hear(sound, spoken >= SHORTEST_WITH_HINT).await? {
                 End::Text(text) if text.is_empty() => (work.done)(done(Some(text), State::Empty)),
@@ -173,7 +173,7 @@ impl<E: Ear> Work<'_, E> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{segmenter::Span, tracks};
+    use crate::{segmenter::Speech, tracks};
     use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 
     #[test]
@@ -197,9 +197,9 @@ mod tests {
             })
         };
         let speech = || {
-            Some(vec![Span {
-                start_ms: 0,
-                end_ms: 5,
+            Some(vec![Speech {
+                start_ms: 0.0,
+                end_ms: 5.0,
             }])
         };
         for channel in [Channel::Mic, Channel::System] {

@@ -1,4 +1,5 @@
-// Runs the meeting rules of the Electron app. One JSON line `[rule, ...values]` gives one answer.
+// Runs the meeting rules of the Electron app. One JSON line `[rule, ...values]` gives one answer. It
+// starts with U+001E, because the server also writes its log to the output.
 import { createInterface } from "node:readline";
 import { main, repo, server } from "./source.mjs";
 
@@ -119,6 +120,12 @@ const rules = {
   },
   segment: (file, turns) => segmenter.segmentWavFile(file, turns),
   speech: vad.attachSpeechSpans,
+  vad: (stdout) =>
+    vad.detectSpeechSpans(import.meta.filename, 0, {
+      resolveBinaryPath: () => "helper",
+      resolveModelsDirPath: () => "models",
+      execFile: async () => ({ stdout, stderr: "" }),
+    }),
   mixed: segmenter.isMixedChunk,
   round: Math.round,
   align: (start, words, turns, source) =>
@@ -133,6 +140,6 @@ const rules = {
 for await (const line of createInterface({ input: process.stdin })) {
   const [rule, ...values] = JSON.parse(line);
   process.stdout.write(
-    `${JSON.stringify((await rules[rule](...values)) ?? null)}\n`,
+    `\u001e${JSON.stringify((await rules[rule](...values)) ?? null)}\n`,
   );
 }

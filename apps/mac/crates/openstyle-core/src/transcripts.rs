@@ -17,6 +17,7 @@ use openstyle_model::*;
 use openstyle_providers::{
     bias::{self, Hint},
     http::{Endpoint, Error},
+    js,
     language::stored_languages,
     local::Keep,
     speech,
@@ -451,7 +452,7 @@ impl Core {
     }
 
     /// Gives the texts of the Mac their voices.
-    fn label(&self, id: &str, voices: &[Heard]) -> Result<(), CoreError> {
+    fn label(&self, id: &str, voices: &[Heard], forget: bool) -> Result<(), CoreError> {
         let mut db = self.db();
         let mut texts = db.segments(id).map_err(database)?;
         texts.retain(|s| s.source == "system");
@@ -465,7 +466,7 @@ impl Core {
         let winners: Vec<_> = texts.iter().map(winner).collect();
         let labels = texts.into_iter().zip(diarize::labels(&winners));
         let labels: Vec<_> = labels.map(|(s, label)| Label { id: s.id, label }).collect();
-        let ms = |seconds: f64| (seconds * 1000.0 + 0.5).floor() as i64;
+        let ms = |seconds: f64| js::round(seconds * 1000.0) as i64;
         let turns = diarize::long(voices).into_iter();
         let turns = turns.map(|t| {
             (
@@ -474,7 +475,7 @@ impl Core {
                 ms(t.end_time_seconds),
             )
         });
-        db.label_segments(id, &labels, &turns.collect::<Vec<_>>())
+        db.label_segments(id, &labels, &turns.collect::<Vec<_>>(), forget)
             .map_err(database)
     }
 
@@ -615,7 +616,7 @@ impl Core {
         // The texts count more than who says them. Without the names, the page shows which ones are lost.
         let who = || -> Result<(), CoreError> {
             if let Some(voices) = &voices {
-                self.label(id, voices)?;
+                self.label(id, voices, false)?;
             }
             if old.1.is_empty() {
                 return Ok(());
@@ -758,7 +759,7 @@ impl Core {
         Ok(count)
     }
 
-    async fn find_speakers(self: Arc<Self>, id: String) -> Result<(), CoreError> {
+    async fn find_speakers(self: Arc<Self>, id: String) -> Result<bool, CoreError> {
         let folder = self.sound_of(&id)?;
         let state = self.row(&id)?.state;
         if ![MeetingState::Transcribed, MeetingState::Summarized].contains(&state) {
@@ -783,10 +784,12 @@ impl Core {
         };
         let voices = slot.job.unless_cancelled(find).await;
         let voices = voices.ok_or(CoreError::Cancelled)??;
-        self.label(&id, &voices)?;
-        self.db().forget_speakers(&id).map_err(database)?;
+        if let Err(e) = self.label(&id, &voices, true) {
+            eprintln!("The speakers of a meeting were not saved: {e}");
+            return Ok(false);
+        }
         self.write_markdown(&id, &folder);
-        Ok(())
+        Ok(true)
     }
 
     /// After a change of a name: the copy next to the sound.
@@ -824,8 +827,9 @@ impl OpenstyleCore {
         self.0.jobs.running().get(&id).map(|j| *j.now())
     }
 
-    /// Looks for the voices again. The names of the voices go away, because the numbers are new.
-    pub async fn identify_speakers(&self, id: String) -> Result<(), CoreError> {
+    /// Looks for the voices again. The names of the voices go away, because the numbers are new. False: the
+    /// new voices could not be saved, and the old ones stay with their names.
+    pub async fn identify_speakers(&self, id: String) -> Result<bool, CoreError> {
         run(self.0.clone().find_speakers(id)).await
     }
 

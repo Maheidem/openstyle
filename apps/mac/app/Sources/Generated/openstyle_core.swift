@@ -2195,9 +2195,10 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func cancelMeetingJob(id: String)  -> Bool
     
     /**
-     * Looks for the voices again. The names of the voices go away, because the numbers are new.
+     * Looks for the voices again. The names of the voices go away, because the numbers are new. False: the
+     * new voices could not be saved, and the old ones stay with their names.
      */
-    func identifySpeakers(id: String) async throws 
+    func identifySpeakers(id: String) async throws  -> Bool
     
     /**
      * `None`: nothing works on this meeting.
@@ -2946,9 +2947,10 @@ open func cancelMeetingJob(id: String) -> Bool  {
 }
     
     /**
-     * Looks for the voices again. The names of the voices go away, because the numbers are new.
+     * Looks for the voices again. The names of the voices go away, because the numbers are new. False: the
+     * new voices could not be saved, and the old ones stay with their names.
      */
-open func identifySpeakers(id: String)async throws   {
+open func identifySpeakers(id: String)async throws  -> Bool  {
     return
         try  await uniffiRustCallAsync(
             rustFutureFunc: {
@@ -2956,10 +2958,10 @@ open func identifySpeakers(id: String)async throws   {
                         self.uniffiCloneHandle(),FfiConverterString.lower(id)
                 )
             },
-            pollFunc: ffi_openstyle_core_rust_future_poll_void,
-            completeFunc: ffi_openstyle_core_rust_future_complete_void,
-            freeFunc: ffi_openstyle_core_rust_future_free_void,
-            liftFunc: { $0 },
+            pollFunc: ffi_openstyle_core_rust_future_poll_i8,
+            completeFunc: ffi_openstyle_core_rust_future_complete_i8,
+            freeFunc: ffi_openstyle_core_rust_future_free_i8,
+            liftFunc: FfiConverterBool.lift,
             errorHandler: FfiConverterTypeCoreError_lift
         )
 }
@@ -4014,7 +4016,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_meeting_job() != 20063) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_identify_speakers() != 19273) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_identify_speakers() != 20597) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_meeting_job() != 41545) {

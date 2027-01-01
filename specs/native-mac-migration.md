@@ -476,6 +476,7 @@ The core makes a transcript of a recorded or imported meeting, finds the voices,
 | Part | Where (`crates/`) | Proof |
 |---|---|---|
 | Voice of each text | `openstyle-meetings/src/diarize.rs` | 8,000 cases equal to `diarize.ts` |
+| Output of the speech detection | `diarize.rs` | 4,000 cases equal to `vad.ts`, also with parts of a millisecond and broken output |
 | Names after a new run | `carry.rs` | 6,000 cases equal to `speaker-carry.ts` |
 | Pieces to the speech model | `transcribe.rs` | The main proof, and tests for the faults |
 | Rows | `openstyle-db/src/transcript.rs` | The main proof |
@@ -493,7 +494,7 @@ The core makes a transcript of a recorded or imported meeting, finds the voices,
 - A search for the voices can be cancelled.
 - When a new search for the voices fails, the old voices and names stay. The Electron app deletes the names also then.
 - A meeting whose sound is not in its own folder `<data>/meetings/<id>` is not transcribed, because the work writes into that folder.
-- When the voices cannot be saved, the texts stay without them, as in the Electron app. After a fault that ends the run, `transcript.md` stays as it was.
+- When the voices cannot be saved, the texts stay without them, as in the Electron app. A new search then changes nothing, and the call says so (`false`): the new numbers and the end of the old names are one step in the database, so a name never goes to another person. After a fault that ends the run, `transcript.md` stays as it was.
 - The hidden setting `meeting_asr_context` does nothing here. It is off in the Electron app and has no screen.
 
 **ECC review of `6981f0bc`.** It found seven faults: the folder of another meeting, the language of the nano model, a piece after a cancel, a search for voices that outlived the app, a database fault that ended the run, a good `transcript.md` that an error replaced, and useless tries for a missing model. All are corrected, each with a test. A test that counted the processes of other tests now counts only its own.

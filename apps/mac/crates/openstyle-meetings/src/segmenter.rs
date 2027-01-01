@@ -51,6 +51,14 @@ pub struct Span {
     pub end_ms: i64,
 }
 
+/// A time with speech, as the voice detection gives it: it can have parts of a millisecond.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Speech {
+    pub start_ms: f64,
+    pub end_ms: f64,
+}
+
 /// One piece of a channel that goes to the speech model.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -64,7 +72,7 @@ pub struct Chunk {
     pub voiced_ms: Option<i64>,
     /// Where the voice detection found speech. Empty: nowhere. `None`: it did not run.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub speech_spans: Option<Vec<Span>>,
+    pub speech_spans: Option<Vec<Speech>>,
 }
 
 /// The order of `a - b` in JavaScript: 0 and -0 are equal, so they keep their places.
@@ -415,15 +423,16 @@ fn voiced(levels: &Levels, chunk: &Chunk) -> i64 {
 }
 
 /// Gives each piece the speech that the voice detection found in it. `None`: it did not run.
-pub fn attach_speech(chunks: &mut [Chunk], spans: Option<&[Span]>) {
+pub fn attach_speech(chunks: &mut [Chunk], spans: Option<&[Speech]>) {
     let Some(spans) = spans else { return };
     for chunk in chunks {
+        let (start, end) = (chunk.start_ms as f64, chunk.end_ms as f64);
         let inside = spans
             .iter()
-            .filter(|s| s.end_ms > chunk.start_ms && s.start_ms < chunk.end_ms);
-        let clipped = inside.map(|s| Span {
-            start_ms: s.start_ms.max(chunk.start_ms),
-            end_ms: s.end_ms.min(chunk.end_ms),
+            .filter(|s| s.end_ms > start && s.start_ms < end);
+        let clipped = inside.map(|s| Speech {
+            start_ms: s.start_ms.max(start),
+            end_ms: s.end_ms.min(end),
         });
         chunk.speech_spans = Some(clipped.collect());
     }
