@@ -241,10 +241,12 @@ import XCTest
     func testTheNameOfASpeaker() async throws {
         try meeting()
         await open()
-        screen.app.window!.setContentSize(NSSize(width: 1_080, height: 1_000))
         Voice.turn(on: false)
-        view.settle()
-        let turn = try XCTUnwrap(page.turns.first { $0.name == "Them 3" })
+        let row = try XCTUnwrap(page.turns.firstIndex { $0.name == "Them 3" }), turn = page.turns[row]
+        // A person can only press a name in sight, and the editor closes when it goes away. The screen of the CI is small.
+        let list = try XCTUnwrap(table)
+        list.scrollRowToVisible(row + TranscriptEngine.before)
+        await screen.until("the name in sight") { list.visibleRect.contains(list.rect(ofRow: row + TranscriptEngine.before)) }
         page.play(turn.id)
         page.editName(of: turn.id)
         await screen.until("the editor") { NSApp.windows.contains { $0.isVisible && $0.firstResponder is NSTextView && $0 !== self.screen.app.window } }

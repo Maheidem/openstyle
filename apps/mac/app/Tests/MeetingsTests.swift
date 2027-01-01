@@ -440,7 +440,12 @@ import XCTest
     func testThePersonCanTypeAtOnce() async throws {
         try fill()
         Voice.turn(on: false)
-        view.settle()
+        // Real time, and not `settle`: in an async test it blocks the main queue, and then SwiftUI sometimes loses the cursor. That never happens in the app.
+        func cursor(_ name: String) async throws -> NSTextView {
+            await screen.until("the cursor: \(name)") { self.screen.app.window?.firstResponder is NSTextView }
+            return try XCTUnwrap(screen.app.window?.firstResponder as? NSTextView, name)
+        }
+        try await Task.sleep(for: .milliseconds(300))
         let work = try XCTUnwrap(model.folders.first { $0.name == "Work" })
         let steps: [(String, String, () -> Void)] = [
             ("folder-new", "", { self.model.add(in: nil) }),
@@ -456,19 +461,17 @@ import XCTest
         ]
         for (name, text, open) in steps {
             open()
-            view.settle()
-            let editor = try XCTUnwrap(screen.app.window?.firstResponder as? NSTextView, name)
+            let editor = try await cursor(name)
             XCTAssertEqual(editor.string, text, name)
             try view.picture(name)
             if ["folder-description", "meeting-move-many"].contains(name) { try small(name) }
             (model.naming, model.describes, model.moves) = (nil, nil, nil)
-            view.settle()
-            view.settle() // the last form leaves
+            await screen.until("the end of \(name)") { !(self.screen.app.window?.firstResponder is NSTextView) }
+            try await Task.sleep(for: .milliseconds(300)) // the form fades out
         }
         // Return saves what the person typed.
         model.add(in: nil)
-        await screen.until("the cursor") { self.view.settle(); return self.screen.app.window?.firstResponder is NSTextView }
-        let editor = try XCTUnwrap(screen.app.window?.firstResponder as? NSTextView)
+        let editor = try await cursor("the last one")
         editor.insertText("Typed", replacementRange: NSRange(location: 0, length: 0))
         editor.insertNewline(nil)
         view.settle()
