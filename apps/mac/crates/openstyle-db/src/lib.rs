@@ -5,6 +5,7 @@
 pub mod enhance;
 pub mod library;
 mod meetings;
+mod record;
 pub mod runs;
 mod store;
 mod transcript;

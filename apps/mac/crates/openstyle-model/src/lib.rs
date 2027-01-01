@@ -586,3 +586,160 @@ pub struct Transcript {
     /// Names that the person gave, and that the last run could not keep.
     pub lost_names: Vec<String>,
 }
+
+/// A run of a language model, for the page that shows the calls.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LlmRun {
+    pub id: String,
+    /// `enhance`, `summarize` or `title`.
+    pub kind: String,
+    /// The person started it with a button.
+    pub by_button: bool,
+    /// As `MeetingRunState`, or `unknown`.
+    pub state: String,
+    pub resumes: i64,
+    pub started_at: i64,
+    pub finished_at: Option<i64>,
+    /// `unknown` for a kind that this version does not know.
+    pub error_kind: Option<String>,
+    pub error: Option<String>,
+    pub calls: i64,
+    pub failed_calls: i64,
+    /// The steps that ask a model, and those of them that failed or failed in parts.
+    pub model_steps: i64,
+    pub failed_steps: i64,
+    pub corrected: Option<i64>,
+    pub dropped: Option<i64>,
+    pub suggested: Option<i64>,
+    /// The parts of earlier meetings that the run read: JSON with `modelId`, `meetingIds` and `chunkIds`.
+    pub retrieval: Option<String>,
+    /// Calls without a row.
+    pub lost: i64,
+    pub input_tokens: i64,
+    pub output_tokens: i64,
+    pub reasoning_tokens: i64,
+    /// All steps of one run, and only the open and the bad ones in a list of runs.
+    pub steps: Vec<LlmStep>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LlmStep {
+    /// `chunk:3`, `decisions` and others.
+    pub key: String,
+    pub node: String,
+    pub state: String,
+    pub attempts: i64,
+    pub calls: i64,
+    pub error_kind: Option<String>,
+    pub error: Option<String>,
+    /// Why it did not run.
+    pub skipped: Option<String>,
+    pub started_at: Option<i64>,
+    pub finished_at: Option<i64>,
+}
+
+/// What came of a call: one text, one voice or the summary.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LlmLink {
+    pub id: i64,
+    /// `segment`, `speaker` or `summary`.
+    pub target: String,
+    pub target_id: String,
+    /// `None`: this version does not know the word in the database.
+    pub applied: Option<bool>,
+    pub reason: Option<String>,
+    pub text: Option<String>,
+    /// JSON: why a name counts or not.
+    pub verdict: Option<String>,
+    /// The voices changed since the run.
+    pub stale: bool,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LlmCall {
+    pub id: i64,
+    pub run: String,
+    pub step: String,
+    pub node: String,
+    pub attempt: i64,
+    /// Why it was asked again.
+    pub again: Option<String>,
+    pub provider: Option<String>,
+    pub requested: Option<String>,
+    pub served: Option<String>,
+    pub finish: Option<String>,
+    pub finish_raw: Option<String>,
+    pub input_tokens: Option<i64>,
+    pub output_tokens: Option<i64>,
+    pub reasoning_tokens: Option<i64>,
+    pub cached_tokens: Option<i64>,
+    pub queued_ms: Option<i64>,
+    pub latency_ms: Option<i64>,
+    pub error_kind: Option<String>,
+    pub error: Option<String>,
+    pub started_at: i64,
+    pub finished_at: i64,
+    pub links: Vec<LlmLink>,
+    /// Only when the whole call was asked for.
+    pub text: Option<LlmCallText>,
+}
+
+/// The question and the answer.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LlmCallText {
+    pub messages: Vec<LlmMessage>,
+    pub schema_name: String,
+    pub schema_version: i64,
+    /// JSON. `None`: it is damaged, for example cut.
+    pub schema: Option<String>,
+    pub params: Option<String>,
+    pub raw: Option<String>,
+    pub parsed: Option<String>,
+    pub reasoning_chars: Option<i64>,
+    /// All tries of the same question.
+    pub attempts: Vec<LlmAttempt>,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LlmMessage {
+    pub role: String,
+    pub content: String,
+}
+
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct LlmAttempt {
+    pub id: i64,
+    pub attempt: i64,
+    pub finish: Option<String>,
+    pub error_kind: Option<String>,
+    pub latency_ms: Option<i64>,
+}
+
+/// Which calls of a meeting.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum LlmCalls {
+    /// The newest first.
+    All,
+    Failed,
+    One {
+        id: i64,
+    },
+    Run {
+        run: String,
+    },
+    /// Also the questions that the step was split into.
+    Step {
+        run: String,
+        key: String,
+    },
+    /// The call that made the corrected text which is there now.
+    Segment {
+        id: String,
+    },
+    /// The calls of the run that suggested the name which is there now, or of the newest run that tried.
+    Speaker {
+        label: String,
+    },
+    /// The calls of the run that made the summary which is there now.
+    Summary,
+}

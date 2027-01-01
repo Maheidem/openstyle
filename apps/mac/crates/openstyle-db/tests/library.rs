@@ -57,18 +57,19 @@ fn routes(file: &Path, requests: &[Value]) -> Vec<Value> {
     answers
 }
 
-const MEETINGS: usize = 12;
+const MEETINGS: usize = 24;
 
 fn seed(db: &Db) {
     for n in 0..MEETINGS {
         let source = [
             "'default'",
-            "'file'",
             "'user'",
+            "'file'",
+            "NULL",
             "'calendar'",
             "'ai'",
-            "NULL",
-        ][n % 6];
+            "'user'",
+        ][n % 7];
         let title = ["NULL", "'Old'", "' '", "'Weekly'"][n % 4];
         let (event, of) = match n % 3 {
             0 => ("NULL", "NULL"),
