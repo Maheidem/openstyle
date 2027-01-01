@@ -1878,3 +1878,104 @@ async fn a_cancel_between_transcription_and_enhance() {
         );
     }
 }
+
+/// After a new transcript, the numbers of the voices are other ones. And the look through older meetings waits for the
+/// person who dictates, and ends when the person wants it.
+#[tokio::test(flavor = "multi_thread")]
+async fn old_marks_go_and_the_look_ends() {
+    let case = Case::new();
+    case.model("sizes");
+    case.meeting("a", &[], &talk(&[(900, 900); 9], 7));
+    case.put(
+        "voices",
+        Some(&turns(&[("S1", 0.0, 7.0), ("S2", 7.2, 60.0)])),
+    );
+    case.run("a").await;
+    let count = |table: &str| -> usize {
+        let rows = sql(&case.data(), &format!("SELECT * FROM {table}"));
+        serde_json::from_str::<Vec<Value>>(&rows)
+            .unwrap_or_default()
+            .len()
+    };
+    assert_eq!(count("meeting_speaker_embeddings"), 2);
+    let place = |label: &str| VoicePlace {
+        meeting: "a".into(),
+        title: None,
+        started_at: None,
+        folder: None,
+        label: label.into(),
+        speech_ms: 0,
+        has_sound: true,
+    };
+    sql(
+        &case.data(),
+        "UPDATE meeting_speaker_embeddings SET speech_ms = 40000;",
+    );
+    assert_eq!(
+        case.core
+            .confirm_voice("a".into(), "1".into(), "Ana".into())
+            .unwrap(),
+        VoiceLearned::Learned
+    );
+    case.core.refuse_voice("a".into(), "1".into()).unwrap();
+    case.core.voices_are_noise(vec![place("2")]).unwrap();
+    assert_eq!(
+        (
+            count("speaker_voiceprint_rejections"),
+            count("meeting_speaker_noise")
+        ),
+        (1, 1)
+    );
+    case.run("a").await;
+    assert_eq!(
+        (
+            count("speaker_voiceprint_rejections"),
+            count("meeting_speaker_noise")
+        ),
+        (0, 0)
+    );
+    assert_eq!(
+        count("meeting_speaker_embeddings"),
+        2,
+        "also the one that was a noise"
+    );
+
+    sql(&case.data(), "DELETE FROM meeting_speaker_embeddings;");
+    case.model("sizes-2000");
+    let core = case.core.clone();
+    let dictation = tokio::spawn(async move {
+        let options = DictationOptions {
+            skip_cleanup: true,
+            ..DictationOptions::default()
+        };
+        core.dictate(wav(&[900; 16_003]), options, Cancel::new(), None)
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    case.put("diarize.calls", None);
+    case.core.scan_voices().unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let scan = case.core.voice_scan();
+    assert!(
+        scan.runs && scan.done == 0 && scan.title.is_some(),
+        "{scan:?}"
+    );
+    assert!(
+        case.calls().is_empty(),
+        "the diarizer waits for the dictation"
+    );
+    case.core.cancel_voice_scan();
+    let began = Instant::now();
+    while case.core.voice_scan().runs {
+        assert!(began.elapsed() < Duration::from_secs(1), "it does not end");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(
+        !dictation.is_finished(),
+        "the cancel came before the end of the dictation"
+    );
+    assert_eq!(case.core.voice_scan().ended, Some(ScanEnd::Cancelled));
+    assert!(case.core.meeting_job("a".into()).is_none());
+    assert_eq!(count("meeting_speaker_embeddings"), 0);
+    let _ = dictation.await;
+}

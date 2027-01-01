@@ -42,7 +42,6 @@ enum Page: Int, CaseIterable {
         settings.changed = { [weak self] in self?.settingsChanged() }
         meetings.inSight = { [weak self] in self?.page == .meetings }
         meeting.onChanged = { [weak self] in self?.meetings.load() }
-        people.onChanged = { [weak self] in self?.meetings.load() }
         meeting.onStart = { [weak self] in self?.meetings.page?.quiet(); self?.people.quiet() }
         meeting.onAttention = { [weak self] in self?.open(.meetings) }
         flow.onSaved = { [weak self] in self?.dictations.load() }

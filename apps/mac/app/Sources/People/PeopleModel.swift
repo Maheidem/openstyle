@@ -42,8 +42,6 @@ import OpenstyleDesignSystem
     /// The voice that sounds, or that is on its way.
     private(set) var sounds: String?
 
-    /// The meetings show the new names.
-    @ObservationIgnored var onChanged: () -> Void = {}
     @ObservationIgnored private var core: OpenstyleCore?
     @ObservationIgnored private let player: SamplePlayer
     @ObservationIgnored private var work: [Int: Task<Void, Never>] = [:]
@@ -176,7 +174,6 @@ import OpenstyleDesignSystem
         (fault, news) = (nil, nil)
         do { try step(core) } catch { fail(DictationFlow.words(error), place); return false }
         load()
-        onChanged()
         return true
     }
 
@@ -246,7 +243,6 @@ import OpenstyleDesignSystem
             guard model.core != nil else { return }
             await model.read(core)
             if let found { model.news = found.named + found.asked == 0 ? "No voice without a name is one that Openstyle knows." : "\(found.named) voices have a name now, and \(found.asked) wait for your answer." } else { model.fail("The look for voices did not work.", .list) }
-            model.onChanged()
         }
     }
 

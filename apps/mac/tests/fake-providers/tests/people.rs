@@ -773,6 +773,66 @@ async fn the_same_profiles_as_the_electron_app() {
     assert!(hidden > 15 && same > 15 && alone < same);
 }
 
+/// What this app does and the Electron app does not.
+#[tokio::test(flavor = "multi_thread")]
+async fn only_here() {
+    let case = Case::new(1);
+    let add = |id: &str, owner: u8| {
+        format!(
+            "INSERT INTO speaker_voiceprints (id, display_name, name_norm, embedding, sample_count, total_speech_ms, is_owner, updated_at, created_at) VALUES ('{id}', '{id}', '{id}', X'0000803f', 1, 40000, {owner}, 1, 1);"
+        )
+    };
+    sql(
+        &case.file,
+        &format!(
+            "DELETE FROM speaker_voiceprints; {} {}",
+            add("me", 1),
+            add("other", 0)
+        ),
+    );
+    case.core
+        .merge_persons("me".into(), "other".into())
+        .unwrap();
+    let left = case.core.people().await.unwrap().persons;
+    assert!(
+        left.len() == 1 && left[0].is_owner && left[0].name == "other",
+        "{left:?}"
+    );
+
+    // The sound of a folder that is not of this app is never opened.
+    let texts = sql(
+        &case.file,
+        "SELECT m.id, m.audio_dir, s.speaker_label FROM meetings m JOIN meeting_segments s ON s.meeting_id = m.id WHERE s.speaker_label IS NOT NULL ORDER BY 1, 3",
+    );
+    let sounds = async |row: &Value| {
+        let text = |key: &str| row[key].as_str().unwrap().to_owned();
+        case.core
+            .voice_sample(text("id"), text("speaker_label"))
+            .await
+            .unwrap()
+            .is_some()
+    };
+    let mut with = None;
+    for row in &texts {
+        if sounds(row).await {
+            with = Some(row);
+            break;
+        }
+    }
+    let row = with.expect("a meeting with a sound");
+    let away = case.dir.path().join("away");
+    fs::rename(row["audio_dir"].as_str().unwrap(), &away).unwrap();
+    sql(
+        &case.file,
+        &format!(
+            "UPDATE meetings SET audio_dir = '{}' WHERE id = {};",
+            away.display(),
+            row["id"].to_string().replace('"', "'")
+        ),
+    );
+    assert!(!sounds(row).await);
+}
+
 /// After a new summary, a model writes about the persons who were there. Only when something changed, and only when the
 /// person at this Mac wants it.
 #[tokio::test(flavor = "multi_thread")]

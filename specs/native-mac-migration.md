@@ -834,3 +834,35 @@ With `OpenstyleDesignSystem` 1.5.7.
 - **Not here:** the open items of Ask come with phases 3-4 and 3-5.
 
 **Not proven:** real folders of a person, and the quality of the texts beyond the 4 fictional folders.
+
+## 26. Phase 3-3 Evidence: The People and Their Voices (2027-01-01)
+
+With `OpenstyleDesignSystem` 1.5.7.
+
+| What | File |
+|---|---|
+| Which voice belongs to which person, groups of unknown voices, pairs that sound alike | `crates/openstyle-meetings/src/voices.rs` |
+| The prompt of a profile and the cleaning of the answer | `crates/openstyle-meetings/src/dossier.rs` |
+| The rows, and the actions of the person | `crates/openstyle-db/src/people.rs`, `crates/openstyle-core/src/people.rs` |
+| A sample of a voice, and the look through older meetings | `crates/openstyle-core/src/people/voice.rs` |
+| The run of a profile. It shares its runner with the folders | `crates/openstyle-core/src/enhance/person.rs`, `folder.rs` |
+| The page | `app/Sources/People/`, `app/Sources/System/SamplePlayer.swift` |
+
+**Gate: no difference.** All data is fictional, and all voices are made numbers.
+
+| Compared with the Electron code | Result |
+|---|---|
+| The rules (`openstyle-meetings/tests/voices.rs`) | 9,600 cases equal |
+| 576 random actions of 14 kinds in 12 libraries: all tables, the list and each person after each round | equal |
+| Transcripts with voices, the persons found in another meeting, and the look through older meetings | the same rows |
+| 200 samples of voices | the same bytes |
+| 31 profiles from a false model, with hidden and changed items | the same rows |
+| Gemma 4 E2B on 6 persons of the old chat eval (`real_profiles`, by hand) | 6 of 6 profiles are the same |
+
+- **Private:** the numbers of a voice stay in the database of this Mac. No model and no cloud gets them: a profile is written from texts. A sample plays from memory, and no file is written.
+- **Learning:** a name that the person gives to a voice, also in the transcript, teaches the app this voice. A new transcript then looks for the known persons. Only a sure match gives a name by itself. Else the app asks, and it never changes a name that the person gave.
+- **The page:** the persons at the left, and one person or "To check" at the right. "To check" has the questions, the voices without a name in several meetings, and the persons who sound alike. Its place is after Meetings, so Vocabulary, Cleanup, Models and Settings are now ⌘5 to ⌘8.
+- **Different from the Electron app:** a merge keeps "This is me". After a new transcript, "This is no voice" and "Not this person" of the old one go away, because the numbers of the voices are new: the Electron app keeps them, and then they hit another voice. A faulty answer of the model is asked again. A profile can be cancelled while a model writes. Notes are saved when the person goes to another page. "Forget all voices" asks in a dialog.
+- **Not here:** "Ask about this person" comes with phase 3-4.
+
+**Not proven:** real voices, and the real helper for the voices together with this page.
