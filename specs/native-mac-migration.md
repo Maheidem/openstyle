@@ -656,5 +656,35 @@ Phase 2B has four parts: **2B-1** the functions that the screens need and the co
 
 **Not here:**
 
-- The work on many meetings at once (`/meetings/batch`, for example to transcribe all of a folder). The Electron app has it in the page of a folder. It is open in which part it comes.
+- The work on many meetings at once (`/meetings/batch`, for example to transcribe all of a folder). The Electron app has it in the page of a folder. It comes in phase 2B-3.
 - The changes that only other programs ask for: `PUT` of a summary, of guests and of corrected texts. They come with the MCP server of phase 3.
+
+## 21. Phase 2B-2 Evidence: Recording, List and Folders (2027-01-01)
+
+The first screens of the meetings, with `OpenstyleDesignSystem` 1.5.1. The order of things is that of the Electron app 3.3.0: the recorder and the folders at the left, and what is open at the right. In a narrow window there is one column with a way back.
+
+| What | File in `app/Sources` |
+|---|---|
+| The recording: start, pause, resume, stop, devices, faults | `Meetings/MeetingFlow.swift` |
+| Folders, lists of meetings, names, moves, deletes | `Meetings/MeetingsModel.swift` |
+| The page, the page of a folder, the forms | `Meetings/MeetingsView.swift` |
+| Meeting Capsule and Voice Pill in one panel | `Shell/PillPanel.swift` |
+| The recording in the menu bar | `Screens/TrayView.swift` |
+
+`MeetingsTests` presses the controls through the accessibility tree. The recorder is a false program, so no microphone opens. Each state has a light and a dark picture, and the pages and forms also one in the smallest window (760 x 480).
+
+- **Coral only while the recording runs,** also in the icon of the menu bar. A pause is amber, and the levels go away. When the microphone is gone and the sound of the Mac still comes, it stays coral with a warning, and the microphone has no level.
+- **One panel for both.** A dictation can come and go while a meeting is recorded. The panel stays until both had their last motion.
+- **Other devices** than in the last meeting need a yes. A cancel records nothing.
+- **Names:** the field has the focus at once. A refused name stays in the field with the reason. The field is in the list, so its folder opens and the list scrolls to it. In a small window the list comes for this time, and then what was open.
+- **Colors:** a rename, a description or a move never writes the color of a folder, and neither does a click on the color that shows already.
+- **Delete** always asks first. Only an empty folder can go.
+- **A start that fails** says what to do. The code of the recorder is only in the log. When the person says no to the question of macOS, the page shows the button for the settings.
+- **At the end of the app**, the clock of the recording and the watch of the jobs stop before the core.
+- **Many meetings:** the list takes 200 of a folder at once and "Show more" brings the next ones. With 1,206 meetings on the Mac of the development: 2 ms to read the first 200, 10 ms to read 1,201, and at most 18 ms for one step of a scroll.
+
+**Different from the Electron app:** "Move to…" is a form with a search and not a menu in a menu, and the description is a form over the window.
+
+**Not proven:** a real recording, a drag with the mouse (the tests call the drop itself), and the wake of the Mac. The app bundle has no recorder yet: the helpers come in phase 2B-4.
+
+**Not here:** the search and the overview of a folder (phase 3); the transcript, the summary and the work on a whole folder (2B-3); import, calendar and the settings of the meetings (2B-4).

@@ -21,13 +21,13 @@ import OpenstyleDesignSystem
         if let button = item.button { show(on: button) }
     }
 
-    /// The icon says when the microphone is open. The picture has no words, so the button gets them. It follows the state of the app by itself.
+    /// The icon says when something is recorded. The picture has no words, so the button gets them. It follows the state of the app by itself.
     func show(on button: NSStatusBarButton) {
-        let recording = withObservationTracking { app.flow.recording } onChange: { [weak self, weak button] in
+        let (dictates, meets) = withObservationTracking { (app.flow.recording, app.meeting.phase == .recording) } onChange: { [weak self, weak button] in
             DispatchQueue.main.async { MainActor.assumeIsolated { if let self, let button { self.show(on: button) } } }
         }
-        let words = recording ? "Openstyle, dictating" : "Openstyle"
-        button.image = OSMark.menuBarImage(recording ? .recording : .idle)
+        let words = dictates ? "Openstyle, dictating" : meets ? "Openstyle, recording a meeting" : "Openstyle"
+        button.image = OSMark.menuBarImage(dictates || meets ? .recording : .idle)
         button.toolTip = words
         button.setAccessibilityLabel(words)
     }

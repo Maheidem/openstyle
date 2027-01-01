@@ -69,10 +69,11 @@ final class Fake {
 @MainActor final class Screen {
     let fake: Fake, dir: URL, secrets = MemorySecrets(), app = AppDelegate(), mac = FalseMac()
 
-    init() throws {
+    /// `programs`: false helpers, for example the recorder of a meeting.
+    init(_ programs: Programs = Programs()) throws {
         fake = try Fake()
         dir = FileManager.default.temporaryDirectory.appending(path: "openstyle-\(UUID().uuidString)")
-        try app.begin(dir, secrets, mac.devices)
+        try app.begin(dir, secrets, mac.devices, programs)
         app.model.finishSetup() // SetupTests looks at the first run
     }
 

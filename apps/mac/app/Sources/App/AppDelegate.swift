@@ -30,13 +30,14 @@ import SwiftUI
         do { try begin(folder, KeychainSecrets(folder), .mac()) } catch { return stop(error.localizedDescription) }
         NSApp.mainMenu = Menus.make(self)
         tray.addToMenuBar()
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.model?.meeting.woke() } }
         // macOS does not tell when the person gives a permission.
         watch = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { [weak self] _ in MainActor.assumeIsolated {
             if let model = self?.model, !model.ready { model.refresh() }
         } }
     }
 
-    func applicationDidBecomeActive(_ notification: Notification) { model?.comeBack() }
+    func applicationDidBecomeActive(_ notification: Notification) { model?.comeBack(); model?.meeting.look() }
 
     /// The app lives in the menu bar.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
@@ -66,7 +67,7 @@ import SwiftUI
         model.showTheme()
         window = nil // it would show the old model
         model.openWindow = { [weak self] in self?.openWindow() }
-        pill = PillPanel(model.flow)
+        pill = PillPanel(model.flow, model.meeting)
         tray = Tray(model) { NSApp.terminate(nil) }
         openWindow()
     }

@@ -3,16 +3,16 @@ import Observation
 import OpenstyleDesignSystem
 
 enum Page: Int, CaseIterable {
-    case home, dictations, vocabulary, tone, models, settings
+    case home, dictations, meetings, vocabulary, tone, models, settings
 
-    var title: String { ["Home", "Dictations", "Vocabulary", "Cleanup", "Models", "Settings"][rawValue] }
-    var symbol: OSSymbol { [.home, .mic, .vocabulary, .tone, .models, .settings][rawValue] }
+    var title: String { ["Home", "Dictations", "Meetings", "Vocabulary", "Cleanup", "Models", "Settings"][rawValue] }
+    var symbol: OSSymbol { [.home, .mic, .meetings, .vocabulary, .tone, .models, .settings][rawValue] }
 }
 
 /// The state of the app. The windows only show it, so it stays when they close.
 @MainActor @Observable final class AppModel {
-    let core: OpenstyleCore, devices: Devices, output: TextOutput, flow: DictationFlow
-    let dictations: DictationsModel, vocabulary: VocabularyModel, tone: ToneModel, settings: SettingsModel, models: ModelsModel
+    let core: OpenstyleCore, devices: Devices, output: TextOutput, flow: DictationFlow, meeting: MeetingFlow
+    let dictations: DictationsModel, vocabulary: VocabularyModel, tone: ToneModel, settings: SettingsModel, models: ModelsModel, meetings: MeetingsModel
     var page = Page.home
     /// The step of the first run. `nil`: the normal window.
     var setup: SetupView.Step?
@@ -31,11 +31,15 @@ enum Page: Int, CaseIterable {
         (self.core, self.devices) = (core, devices)
         output = TextOutput(devices.board, press: devices.paste)
         flow = DictationFlow(core, devices, output)
+        meeting = MeetingFlow(core, microphoneAllowed: devices.microphoneAllowed)
+        meetings = MeetingsModel(core)
         (dictations, vocabulary) = (DictationsModel(core), VocabularyModel(core))
         (tone, settings, models) = (ToneModel(core, devices), SettingsModel(core), ModelsModel(core))
         setup = ((try? core.setting(key: "native_setup_done")) ?? nil) == "true" ? nil : .welcome
         models.changed = { [weak self] in self?.refresh(); self?.tone.load() }
         settings.changed = { [weak self] in self?.settingsChanged() }
+        meeting.onChanged = { [weak self] in self?.meetings.load() }
+        meeting.onAttention = { [weak self] in self?.open(.meetings) }
         flow.onSaved = { [weak self] in self?.dictations.load() }
         refresh()
     }
@@ -116,6 +120,8 @@ enum Page: Int, CaseIterable {
     func stop() async {
         stopped = true // nothing listens again while the rest ends
         rearm?.cancel()
+        meeting.close()
+        meetings.close()
         vocabulary.saveDraft()
         tone.savePrompt()
         await flow.stop()

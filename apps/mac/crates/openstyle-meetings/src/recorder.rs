@@ -83,7 +83,8 @@ pub enum Error {
     Full(f64),
     #[error("The microphone is not there. Connect it, or choose another one.")]
     NoMic,
-    #[error("The recording did not start: {0}")]
+    /// Its text is for the log: it is a code of the helper or a fault of macOS.
+    #[error("The recording did not start. Check your microphone, then try again.")]
     Helper(String),
     #[error("The recording cannot be saved: {0}")]
     File(#[from] io::Error),
@@ -259,7 +260,7 @@ impl Recorder {
             ended_at: now_ms(),
             duration_ms: 0,
             failed: true,
-            fault: Some("the recorder stopped".into()),
+            fault: Some("The recording stopped by itself.".into()),
         })
     }
 }
@@ -444,7 +445,7 @@ impl Work {
             match why {
                 Why::Stop => break,
                 Why::Disk(e) => {
-                    self.fault = Some(format!("the sound cannot be saved: {e}"));
+                    self.fault = Some(format!("The sound cannot be saved: {e}"));
                     failed = true;
                     break;
                 }
@@ -453,14 +454,21 @@ impl Work {
                     None => break,
                 },
                 Why::Helper(text) => {
-                    self.fault.get_or_insert(text);
+                    eprintln!("The recorder of a meeting stopped: {text}");
+                    let words =
+                        "The recorder stopped for a moment, so a part of the sound is missing.";
+                    self.fault.get_or_insert(words.into());
                     self.epoch("fallback");
                     self.gap = true;
                     self.tell.send_modify(|s| s.mic_lost = false);
                     tokio::select! {
                         next = again(&self.setup, &mut tries) => match next {
                             Some((next, sound)) => (helper, first) = (Some(next), sound),
-                            None => failed = true,
+                            None => {
+                                failed = true;
+                                let words = "The recording stopped by itself. The sound until then is saved.";
+                                self.fault = Some(words.into());
+                            }
                         },
                         () = stop_asked(&mut asks) => {}
                     }
@@ -534,7 +542,9 @@ impl Work {
                 self.journal.dropped_frames = self.journal.dropped_frames.max(count);
             }
             Heard::Line(Line::MicLost) => {
-                self.fault.get_or_insert("the microphone was lost".into());
+                self.fault.get_or_insert(
+                    "The microphone went away, so your voice is missing from then on.".into(),
+                );
                 self.tell.send_modify(|s| (s.mic, s.mic_lost) = (0.0, true));
             }
             Heard::Line(Line::Fault(text)) => return Some(text),
@@ -644,7 +654,7 @@ impl Work {
     fn finish(mut self, mut failed: bool) -> End {
         for track in [&mut self.mic, &mut self.system] {
             if let Err(e) = track.finish() {
-                self.fault = Some(format!("the sound cannot be saved: {e}"));
+                self.fault = Some(format!("The sound cannot be saved: {e}"));
                 failed = true;
             }
         }
