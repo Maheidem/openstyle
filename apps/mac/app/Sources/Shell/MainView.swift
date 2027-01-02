@@ -21,10 +21,10 @@ struct MainView: View {
         .osDialog(removal.title, isPresented: shown(app.models, \.toRemove), message: removal.message, confirm: "Remove", cancel: "Cancel", destructive: true) { [what = app.models.toRemove] in
             if let what { app.models.remove(what) }
         }
-        .osDialog("Delete this meeting?", isPresented: shown(app.meetings, \.toDelete), message: "“\(app.meetings.toDelete?.name ?? "")”: its sound, transcript and summary leave this Mac. You cannot get them back.", confirm: "Delete", cancel: "Cancel", destructive: true) { [meeting = app.meetings.toDelete] in
+        .osDialog("Delete this meeting?", isPresented: shown(app.meetings, \.toDelete), message: "“\(app.meetings.toDelete?.name ?? "")”: its sound, transcript, summary and the conversations about it leave this Mac. You cannot get them back.", confirm: "Delete", cancel: "Cancel", destructive: true) { [meeting = app.meetings.toDelete] in
             if let meeting { app.meetings.delete(meeting) }
         }
-        .osDialog("Delete this folder?", isPresented: shown(app.meetings, \.folderToDelete), message: "“\(app.meetings.folderToDelete?.name ?? "")” is empty. No meeting is deleted.", confirm: "Delete", cancel: "Cancel", destructive: true) { [folder = app.meetings.folderToDelete] in
+        .osDialog("Delete this folder?", isPresented: shown(app.meetings, \.folderToDelete), message: "“\(app.meetings.folderToDelete?.name ?? "")” is empty. No meeting is deleted.\(app.meetings.folderHasTalks ? " The conversations about this folder are deleted, and you cannot get them back." : "")", confirm: "Delete", cancel: "Cancel", destructive: true) { [folder = app.meetings.folderToDelete] in
             if let folder { app.meetings.delete(folder) }
         }
         .osDialog(app.meetings.wish.map { "\($0.work.title): \(Meeting.count($0.count))?" } ?? "", isPresented: shown(app.meetings, \.wish), message: app.meetings.wish.map { wish in wish.work.changes(chosen: { if case .meetings = wish.of { true } else { false } }()) } ?? "", confirm: "Start", cancel: "Cancel") { [wish = app.meetings.wish] in
@@ -40,6 +40,12 @@ struct MainView: View {
         .osModal(isPresented: shown(app.meetings, \.describes)) { if let folder = app.meetings.describes { DescriptionForm(model: app.meetings, folder: folder) } }
         .osModal(isPresented: shown(app.people, \.naming)) { if let naming = app.people.naming { NamingForm(model: app.people, naming: naming) } }
         .osModal(isPresented: shown(app.people, \.merging)) { if let merging = app.people.merging { MergePersonsForm(model: app.people, merging: merging) } }
+        .osDialog("Delete this conversation?", isPresented: shown(app.ask, \.toDelete), message: "“\(app.ask.toDelete?.name ?? "")”: its questions and answers leave this Mac. You cannot get them back.", confirm: "Delete", cancel: "Cancel", destructive: true) { [thread = app.ask.toDelete] in
+            if let thread { app.ask.delete(thread) }
+        }
+        .osDialog("Let Ask make changes in \(app.ask.toAllow?.folder ?? "") without asking?", isPresented: shown(app.ask, \.toAllow), message: "Ask can then rename and move meetings, change tags and speakers, and mark tasks as done, in this folder and the folders in it. You can stop this in Settings.", confirm: "Always allow", cancel: "Cancel") { [proposal = app.ask.toAllow] in
+            if let proposal { app.ask.apply(proposal, always: true) }
+        }
         .osDialog(forgets.title, isPresented: shown(app.people, \.toRemove), message: forgets.message, confirm: "Forget", cancel: "Cancel", destructive: true) { [what = app.people.toRemove] in
             if let what { app.people.remove(what) }
         }
@@ -63,11 +69,11 @@ struct MainView: View {
                     OSNavItem(page.title, symbol: page.symbol, selected: app.page == page, shortcut: "⌘\(page.key)") { app.page = page }
                 }
             }
-            if app.page == .meetings { MeetingsView(app: app, model: app.meetings, flow: app.meeting) } else if app.page == .people { PeopleView(app: app, model: app.people) } else { OSPage {
+            if app.page == .meetings { MeetingsView(app: app, model: app.meetings, flow: app.meeting) } else if app.page == .people { PeopleView(app: app, model: app.people) } else if app.page == .ask { AskView(app: app, model: app.ask) } else { OSPage {
                 switch app.page {
                 case .home: HomeView(app: app)
                 case .dictations: DictationsView(app: app, model: app.dictations)
-                case .meetings, .people: EmptyView()
+                case .meetings, .people, .ask: EmptyView()
                 case .vocabulary: VocabularyView(model: app.vocabulary)
                 case .tone: ToneView(model: app.tone)
                 case .models: ModelsView(model: app.models)

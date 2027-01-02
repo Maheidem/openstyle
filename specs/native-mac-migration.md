@@ -876,3 +876,57 @@ With `OpenstyleDesignSystem` 1.5.7.
 - **Not here:** "Ask about this person" comes with phase 3-4.
 
 **Not proven:** real voices, and the real helper for the voices together with this page.
+
+## 27. Phase 3-4a Evidence: Ask, the Engine and the Page (2027-01-02)
+
+With `OpenstyleDesignSystem` 1.5.9. The small window with its own shortcut is phase 3-4b.
+
+| What | File |
+|---|---|
+| The prompt, the sources, the dates, the changes that Ask can propose, the five tools | `crates/openstyle-ask/` |
+| A conversation with a model, word by word and with tools, for each provider | `crates/openstyle-providers/src/talk.rs`, `gateway.rs` |
+| The rows of the conversations | `crates/openstyle-db/src/threads.rs`, `ask.rs` |
+| What the model reads, its tools, the answers and the changes | `crates/openstyle-core/src/ask/` |
+| The page | `app/Sources/Ask/` |
+
+**Gate: no difference that is not on purpose.** All data is fictional.
+
+| Compared with the Electron code | Result |
+|---|---|
+| The rules: 6,000 questions, 4,000 cuts, 4,000 streams | equal |
+| What the model reads: 288 questions in 4 states of the database | equal |
+| The tools: 240 questions in 3 states. 25 have a time, which the word search of the Electron app forgets | equal |
+| The changes: all proposals and all rows after 140 questions | equal |
+| 1,260 conversations with the AI SDK: 1,717 requests | equal |
+| Whole answers from a false model: the requests, the messages, the sources, the records | equal |
+| **The 190 questions of the old chat eval with Gemma 4 E2B, the search and its second model at temperature 0** (`real_answers`, by hand) | 190 of 190 with the same words to the model, 188 with the same answer |
+
+In the 2 other questions, Gemma gives an empty answer. The Electron app saves it, and this app says it as a fault.
+
+- **The page:** the conversations at the left, one for each scope: all meetings, a folder, or a meeting. The answer comes word by word. "Stop" keeps what is there. An answer goes on when the person goes to another page. The page is also in the menus of a meeting, a folder and a person, and its key is ⌘4.
+- **Sources:** a click on a mark opens the place in the meeting, without a popover. The sources show below the answer with a button. A meeting that is gone is no way any more. Their order is that of their first mark in the text, from the first word to the saved answer, so the number on a mark and on its card never changes.
+- **Delete in the middle:** to delete a conversation, its meeting or its folder stops an answer that still comes, and nobody gets it. The page goes on without it.
+- **A model on this Mac** ends with a stop or a delete: it would write its answer to the end. The next question starts it again. After a complete answer it stays.
+- **A cut answer:** a stream that ends in the middle of an event is not complete, and the page says so. No part of a block for the app stays in the saved text.
+- **The scope is what it is now:** each new question reads only the meetings that are in the folder now. A proposal that waited looks at the folder again before the change, also with "Always". Old answers keep their sources, and they open as long as the meeting is there: this app has one person on one Mac, and a move to another folder hides nothing from that person.
+- **Changes:** Ask can rename a meeting, change its tags, move it, name or join speakers, and mark a task as done. Each one waits for a yes. "Always in <folder>" first asks, and then Ask does it at once in this folder and the ones in it. Settings has the way back. By itself, Ask only changes meetings that are in such a folder now, and it moves them only to such a folder. A folder that is gone allows nothing. The answer is saved before its changes: when that fails, nothing changes, and the next try makes them once. The name and the join of a voice are one change. A meeting with a running job does not change.
+- **Private:** the model that the person chose gets the texts of the scope, also when it is in a cloud. It never gets a voice. A tool reads only in the scope.
+- **Delete:** the questions before it say that the conversations about a meeting or a folder go away too.
+- **In a narrow window** the way to the list of conversations stays above the answer. An example, or a question from another page, never takes the place of what the person wrote.
+- **Limits:** an answer has 256 KB at the most, a step 8 calls of tools, a change 50 meetings or tags, and a stream 64 MB. What the model reads fits its budget, also when the first part alone is longer. The schemas that the model reads stay those of the Electron app: the app checks the limits itself.
+- **Different from the Electron app, on purpose:**
+  - The page always shows. Nothing runs before a question, so the switch `meeting_chat_enabled` has no use here. The row stays as it is.
+  - The word search also looks at the dates.
+  - An empty answer is a fault. An answer that the model or the time cuts stays, and the page says so.
+  - The same question again after a fault is not a second question.
+  - When the model only used tools, it gets one more request without them.
+  - The first answer of a conversation stays known to Gemma at Google.
+  - A folder has 60 characters at the most, a speaker 80, and more than 20 tags are refused.
+  - To join two voices keeps their name.
+  - A block for the app without its end is not in the answer. The Electron app shows it.
+  - A part of a transcript without its time counts as 0.
+  - A change that names a meeting that nobody knows, or one that does not fit to its task or voice, is an error. The Electron app forgets the name.
+  - A model that got no tools can still write a call. Nothing runs then.
+- **Not here:** the window over other apps (3-4b), and the open items of the MCP server (3-5).
+
+**Not proven:** a conversation with a real cloud.

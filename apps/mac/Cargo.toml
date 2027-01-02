@@ -9,6 +9,7 @@ license = "UNLICENSED"
 publish = false
 
 [workspace.dependencies]
+openstyle-ask = { path = "crates/openstyle-ask" }
 openstyle-core = { path = "crates/openstyle-core" }
 openstyle-db = { path = "crates/openstyle-db" }
 openstyle-meetings = { path = "crates/openstyle-meetings" }

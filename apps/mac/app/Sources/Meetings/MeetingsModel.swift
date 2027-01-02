@@ -41,7 +41,11 @@ import OpenstyleDesignSystem
     /// Why the name does not work.
     private(set) var nameFault: String?
     var toDelete: Meeting?
-    var folderToDelete: MeetingFolder?
+    var folderToDelete: MeetingFolder? {
+        didSet { folderHasTalks = folderToDelete.map { folder in (try? core?.askThreads(scope: .folder(id: folder.id)))?.isEmpty == false } ?? false }
+    }
+    /// Conversations of Ask about the folder. They go away with it.
+    private(set) var folderHasTalks = false
     /// What goes to another folder. The person chooses it in a form.
     enum Moves: Equatable { case folder(MeetingFolder), meeting(Meeting) }
     var moves: Moves?
@@ -260,6 +264,12 @@ import OpenstyleDesignSystem
     func open(_ hit: SearchHit) {
         show(meeting: hit.meeting)
         page?.show(hit, for: search.asked?.words ?? [])
+    }
+
+    /// The place behind a mark of an answer.
+    func show(_ source: AskSource) {
+        show(meeting: source.meeting)
+        page?.show(at: source.startMs)
     }
 
     func show(folder id: String) { search.leave(); chooses = false; (open, naming) = (.folder(id), nil); expanded.insert(id); load() }

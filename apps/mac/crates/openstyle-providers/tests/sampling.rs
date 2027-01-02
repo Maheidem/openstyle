@@ -31,13 +31,15 @@ fn the_same_values_as_the_electron_app() {
         let task = match name("task") {
             "cleanup" => Task::Cleanup,
             "meetingEnhance" => Task::Enhance,
+            "meetingChat" => Task::Ask,
             _ => Task::Summarize,
         };
         let all = stored.resolve(task, name("provider"), name("model"));
         let sampling = &all.sampling;
-        // The Electron app has a fixed budget for the summary. Its calls do not read it.
+        // The Electron app has a fixed budget for the summary and for Ask. Its calls do not read it.
         let budget = match task {
             Task::Summarize => 4096,
+            Task::Ask => 2048,
             _ => case["budget"].as_u64().unwrap() as u32,
         };
         let found = json!({

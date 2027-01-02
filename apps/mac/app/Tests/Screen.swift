@@ -198,6 +198,8 @@ extension Screen {
     func increment() -> Bool { element.accessibilityPerformIncrement?() ?? false }
     func decrement() -> Bool { element.accessibilityPerformDecrement?() ?? false }
     func press() -> Bool { element.accessibilityPerformPress?() ?? false }
+    /// On the screen.
+    var frame: NSRect { element.accessibilityFrame?() ?? .zero }
 
     static func all(_ root: AnyObject) -> [Voice] {
         if root is NSScroller { return [] } // its buttons are of macOS

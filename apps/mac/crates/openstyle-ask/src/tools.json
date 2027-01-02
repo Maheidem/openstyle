@@ -1,0 +1,205 @@
+[
+  {
+    "name": "search",
+    "description": "Search meeting transcripts and summaries by meaning and keywords. Use a self-contained phrase with names or topics.",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 2,
+          "description": "Self-contained search query"
+        },
+        "meeting_ids": {
+          "description": "Optional list of meeting IDs to restrict search",
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "date_from": {
+          "description": "YYYY-MM-DD",
+          "type": "string"
+        },
+        "date_to": {
+          "description": "YYYY-MM-DD",
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["transcript", "summary"]
+        },
+        "k": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 20
+        }
+      },
+      "required": ["query"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "read_meeting",
+    "description": "Read the full summary or a transcript slice (up to 15 minutes) of one meeting.",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "meeting_id": {
+          "type": "string",
+          "minLength": 1
+        },
+        "part": {
+          "default": "summary",
+          "type": "string",
+          "enum": ["summary", "transcript"]
+        },
+        "from_minute": {
+          "description": "Start minute for transcript reading (default 0)",
+          "type": "number",
+          "minimum": 0
+        }
+      },
+      "required": ["meeting_id"],
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "list_meetings",
+    "description": "List meetings in scope with IDs, dates, titles, participants, and brief overviews.",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "date_from": {
+          "description": "YYYY-MM-DD",
+          "type": "string"
+        },
+        "date_to": {
+          "description": "YYYY-MM-DD",
+          "type": "string"
+        },
+        "participant": {
+          "type": "string"
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 60
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "list_items",
+    "description": "List action items, decisions, or open questions across meetings in scope.",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "enum": ["action", "decision", "question"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "done", "all"]
+        },
+        "owner": {
+          "type": "string"
+        },
+        "meeting_ids": {
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "additionalProperties": false
+    }
+  },
+  {
+    "name": "propose_action",
+    "description": "Propose a reversible write action for the user to confirm (or auto-apply when the project is auto-allowed). Use short aliases (A#, M#, F#, SP#) from AVAILABLE WRITE TARGETS.",
+    "schema": {
+      "$schema": "http://json-schema.org/draft-07/schema#",
+      "type": "object",
+      "properties": {
+        "type": {
+          "type": "string",
+          "enum": [
+            "set_action_item_done",
+            "set_meeting_tags",
+            "move_meeting",
+            "rename_meeting",
+            "rename_speaker"
+          ]
+        },
+        "item": {
+          "type": "string"
+        },
+        "done": {
+          "type": "boolean"
+        },
+        "meeting": {
+          "type": "string"
+        },
+        "meetings": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "add": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "remove": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "folder": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "create_folder": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "speaker": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "merge_into": {
+          "type": "string"
+        }
+      },
+      "required": ["type"],
+      "additionalProperties": false
+    }
+  }
+]

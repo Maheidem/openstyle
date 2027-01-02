@@ -1,7 +1,8 @@
 // The fictional meetings and the 147 searches of the old chat eval. They left `main` with pull request 466, so they
 // come from the history of git.
 //
-//   node chat-corpus.mjs <file>   fills the database of the app, and prints one search for each line
+//   node chat-corpus.mjs <file>             fills the database of the app, and prints one search for each line
+//   node chat-corpus.mjs <file> questions   the same, and prints one of the 190 questions for each line
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -102,6 +103,11 @@ for (const m of corpus.meetings)
     m.id,
     m.segments.map((s) => s.id),
   );
+if (process.argv[3] === "questions") {
+  for (const q of buildGold(corpus).questions)
+    console.log(`\u001e${JSON.stringify(q)}`);
+  process.exit();
+}
 for (const q of buildGold(corpus).retrieval) {
   const good = q.gold.map((g) => `${g.meetingId}-s${g.segmentIdx}`);
   console.log(`\u001e${JSON.stringify({ ...q, good })}`);

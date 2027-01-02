@@ -784,6 +784,19 @@ import XCTest
         override func searchWords(question: String) -> [String] { calls.append("search words"); return [] }
         override func searchMeetings(question: String, within: MeetingsIn, tags: [String], most: UInt32) async throws -> [SearchHit] { calls.append("search"); return [] }
         static let hit = SearchHit(id: 1, meeting: "a", title: nil, startedAt: 1, folder: nil, place: .transcript(startMs: 0, endMs: 1), segments: ["l"], text: "Hi.", score: 1)
+        override func askAllowedFolders() throws -> [AskFolder] { calls.append("ask folders"); return [] }
+        override func disallowAskFolder(id: String) throws { calls.append("disallow") }
+        override func askThreads(scope: AskScope) throws -> [AskThread] { calls.append("ask threads"); return [Self.thread] }
+        override func newAskThread(scope: AskScope) throws -> AskThread { calls.append("new ask"); return Self.thread }
+        override func askConversation(thread: String) throws -> AskConversation { calls.append("conversation"); return AskConversation(thread: Self.thread, messages: [], isAnswering: false, failure: nil) }
+        override func askScopeSize(scope: AskScope) throws -> UInt32 { calls.append("ask size"); return 1 }
+        override func ask(thread: String, question: String) throws -> Int64 { calls.append("ask"); return 1 }
+        override func stopAsk(thread: String) { calls.append("stop ask") }
+        override func applyAskChange(thread: String, id: String, always: Bool) throws -> AskMessage { calls.append("apply ask"); throw CoreError.Cancelled }
+        override func refuseAskChange(thread: String, id: String) throws -> AskMessage { calls.append("refuse ask"); throw CoreError.Cancelled }
+        override func renameAskThread(thread: String, title: String) throws { calls.append("rename ask") }
+        override func deleteAskThread(thread: String) throws { calls.append("delete ask") }
+        static let thread = AskThread(id: "t", scope: .all, title: nil, createdAt: 1, updatedAt: 1)
         override func dictationHotkeys() throws -> [DictationHotkey] { calls.append("hotkeys"); return [] }
         override func ownLanguages() throws -> [String] { calls.append("own languages"); return [] }
         override func setOwnLanguages(codes: [String]) throws { calls.append("set languages") }
@@ -1011,6 +1024,35 @@ import XCTest
     }
 
     /// The other pages: what the person typed is saved at the end, and then nothing asks the core, also not an answer that comes late.
+    func testThePageForQuestionsAfterTheEnd() async throws {
+        let core = CountingCore(), model = AskModel(core, board: screen.mac.board)
+        var changes = 0
+        model.onChanged = { changes += 1 }
+        let proposal = AskProposal(id: "p", change: .finishTask(task: "a", done: true), state: .waits, folder: nil)
+        func all() {
+            model.load()
+            model.show(model.scope == .all ? .folder(id: "f") : .all)
+            model.open("t")
+            model.send("Hi")
+            model.stop()
+            model.apply(proposal)
+            model.refuse(proposal)
+            model.rename(CountingCore.thread)
+            model.save("x", of: "t")
+            model.delete(CountingCore.thread)
+            model.begin(.all, draft: "x")
+        }
+        all()
+        let ways: Set = ["folders", "ask threads", "conversation", "ask size", "ask", "stop ask", "apply ask", "refuse ask", "rename ask", "delete ask"]
+        XCTAssertEqual(ways.subtracting(core.calls), [], "each way leads to the core")
+        XCTAssertEqual(changes, 2)
+        model.close()
+        core.calls = []
+        all()
+        XCTAssertEqual(core.calls, [], "nothing asks the core after the end")
+        XCTAssertEqual(changes, 2)
+    }
+
     func testTheOtherPagesAfterTheEnd() async throws {
         let core = CountingCore(), devices = screen.app.model.devices
         let settings = SettingsModel(core), words = VocabularyModel(core), tone = ToneModel(core, devices), dictations = DictationsModel(core)

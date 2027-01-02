@@ -255,6 +255,62 @@ async fn say(seen: &Seen, question: &str) -> Option<(Value, Response)> {
     Some((now.clone(), answer))
 }
 
+/// The same script for an answer that comes piece by piece. Also in it: `content` as a list of pieces, or
+/// `repeat` for one piece many times, `gap` in
+/// milliseconds between them, `calls` as `[name, input]`, and `fault` in the middle. Without a script it says "Fine."
+async fn stream(seen: &Seen, body: &Value) -> Response {
+    let mut messages = body["messages"].as_array().into_iter().flatten();
+    let asked = messages.rfind(|m| m["role"] == "user");
+    let asked = asked
+        .and_then(|m| m["content"].as_str())
+        .unwrap_or_default();
+    let now = match say(seen, asked).await {
+        Some((_, refused)) if refused.status() != StatusCode::OK => return refused,
+        Some((now, _)) => now,
+        None => json!({ "content": "Fine." }),
+    };
+    let chunk = |delta: Value, finish: Value| json!({ "model": "m", "choices": [{ "index": 0, "delta": delta, "finish_reason": finish }] });
+    let pieces = match &now["content"] {
+        Value::Array(all) => all.clone(),
+        Value::Null => vec![],
+        one => vec![one.clone(); now["repeat"].as_u64().unwrap_or(1) as usize],
+    };
+    let mut all: Vec<Value> = pieces
+        .into_iter()
+        .map(|text| chunk(json!({ "content": text }), Value::Null))
+        .collect();
+    let calls = now["calls"].as_array().cloned().unwrap_or_default();
+    for (i, call) in calls.iter().enumerate() {
+        let own = json!({ "name": call[0], "arguments": call[1].to_string() });
+        let own = json!({ "index": i, "id": format!("c{i}"), "type": "function", "function": own });
+        all.push(chunk(json!({ "tool_calls": [own] }), Value::Null));
+    }
+    if now["fault"].is_string() {
+        all.push(json!({ "error": { "message": now["fault"] } }));
+    } else {
+        let usual = if calls.is_empty() {
+            "stop"
+        } else {
+            "tool_calls"
+        };
+        let finish = now["finish"].as_str().unwrap_or(usual);
+        all.push(chunk(json!({}), json!(finish)));
+        all.push(
+            json!({ "choices": [], "usage": { "prompt_tokens": 10, "completion_tokens": 3 } }),
+        );
+    }
+    let mut lines: Vec<String> = all.iter().map(|c| format!("data: {c}\n\n")).collect();
+    lines.push("data: [DONE]\n\n".into());
+    let gap = Duration::from_millis(now["gap"].as_u64().unwrap_or(0));
+    let parts = futures_util::stream::unfold(lines.into_iter(), move |mut rest| async move {
+        let line = rest.next()?;
+        tokio::time::sleep(gap).await;
+        Some((Ok::<_, std::io::Error>(line), rest))
+    });
+    let kind = [("content-type", "text/event-stream")];
+    (kind, axum::body::Body::from_stream(parts)).into_response()
+}
+
 /// llama.cpp: the chat as text. The model `swap` has it at another place.
 async fn template(
     State(seen): State<Seen>,
@@ -301,6 +357,9 @@ async fn chat(State(seen): State<Seen>, headers: HeaderMap, Json(body): Json<Val
     let model = body["model"].as_str().unwrap_or_default().to_owned();
     if let Some(answer) = fault(&model, &seen).await {
         return answer;
+    }
+    if body["stream"] == true {
+        return stream(&seen, &body).await;
     }
     // Mistral takes a list of parts.
     let user = &body["messages"][1]["content"];
