@@ -62,6 +62,25 @@ import XCTest
     private func rest() async { await screen.until("the commands ended") { !self.model.looks && self.model.rows?.contains(where: \.isBusy) != true }; view.settle() }
     /// All of the settings at once.
     private func tall(_ on: Bool = true) { screen.app.window!.setContentSize(NSSize(width: 1_080, height: on ? 3_000 : 720)); view.settle() }
+    /// The section of the agents, in the normal window and in the smallest one.
+    private func section(_ name: String, in window: NSWindow? = nil) throws {
+        let window = window ?? screen.app.window!, view = window.contentView!
+        for (size, more) in [(NSSize(width: 1_080, height: 720), ""), (NSSize(width: 760, height: 480), "-small")] {
+            window.setContentSize(size)
+            view.settle()
+            func all(_ x: NSView) -> [NSView] { [x] + x.subviews.flatMap(all) }
+            let scroll = try XCTUnwrap(all(view).compactMap { $0 as? NSScrollView }.max { ($0.documentView?.frame.height ?? 0) < ($1.documentView?.frame.height ?? 0) })
+            let title = try XCTUnwrap(view.voices.first { $0.label.lowercased() == "agents (mcp)" || $0.value.lowercased() == "agents (mcp)" })
+            let top = window.convertToScreen(view.frame).maxY - title.frame.maxY
+            var origin = scroll.contentView.bounds.origin
+            origin.y += top - 24
+            scroll.contentView.scroll(to: origin)
+            scroll.reflectScrolledClipView(scroll.contentView)
+            view.settle()
+            try view.picture(name + more)
+        }
+        tall()
+    }
     private func small(_ name: String) throws {
         for (size, more) in [(NSSize(width: 1_080, height: 720), ""), (NSSize(width: 760, height: 480), "-small")] {
             screen.app.window!.setContentSize(size)
@@ -82,7 +101,7 @@ import XCTest
         says("Lets AI apps on this Mac work with Openstyle."); says("but it cannot check that they did"); says("its provider gets what the app reads")
         says("Ready"); says("Another Openstyle is added here."); says("Not found on this Mac. Install it, then press Check again.")
         for control in view.voices where control.isControl { XCTAssertFalse(control.label.isEmpty, "a control without a name") }
-        try view.picture("agents-on")
+        try section("agents-on")
 
         view.press("Add to Claude Code")
         await rest()
@@ -94,7 +113,7 @@ import XCTest
         view.press("Check again")
         await rest()
         XCTAssertTrue(can("Add to Codex"))
-        try view.picture("agents-added")
+        try section("agents-added")
 
         // The two faults, each with its command.
         try set(broken: true)
@@ -107,7 +126,7 @@ import XCTest
         let command = try XCTUnwrap(model.rows?.last?.add)
         XCTAssertGreaterThan(command.count, 200)
         says(command)
-        try view.picture("agents-faults")
+        try section("agents-faults")
         view.press("Copy the command for Codex")
         XCTAssertEqual(screen.mac.board.string(forType: .string), command)
         try set(broken: false)
@@ -134,7 +153,7 @@ import XCTest
         says("Turn on Agent access first."); says("Ready", false)
         XCTAssertFalse(can("Add to Claude Code"))
         XCTAssertTrue(can("Remove from pi"))
-        try view.picture("agents-off")
+        try section("agents-off")
         model.set(on: true)
         XCTAssertTrue(can("Add to Claude Code"))
         tall(false)
@@ -154,7 +173,8 @@ import XCTest
         view.settle()
         XCTAssertEqual(other.agents.fault, "AI apps cannot reach Openstyle now. Try again. If it stays like this, start Openstyle again.")
         XCTAssertFalse(view.voices.contains { $0.label == "Ready" || $0.value == "Ready" })
-        try view.picture("agents-door")
+        try section("agents-door", in: second.window)
+        second.window!.setContentSize(NSSize(width: 1_080, height: 3_000))
         try FileManager.default.removeItem(at: place)
         view.press("Try again")
         XCTAssertNil(other.agents.fault)

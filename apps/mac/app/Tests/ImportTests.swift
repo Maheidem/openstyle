@@ -118,6 +118,7 @@ import XCTest
 
     func testTheWorkAndItsFaults() async throws {
         try screen.use(.voice, "silent")
+        app.models.load()
         let url = try file("A talk.wav")
         model.take(url)
         model.begin()
@@ -149,12 +150,18 @@ import XCTest
         says("Drop a file here")
     }
 
-    /// The moment between the cancel and its end is too short for a picture of the real one.
+    /// The moment between the cancel and its end is short, so the picture holds it.
     func testACancelSaysSo() throws {
         try screen.use(.voice, "silent")
+        app.models.load()
         model.take(try file("A talk.wav"))
         model.begin()
         model.cancel()
+        let held = model.state
+        guard case .cancelling = held else { return XCTFail("\(held)") }
+        model.holds = true
+        says("Cancelling A talk.wav"); says("Transcribing", false)
         try picture("import-cancels")
+        model.holds = false
     }
 }

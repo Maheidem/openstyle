@@ -120,7 +120,9 @@ struct AgentRows: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: OSSpace.space3) {
-            if let rows = model.rows {
+            if let rows = model.rows, rows.isEmpty {
+                Text("This build of Openstyle cannot add itself to other apps.").osText(.caption, OSColor.Neutral.mutedForeground)
+            } else if let rows = model.rows {
                 OSList { ForEach(rows) { row in VStack(alignment: .leading, spacing: 0) { line(row); if let fault = row.fault { failed(row, fault) } } } }
             } else {
                 HStack(spacing: OSSpace.space2) { OSSpinner(); Text("Looks for your AI apps").osText(.body, OSColor.Neutral.mutedForeground) }

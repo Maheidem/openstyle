@@ -25,6 +25,8 @@ import OpenstyleDesignSystem
     /// It is gone after `close`, so nothing can call it any more.
     @ObservationIgnored private var core: OpenstyleCore?
     @ObservationIgnored private var stop: Cancel?
+    /// Only a test sets it: the end of the work does not show yet.
+    @ObservationIgnored var holds = false
 
     init(_ core: OpenstyleCore) { self.core = core }
 
@@ -61,6 +63,7 @@ import OpenstyleDesignSystem
                 let found = try await core.dictateFile(file: file.url.path, cancel: cancel)
                 next = found.text.isEmpty ? .silent(file) : .done(file, text: found.text, saved: found.historyId != nil, notes: Self.notes(found))
             } catch CoreError.Cancelled { next = .chosen(file) } catch { next = .failed(file, DictationFlow.words(error)) }
+            while self?.holds == true { try? await Task.sleep(for: .milliseconds(20)) }
             guard let self, self.core != nil else { return }
             (stop, state) = (nil, next)
             if case .done(_, _, true, _) = next { onSaved() }
