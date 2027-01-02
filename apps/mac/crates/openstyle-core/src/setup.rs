@@ -183,7 +183,10 @@ impl OpenstyleCore {
                 ram: card.ram.clone(),
                 speed: card.speed.clone(),
                 quality: card.quality.clone(),
-                recommended: card.recommended,
+                recommended: match provider {
+                    "local-mlx-llm" => id == programs.recommended_llm(),
+                    _ => card.recommended,
+                },
                 notice: None,
                 runs_here,
                 state,

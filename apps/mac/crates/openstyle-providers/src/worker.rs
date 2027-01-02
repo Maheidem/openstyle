@@ -15,15 +15,24 @@ use std::{
 pub struct Release {
     /// Of the script and of its libraries. Another version does not know the same options.
     pub version: String,
+    /// Or the name of a file next to the one that says this: then the app carries the archive itself.
     pub url: String,
     pub sha256: String,
     pub size: u64,
+    /// Where that archive is.
+    #[serde(skip)]
+    pub inside: Option<PathBuf>,
 }
 
 impl Release {
     /// `None`: the file is not good, and then there is no download.
     pub fn read(file: &Path) -> Option<Self> {
-        let own: Self = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+        let mut own: Self = serde_json::from_slice(&std::fs::read(file).ok()?).ok()?;
+        if !own.url.contains("://") {
+            let name = Path::new(&own.url).file_name()?;
+            own.inside = Some(file.with_file_name(name)).filter(|f| f.is_file());
+            own.inside.as_ref()?;
+        }
         let hash = own.sha256.len() == 64 && own.sha256.bytes().all(|b| b.is_ascii_hexdigit());
         (hash && own.size > 0 && !own.version.is_empty()).then_some(own)
     }

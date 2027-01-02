@@ -292,3 +292,43 @@ fn the_program_renews_itself_after_an_update() {
     );
     core.stop();
 }
+
+/// The app carries the archive itself. Then it needs no network for the program.
+#[test]
+fn the_archive_in_the_app() {
+    let case = Case::new();
+    let bytes = archive(&case.path("make"), Some(common::PROGRAM));
+    common::add_model(&case.path("models"), common::ASR[1]);
+    let model = ModelChoice {
+        provider: "local-mlx".into(),
+        id: ID.into(),
+        name: "Qwen".into(),
+    };
+    for damaged in [true, false] {
+        let mut own = bytes.clone();
+        own[40] ^= u8::from(damaged);
+        fs::write(case.path("inside.tar.gz"), own).unwrap();
+        case.release("one", "inside.tar.gz", &bytes);
+        let core = case.open();
+        core.set_default_model(ModelKind::Voice, model.clone())
+            .unwrap();
+        core.download_model("local-mlx".into(), ID.into()).unwrap();
+        match ended(&core) {
+            ModelState::Failed { text } if damaged => assert!(text.contains("damaged"), "{text}"),
+            ModelState::Ready if !damaged => {}
+            state => panic!("{damaged} {state:?}"),
+        }
+        assert_eq!(case.place().exists(), !damaged);
+        assert!(case.path("inside.tar.gz").is_file(), "it stays in the app");
+        core.stop();
+    }
+    // The name cannot lead out of the app, and a missing one is no program.
+    for name in ["../inside.tar.gz", "gone.tar.gz"] {
+        let folder = case.path("app");
+        let _ = fs::create_dir(&folder);
+        case.release("one", name, &bytes);
+        fs::rename(case.path("worker.json"), folder.join("worker.json")).unwrap();
+        let file = folder.join("worker.json");
+        assert!(openstyle_providers::worker::Release::read(&file).is_none());
+    }
+}

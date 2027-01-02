@@ -83,6 +83,14 @@ impl Programs {
         }
     }
 
+    /// The language model for this Mac, by its memory (`recommendedMlxLlmId`).
+    pub fn recommended_llm(&self) -> &'static str {
+        match self.ram.unwrap_or_else(crate::pool::ram) >= 16 << 30 {
+            true => "sensenova-loop-9b-4bit",
+            false => "gemma-4-e2b-qat-4bit",
+        }
+    }
+
     /// This build can run MLX models, now or after a download.
     pub fn runs_mlx(&self) -> bool {
         self.mlx.is_some() || self.worker.is_some()

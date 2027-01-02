@@ -409,6 +409,24 @@ impl Models {
             sha256: Some(wanted.sha256.to_lowercase()),
         };
         let before = progress.done.load(Relaxed);
+        if let Some(inside) = &wanted.inside {
+            let (from, hash) = (inside.clone(), file.sha256.clone());
+            let same = tokio::task::spawn_blocking(move || {
+                let (mut own, mut hasher) = (std::fs::File::open(from)?, Sha256::new());
+                std::io::copy(&mut own, &mut hasher)?;
+                let own = hasher.finalize();
+                let own: String = own.iter().map(|b| format!("{b:02x}")).collect();
+                Ok::<_, std::io::Error>(hash == Some(own))
+            });
+            let same = same.await.map_err(|e| Error::Worker(e.to_string()))?;
+            if !same.map_err(disk)? {
+                let text =
+                    "The program for the models in this app is damaged. Install Openstyle again.";
+                return Err(Error::Answer(text.into()));
+            }
+            progress.done.fetch_add(wanted.size, Relaxed);
+            return worker.unpack(inside, |change| progress.last(change)).await;
+        }
         for wait in [2, 5, 10, 0] {
             match self
                 .stream(&wanted.url, &file, &worker.folder, progress)

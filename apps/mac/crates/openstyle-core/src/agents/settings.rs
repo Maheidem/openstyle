@@ -117,7 +117,7 @@ impl Core {
             "sizeBytes": model.card.size,
             "contextTokens": model.context_tokens,
             "maxOutputTokens": model.max_output_tokens,
-            "recommended": model.card.recommended,
+            "recommended": id == self.models.programs().recommended_llm(),
             "status": status(&state),
         });
         if let Some((done, total, percent, speed)) = progress(&state) {
