@@ -9,9 +9,7 @@ import { createInterface } from "node:readline";
 import { repo } from "./source.mjs";
 
 process.env.OPENSTYLE_MCP_TOKEN = randomUUID();
-const { default: createApp } = await import(
-  `${repo}/apps/server/src/index.ts`
-);
+const { default: createApp } = await import(`${repo}/apps/server/src/index.ts`);
 const app = createApp();
 const ask = async (method, params = {}) => {
   const answer = await app.request("http://127.0.0.1/mcp", {
