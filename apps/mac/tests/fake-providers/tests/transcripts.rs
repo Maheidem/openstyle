@@ -202,10 +202,16 @@ impl Case {
 }
 
 fn sql(data: &Path, sql: &str) -> String {
+    sqlite("-json", data, sql)
+}
+
+/// `form`: `-json`, or `-quote` for rows with a voice. The JSON of an older macOS has the bytes of a voice as they are,
+/// and that is no text.
+fn sqlite(form: &str, data: &Path, sql: &str) -> String {
     let file = data.join("openstyle-native.sqlite");
     let sql = format!("PRAGMA trusted_schema = ON; PRAGMA foreign_keys = ON; {sql}");
     let out = Command::new("/usr/bin/sqlite3")
-        .args(["-json", "-cmd", ".timeout 5000"])
+        .args([form, "-cmd", ".timeout 5000"])
         .arg(file)
         .arg(&sql)
         .output()
@@ -1892,7 +1898,7 @@ async fn old_marks_go_and_the_look_ends() {
     );
     case.run("a").await;
     let count = |table: &str| -> usize {
-        let rows = sql(&case.data(), &format!("SELECT * FROM {table}"));
+        let rows = sql(&case.data(), &format!("SELECT 1 FROM {table}"));
         serde_json::from_str::<Vec<Value>>(&rows)
             .unwrap_or_default()
             .len()
@@ -2023,7 +2029,7 @@ async fn a_name_in_the_meantime() {
 async fn voices_that_are_not_there_any_more() {
     let case = Case::new();
     let count = |table: &str| -> usize {
-        let rows = sql(&case.data(), &format!("SELECT * FROM {table}"));
+        let rows = sql(&case.data(), &format!("SELECT 1 FROM {table}"));
         let rows = serde_json::from_str::<Vec<Value>>(&rows);
         rows.unwrap_or_default().len()
     };
@@ -2086,7 +2092,7 @@ async fn a_cancel_at_the_end_of_the_look() {
             "meeting_speakers",
             "meeting_speaker_embeddings",
         ]
-        .map(|t| sql(&data, &format!("SELECT * FROM {t} ORDER BY 1, 2")))
+        .map(|t| sqlite("-quote", &data, &format!("SELECT * FROM {t} ORDER BY 1, 2")))
     };
     let before = rows();
     // Another program writes, so the first change of the look waits.
