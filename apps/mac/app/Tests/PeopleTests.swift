@@ -396,7 +396,11 @@ import XCTest
         says("The look for voices did not work.")
         try screen.sql("UPDATE meeting_speakers SET suggested_name = NULL WHERE meeting_id = 'm3';")
         model.findKnown()
+        // At the moment when it is free again, the words are there.
+        var words: String?
+        withObservationTracking { _ = model.looks } onChange: { MainActor.assumeIsolated { words = self.model.answer?.words } }
         await screen.until("it looked") { !self.model.looks }
+        XCTAssertNotNil(words)
         XCTAssertEqual(model.answer?.spot, .init(.list))
         model.load()
         try await Task.sleep(for: .milliseconds(300))

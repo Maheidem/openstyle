@@ -273,8 +273,9 @@ import OpenstyleDesignSystem
         guard !looks else { return }
         (looks, answer) = (true, nil)
         run { model, core in
+            // Busy until the page says what it found, so that no second look starts before.
+            defer { model.looks = false }
             let found = try? await core.findKnownVoices()
-            model.looks = false
             guard model.core != nil else { return }
             await model.read(core)
             if let found { model.tell(Person.found(found) ?? "No voice without a name is one that Openstyle knows.", Spot(.list)) } else { model.fail("The look for voices did not work.", Spot(.list)) }
