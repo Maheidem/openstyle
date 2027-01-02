@@ -904,7 +904,11 @@ With `OpenstyleDesignSystem` 1.5.8. The small window with its own shortcut is ph
 In the 2 other questions, Gemma gives an empty answer. The Electron app saves it, and this app says it as a fault.
 
 - **The page:** the conversations at the left, one for each scope: all meetings, a folder, or a meeting. The answer comes word by word. "Stop" keeps what is there. An answer goes on when the person goes to another page. The page is also in the menus of a meeting, a folder and a person, and its key is ⌘4.
-- **Sources:** a click on a mark opens the place in the meeting, without a popover. The sources show below the answer with a button. A meeting that is gone is no way any more.
+- **Sources:** a click on a mark opens the place in the meeting, without a popover. The sources show below the answer with a button. A meeting that is gone is no way any more. Their order is that of their first mark in the text, from the first word to the saved answer, so a number never changes.
+- **Delete in the middle:** to delete a conversation, its meeting or its folder stops an answer that still comes, and nobody gets it. The page goes on without it.
+- **A model on this Mac** ends with a stop or a delete: it would write its answer to the end. The next question starts it again. After a complete answer it stays.
+- **A cut answer:** a stream that ends in the middle of an event is not complete, and the page says so. No part of a block for the app stays in the saved text.
+- **The scope is what it is now:** each new question reads only the meetings that are in the folder now. A proposal that waited looks at the folder again before the change, also with "Always". Old answers keep their sources, and they open as long as the meeting is there: this app has one person on one Mac, and a move to another folder hides nothing from that person.
 - **Changes:** Ask can rename a meeting, change its tags, move it, name or join speakers, and mark a task as done. Each one waits for a yes. "Always in <folder>" lets Ask do it at once in this folder and the ones in it. Settings has the way back. A meeting with a running job does not change.
 - **Private:** the model that the person chose gets the texts of the scope, also when it is in a cloud. It never gets a voice. A tool reads only in the scope.
 - **Different from the Electron app, on purpose:**
@@ -916,6 +920,8 @@ In the 2 other questions, Gemma gives an empty answer. The Electron app saves it
   - The first answer of a conversation stays known to Gemma at Google.
   - A folder has 60 characters at the most, a speaker 80, and more than 20 tags are refused.
   - To join two voices keeps their name.
+  - A block for the app without its end is not in the answer. The Electron app shows it.
+  - A part of a transcript without its time counts as 0.
 - **Not here:** the window over other apps (3-4b), and the open items of the MCP server (3-5).
 
 **Not proven:** a conversation with a real cloud.

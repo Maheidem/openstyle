@@ -317,6 +317,35 @@ import XCTest
         XCTAssertNil(model.open)
     }
 
+    /// The conversation goes away while its answer comes: the page goes on without it.
+    func testADeleteInTheMiddleOfAnAnswer() async throws {
+        try await begin()
+        let long = [["content": "word ", "repeat": 100, "gap": 200] as [String: Any]]
+        screen.model.ask(about: .meeting(id: "m1"))
+        model.send(try question("About the meeting", long))
+        await screen.until("the first words") { self.model.live?.text.isEmpty == false }
+        try await core.deleteMeeting(id: "m1")
+        await screen.until("the page without the meeting") { self.model.scope == .all && self.model.live == nil && !self.model.isBusy }
+        view.settle()
+        says("Ask about all meetings")
+        says("Writes", false)
+        XCTAssertNil(model.fault)
+        XCTAssertNil(model.readFault)
+
+        model.send(try question("About all", long))
+        await screen.until("the first words") { self.model.live?.text.isEmpty == false }
+        model.toDelete = try XCTUnwrap(model.threads.first)
+        view.settle()
+        try press("Delete")
+        await screen.until("gone") { self.model.threads.isEmpty && self.model.live == nil && !self.model.isBusy }
+        XCTAssertNil(model.open)
+        XCTAssertNil(model.fault)
+        // The model is free for the next question.
+        model.send(try question("Once more", [["content": "Here it is."]]))
+        await answered()
+        XCTAssertEqual(model.messages.last?.text, "Here it is.")
+    }
+
     func testTheWaysToThePage() async throws {
         try await begin()
         screen.model.ask(about: .meeting(id: "m2"))

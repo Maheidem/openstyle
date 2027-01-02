@@ -2096,7 +2096,7 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func askThreads(scope: AskScope) throws  -> [AskThread]
     
     /**
-     * With all its messages.
+     * With all its messages, and with an answer that still comes.
      */
     func deleteAskThread(thread: String) throws 
     
@@ -3006,7 +3006,7 @@ open func askThreads(scope: AskScope)throws  -> [AskThread]  {
 }
     
     /**
-     * With all its messages.
+     * With all its messages, and with an answer that still comes.
      */
 open func deleteAskThread(thread: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
@@ -5833,7 +5833,7 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_ask_threads() != 9988) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_delete_ask_thread() != 39573) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_delete_ask_thread() != 64571) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_disallow_ask_folder() != 29708) {
