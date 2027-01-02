@@ -3,8 +3,9 @@
 //
 // One JSON line for each case, after the name of the rule: `provider`, `model`, `temperature`, `topP`, `sampling`, `system`, `messages`, `tools`,
 // `steps`, and `answers`: a list of `[status, text]`.
-import { createInterface } from "node:readline";
+
 import { registerHooks } from "node:module";
+import { createInterface } from "node:readline";
 import { server } from "./source.mjs";
 
 registerHooks({
@@ -87,7 +88,8 @@ for await (const line of createInterface({ input: process.stdin })) {
   let end = null;
   for await (const part of result.fullStream) {
     if (part.type === "text-delta") text += part.text;
-    else if (part.type === "error") error = `${part.error?.message ?? part.error}`;
+    else if (part.type === "error")
+      error = `${part.error?.message ?? part.error}`;
     else if (part.type === "finish")
       end = [
         part.finishReason,
