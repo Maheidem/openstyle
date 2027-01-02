@@ -5849,6 +5849,11 @@ public struct Programs: Equatable, Hashable {
     public var voiceModels: String?
     public var ffmpeg: String?
     /**
+     * Only the app that people have: the data folder is that of the Electron app, and the first start takes its data.
+     * Each other build refuses such a folder.
+     */
+    public var takesOver: Bool
+    /**
      * How the AI apps of the person start our program. `None`: Openstyle looks for none of them.
      */
     public var agents: AgentProgram?
@@ -5883,6 +5888,10 @@ public struct Programs: Equatable, Hashable {
          * The folder with the models of `fluidaudio-diarize`.
          */voiceModels: String? = nil, ffmpeg: String? = nil, 
         /**
+         * Only the app that people have: the data folder is that of the Electron app, and the first start takes its data.
+         * Each other build refuses such a folder.
+         */takesOver: Bool = false, 
+        /**
          * How the AI apps of the person start our program. `None`: Openstyle looks for none of them.
          */agents: AgentProgram? = nil, 
         /**
@@ -5900,6 +5909,7 @@ public struct Programs: Equatable, Hashable {
         self.helpers = helpers
         self.voiceModels = voiceModels
         self.ffmpeg = ffmpeg
+        self.takesOver = takesOver
         self.agents = agents
         self.offline = offline
     }
@@ -5932,6 +5942,7 @@ public struct FfiConverterTypePrograms: FfiConverterRustBuffer {
                 helpers: FfiConverterOptionString.read(from: &buf), 
                 voiceModels: FfiConverterOptionString.read(from: &buf), 
                 ffmpeg: FfiConverterOptionString.read(from: &buf), 
+                takesOver: FfiConverterBool.read(from: &buf), 
                 agents: FfiConverterOptionTypeAgentProgram.read(from: &buf), 
                 offline: FfiConverterBool.read(from: &buf)
         )
@@ -5950,6 +5961,7 @@ public struct FfiConverterTypePrograms: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.helpers, into: &buf)
         FfiConverterOptionString.write(value.voiceModels, into: &buf)
         FfiConverterOptionString.write(value.ffmpeg, into: &buf)
+        FfiConverterBool.write(value.takesOver, into: &buf)
         FfiConverterOptionTypeAgentProgram.write(value.agents, into: &buf)
         FfiConverterBool.write(value.offline, into: &buf)
     }

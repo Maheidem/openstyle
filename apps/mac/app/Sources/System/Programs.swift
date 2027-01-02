@@ -4,6 +4,9 @@ extension Programs {
     /// The app that people have. All others are for the work on it: they keep their models in their data folder, so that they never change those of the person.
     private nonisolated static var isReal: Bool { Bundle.main.bundleIdentifier == "com.openstyle.app" }
 
+    /// The folder of the Electron app, and then of this one. Only the real app has it, so that no other build opens the data of a person by mistake.
+    nonisolated static var usualFolder: URL? { isReal ? URL.applicationSupportDirectory.appending(path: "Openstyle") : nil }
+
     /// The programs in this app. One that is not there is left out, so that its function says so and nothing else stops.
     nonisolated static func inTheApp(_ data: URL) -> Programs {
         let helpers = Bundle.main.bundleURL.appending(path: "Contents/Helpers"), inside = Bundle.main.resourceURL
@@ -17,7 +20,7 @@ extension Programs {
             whisperServer: helper("whisper-server"), whisperModels: cache.appending(path: "whisper-models").path,
             coremlWorker: helper("coreml-asr"), coremlModels: cache.appending(path: "coreml-asr").path,
             hfHome: isReal ? nil : cache.appending(path: "huggingface").path,
-            helpers: helpers.path, voiceModels: helper("fluidaudio-diarize") == nil ? nil : there(inside?.appending(path: "models")), ffmpeg: helper("ffmpeg"), agents: agents(data)
+            helpers: helpers.path, voiceModels: helper("fluidaudio-diarize") == nil ? nil : there(inside?.appending(path: "models")), ffmpeg: helper("ffmpeg"), takesOver: isReal && data.standardizedFileURL == usualFolder?.standardizedFileURL, agents: agents(data)
         )
     }
 

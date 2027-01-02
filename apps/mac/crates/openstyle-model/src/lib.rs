@@ -52,6 +52,10 @@ pub struct Programs {
     pub voice_models: Option<String>,
     #[uniffi(default)]
     pub ffmpeg: Option<String>,
+    /// Only the app that people have: the data folder is that of the Electron app, and the first start takes its data.
+    /// Each other build refuses such a folder.
+    #[uniffi(default)]
+    pub takes_over: bool,
     /// How the AI apps of the person start our program. `None`: Openstyle looks for none of them.
     #[uniffi(default)]
     pub agents: Option<AgentProgram>,

@@ -20,7 +20,7 @@ pub use dictation::LiveSound;
 pub use helpers::{Helpers, Hotkey, HotkeyListener};
 pub use meetings::{MeetingListener, MeetingRecording, MeetingStart};
 
-use openstyle_db::{Db, Error, Model};
+use openstyle_db::{Db, Error, Model, takeover};
 pub use openstyle_model::*;
 use openstyle_providers::worker::{Managed, Release};
 use openstyle_providers::{
@@ -200,10 +200,19 @@ impl OpenstyleCore {
         if !dir.is_absolute() {
             return Err(self::data_dir("give an absolute path"));
         }
-        if dir.join("freestyle.db").exists() {
+        if !programs.takes_over && dir.join(takeover::OLD).exists() {
             return Err(self::data_dir("it holds the data of the released app"));
         }
         std::fs::create_dir_all(&dir).map_err(self::data_dir)?;
+        if programs.takes_over {
+            takeover::take_over(&dir, vec0.as_ref()).map_err(|e| match e {
+                Error::Schema(v) if v < openstyle_db::SCHEMA => {
+                    let text = "Your data is from an older Openstyle. Install Openstyle 3.3.0, open it once, and then install this one again. Nothing changed.";
+                    CoreError::Setup { text: text.into() }
+                }
+                e => database(e),
+            })?;
+        }
         let mut db = Db::open_or_create(&dir, vec0.as_ref()).map_err(database)?;
         db.purge_history().map_err(database)?;
         let http = http::Http::new(Duration::from_secs(2));

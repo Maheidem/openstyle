@@ -24,10 +24,9 @@ import SwiftUI
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         if Self.testing { return } // each test calls begin with its own folder
-        guard let dir = Self.value("--data") else {
+        guard let folder = Self.value("--data").map({ URL(fileURLWithPath: $0) }) ?? Programs.usualFolder else {
             return stop("Give a data folder: Openstyle --data <folder>. There is no default folder in this build.")
         }
-        let folder = URL(fileURLWithPath: dir)
         do { try begin(folder, KeychainSecrets(folder), .mac(), .inTheApp(folder)) } catch { return stop(error.localizedDescription) }
         NSApp.mainMenu = Menus.make(self)
         tray.addToMenuBar()

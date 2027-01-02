@@ -332,3 +332,65 @@ fn the_archive_in_the_app() {
         assert!(openstyle_providers::worker::Release::read(&file).is_none());
     }
 }
+
+/// The core of the real app in the folder of the Electron app. Each other build still refuses it.
+#[test]
+fn only_the_real_app_takes_the_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("data");
+    fs::create_dir(&data).unwrap();
+    let made = Command::new("node")
+        .arg(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../tools/electron-db/electron-db.mjs"
+        ))
+        .arg("make")
+        .arg(data.join("freestyle.db"))
+        .env("TMPDIR", std::env::temp_dir())
+        .status();
+    assert!(made.unwrap().success());
+    let open = |takes_over| {
+        let vec0 = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
+        );
+        let programs = Programs {
+            takes_over,
+            ..Programs::default()
+        };
+        OpenstyleCore::new(
+            data.to_string_lossy().into_owned(),
+            vec0.into(),
+            programs,
+            Arc::new(NoSecrets),
+        )
+    };
+    assert!(
+        open(false)
+            .err()
+            .unwrap()
+            .to_string()
+            .contains("released app")
+    );
+    for _ in 0..2 {
+        let core = open(true).unwrap();
+        assert!(core.meetings(MeetingsIn::All, 5, 0).unwrap().total > 0);
+        assert_eq!(
+            core.setting("native_setup_done".into()).unwrap().as_deref(),
+            Some("true")
+        );
+        core.stop();
+    }
+    let sql = "UPDATE schema_version SET version = 50; DELETE FROM settings";
+    fs::remove_file(data.join("openstyle-native.sqlite")).unwrap();
+    let done = Command::new("/usr/bin/sqlite3")
+        .arg(data.join("freestyle.db"))
+        .arg(sql)
+        .status();
+    assert!(done.unwrap().success());
+    let fault = open(true).err().unwrap().to_string();
+    assert!(
+        fault.contains("Install Openstyle 3.3.0, open it once"),
+        "{fault}"
+    );
+}

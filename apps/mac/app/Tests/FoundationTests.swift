@@ -84,7 +84,9 @@ import XCTest
             let help = try run("whisper-server", ["--help"])
             XCTAssertTrue(help.text.contains("--model"), help.text)
         }
-        // A build for the work on the app never uses the models of the person.
+        // A build for the work on the app never uses the models or the data of the person.
+        XCTAssertNil(Programs.usualFolder)
+        XCTAssertFalse(programs.takesOver)
         for folder in [programs.mlxCache, programs.whisperModels, programs.coremlModels, programs.hfHome] { XCTAssertTrue(try XCTUnwrap(folder).hasPrefix("/models/")) }
         for name in all {
             let one = try signature(Bundle.main.bundleURL.appending(path: "Contents/Helpers/\(name)").path)
