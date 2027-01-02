@@ -101,7 +101,7 @@ final class Fake {
     /// `programs`: false helpers, for example the recorder of a meeting.
     init(_ programs: Programs = Programs()) throws {
         fake = try Fake()
-        dir = FileManager.default.temporaryDirectory.appending(path: "openstyle-\(UUID().uuidString)")
+        dir = FileManager.default.temporaryDirectory.appending(path: "os-\(UUID().uuidString.prefix(8))") // short: the path of a socket has at most 103 bytes
         try app.begin(dir, secrets, mac.devices, programs)
         app.model.finishSetup() // SetupTests looks at the first run
     }

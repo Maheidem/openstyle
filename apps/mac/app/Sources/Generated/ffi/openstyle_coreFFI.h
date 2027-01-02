@@ -257,6 +257,13 @@ typedef void (*UniffiCallbackInterfaceSecretStoreMethod1)(uint64_t, RustBuffer, 
     );
 
 #endif
+#ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_AGENT_LISTENER_METHOD0
+#define UNIFFI_FFIDEF_CALLBACK_INTERFACE_AGENT_LISTENER_METHOD0
+typedef void (*UniffiCallbackInterfaceAgentListenerMethod0)(uint64_t, void* _Nonnull, 
+        RustCallStatus *_Nonnull uniffiCallStatus
+    );
+
+#endif
 #ifndef UNIFFI_FFIDEF_CALLBACK_INTERFACE_HOTKEY_LISTENER_METHOD0
 #define UNIFFI_FFIDEF_CALLBACK_INTERFACE_HOTKEY_LISTENER_METHOD0
 typedef void (*UniffiCallbackInterfaceHotkeyListenerMethod0)(uint64_t, void* _Nonnull, 
@@ -300,6 +307,15 @@ typedef struct UniffiVTableCallbackInterfaceSecretStore {
     UniffiCallbackInterfaceSecretStoreMethod0 _Nonnull get;
     UniffiCallbackInterfaceSecretStoreMethod1 _Nonnull set;
 } UniffiVTableCallbackInterfaceSecretStore;
+
+#endif
+#ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_AGENT_LISTENER
+#define UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_AGENT_LISTENER
+typedef struct UniffiVTableCallbackInterfaceAgentListener {
+    UniffiCallbackInterfaceFree _Nonnull uniffiFree;
+    UniffiCallbackInterfaceClone _Nonnull uniffiClone;
+    UniffiCallbackInterfaceAgentListenerMethod0 _Nonnull changed;
+} UniffiVTableCallbackInterfaceAgentListener;
 
 #endif
 #ifndef UNIFFI_FFIDEF_V_TABLE_CALLBACK_INTERFACE_HOTKEY_LISTENER
@@ -452,6 +468,11 @@ void uniffi_openstyle_core_fn_method_openstylecore_stop(uint64_t ptr, RustCallSt
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_VOCABULARY
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_VOCABULARY
 RustBuffer uniffi_openstyle_core_fn_method_openstylecore_vocabulary(uint64_t ptr, RustBuffer search, uint32_t limit, uint32_t offset, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_OPEN_TO_AGENTS
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_OPEN_TO_AGENTS
+void uniffi_openstyle_core_fn_method_openstylecore_open_to_agents(uint64_t ptr, uint64_t listener, RustCallStatus *_Nonnull out_status
 );
 #endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_OPENSTYLECORE_APPLY_ASK_CHANGE
@@ -1064,6 +1085,26 @@ RustBuffer uniffi_openstyle_core_fn_method_secretstore_get(uint64_t ptr, RustBuf
 void uniffi_openstyle_core_fn_method_secretstore_set(uint64_t ptr, RustBuffer name, RustBuffer value, RustCallStatus *_Nonnull out_status
 );
 #endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_AGENTLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_AGENTLISTENER
+uint64_t uniffi_openstyle_core_fn_clone_agentlistener(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_FREE_AGENTLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_FREE_AGENTLISTENER
+void uniffi_openstyle_core_fn_free_agentlistener(uint64_t handle, RustCallStatus *_Nonnull out_status
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_INIT_CALLBACK_VTABLE_AGENTLISTENER
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_INIT_CALLBACK_VTABLE_AGENTLISTENER
+void uniffi_openstyle_core_fn_init_callback_vtable_agentlistener(const UniffiVTableCallbackInterfaceAgentListener* _Nonnull vtable
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_AGENTLISTENER_CHANGED
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_METHOD_AGENTLISTENER_CHANGED
+void uniffi_openstyle_core_fn_method_agentlistener_changed(uint64_t ptr, RustCallStatus *_Nonnull out_status
+);
+#endif
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_LIVESOUND
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_FN_CLONE_LIVESOUND
 uint64_t uniffi_openstyle_core_fn_clone_livesound(uint64_t handle, RustCallStatus *_Nonnull out_status
@@ -1601,6 +1642,12 @@ uint16_t uniffi_openstyle_core_checksum_method_openstylecore_stop(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_VOCABULARY
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_VOCABULARY
 uint16_t uniffi_openstyle_core_checksum_method_openstylecore_vocabulary(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_OPEN_TO_AGENTS
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_OPENSTYLECORE_OPEN_TO_AGENTS
+uint16_t uniffi_openstyle_core_checksum_method_openstylecore_open_to_agents(void
     
 );
 #endif
@@ -2315,6 +2362,12 @@ uint16_t uniffi_openstyle_core_checksum_method_secretstore_get(void
 #ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_SECRETSTORE_SET
 #define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_SECRETSTORE_SET
 uint16_t uniffi_openstyle_core_checksum_method_secretstore_set(void
+    
+);
+#endif
+#ifndef UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_AGENTLISTENER_CHANGED
+#define UNIFFI_FFIDEF_UNIFFI_OPENSTYLE_CORE_CHECKSUM_METHOD_AGENTLISTENER_CHANGED
+uint16_t uniffi_openstyle_core_checksum_method_agentlistener_changed(void
     
 );
 #endif

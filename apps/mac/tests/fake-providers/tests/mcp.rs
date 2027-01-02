@@ -1172,3 +1172,69 @@ async fn the_settings_and_models_are_the_ones_of_the_electron_app() {
     let table = format!("settings WHERE key NOT IN ({keys}) AND key NOT LIKE 'llm_profile_links%'");
     both.end(&[(&table, "key, value")]);
 }
+
+#[derive(Default)]
+struct Heard(std::sync::atomic::AtomicUsize);
+
+impl AgentListener for Heard {
+    fn changed(&self) {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+#[test]
+fn the_door_is_open_until_the_app_ends() {
+    let folder = tempfile::tempdir_in("/tmp").unwrap();
+    let data = folder.path().join("data");
+    let core = || {
+        let data = data.to_string_lossy().into_owned();
+        OpenstyleCore::new(data, VEC0.into(), Programs::default(), Arc::new(NoSecrets)).unwrap()
+    };
+    let (own, heard) = (core(), Arc::new(Heard::default()));
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let ask = |tool: &str, args: Value| {
+        let question = Question {
+            agent: "test/1".into(),
+            tool: Some(tool.into()),
+            args,
+        };
+        rt.block_on(openstyle_agents::door::ask(&data, &question))
+    };
+    let count = || heard.0.load(std::sync::atomic::Ordering::SeqCst);
+    let closed = Answer::Off(openstyle_agents::NOT_RUNNING.into());
+    assert_eq!(ask("list_folders", json!({})), closed);
+
+    own.open_to_agents(heard.clone()).unwrap();
+    own.open_to_agents(heard.clone()).unwrap();
+    assert!(matches!(ask("list_folders", json!({})), Answer::Done(_)));
+    assert_eq!(count(), 0, "a look is no change");
+    assert!(matches!(
+        ask("create_folder", json!({ "name": "  " })),
+        Answer::Wrong(_)
+    ));
+    assert_eq!(count(), 0, "a fault is no change");
+    assert!(matches!(
+        ask("create_folder", json!({ "name": "New" })),
+        Answer::Done(_)
+    ));
+    assert_eq!(count(), 1);
+
+    // A second app with the same data does not take the door.
+    let other = core();
+    let fault = other.open_to_agents(heard.clone()).unwrap_err();
+    assert!(fault.to_string().contains("Another Openstyle"), "{fault}");
+    other.stop();
+    assert!(matches!(ask("list_folders", json!({})), Answer::Done(_)));
+
+    own.set_setting("mcp_enabled".into(), Some("false".into()))
+        .unwrap();
+    assert_eq!(
+        ask("list_folders", json!({})),
+        Answer::Off(openstyle_agents::ACCESS_OFF.into())
+    );
+    own.stop();
+    assert!(!data.join("agents.sock").exists());
+    assert_eq!(ask("list_folders", json!({})), closed);
+    own.open_to_agents(heard.clone()).unwrap();
+    assert!(!data.join("agents.sock").exists(), "the app ends");
+}

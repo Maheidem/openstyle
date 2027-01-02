@@ -15,6 +15,7 @@ pub mod search;
 mod setup;
 mod transcripts;
 
+pub use agents::AgentListener;
 pub use dictation::LiveSound;
 pub use helpers::{Helpers, Hotkey, HotkeyListener};
 pub use meetings::{MeetingListener, MeetingRecording, MeetingStart};
@@ -70,6 +71,8 @@ struct Core {
     pool: Arc<Pool>,
     gateway: Gateway,
     http: http::Http,
+    /// Where the agents come in. `None`: not open yet, or the app ends.
+    door: Mutex<Option<openstyle_agents::door::Door>>,
     models: Arc<Models>,
     /// Only in tests: the address of each cloud.
     cloud: Option<String>,
@@ -244,6 +247,7 @@ impl OpenstyleCore {
             meetings,
             jobs: transcripts::Jobs::new(quick),
             batch: Mutex::default(),
+            door: Mutex::default(),
         });
         core.go_on();
         core.keep_index();
@@ -322,6 +326,8 @@ impl OpenstyleCore {
             .iter()
             .filter_map(Weak::upgrade)
             .for_each(|c| c.cancel());
+        // No agent comes in any more.
+        drop(self.0.door().take());
         // In this order, so that no job can start unseen.
         self.0.meetings.refuse();
         self.0.batch().leave();

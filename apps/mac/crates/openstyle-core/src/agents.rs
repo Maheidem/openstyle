@@ -8,14 +8,24 @@ mod meetings;
 mod settings;
 mod vocabulary;
 
-use crate::{Core, CoreError, OpenstyleCore, database};
-use openstyle_agents::{ACCESS_OFF, check, door::Answer, door::Question, tool};
+use crate::{Core, CoreError, OpenstyleCore, RT, database};
+use openstyle_agents::{
+    ACCESS_OFF, NOT_RUNNING, check,
+    door::{self, Answer, Door, Question},
+    tool,
+};
 use openstyle_db::agents::Cut;
 use openstyle_providers::js;
 use serde_json::{Value, json};
-use std::sync::Arc;
+use std::sync::{Arc, MutexGuard};
 
 const CONFIRM: &str = "Ask the user, then call again with confirm: true";
+
+/// Swift hears here that an agent changed something. The call comes from a thread of Rust.
+#[uniffi::export(with_foreign)]
+pub trait AgentListener: Send + Sync {
+    fn changed(&self);
+}
 
 /// A sentence for the agent.
 struct No(String);
@@ -108,6 +118,10 @@ fn page_of(cut: Cut, all: Vec<Value>) -> Value {
 }
 
 impl Core {
+    pub(crate) fn door(&self) -> MutexGuard<'_, Option<Door>> {
+        self.door.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     async fn answer_agent(self: &Arc<Self>, question: Question) -> Answer {
         // No row means on, as in the Electron app. An error keeps the door closed.
         match self.db().setting("mcp_enabled") {
@@ -197,5 +211,47 @@ impl OpenstyleCore {
     /// What the door gives for a question. The tests ask without the door.
     pub async fn answer_agent(&self, question: Question) -> Answer {
         self.0.answer_agent(question).await
+    }
+}
+
+#[uniffi::export]
+impl OpenstyleCore {
+    /// Lets the agents of this user in, until `stop`. It also opens when their access is off: then each answer says
+    /// so. An error is for the person, and the app works without the agents.
+    pub fn open_to_agents(&self, listener: Arc<dyn AgentListener>) -> Result<(), CoreError> {
+        let mut door = self.0.door();
+        if door.is_some() || self.0.running().is_none() {
+            return Ok(());
+        }
+        // A question does not keep the core after the app let it go.
+        let core = Arc::downgrade(&self.0);
+        let answer = move |question: Question| {
+            let (core, listener) = (core.upgrade(), listener.clone());
+            async move {
+                let Some(core) = core.filter(|c| c.running().is_some()) else {
+                    return Answer::Off(NOT_RUNNING.into());
+                };
+                let tool = question.tool.as_deref().and_then(tool);
+                let writes = tool.is_some_and(|t| t["annotations"]["readOnlyHint"] != true);
+                let answer = core.answer_agent(question).await;
+                if writes && matches!(answer, Answer::Done(_)) {
+                    listener.changed();
+                }
+                answer
+            }
+        };
+        let opened = door::open(RT.handle(), &self.0.dir, answer);
+        *door = Some(opened.map_err(|e| {
+            CoreError::Setup {
+                text: match e.kind() {
+                    std::io::ErrorKind::AddrInUse => {
+                        "Another Openstyle with the same data is open, and the agents use that one."
+                            .into()
+                    }
+                    _ => format!("The agents cannot reach this app: {e}"),
+                },
+            }
+        })?);
+        Ok(())
     }
 }
