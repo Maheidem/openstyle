@@ -5,7 +5,45 @@ use openstyle_meetings::{
     tracks,
     voices::{from_bytes, to_bytes, unit},
 };
-use std::{fs, os::unix::fs::symlink, path::Path};
+use std::{
+    alloc::{GlobalAlloc, Layout, System},
+    cell::Cell,
+    fs,
+    os::unix::fs::{FileExt, symlink},
+    path::Path,
+};
+
+thread_local!(static LARGEST: Cell<usize> = const { Cell::new(0) });
+
+/// Remembers the largest piece of memory that this thread asked for.
+struct Watch;
+
+impl Watch {
+    fn saw(size: usize) {
+        let _ = LARGEST.try_with(|l| l.set(l.get().max(size)));
+    }
+}
+
+unsafe impl GlobalAlloc for Watch {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        Self::saw(layout.size());
+        unsafe { System.alloc(layout) }
+    }
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        Self::saw(layout.size());
+        unsafe { System.alloc_zeroed(layout) }
+    }
+    unsafe fn realloc(&self, at: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        Self::saw(size);
+        unsafe { System.realloc(at, layout, size) }
+    }
+    unsafe fn dealloc(&self, at: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(at, layout) }
+    }
+}
+
+#[global_allocator]
+static WATCH: Watch = Watch;
 
 /// A WAV file with this rate. `says`: the bytes of sound that its header promises.
 fn wav(path: &Path, rate: u32, says: u32, there: u64) {
@@ -45,6 +83,38 @@ fn a_sound_with_a_bad_header() {
     )
     .unwrap();
     assert!(tracks::open(&file).is_err());
+}
+
+#[test]
+fn a_whole_track_takes_only_the_memory_of_its_sound() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("system.wav");
+    let read = || {
+        LARGEST.set(0);
+        (tracks::read(&file), LARGEST.get())
+    };
+    let most = tracks::LONGEST_TRACK;
+    for (says, there) in [
+        (u32::MAX, u64::from(u32::MAX)),
+        (u32::MAX, most + 2),
+        (most as u32 + 2, most + 2),
+        (most as u32 + 2, 8 << 30),
+    ] {
+        wav(&file, 16_000, says, there);
+        let (sound, largest) = read();
+        assert!(sound.is_err(), "{says} {there}");
+        assert!(largest < 64 << 10, "{largest} bytes for {says} {there}");
+    }
+    // The header of a recording after a crash can say anything. What is there counts: 54 minutes.
+    let there = 100 << 20;
+    wav(&file, 16_000, u32::MAX, there);
+    let last = fs::OpenOptions::new().write(true).open(&file).unwrap();
+    last.write_all_at(&7i16.to_le_bytes(), 44 + there - 2)
+        .unwrap();
+    let (sound, largest) = read();
+    let pcm = sound.unwrap().pcm;
+    assert_eq!((pcm.len() as u64 * 2, pcm.last()), (there, Some(&7)));
+    assert_eq!(largest as u64, there);
 }
 
 #[test]

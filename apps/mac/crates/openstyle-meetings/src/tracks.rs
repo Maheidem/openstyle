@@ -30,6 +30,9 @@ const HEADER: usize = 44;
 const RATES: std::ops::RangeInclusive<u32> = 8_000..=192_000;
 /// The most bytes of one cut: half an hour of a track. No piece and no sample is near to it.
 const LONGEST_CUT: u64 = 64 << 20;
+/// The most bytes of a whole track: 25 hours. A recording stops after 24 hours at the latest
+/// (`longest_meeting_hours`), and an import is shorter.
+pub const LONGEST_TRACK: u64 = 25 * 3600 * 2 * RATE as u64;
 
 fn header(rate: u32, bytes: u32) -> [u8; HEADER] {
     let mut out = [0; HEADER];
@@ -245,16 +248,26 @@ impl Open {
     }
 }
 
-/// All samples of a file.
+/// All samples of a file. A file that is too long is an error before it takes memory.
 pub fn read(path: &Path) -> io::Result<Sound> {
     let open = open(path)?;
-    let mut bytes = vec![];
-    open.file.take(open.bytes).read_to_end(&mut bytes)?;
-    let pcm = bytes.as_chunks().0.iter().map(|b| i16::from_le_bytes(*b));
-    Ok(Sound {
-        rate: open.rate,
-        pcm: pcm.collect(),
-    })
+    if open.bytes > LONGEST_TRACK {
+        return Err(io::Error::other("this sound is longer than 25 hours"));
+    }
+    let samples = (open.bytes / 2) as usize;
+    let mut pcm: Vec<i16> = vec![];
+    // The place for all of it, once. Without the memory it is an error, and the app goes on.
+    pcm.try_reserve_exact(samples).map_err(io::Error::other)?;
+    let (mut part, mut at) = (vec![0; 64 << 10], open.start);
+    while pcm.len() < samples {
+        let size = part.len().min((samples - pcm.len()) * 2);
+        let part = &mut part[..size];
+        open.file.read_exact_at(part, at)?;
+        pcm.extend(part.as_chunks().0.iter().map(|b| i16::from_le_bytes(*b)));
+        at += size as u64;
+    }
+    let rate = open.rate;
+    Ok(Sound { rate, pcm })
 }
 
 /// `from * up / down` samples for each `from` samples (`resample.ts`): a sinc filter with a Blackman

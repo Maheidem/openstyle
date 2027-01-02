@@ -871,7 +871,7 @@ With `OpenstyleDesignSystem` 1.5.7.
   - A name that the person gives while a new transcript comes wins over the old one.
   - A person who goes away while a model writes: the run fails, and nothing is saved.
   - A cancel of the look through older meetings also stops its last part, and takes that part back.
-- **Files and numbers that are not ours:** a track opens only with 8 to 192 kHz, one cut has 64 MB at the most, and a file with a second name, a link or a pipe is no track. The page says that a sound is there only for the folder of a meeting of this app. A voice has 4,096 finite numbers at the most. A database with a broken foreign key does not open.
+- **Files and numbers that are not ours:** a track opens only with 8 to 192 kHz, one cut has 64 MB at the most, a whole track is 25 hours at the most and takes memory only once, and a file with a second name, a link or a pipe is no track. The page says that a sound is there only for the folder of a meeting of this app. A voice has 4,096 finite numbers at the most. A database with a broken foreign key does not open.
 - **Keys:** each page has its own one: ⌘1 Home, ⌘2 Dictations, ⌘3 Meetings, ⌘5 People, ⌘7 Vocabulary, ⌘8 Cleanup, ⌘9 Models, and ⌘, Settings. ⌘4 is for Ask (phase 3-4), and ⌘6 is free.
 - **Not here:** "Ask about this person" comes with phase 3-4.
 
