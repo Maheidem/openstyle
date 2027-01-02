@@ -6,6 +6,7 @@ use crate::{
 };
 use reqwest::RequestBuilder;
 use serde_json::Value;
+use std::borrow::Cow;
 use std::time::Duration;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,10 +192,19 @@ pub fn key_hint(key: &str) -> String {
 
 /// Why a value of a setting is not valid, with the rules of the Electron app. A key without a rule
 /// takes each value.
-pub fn setting_fault(key: &str, value: &str) -> Option<&'static str> {
+pub fn setting_fault(key: &str, value: &str) -> Option<Cow<'static, str>> {
+    if key == "llm_parameter_presets" {
+        return presets_fault(value);
+    }
     let one_of = |list: &[&str]| list.contains(&value);
     let longest = |most| crate::js::len(value) <= most;
     let trimmed = crate::js::trim(value);
+    // A whole number between these two, or nothing.
+    let number = |least: u32, most: u32| {
+        trimmed.is_empty()
+            || trimmed.bytes().all(|b| b.is_ascii_digit())
+                && trimmed.parse().is_ok_and(|n| (least..=most).contains(&n))
+    };
     let (good, text) = match key {
         "asr_transcript_mode" => (
             one_of(&["clean", "verbatim"]),
@@ -226,14 +236,73 @@ pub fn setting_fault(key: &str, value: &str) -> Option<&'static str> {
             "Invalid app assignments setting",
         ),
         "history_retention_days" => (
-            trimmed.is_empty()
-                || trimmed.bytes().all(|b| b.is_ascii_digit())
-                    && trimmed.parse().is_ok_and(|n: u32| (1..=3650).contains(&n)),
+            number(1, 3650),
             "Retention must be a whole number of days between 1 and 3650 (or empty to disable)",
+        ),
+        "meeting_summary_instructions" => (longest(4000), "Summary instructions are too long"),
+        "owner_name" if !longest(100) => (false, "Name must be 100 characters or fewer"),
+        "owner_name" => (!value.contains(['\r', '\n']), "Name must be on one line"),
+        "meeting_summary_timeout_seconds" | "meeting_enhance_timeout_seconds" => (
+            number(30, 3600),
+            "Timeout must be a whole number of seconds between 30 and 3600 (or empty for 600)",
+        ),
+        "meeting_stt_model" => {
+            let model: Value = serde_json::from_str(trimmed).unwrap_or_default();
+            let some = |key: &str| model[key].as_str().is_some_and(|t| !t.is_empty());
+            let name = model.get("model_name").is_none_or(Value::is_string);
+            (
+                trimmed.is_empty() || some("provider") && some("model_id") && name,
+                "Meeting transcription model must be a JSON object with provider and model_id (or empty to use the dictation model)",
+            )
+        }
+        "chat_hotkey" => (
+            value.len() <= 64 && value.bytes().all(|b| (b' '..=b'~').contains(&b)),
+            "Hotkey must be an accelerator such as Control+Alt+K",
+        ),
+        "chat_auto_allow_folders" => {
+            let all: Option<Vec<String>> = serde_json::from_str(value).ok();
+            (
+                all.is_some_and(|a| a.len() <= 200 && a.iter().all(|id| !id.is_empty())),
+                "Invalid auto-allow folders setting",
+            )
+        }
+        "calendar_enabled"
+        | "mcp_enabled"
+        | "meeting_auto_title"
+        | "meeting_chat_enabled"
+        | "meeting_enhance_auto_run"
+        | "meeting_project_memory" => (
+            one_of(&["true", "false"]),
+            r#"Value must be "true" or "false""#,
         ),
         _ => return None,
     };
-    (!good).then_some(text)
+    (!good).then_some(text.into())
+}
+
+/// The sampling values that the person saved with a name.
+fn presets_fault(value: &str) -> Option<Cow<'static, str>> {
+    let data: Value = serde_json::from_str(value).unwrap_or_default();
+    let text = |v: &Value, most: usize| {
+        v.as_str()
+            .is_some_and(|t| !t.is_empty() && crate::js::len(t) <= most)
+    };
+    let good = |p: &Value| {
+        text(&p["id"], 80)
+            && p["id"].as_str().is_some_and(|id| id.starts_with("user_"))
+            && text(&p["name"], 60)
+            && p["params"].is_object()
+            && p["createdAt"].is_string()
+            && p["updatedAt"].is_string()
+    };
+    let all = data["presets"].as_array();
+    let Some(all) = all.filter(|a| a.len() <= 50 && a.iter().all(good)) else {
+        return Some("Invalid parameter presets setting".into());
+    };
+    let large = |p: &&Value| crate::js::len(&p["params"].to_string()) > 8192;
+    let large = all.iter().find(large)?;
+    let name = large["name"].as_str().unwrap_or_default();
+    Some(format!("Preset \"{name}\" is too large").into())
 }
 
 /// The settings of the Electron app hold JSON as text.

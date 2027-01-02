@@ -215,6 +215,15 @@ impl Jobs {
         self.running().is_empty()
     }
 
+    /// All jobs, by the id of their meeting.
+    pub(crate) fn shown(&self) -> Vec<(String, MeetingJob)> {
+        let running = self.running();
+        let all = running.iter().map(|(id, job)| (id.clone(), job.shown()));
+        let mut all: Vec<_> = all.collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
+    }
+
     pub fn is_free(&self, meeting: &str) -> bool {
         !self.running().contains_key(meeting)
     }
@@ -1044,9 +1053,18 @@ impl Core {
     pub(crate) fn start_transcription(self: &Arc<Self>, id: &str) -> Result<Arc<Job>, CoreError> {
         let slot = self.slot(id, MeetingJobKind::Transcribe)?;
         let folder = self.sound_of(id)?;
+        let segments = self.db().segments(id).map_err(database)?;
+        // A new run takes the old texts away. What would end it at once must not cost the person a transcript.
+        if !segments.is_empty() {
+            self.voice(id, &slot.job, None)?;
+            let tracks = [tracks::MIC, tracks::SYSTEM, tracks::ORIGINAL];
+            if !tracks.iter().any(|t| tracks::open(&folder.join(t)).is_ok()) {
+                return Err(invalid("The sound of this meeting is not there any more."));
+            }
+        }
         let old = {
             let mut db = self.db();
-            let texts = said(&db.segments(id).map_err(database)?);
+            let texts = said(&segments);
             let voices = db.begin_transcript(id).map_err(database)?;
             (texts, voices.ok_or_else(no_meeting)?)
         };

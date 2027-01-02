@@ -21,6 +21,8 @@ pub const MIC: &str = "mic.wav";
 pub const SYSTEM: &str = "system.wav";
 /// The clock and the state of the recording.
 pub const SYNC: &str = "sync.json";
+/// More than 25 hours with two lines of the clock for each second. A larger file is not from a recording.
+pub const LONGEST_SYNC: u64 = 16 << 20;
 /// `system.wav` as it was before a repair.
 pub const ORIGINAL: &str = "system.original.wav";
 /// Not `.wav`, so that `repair_headers` never touches it.
@@ -332,11 +334,7 @@ pub fn repair_system(folder: &Path) -> io::Result<Option<Mismatch>> {
     if is_linked(folder) {
         return Ok(None);
     }
-    let sync = folder.join(SYNC);
-    let journal = fs::read(&sync)
-        .ok()
-        .and_then(|j| serde_json::from_slice(&j).ok());
-    let Some(Value::Object(mut journal)) = journal else {
+    let Some(mut journal) = journal(folder) else {
         return Ok(None);
     };
     let Some(plan) = repair::plan(&journal) else {
@@ -363,9 +361,7 @@ pub fn repair_system(folder: &Path) -> io::Result<Option<Mismatch>> {
             if (replaced || !system.exists()) && original.exists() {
                 let _ = fs::rename(&original, &system);
             }
-            if let Ok(Some(Value::Object(mut journal))) =
-                fs::read(&sync).map(|j| serde_json::from_slice(&j).ok())
-            {
+            if let Some(mut journal) = self::journal(folder) {
                 let fault = json!({ "message": e.to_string(), "at": now_ms() });
                 journal.insert("repairError".into(), fault);
                 if let Err(e) = write_journal(folder, &journal) {
@@ -411,9 +407,21 @@ fn slower(
     write_journal(folder, journal)
 }
 
+/// `sync.json` of this folder, when it is good.
+pub fn journal(folder: &Path) -> Option<Map<String, Value>> {
+    let file = existing(&folder.join(SYNC), false).ok()?;
+    if file.metadata().ok()?.len() > LONGEST_SYNC {
+        return None;
+    }
+    // The file can grow while this reads it.
+    let mut text = vec![];
+    file.take(LONGEST_SYNC).read_to_end(&mut text).ok()?;
+    serde_json::from_slice(&text).ok()
+}
+
 /// The clock of both channels for `merge`. `None`: the folder has none, for example after an import.
 pub fn sync(folder: &Path) -> Option<Sync> {
-    let journal: Value = serde_json::from_slice(&fs::read(folder.join(SYNC)).ok()?).ok()?;
+    let journal = Value::Object(journal(folder)?);
     let first = |key: &str, channel| {
         let t0_wallclock_ms = journal[key].as_f64()?;
         Some(Epoch {

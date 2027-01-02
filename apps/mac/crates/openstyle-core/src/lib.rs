@@ -1,5 +1,6 @@
 //! What Swift can ask from the core.
 
+mod agents;
 mod ask;
 mod batch;
 mod dictation;
@@ -14,6 +15,7 @@ pub mod search;
 mod setup;
 mod transcripts;
 
+pub use agents::AgentListener;
 pub use dictation::LiveSound;
 pub use helpers::{Helpers, Hotkey, HotkeyListener};
 pub use meetings::{MeetingListener, MeetingRecording, MeetingStart};
@@ -69,6 +71,8 @@ struct Core {
     pool: Arc<Pool>,
     gateway: Gateway,
     http: http::Http,
+    /// Where the agents come in. `None`: not open yet, or the app ends.
+    door: Mutex<Option<openstyle_agents::door::Door>>,
     models: Arc<Models>,
     /// Only in tests: the address of each cloud.
     cloud: Option<String>,
@@ -243,6 +247,7 @@ impl OpenstyleCore {
             meetings,
             jobs: transcripts::Jobs::new(quick),
             batch: Mutex::default(),
+            door: Mutex::default(),
         });
         core.go_on();
         core.keep_index();
@@ -321,6 +326,8 @@ impl OpenstyleCore {
             .iter()
             .filter_map(Weak::upgrade)
             .for_each(|c| c.cancel());
+        // No agent comes in any more, and no work for one goes on.
+        drop(self.0.door().take());
         // In this order, so that no job can start unseen.
         self.0.meetings.refuse();
         self.0.batch().leave();
@@ -410,12 +417,18 @@ impl OpenstyleCore {
             .as_deref()
             .and_then(|v| servers::setting_fault(&key, v));
         if let Some(text) = fault {
-            return Err(CoreError::Invalid { text: text.into() });
+            return Err(CoreError::Invalid {
+                text: text.into_owned(),
+            });
         }
         let db = self.0.db();
         db.set_setting(&key, value.as_deref()).map_err(database)?;
         if key == "history_retention_days" {
             db.purge_history().map_err(database)?;
+        }
+        drop(db); // a call that ends now can hold it
+        if key == "mcp_enabled" && value.as_deref() == Some("false") {
+            self.0.agents_off();
         }
         Ok(())
     }

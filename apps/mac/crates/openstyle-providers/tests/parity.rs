@@ -746,7 +746,48 @@ fn server_models_and_settings() {
     values.extend(words.split(' ').map(Into::into));
     values.extend(["", " ", " 30 ", "3 0"].map(Into::into));
     values.extend([20_000, 20_001].map(|n| "é".repeat(n)));
-    let keys = "asr_transcript_mode cleanup_intensity cleanup_custom_prompt cleanup_personal_tone cleanup_work_tone cleanup_email_tone cleanup_overall_tone cleanup_app_assignments history_retention_days languages constructor";
+    let preset = |id: &str, name: &str, size: usize| json!({ "id": id, "name": name, "params": { "stop": "s".repeat(size) }, "createdAt": "a", "updatedAt": "b" });
+    let presets = |all: Vec<Value>| json!({ "presets": all });
+    let own = [
+        json!({ "provider": "a", "model_id": "b" }),
+        json!({ "provider": "a", "model_id": "b", "model_name": "c" }),
+        json!({ "provider": "a", "model_id": "b", "model_name": 5 }),
+        json!({ "provider": "a", "model_id": "b", "model_name": null }),
+        json!({ "provider": "a", "model_id": "" }),
+        json!(["a"]),
+        json!([""]),
+        json!([1]),
+        json!(vec!["a"; 200]),
+        json!(vec!["a"; 201]),
+        presets(vec![]),
+        presets(vec![preset("user_1", "One", 5)]),
+        presets(vec![preset("other", "One", 5)]),
+        presets(vec![preset("user_1", "", 5)]),
+        presets(vec![preset("user_1", &"n".repeat(60), 5)]),
+        presets(vec![preset("user_1", &"n".repeat(61), 5)]),
+        presets(vec![preset("user_1", "Big", 8181)]),
+        presets(vec![preset("user_1", "Big", 8182)]),
+        presets(vec![preset("user_1", "One", 5); 50]),
+        presets(vec![preset("user_1", "One", 5); 51]),
+        json!({ "presets": [{ "id": "user_1", "name": "One", "params": [] }] }),
+    ];
+    values.extend(own.iter().map(Value::to_string));
+    values.extend([64, 65, 100, 101, 4000, 4001].map(|n| "x".repeat(n)));
+    let some = [
+        "true",
+        "false",
+        "29",
+        "30",
+        "3600",
+        "3601",
+        " 60 ",
+        "two\nlines",
+        "Control+Alt+K",
+        "é",
+        "\t",
+    ];
+    values.extend(some.map(Into::into));
+    let keys = "asr_transcript_mode cleanup_intensity cleanup_custom_prompt cleanup_personal_tone cleanup_work_tone cleanup_email_tone cleanup_overall_tone cleanup_app_assignments history_retention_days languages constructor owner_name meeting_summary_instructions meeting_summary_timeout_seconds meeting_enhance_timeout_seconds meeting_stt_model chat_hotkey chat_auto_allow_folders llm_parameter_presets calendar_enabled mcp_enabled meeting_auto_title meeting_chat_enabled meeting_enhance_auto_run meeting_project_memory";
     let mut cases = vec![];
     for key in keys.split(' ') {
         for value in &values {

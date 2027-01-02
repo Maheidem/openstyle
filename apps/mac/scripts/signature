@@ -15,7 +15,7 @@ rights() {
 import json,sys
 for key,value in sorted(json.load(sys.stdin).items()): print(key.removeprefix("com.apple.security.") + ("" if value is True else "=" + json.dumps(value)))' | paste -sd " " -
 }
-for p in "$APP" "$C"/Helpers/* "$C/Frameworks/vec0.dylib"; do
+for p in "$APP" "$C"/Helpers/* "$C/Resources/mcp/openstyle-mcp" "$C/Frameworks/vec0.dylib"; do
   N=$(basename "$p"); S=$(codesign -dvv "$p" 2>&1) || { bad "$N has none"; continue; }
   codesign --verify --strict "$p" 2>/dev/null || bad "$N is not valid"
   if [ $KIND = team ]; then

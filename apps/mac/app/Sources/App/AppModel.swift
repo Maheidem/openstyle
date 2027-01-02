@@ -65,6 +65,24 @@ enum Page: Int, CaseIterable {
         meeting.onAttention = { [weak self] in self?.open(.meetings) }
         flow.onSaved = { [weak self] in self?.dictations.load() }
         refresh()
+        do { try core.openToAgents(listener: AgentCalls { [weak self] in self?.agentChanged() }) } catch { agentsFault = DictationFlow.words(error) }
+    }
+
+    /// Why the other AI apps cannot reach this one.
+    private(set) var agentsFault: String?
+    @ObservationIgnored private var fresh: Task<Void, Never>?
+    /// An agent changed something. Many changes at once are one new look. What the person types stays.
+    private func agentChanged() {
+        if stopped || fresh != nil { return }
+        fresh = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(200))
+            guard let self, !Task.isCancelled else { return }
+            fresh = nil
+            settings.load()
+            settingsChanged()
+            (tone.load(), vocabulary.load(), meetings.load(), people.load(), ask.load())
+            models.load()
+        }
     }
 
     /// The person comes back to the app, perhaps after a change in System Settings or in the Keychain.
@@ -204,6 +222,7 @@ enum Page: Int, CaseIterable {
     /// Before the app ends: what the person typed is saved, the other apps get their sound back, and no process stays.
     func stop() async {
         stopped = true // nothing listens again while the rest ends
+        fresh?.cancel()
         hold.cancel()
         closeBubble()
         quick.close()
@@ -224,4 +243,11 @@ enum Page: Int, CaseIterable {
         await output.settle()
         await devices.releaseSound() // again, when the first one failed
     }
+}
+
+/// The calls of Rust, on the main thread.
+private final class AgentCalls: AgentListener {
+    private let onChange: @MainActor () -> Void
+    init(_ onChange: @escaping @MainActor () -> Void) { self.onChange = onChange }
+    func changed() { DispatchQueue.main.async { MainActor.assumeIsolated { self.onChange() } } }
 }

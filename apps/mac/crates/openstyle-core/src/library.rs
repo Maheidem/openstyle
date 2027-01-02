@@ -1,11 +1,11 @@
 //! Folders, tags, and what the person does with one meeting, for Swift.
 
 use crate::{
-    Core, OpenstyleCore,
+    Core, OpenstyleCore, RT,
     ask::reader::In,
     database,
     meetings::{row_event, run},
-    transcripts::invalid,
+    transcripts::{Slot, invalid},
 };
 use openstyle_meetings::tracks;
 use openstyle_model::*;
@@ -29,7 +29,7 @@ impl Core {
         }
         let began = Instant::now();
         // Its own place, so that nothing else starts in the meantime.
-        let _slot = loop {
+        let slot = loop {
             self.jobs.cancel(&id);
             match self.slot(&id, MeetingJobKind::Delete) {
                 Ok(slot) => break slot,
@@ -41,6 +41,21 @@ impl Core {
         let Some(row) = row(&self)? else {
             return Ok(());
         };
+        // From here on it goes to its end, also when nobody waits any more: no half of a meeting stays. The end of
+        // the app waits for its place.
+        let whole = RT.spawn(async move { self.take_away(id, row, slot).await });
+        match whole.await {
+            Ok(done) => done,
+            Err(e) => std::panic::resume_unwind(e.into_panic()),
+        }
+    }
+
+    async fn take_away(
+        &self,
+        id: String,
+        row: openstyle_db::Meeting,
+        _slot: Slot,
+    ) -> Result<(), CoreError> {
         if let Some(own) = self.meetings.to_delete(&id, row.audio_dir.as_deref())? {
             let gone = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(own));
             let gone = gone.await.unwrap_or_else(|e| Err(std::io::Error::other(e)));

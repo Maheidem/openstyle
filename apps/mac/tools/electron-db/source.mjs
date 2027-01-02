@@ -1,6 +1,10 @@
 // Lets node run the TypeScript source of the Electron app without a build step.
 import { readFileSync } from "node:fs";
-import { registerHooks, stripTypeScriptTypes } from "node:module";
+import {
+  createRequire,
+  registerHooks,
+  stripTypeScriptTypes,
+} from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -9,17 +13,28 @@ export const repo = resolve(
   "../../../..",
 );
 
+// Node removes types, but it cannot read a field in the list of a constructor. TypeScript can, and it is slower.
+const plain = (source) => {
+  try {
+    return stripTypeScriptTypes(source);
+  } catch (error) {
+    if (error.code !== "ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX") throw error;
+    const ts = createRequire(`${repo}/apps/server/package.json`)("typescript");
+    const { ESNext: module } = ts.ModuleKind;
+    const { ESNext: target } = ts.ScriptTarget;
+    return ts.transpileModule(source, {
+      compilerOptions: { module, target, verbatimModuleSyntax: true },
+    }).outputText;
+  }
+};
+
 registerHooks({
   load(url, context, next) {
-    // Node removes types, but cannot read a field in the list of a constructor. No test here needs
-    // such a field.
     if (!/\/(apps|packages)\/.*\.ts$/.test(url)) return next(url, context);
     const source = readFileSync(fileURLToPath(url), "utf8");
     return {
       format: "module",
-      source: stripTypeScriptTypes(
-        source.replace(/\breadonly (\w+\??:)/g, "$1"),
-      ),
+      source: plain(source),
       shortCircuit: true,
     };
   },
@@ -34,6 +49,8 @@ registerHooks({
     try {
       return next(specifier, context);
     } catch (error) {
+      if (error.code === "ERR_UNSUPPORTED_DIR_IMPORT")
+        return next(`${specifier}/index.ts`, context);
       if (!/^\.\.?\/.*\.js$/.test(specifier)) throw error;
       return next(`${specifier.slice(0, -3)}.ts`, context);
     }

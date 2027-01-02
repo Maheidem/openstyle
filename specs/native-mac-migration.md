@@ -948,3 +948,52 @@ With `OpenstyleDesignSystem` 1.5.9.
 - **Different from the Electron app, on purpose:** the same keys close the window again. Words that did not go are still there the next time. In the mode "Toggle", the end of a dictation does not wait. "Ask in <folder>" is a new conversation there.
 
 **Not proven:** real keys, and the window over a real app in full screen. Both need the person at the Mac.
+
+## 29. Phase 3-5a Evidence: The MCP Server for Agents (2027-01-02)
+
+Other AI apps of the person (Claude Code, pi, Codex) read and change the data of the open app with 50 tools. The screens for it, with the switch and the setup, are phase 3-5b.
+
+| What | File |
+|---|---|
+| The program that an agent starts. In the app: `Contents/Resources/mcp/openstyle-mcp`, the place of the Electron app | `crates/openstyle-mcp/` |
+| The tools, the check of their input, the settings, and the door between the program and the app | `crates/openstyle-agents/` |
+| The tools at work | `crates/openstyle-core/src/agents.rs`, `agents/` |
+| Their rows | `crates/openstyle-db/src/agents.rs` |
+| The pages show a change at once | `app/Sources/App/AppModel.swift` (`agentChanged`) |
+
+**Gate: no difference that is not on purpose.** `tests/fake-providers/tests/mcp.rs` gives the same calls to the real MCP server of the Electron app and to this one, on the same fictional data. The answers, with the order of their fields, and the rows after all calls are equal. The list of the tools is equal too, so an agent needs no new setup.
+
+- **The door:** a Unix socket `agents/app.sock` in the data folder, with no port and no key. Only the same user of this Mac comes in: the folder has the mode 700 before the socket is there, the file has 600, and each side asks the system who the other one is. The program does not use a folder that others can open. The app opens the door at the start and removes the socket at the end. A socket that stays after a crash goes away at the next start. Anything else at that place, also a link, is an error and stays. The app removes only the socket with the device and the number of its own, through the open folder, so another one in its place stays. A second app with the same data gets no door, and the first one keeps its own.
+- **The end:** when the app ends or the person turns the access off, the work on each question ends before that call returns. No step of it runs after that, it changes nothing more, and no page hears of it. The agent hears why. One thing goes to its end: a delete that began to take the sound away, because half a meeting must not stay. The end of the app waits for it. A job that an agent started is a job of the app, and it goes on when the access goes off.
+- **Without the app, or with the access off** (`mcp_enabled`), the agent has one tool that says why. It hears when the 50 tools are back.
+- **Limits:** a question and an answer have 32 MB at the most, and a longer answer is an error with words. 16 questions run at one time, and the program waits 2 minutes for an answer.
+- **A delete** needs `confirm: true`, and its first answer tells the agent to ask the user. While a job runs on a meeting, no agent changes it.
+- **What an agent never gets:** the keys, the servers, the voices, and the settings for its own access and for "Always" of Ask.
+- **After a change** the open pages read their data again. What the person types stays. Many changes at once are one new look.
+- **Real clients:** the official client of MCP 2.4.0 and Claude Code 2.1.358 reach the open app (`real_clients_reach_the_app`, by hand, with settings in an empty folder).
+- **Also for the app itself:** each setting of the Electron app that has a check has it here now. `sync.json` has 16 MB at the most, and a link or a pipe with that name is not read. A new transcription takes the old transcript away only when there is a voice model and a sound. The Electron app loses the transcript then.
+
+**Three tools say that this version does not have it:**
+
+| Tool | Why |
+|---|---|
+| `get_live_transcript` | This app writes no text while it records |
+| `get_app_settings`, `set_app_settings` | The place of the pill, the updates, their channel and the start at login do not exist here yet. Phase 3-6 decides about them |
+
+**Seven settings of the Electron app are not in `list_settings`:**
+
+| Setting | Why |
+|---|---|
+| `live_chat_enabled`, `live_captions_pill` | No text during a recording |
+| `meeting_asr_context`, `meeting_folder_show_action_items`, `mlx_llm_keep_ready`, `pill_cancel_button` | Nothing here reads them |
+| `llm_task_assignments` | There is no screen for it here. The app only reads what the Electron app wrote, so a change of an agent would work in part |
+
+**Different from the Electron app, on purpose:**
+
+- A wrong input gets a sentence that says what is wrong, where the Electron app only says "HTTP 400".
+- A job has `waits` in place of `queued`: it stands in line, without the number of the others.
+- `list_models` leaves out the state of the processes and how well a model fits. `recommended` is the one of the page Models: always Gemma 4 E2B. The Electron app chooses it by the memory of the Mac.
+- `set_enhanced_segments` gives no path when no file was written.
+- `meeting_chat_enabled` is the small window here.
+
+**Not proven:** a whole conversation of an agent with its own model through these tools, and the program in a shipped app. This build has no usual data folder, so the program needs `--user-data`.

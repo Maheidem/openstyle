@@ -30,15 +30,18 @@ APP=build/dd/Build/Products/Debug/Openstyle.app; E=app/Entitlements
 scripts/signature "$APP" > /dev/null
 S=-; H=(); INFO=$(codesign -dvv "$APP" 2>&1)
 if grep -q "^Authority=Developer ID Application" <<<"$INFO"; then S="Developer ID Application"; H=(--options runtime); fi
-sign() { # <program> <entitlements or nothing>
+sign() { # <program in Contents> <entitlements or nothing>
   rm -rf "$T/app"; mkdir "$T/app"; cp -R "$APP" "$T/app/"
-  codesign --force --sign "$S" ${H[@]+"${H[@]}"} --timestamp=none ${2:+--entitlements "$2"} "$T/app/Openstyle.app/Contents/Helpers/$1" 2>/dev/null
+  codesign --force --sign "$S" ${H[@]+"${H[@]}"} --timestamp=none ${2:+--entitlements "$2"} "$T/app/Openstyle.app/Contents/$1" 2>/dev/null
 }
 both=$E/Openstyle.entitlements; wrong="has the rights"
-sign macos-meeting-capture "$both"; finds "the recorder can read the calendar" "macos-meeting-capture $wrong" scripts/signature "$T/app/Openstyle.app"
-sign macos-calendar "$both"; finds "the calendar can use the microphone" "macos-calendar $wrong" scripts/signature "$T/app/Openstyle.app"
-sign macos-calendar ""; finds "the calendar has no right" "macos-calendar $wrong" scripts/signature "$T/app/Openstyle.app"
-sign macos-fast-paste $E/Recorder.entitlements; finds "a program with a right too many" "macos-fast-paste $wrong" scripts/signature "$T/app/Openstyle.app"
+sign Helpers/macos-meeting-capture "$both"; finds "the recorder can read the calendar" "macos-meeting-capture $wrong" scripts/signature "$T/app/Openstyle.app"
+sign Helpers/macos-calendar "$both"; finds "the calendar can use the microphone" "macos-calendar $wrong" scripts/signature "$T/app/Openstyle.app"
+sign Helpers/macos-calendar ""; finds "the calendar has no right" "macos-calendar $wrong" scripts/signature "$T/app/Openstyle.app"
+sign Helpers/macos-fast-paste $E/Recorder.entitlements; finds "a program with a right too many" "macos-fast-paste $wrong" scripts/signature "$T/app/Openstyle.app"
+sign Resources/mcp/openstyle-mcp "$both"; finds "the program for the agents with a right" "openstyle-mcp $wrong" scripts/signature "$T/app/Openstyle.app"
+rm -rf "$T/app"; mkdir "$T/app"; cp -R "$APP" "$T/app/"; rm "$T/app/Openstyle.app/Contents/Resources/mcp/openstyle-mcp"
+finds "no program for the agents" "openstyle-mcp has none" scripts/signature "$T/app/Openstyle.app"
 # The app itself. In a folder with the name Release, it may have nothing of a debug build.
 app() { rm -rf "$T/$1"; mkdir "$T/$1"; cp -R "$APP" "$T/$1/"; codesign --force --sign "$S" ${H[@]+"${H[@]}"} --timestamp=none --entitlements "$2" "$T/$1/Openstyle.app" 2>/dev/null; }
 app app $E/Recorder.entitlements; finds "the app cannot read the calendar" "does not have the right personal-information.calendars" scripts/signature "$T/app/Openstyle.app"

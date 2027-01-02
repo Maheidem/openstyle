@@ -1,0 +1,218 @@
+[
+  {
+    "key": "advanced_mode",
+    "type": "boolean",
+    "description": "Show the advanced settings in the app."
+  },
+  {
+    "key": "asr_transcript_mode",
+    "type": "enum",
+    "values": ["clean", "verbatim"],
+    "description": "Built-in transcript mode for ASR models that support it (e.g. Cohere Transcribe 2): clean removes fillers natively, verbatim keeps literal speech."
+  },
+  {
+    "key": "audio_playback_mode",
+    "type": "enum",
+    "values": ["off", "duck", "pause"],
+    "description": "What other audio does while you dictate: off, duck (lower it) or pause."
+  },
+  {
+    "key": "cleanup_app_assignments",
+    "type": "json",
+    "description": "JSON map of apps to cleanup tones."
+  },
+  {
+    "key": "cleanup_custom_prompt",
+    "type": "string",
+    "description": "The custom prompt of the dictation cleanup."
+  },
+  {
+    "key": "cleanup_email_tone",
+    "type": "string",
+    "description": "The cleanup tone for email apps."
+  },
+  {
+    "key": "cleanup_intensity",
+    "type": "enum",
+    "values": ["low", "medium", "high", "custom"],
+    "description": "How much the AI cleanup changes the dictated text."
+  },
+  {
+    "key": "cleanup_overall_tone",
+    "type": "string",
+    "description": "The default cleanup tone."
+  },
+  {
+    "key": "cleanup_personal_tone",
+    "type": "string",
+    "description": "The cleanup tone for personal chat apps."
+  },
+  {
+    "key": "cleanup_sampling",
+    "type": "json",
+    "description": "JSON sampling parameters of the cleanup model."
+  },
+  {
+    "key": "cleanup_work_tone",
+    "type": "string",
+    "description": "The cleanup tone for work chat apps."
+  },
+  {
+    "key": "hotkey",
+    "type": "string",
+    "description": "The dictation hotkey, for example Alt+Space."
+  },
+  {
+    "key": "hotkey_mode",
+    "type": "enum",
+    "values": ["hold", "toggle"],
+    "description": "hold: dictate while the key is down. toggle: press to start and stop."
+  },
+  {
+    "key": "history_paused",
+    "type": "boolean",
+    "description": "When true, the app does not save new dictations."
+  },
+  {
+    "key": "history_retention_days",
+    "type": "string",
+    "description": "How many days the app keeps dictations. Empty means keep them all."
+  },
+  {
+    "key": "language_hotkeys",
+    "type": "json",
+    "description": "JSON map of hotkeys to dictation languages."
+  },
+  {
+    "key": "languages",
+    "type": "json",
+    "description": "JSON array of ISO language codes, for example [\"en\",\"pt\"]."
+  },
+  {
+    "key": "llm_cleanup",
+    "type": "boolean",
+    "description": "Turn the AI cleanup of dictated text on or off."
+  },
+  {
+    "key": "llm_parameter_presets",
+    "type": "json",
+    "description": "JSON list of the LLM parameter presets."
+  },
+  {
+    "key": "calendar_enabled",
+    "type": "boolean",
+    "description": "Link meetings to calendar events."
+  },
+  {
+    "key": "meeting_diarization_enabled",
+    "type": "boolean",
+    "description": "Find the speakers after a meeting transcription."
+  },
+  {
+    "key": "people_dossier_auto_enabled",
+    "type": "boolean",
+    "description": "Automatically identify speakers and incrementally update local person dossiers after meetings."
+  },
+  {
+    "key": "meeting_enhance_auto_run",
+    "type": "boolean",
+    "description": "Run Enhance and Summarize after each meeting transcription."
+  },
+  {
+    "key": "meeting_project_memory",
+    "type": "boolean",
+    "description": "Summary and Enhance of a filed meeting use earlier meetings of its folder."
+  },
+  {
+    "key": "meeting_auto_title",
+    "type": "boolean",
+    "description": "After Summarize, give a meeting with no title or a file name a short AI title."
+  },
+  {
+    "key": "meeting_chat_enabled",
+    "type": "boolean",
+    "description": "Ask from any app: a hotkey opens a small window for a question about your meetings."
+  },
+  {
+    "key": "chat_hotkey",
+    "type": "string",
+    "description": "The hotkey of the Ask bubble, for example Control+Alt+K. Empty means the default."
+  },
+  {
+    "key": "meeting_enhance_timeout_seconds",
+    "type": "integer",
+    "description": "Time limit of one Enhance LLM call in seconds, 30 to 3600. Empty means the default."
+  },
+  {
+    "key": "meeting_max_duration_hours",
+    "type": "integer",
+    "description": "The recording stops after this many hours."
+  },
+  {
+    "key": "meeting_retention_days",
+    "type": "string",
+    "description": "Days before meeting audio is deleted (default 30), or \"never\" / \"0\" to keep audio forever."
+  },
+  {
+    "key": "meeting_stt_model",
+    "type": "json",
+    "description": "JSON model pair for meeting transcription. Empty means the dictation model."
+  },
+  {
+    "key": "meeting_summary_context_budget",
+    "type": "integer",
+    "description": "The context budget of the summary in tokens."
+  },
+  {
+    "key": "meeting_summary_instructions",
+    "type": "string",
+    "description": "Extra instructions for the meeting summary."
+  },
+  {
+    "key": "meeting_summary_timeout_seconds",
+    "type": "integer",
+    "description": "Time limit of one Summarize LLM call in seconds, 30 to 3600. Empty means the default."
+  },
+  {
+    "key": "mlx_asr_keep_alive_minutes",
+    "type": "integer",
+    "description": "Minutes the built-in speech model stays loaded after use."
+  },
+  {
+    "key": "mlx_llm_keep_alive_minutes",
+    "type": "integer",
+    "description": "Minutes the built-in LLM stays loaded after use."
+  },
+  {
+    "key": "output_mode",
+    "type": "enum",
+    "values": ["paste", "clipboard"],
+    "description": "paste: type the text into the app. clipboard: copy it only."
+  },
+  {
+    "key": "owner_name",
+    "type": "string",
+    "description": "The name of the user. Meeting transcription uses it to spell the name correctly."
+  },
+  {
+    "key": "sound_enabled",
+    "type": "boolean",
+    "description": "Play a sound when dictation starts and stops."
+  },
+  {
+    "key": "theme",
+    "type": "enum",
+    "values": ["light", "dark", "system"],
+    "description": "The app theme."
+  },
+  {
+    "key": "translate_mode",
+    "type": "boolean",
+    "description": "Translate dictated speech to English."
+  },
+  {
+    "key": "whisper_keep_alive_minutes",
+    "type": "integer",
+    "description": "Minutes the local Whisper model stays loaded after use."
+  }
+]

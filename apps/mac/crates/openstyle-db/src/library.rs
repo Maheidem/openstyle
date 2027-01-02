@@ -34,6 +34,15 @@ pub struct Folder {
     pub duration_ms: i64,
 }
 
+/// What changes of a folder. `None` keeps what is there, and `Some(None)` takes it away.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct FolderChange<'a> {
+    pub name: Option<&'a str>,
+    pub description: Option<Option<&'a str>>,
+    pub color: Option<Option<&'a str>>,
+    pub parent: Option<Option<&'a str>>,
+}
+
 /// Which meetings a list has.
 #[derive(Clone, Copy, Debug)]
 pub enum Within<'a> {
@@ -337,48 +346,87 @@ impl Db {
 
     /// Its color and all else stay as they are.
     pub fn rename_folder(&self, id: &str, name: &str) -> Result<(), Error> {
-        let name = folder_name(name)?;
-        let tx = self.conn.unchecked_transaction()?;
-        let parent = self.parent(id)?.ok_or(GONE)?;
-        self.check_name(name, parent.as_deref(), Some(id))?;
-        self.change_folder(id, "name", Some(name))?;
-        tx.commit()?;
-        Ok(())
+        let name = Some(name);
+        self.change_folder(
+            id,
+            FolderChange {
+                name,
+                ..FolderChange::default()
+            },
+        )
     }
 
     pub fn describe_folder(&self, id: &str, text: Option<&str>) -> Result<(), Error> {
-        self.change_folder(id, "description", text)
+        let description = Some(text);
+        self.change_folder(
+            id,
+            FolderChange {
+                description,
+                ..FolderChange::default()
+            },
+        )
     }
 
     /// Only after the person chose it.
     pub fn color_folder(&self, id: &str, color: Option<&str>) -> Result<(), Error> {
-        check_color(color)?;
-        self.change_folder(id, "color", color)
+        let color = Some(color);
+        self.change_folder(
+            id,
+            FolderChange {
+                color,
+                ..FolderChange::default()
+            },
+        )
     }
 
     /// `None`: to the top.
     pub fn move_folder(&self, id: &str, parent: Option<&str>) -> Result<(), Error> {
-        let tx = self.conn.unchecked_transaction()?;
-        if self.parent(id)?.ok_or(GONE)?.as_deref() != parent {
-            self.check_parent(parent, Some(id))?;
-            let sql = "SELECT name FROM meeting_folders WHERE id = ?1";
-            let name: String = tx.query_row(sql, [id], |r| r.get(0))?;
-            self.check_name(&name, parent, Some(id))?;
-        }
-        self.change_folder(id, "parent_id", parent)?;
-        tx.commit()?;
-        Ok(())
+        let parent = Some(parent);
+        self.change_folder(
+            id,
+            FolderChange {
+                parent,
+                ..FolderChange::default()
+            },
+        )
     }
 
-    fn change_folder(&self, id: &str, column: &str, value: Option<&str>) -> Result<(), Error> {
-        let sql = format!(
-            "UPDATE meeting_folders SET {column} = ?2, updated_at = {} WHERE id = ?1",
-            now()
-        );
-        match self.conn.execute(&sql, params![id, value])? {
-            0 => Err(GONE),
-            _ => Ok(()),
-        }
+    /// All of it or nothing.
+    pub fn change_folder(&self, id: &str, new: FolderChange) -> Result<(), Error> {
+        let name = new.name.map(folder_name).transpose()?;
+        check_color(new.color.flatten())?;
+        self.together(|db| {
+            let old = db.parent(id)?.ok_or(GONE)?;
+            let parent = new.parent.unwrap_or(old.as_deref());
+            let moves = parent != old.as_deref();
+            if moves {
+                db.check_parent(parent, Some(id))?;
+            }
+            if name.is_some() || moves {
+                let sql = "SELECT name FROM meeting_folders WHERE id = ?1";
+                let own: String = db.conn.query_row(sql, [id], |r| r.get(0))?;
+                db.check_name(name.unwrap_or(&own), parent, Some(id))?;
+            }
+            db.conn.execute(
+                &format!(
+                    "UPDATE meeting_folders SET name = COALESCE(?2, name),
+                       description = CASE WHEN ?3 THEN ?4 ELSE description END,
+                       color = CASE WHEN ?5 THEN ?6 ELSE color END,
+                       parent_id = ?7, updated_at = {} WHERE id = ?1",
+                    now()
+                ),
+                params![
+                    id,
+                    name,
+                    new.description.is_some(),
+                    new.description.flatten(),
+                    new.color.is_some(),
+                    new.color.flatten(),
+                    parent
+                ],
+            )?;
+            Ok(())
+        })
     }
 
     /// Only an empty folder goes away, so no meeting loses its place without a word.
