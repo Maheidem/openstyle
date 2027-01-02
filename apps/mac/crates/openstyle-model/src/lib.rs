@@ -46,9 +46,54 @@ pub struct Programs {
     pub voice_models: Option<String>,
     #[uniffi(default)]
     pub ffmpeg: Option<String>,
+    /// How the AI apps of the person start our program. `None`: Openstyle looks for none of them.
+    #[uniffi(default)]
+    pub agents: Option<AgentProgram>,
     /// No download and no question to models.dev. The variable `HF_HUB_OFFLINE` does the same.
     #[uniffi(default)]
     pub offline: bool,
+}
+
+/// What an AI app of the person gets to know about this app.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AgentProgram {
+    /// The name of the entry.
+    pub name: String,
+    pub program: String,
+    pub args: Vec<String>,
+    /// Only for tests: the folders with the commands, in the place of those of the person.
+    #[uniffi(default)]
+    pub path: Option<String>,
+    /// Only for tests: the folder with the settings of pi.
+    #[uniffi(default)]
+    pub pi: Option<String>,
+}
+
+/// Another AI app that can use this one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum AgentApp {
+    Claude,
+    Pi,
+    Codex,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum AgentAppState {
+    /// The app is not on this Mac.
+    NotFound,
+    NotAdded,
+    /// It has our name, but with another program.
+    Other,
+    Added,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AgentAppRow {
+    pub app: AgentApp,
+    pub state: AgentAppState,
+    /// The commands for Terminal.
+    pub add: String,
+    pub remove: String,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]

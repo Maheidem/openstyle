@@ -1,5 +1,6 @@
 //! The tools that the agents call through the door (`openstyle-agents`). The names, the answers and the sentences are
 //! those of the Electron app.
+pub(crate) mod apps;
 mod ask;
 mod folders;
 mod history;

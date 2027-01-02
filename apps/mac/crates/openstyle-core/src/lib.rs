@@ -71,6 +71,7 @@ struct Core {
     pool: Arc<Pool>,
     gateway: Gateway,
     http: http::Http,
+    apps: agents::apps::Apps,
     /// Where the agents come in. `None`: not open yet, or the app ends.
     door: Mutex<Option<openstyle_agents::door::Door>>,
     models: Arc<Models>,
@@ -210,6 +211,7 @@ impl OpenstyleCore {
         let meetings = meetings::Meetings::new(&dir, &programs);
         meetings.recover(&db)?;
         db.recover_runs().map_err(database)?;
+        let apps = agents::apps::Apps::new(programs.agents.clone());
         let programs = local::Programs {
             mlx: programs.mlx_worker.map(Into::into),
             whisper: programs.whisper_server.map(Into::into),
@@ -248,6 +250,7 @@ impl OpenstyleCore {
             jobs: transcripts::Jobs::new(quick),
             batch: Mutex::default(),
             door: Mutex::default(),
+            apps,
         });
         core.go_on();
         core.keep_index();
