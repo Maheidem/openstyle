@@ -206,7 +206,7 @@ import XCTest
         says("not in the meeting any more")
         XCTAssertNotNil(view.voices.first { $0.label == "Try again: Name a speaker" && $0.isControl })
         // Also when the app cannot save it: the card says it, and a read does not take it away.
-        try screen.sql("CREATE TRIGGER no BEFORE UPDATE ON chat_messages BEGIN SELECT RAISE(ABORT, 'no'); END")
+        try screen.sql("CREATE TRIGGER no BEFORE UPDATE ON chat_messages BEGIN SELECT RAISE(ABORT, 'the disk is full'); END")
         let task = try XCTUnwrap(model.messages.last?.proposals.first { $0.title == "Mark a task as done" })
         model.apply(task)
         let fault = try XCTUnwrap(model.fault)
@@ -215,7 +215,8 @@ import XCTest
         model.load()
         XCTAssertEqual(model.fault, fault)
         view.settle()
-        XCTAssertEqual(labels().filter { $0.contains(fault.words) }.count, 1)
+        let said = view.voices.filter { $0.label.contains(fault.words) || $0.value.contains(fault.words) }.map { "\($0.role?.rawValue ?? "-")|\($0.label)|\($0.value)" }
+        XCTAssertEqual(said.count, 1, "“\(fault.words)” \(said)")
         try screen.sql("DROP TRIGGER no")
         model.open(model.open)
         view.settle()
@@ -280,7 +281,7 @@ import XCTest
         XCTAssertFalse(model.showsList)
         window.setContentSize(NSSize(width: 1_080, height: 1_400)); view.settle()
         // What does not work stays until the person does something else.
-        try screen.sql("CREATE TRIGGER no BEFORE DELETE ON chat_threads BEGIN SELECT RAISE(ABORT, 'no'); END")
+        try screen.sql("CREATE TRIGGER no BEFORE DELETE ON chat_threads BEGIN SELECT RAISE(ABORT, 'the disk is full'); END")
         model.delete(thread)
         model.load()
         XCTAssertEqual(model.fault?.place, .list)
