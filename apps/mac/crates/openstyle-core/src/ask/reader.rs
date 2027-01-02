@@ -26,6 +26,18 @@ pub enum In {
     All,
 }
 
+impl In {
+    /// As the Electron app writes it.
+    pub fn of(scope: &Value) -> Self {
+        let id = || scope["id"].as_str().unwrap_or_default().to_owned();
+        match scope["kind"].as_str() {
+            Some("meeting") => Self::Meeting(id()),
+            Some("folder") => Self::Folder(id()),
+            _ => Self::All,
+        }
+    }
+}
+
 pub fn one_line(text: &str) -> String {
     js::words(text).join(" ")
 }

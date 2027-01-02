@@ -208,6 +208,26 @@ impl Db {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
+    /// Id, name and the folder around it, by the name.
+    #[allow(clippy::type_complexity)]
+    pub fn ask_targets(&self) -> Result<Vec<(String, String, Option<String>)>, Error> {
+        let sql =
+            "SELECT id, name, parent_id FROM meeting_folders ORDER BY name COLLATE NOCASE, id";
+        let mut rows = self.conn.prepare_cached(sql)?;
+        let rows = rows.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The longest text of a voice.
+    pub fn ask_quote(&self, meeting: &str, label: &str) -> Result<Option<String>, Error> {
+        let sql = "SELECT COALESCE(enhanced_text, text) FROM meeting_segments
+            WHERE meeting_id = ?1 AND source = 'system' AND speaker_label = ?2
+            ORDER BY LENGTH(COALESCE(enhanced_text, text)) DESC LIMIT 1";
+        let mut row = self.conn.prepare_cached(sql)?;
+        let text = row.query_row([meeting, label], |r| r.get(0)).optional()?;
+        Ok(text.flatten())
+    }
+
     /// The open items of these meetings, and only what these meetings say about them. `None`: nobody wrote any for
     /// them, so the summaries count.
     pub fn ask_ledger(&self, meetings: &[String]) -> Result<Option<Vec<Entry>>, Error> {

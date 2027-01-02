@@ -5,6 +5,7 @@ mod common;
 
 use common::Random;
 use openstyle_ask::{
+    actions::{Curtain, Past, asks, split},
     cites::{Source, Sources, clean, simple},
     dates,
     profile::profile,
@@ -194,4 +195,135 @@ fn models() {
         }
     }
     compare("prompt", cases);
+}
+
+#[test]
+fn questions_that_ask_for_a_change() {
+    let mut random = Random(3);
+    let words = [
+        "mark",
+        "marcar",
+        "concluída",
+        "conclui",
+        "reabre",
+        "check  off",
+        "set",
+        "it",
+        "as",
+        "done",
+        "open",
+        "Tags",
+        "untagged",
+        "mova",
+        "nova pasta",
+        "the",
+        "title",
+        "título",
+        "mude o",
+        "change",
+        "merge",
+        "them 2",
+        "them",
+        "speaker_1",
+        "falante 3",
+        "falantes",
+        "suggest",
+        "nome",
+        "sugira",
+        "add",
+        "update",
+        "item",
+        "yes",
+        "sim",
+        "do it",
+        "faça",
+        "pode",
+        "please",
+        "what",
+        "was",
+        "said",
+        "\n",
+        "Ana",
+        "openstyle-action",
+        "ação",
+        "RENAME",
+    ];
+    let mut cases = vec![];
+    for _ in 0..6_000 {
+        let text = |r: &mut Random, n: usize| {
+            (0..r.below(n))
+                .map(|_| *r.pick(&words))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let question = text(&mut random, 6);
+        let before: Vec<(String, bool)> = (0..random.below(4))
+            .map(|_| (text(&mut random, 4), random.below(9) == 0))
+            .collect();
+        let past = before.iter().map(|(text, proposes)| Past {
+            is_user: false,
+            text: text.clone(),
+            proposes: *proposes,
+        });
+        let own = asks(&question, &past.collect::<Vec<_>>());
+        cases.push((vec![json!(question), json!(before)], json!(own)));
+    }
+    compare("asks", cases);
+}
+
+#[test]
+fn blocks_for_the_app() {
+    let mut random = Random(5);
+    let parts = [
+        "```openstyle-action\n",
+        "```openstyle-action json\r\n",
+        "  ```OPENSTYLE-action\n",
+        "    ```openstyle-action\n",
+        "```openstyle-actions\n",
+        "```\n",
+        "``` \n",
+        "```",
+        "{\"type\":\"x\"}\n",
+        "[{\"a\":1},{\"b\":2}]\n",
+        "{broken\n",
+        "```js\n",
+        "text",
+        "Olá é\n",
+        "\n",
+        "\n\n\n",
+        "`",
+        "``",
+        " ",
+        "\t```openstyle-action\n",
+        "\r\n",
+        "- one\n",
+    ];
+    let (mut cuts, mut live) = (vec![], vec![]);
+    for _ in 0..4_000 {
+        let text: String = (0..random.below(12))
+            .map(|_| *random.pick(&parts))
+            .collect();
+        cuts.push((vec![json!(text)], json!(split(&text).0)));
+        let (mut chunks, mut now) = (vec![], String::new());
+        for c in text.chars() {
+            now.push(c);
+            if random.below(6) == 0 {
+                chunks.push(std::mem::take(&mut now));
+            }
+        }
+        chunks.push(now);
+        let mut curtain = Curtain::default();
+        let mut shown: Vec<String> = chunks.iter().map(|c| curtain.push(c)).collect();
+        shown.push(curtain.end());
+        live.push((vec![json!(chunks)], json!(shown)));
+    }
+    compare("split", cuts);
+    compare("curtain", live);
+    let (text, all) = split(
+        "Ok\n```openstyle-action\n[{\"a\":1},2]\n```\n\n\n\nDone\n```openstyle-action\n{no\n```\n```openstyle-action\n{\"b\":1}\n```",
+    );
+    assert_eq!(
+        (&*text, json!(all)),
+        ("Ok\nDone", json!([{"a": 1}, 2, {"b": 1}]))
+    );
 }

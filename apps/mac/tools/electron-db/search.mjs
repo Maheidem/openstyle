@@ -4,6 +4,7 @@
 //   node search.mjs <file> ask < questions    what it finds, one JSON line for each
 //   node search.mjs <file> memory < meetings  what a summary reads of earlier meetings
 //   node search.mjs <file> context < questions  what Ask reads before it answers
+//   node search.mjs <file> changes < questions  what Ask does with some proposals of a model
 //
 // The environment gives the false programs and the folder of the models.
 import { readFileSync, realpathSync } from "node:fs";
@@ -38,7 +39,7 @@ if (mode === "index") {
       db,
       scope,
       question,
-      history: before.map((content) => ({ role: "user", content })),
+      history: before.map(([role, content]) => ({ role, content, blocks: [] })),
       profile: chatProfile(model),
       now,
       signal: new AbortController().signal,
@@ -54,6 +55,25 @@ if (mode === "index") {
       ]),
       steps: context.steps.map(({ name, rows, note }) => [name, rows, note]),
     });
+  }
+} else if (mode === "changes") {
+  const actions = await server("chat/actions.ts");
+  for (const line of readFileSync(0, "utf8").split("\n").filter(Boolean)) {
+    const { scope, question, raw, apply } = JSON.parse(line);
+    const targets = actions.buildActionRegistry(db, scope, question);
+    const text = actions.formatActionContext(targets, { agentic: true });
+    const all = raw.map((one) => {
+      const found = actions.resolveRawActionProposal(one, targets, db, scope);
+      if (!found.ok) return found.error;
+      if (!apply) return found.proposal;
+      try {
+        actions.executeChatAction(db, found.proposal);
+        return true;
+      } catch {
+        return false;
+      }
+    });
+    say([text, all]);
   }
 } else if (mode === "memory") {
   const { loadFolderMemory } = await server(

@@ -276,6 +276,58 @@ impl Case {
         self.sql(&(sql + "COMMIT;"));
     }
 
+    /// Also speakers, guests, summaries with tasks and the name of the owner.
+    fn fill_ask(&self) {
+        let mut random = Random(77);
+        let quoted = |t: &str| format!("'{}'", t.replace('\'', "''"));
+        let names = [
+            "Ana Souza",
+            "Søren Lind",
+            "  Zoe ",
+            "Élodie",
+            "Bo",
+            "ana  souza",
+        ];
+        let mut sql = String::from(
+            "INSERT INTO settings (key, value) VALUES ('owner_name', ' Dora '); UPDATE meeting_folders SET description = 'All about  the offers. ' || hex(zeroblob(90)) WHERE id = 'work'; UPDATE meetings SET started_at = 1790000000000 + rowid * 86400000 * 3, duration_ms = CASE rowid % 3 WHEN 0 THEN NULL ELSE rowid * 100000 END WHERE rowid % 7 <> 2; UPDATE meeting_segments SET speaker_label = '1' WHERE source = 'system' AND idx % 3 = 0; UPDATE meeting_segments SET speaker_label = '2' WHERE source = 'system' AND idx % 3 = 1; UPDATE meeting_segments SET status = 'empty' WHERE idx % 11 = 5; UPDATE meeting_segments SET end_ms = end_ms + 60000, start_ms = start_ms + 60000 WHERE idx > 9;",
+        );
+        for m in 0..24 {
+            for (label, into) in [
+                ("1", None),
+                ("2", (m % 5 == 0).then_some("1")),
+                ("3", Some("2")),
+            ] {
+                let name = if random.below(4) == 0 {
+                    "NULL".into()
+                } else {
+                    quoted(random.pick(&names))
+                };
+                let into = into.map_or("NULL".into(), quoted);
+                sql += &format!(
+                    "INSERT INTO meeting_speakers (meeting_id, speaker_label, display_name, merged_into, updated_at) VALUES ('m{m:02}', '{label}', {name}, {into}, 1);"
+                );
+            }
+            let guests = json!([{"name": random.pick(&names), "email": "x@example.com"}, {"name": " ", "email": "guest@example.com"}, 3]);
+            if m % 2 == 0 {
+                sql += &format!(
+                    "UPDATE meetings SET calendar_attendees = {} WHERE id = 'm{m:02}';",
+                    quoted(&guests.to_string())
+                );
+            }
+            if m % 4 != 1 {
+                let list =
+                    |r: &mut Random| (0..r.below(4)).map(|_| json!(r.text(9))).collect::<Value>();
+                let tasks: Value = (0..random.below(4)).map(|n| json!({"task": format!("Do {n} {}", random.text(5)), "owner": ([None, Some(*random.pick(&names))][random.below(2)]), "due": ([None, Some("Friday")][random.below(2)])})).collect();
+                let summary = json!({"overview": random.text(60), "keyPoints": list(&mut random), "decisions": list(&mut random), "openQuestions": list(&mut random), "actionItems": tasks});
+                sql += &format!(
+                    "INSERT OR REPLACE INTO meeting_summaries (meeting_id, summary_json, markdown, created_at) VALUES ('m{m:02}', {}, '# Old  text', 1);",
+                    quoted(&summary.to_string())
+                );
+            }
+        }
+        self.sql(&format!("BEGIN; {sql} COMMIT;"));
+    }
+
     /// The code of the Electron app on a copy of the database.
     fn electron(&self, file: &Path, mode: &str, questions: &[Value]) -> Vec<Value> {
         let tool = concat!(
@@ -1087,54 +1139,7 @@ async fn the_memory_of_a_folder() {
 async fn the_same_context_as_the_electron_app() {
     let case = Case::new();
     case.fill(24);
-    let mut random = Random(77);
-    let quoted = |t: &str| format!("'{}'", t.replace('\'', "''"));
-    let names = [
-        "Ana Souza",
-        "Søren Lind",
-        "  Zoe ",
-        "Élodie",
-        "Bo",
-        "ana  souza",
-    ];
-    let mut sql = String::from(
-        "INSERT INTO settings (key, value) VALUES ('owner_name', ' Dora '); UPDATE meeting_folders SET description = 'All about  the offers. ' || hex(zeroblob(90)) WHERE id = 'work'; UPDATE meetings SET started_at = 1790000000000 + rowid * 86400000 * 3, duration_ms = CASE rowid % 3 WHEN 0 THEN NULL ELSE rowid * 100000 END WHERE rowid % 7 <> 2; UPDATE meeting_segments SET speaker_label = '1' WHERE source = 'system' AND idx % 3 = 0; UPDATE meeting_segments SET speaker_label = '2' WHERE source = 'system' AND idx % 3 = 1; UPDATE meeting_segments SET status = 'empty' WHERE idx % 11 = 5; UPDATE meeting_segments SET end_ms = end_ms + 60000, start_ms = start_ms + 60000 WHERE idx > 9;",
-    );
-    for m in 0..24 {
-        for (label, into) in [
-            ("1", None),
-            ("2", (m % 5 == 0).then_some("1")),
-            ("3", Some("2")),
-        ] {
-            let name = if random.below(4) == 0 {
-                "NULL".into()
-            } else {
-                quoted(random.pick(&names))
-            };
-            let into = into.map_or("NULL".into(), quoted);
-            sql += &format!(
-                "INSERT INTO meeting_speakers (meeting_id, speaker_label, display_name, merged_into, updated_at) VALUES ('m{m:02}', '{label}', {name}, {into}, 1);"
-            );
-        }
-        let guests = json!([{"name": random.pick(&names), "email": "x@example.com"}, {"name": " ", "email": "guest@example.com"}, 3]);
-        if m % 2 == 0 {
-            sql += &format!(
-                "UPDATE meetings SET calendar_attendees = {} WHERE id = 'm{m:02}';",
-                quoted(&guests.to_string())
-            );
-        }
-        if m % 4 != 1 {
-            let list =
-                |r: &mut Random| (0..r.below(4)).map(|_| json!(r.text(9))).collect::<Value>();
-            let tasks: Value = (0..random.below(4)).map(|n| json!({"task": format!("Do {n} {}", random.text(5)), "owner": ([None, Some(*random.pick(&names))][random.below(2)]), "due": ([None, Some("Friday")][random.below(2)])})).collect();
-            let summary = json!({"overview": random.text(60), "keyPoints": list(&mut random), "decisions": list(&mut random), "openQuestions": list(&mut random), "actionItems": tasks});
-            sql += &format!(
-                "INSERT OR REPLACE INTO meeting_summaries (meeting_id, summary_json, markdown, created_at) VALUES ('m{m:02}', {}, '# Old  text', 1);",
-                quoted(&summary.to_string())
-            );
-        }
-    }
-    case.sql(&format!("BEGIN; {sql} COMMIT;"));
+    case.fill_ask();
     let mut questions: Vec<Value> = vec![];
     let asked = [
         "What did we decide in September?",
@@ -1150,6 +1155,9 @@ async fn the_same_context_as_the_electron_app() {
         "é",
         "   ",
         "What happened in March 1999?",
+        "Mark the tasks of Ana Souza as done",
+        "sim, pode aplicar",
+        "move Talk 7 to the folder Home",
     ];
     for (at, question) in asked.iter().enumerate() {
         for scope in [
@@ -1165,7 +1173,14 @@ async fn the_same_context_as_the_electron_app() {
                 ("gemma-4-26b", true, Some(32_768)),
                 ("claude", false, None),
             ] {
-                let before: Vec<&str> = (0..at % 3).map(|i| asked[i * 2 + 1]).collect();
+                let before: Vec<Value> = (0..at % 3)
+                    .flat_map(|i| {
+                        [
+                            json!(["user", asked[i * 2 + 1]]),
+                            json!(["assistant", "I can rename it."]),
+                        ]
+                    })
+                    .collect();
                 questions.push(json!({"scope": scope, "question": question, "before": before, "model": {"modelId": model, "isLocal": local, "contextWindow": window}, "now": 1_792_300_000_000_i64}));
             }
         }
@@ -1190,11 +1205,11 @@ async fn the_same_context_as_the_electron_app() {
             std::collections::HashSet::new(),
         );
         for (q, theirs) in questions.iter().zip(&theirs) {
-            let before: Vec<&str> = q["before"]
+            let before: Vec<(&str, &str)> = q["before"]
                 .as_array()
                 .unwrap()
                 .iter()
-                .map(|b| b.as_str().unwrap())
+                .map(|b| (b[0].as_str().unwrap(), b[1].as_str().unwrap()))
                 .collect();
             let model = (
                 q["model"]["modelId"].as_str().unwrap(),
@@ -1275,4 +1290,267 @@ async fn the_same_context_as_the_electron_app() {
     case.core.use_search_model(None).await.unwrap();
     let (ways, _) = compare("off").await;
     println!("{ways:?}");
+}
+
+/// The changes that Ask proposes: the targets that the model reads, the check of what it writes, and the rows after.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_changes_as_the_electron_app() {
+    let case = Case::new();
+    case.fill(24);
+    case.fill_ask();
+    case.sql("UPDATE folder_action_item_state SET done = 1; INSERT INTO meeting_folders (id, name, parent_id, created_at, updated_at) VALUES ('low', 'anvil', 'home', 1, 1), ('accent', 'Évora  2', NULL, 1, 1);");
+    let mut random = Random(41);
+    let long = |n: usize| "x".repeat(n);
+    let (long_title, long_folder, long_name) = (long(513), long(81), long(121));
+    let meetings = [
+        json!("M1"),
+        json!("m2"),
+        json!(" M3 "),
+        json!("M15"),
+        json!("M16"),
+        json!("m03"),
+        json!("m07"),
+        json!("gone"),
+        json!("Talk 7: uma reunião com a equipe"),
+        json!("talk 7 uma reuniao com a equipe"),
+        json!(""),
+        Value::Null,
+        json!(5),
+    ];
+    let folders = [
+        json!("F1"),
+        json!("f3"),
+        json!("F9"),
+        json!("work"),
+        json!("Work / Inner"),
+        json!("home anvil"),
+        json!("evora 2"),
+        json!("Nope"),
+        json!("null"),
+        json!("unfiled"),
+        Value::Null,
+        json!(7),
+    ];
+    let voices = [
+        json!("SP1"),
+        json!("sp2"),
+        json!("SP3"),
+        json!("SP9"),
+        json!("SP13"),
+        json!("Them 1"),
+        json!("speaker 2"),
+        json!("2"),
+        json!("Falante  1"),
+        json!("ana souza"),
+        json!("Elodie"),
+        json!("Bo"),
+        json!(""),
+        Value::Null,
+    ];
+    let names = [
+        json!("Maria"),
+        json!("  Søren Lind "),
+        json!(long_name),
+        json!(""),
+        Value::Null,
+        json!(1),
+    ];
+    let tags = [
+        json!(["Money", " new  tag "]),
+        json!([]),
+        json!(["URGENT", "urgent", 4, ""]),
+        json!([long(41)]),
+        json!("money"),
+        Value::Null,
+    ];
+    // `safe`: only what both apps save in the same way.
+    let mut raw = |safe: bool| {
+        let mut one = serde_json::Map::new();
+        let r = &mut random;
+        let mut put = |r: &mut Random, keys: &[&str], from: &[Value]| {
+            if r.below(8) > 0 {
+                one.insert((*r.pick(keys)).into(), r.pick(from).clone());
+            }
+        };
+        let kind = [
+            "set_action_item_done",
+            "set_meeting_tags",
+            "move_meeting",
+            "rename_meeting",
+            "rename_speaker",
+            "delete",
+            "",
+        ][r.below(if safe { 5 } else { 7 })];
+        match kind {
+            "set_action_item_done" => {
+                let items: Vec<Value> = (0..22)
+                    .map(|n| json!(format!("{}{n}", ["A", "a"][n % 2])))
+                    .collect();
+                put(r, &["item", "item_key", "alias"], &items);
+                put(r, &["done"], &[json!(true), json!(false), json!("yes")]);
+            }
+            "set_meeting_tags" => {
+                put(r, &["meeting", "meeting_id"], &meetings);
+                put(r, &["add"], &tags);
+                put(r, &["remove"], &tags);
+            }
+            "move_meeting" => {
+                let one_meeting = r.pick(&meetings).clone();
+                let some = json!([r.pick(&meetings), r.pick(&meetings), r.pick(&meetings)]);
+                put(
+                    r,
+                    &["meetings", "meeting", "meeting_id"],
+                    &[some, one_meeting],
+                );
+                put(r, &["folder", "folder_id"], &folders);
+                if r.below(3) == 0 {
+                    put(
+                        r,
+                        &["create_folder", "create_folder_name"],
+                        &[
+                            json!("New one"),
+                            json!("home"),
+                            json!("a/b"),
+                            json!(long_folder),
+                            json!(" "),
+                        ],
+                    );
+                }
+            }
+            "rename_meeting" => {
+                put(r, &["meeting", "meeting_id"], &meetings);
+                put(
+                    r,
+                    &["title", "new_title"],
+                    &[
+                        json!(" The  plan "),
+                        json!(""),
+                        json!(long_title),
+                        json!("Talk 7"),
+                        json!(3),
+                    ],
+                );
+            }
+            "rename_speaker" => {
+                put(r, &["speaker", "speaker_label"], &voices);
+                if r.below(4) == 0 {
+                    put(r, &["meeting", "meeting_id"], &meetings);
+                }
+                let named = safe || r.below(3) > 0;
+                if named {
+                    put(
+                        r,
+                        &["name", "display_name"],
+                        if safe { &names[..1] } else { &names },
+                    );
+                }
+                if r.below(2) == 0 {
+                    put(r, &["merge_into", "merged_into"], &voices);
+                }
+                let no_name = one.get("name").or(one.get("display_name")).is_none();
+                if safe && no_name {
+                    one.insert("name".into(), json!("Maria"));
+                }
+            }
+            _ => {}
+        }
+        one.insert("type".into(), json!(kind));
+        Value::Object(one)
+    };
+    let scopes = [
+        json!({"kind": "all", "id": null}),
+        json!({"kind": "folder", "id": "work"}),
+        json!({"kind": "folder", "id": "inner"}),
+        json!({"kind": "folder", "id": "gone"}),
+        json!({"kind": "meeting", "id": "m03"}),
+        json!({"kind": "meeting", "id": "m11"}),
+        json!({"kind": "meeting", "id": "gone"}),
+    ];
+    let asked = [
+        "Mark the tasks of Ana Souza as done",
+        "move Talk 7 and the equipe",
+        "rename it",
+        "",
+        "Do 2 ship Zoe",
+    ];
+    for apply in [false, true] {
+        let mut questions = vec![];
+        for round in 0..if apply { 20 } else { 4 } {
+            for (at, scope) in scopes.iter().enumerate() {
+                for question in asked
+                    .iter()
+                    .skip(if apply { (at + round) % 5 } else { 0 })
+                    .take(if apply { 1 } else { 5 })
+                {
+                    let mut all: Vec<Value> = (0..if apply { 6 } else { 25 })
+                        .map(|_| raw(apply))
+                        .collect();
+                    if !apply {
+                        all.extend([json!("x"), json!([]), Value::Null]);
+                    }
+                    questions.push(
+                        json!({"scope": scope, "question": question, "raw": all, "apply": apply}),
+                    );
+                }
+            }
+        }
+        let copy = case.dir.path().join(format!("changes{apply}.db"));
+        case.sql(&format!("VACUUM INTO '{}';", text(&copy)));
+        let theirs = case.electron(&copy, "changes", &questions);
+        let (mut good, mut bad) = (
+            std::collections::BTreeMap::<String, usize>::new(),
+            std::collections::BTreeMap::<String, usize>::new(),
+        );
+        for (q, theirs) in questions.iter().zip(&theirs) {
+            let raw = q["raw"].as_array().unwrap();
+            let (targets, own) = case
+                .core
+                .ask_changes(&q["scope"], q["question"].as_str().unwrap(), raw, apply)
+                .unwrap();
+            assert_eq!(targets, theirs[0].as_str().unwrap(), "{}", q["scope"]);
+            for ((raw, own), theirs) in raw.iter().zip(own).zip(theirs[1].as_array().unwrap()) {
+                let plain = |v: &Value| match v {
+                    // These two limits are those of the other pages of this app.
+                    Value::String(t) => json!(
+                        t.replace("<= 80 chars", "<= n chars")
+                            .replace("<= 60 chars", "<= n chars")
+                            .replace("<= 120 chars", "<= n chars")
+                    ),
+                    Value::Object(all) => {
+                        let mut all = all.clone();
+                        all.remove("id");
+                        all.remove("kind");
+                        Value::Object(all)
+                    }
+                    _ => v.clone(),
+                };
+                let (own, theirs) = (plain(&own), plain(theirs));
+                assert_eq!(own, theirs, "{} {} {raw}", q["scope"], q["question"]);
+                let kind = raw["type"].as_str().unwrap_or("none").to_owned();
+                let count = if theirs.is_object() || theirs == json!(true) {
+                    &mut good
+                } else {
+                    &mut bad
+                };
+                *count
+                    .entry(if theirs.is_string() {
+                        theirs.to_string()
+                    } else {
+                        kind
+                    })
+                    .or_default() += 1;
+            }
+        }
+        println!("apply {apply}: {good:?}\n  refused: {bad:?}");
+        assert_eq!(good.len(), 5);
+        if apply {
+            let rows = "SELECT m.id, m.title, f.name AS folder FROM meetings m LEFT JOIN meeting_folders f ON f.id = m.folder_id ORDER BY 1;
+                SELECT mt.meeting_id, t.name, mt.source FROM meeting_tags mt JOIN tags t ON t.id = mt.tag_id ORDER BY 1, 2;
+                SELECT folder_id, item_key, done FROM folder_action_item_state ORDER BY 1, 2;
+                SELECT meeting_id, speaker_label, display_name, merged_into, auto_assigned FROM meeting_speakers ORDER BY 1, 2;
+                SELECT name, parent_id FROM meeting_folders ORDER BY 1, 2;";
+            let (own, theirs) = (case.sql(rows), case.sql_in(&copy, rows));
+            assert!(own == theirs, "{own}\n\n{theirs}");
+        }
+    }
 }

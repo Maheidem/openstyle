@@ -8,6 +8,7 @@ use crate::{
     search::{Ask as Question, Scope, Way, Within},
 };
 use openstyle_ask::{
+    actions::{self, Past, Targets},
     cites::{Source, Sources, simple},
     dates,
     profile::Profile,
@@ -40,6 +41,8 @@ pub struct Context {
     pub found: String,
     pub sources: Sources,
     pub steps: Vec<Step>,
+    /// Only when the question asks for a change.
+    pub targets: Option<Targets>,
 }
 
 /// A place of a transcript or of a summary.
@@ -506,12 +509,12 @@ impl Core {
         Ok(all)
     }
 
-    /// `before`: the questions of the person in this conversation, the oldest first.
+    /// `before`: this conversation, the oldest message first.
     pub(crate) async fn ask_context(
         &self,
         scope: &In,
         question: &str,
-        before: &[&str],
+        before: &[Past],
         profile: &Profile,
         now: i64,
     ) -> Result<Context, CoreError> {
@@ -522,12 +525,27 @@ impl Core {
             sources: Sources::default(),
             steps: vec![],
         };
-        let words = search_words(question, before);
-        match scope {
+        let asked: Vec<&str> = before
+            .iter()
+            .filter(|m| m.is_user)
+            .map(|m| &*m.text)
+            .collect();
+        let words = search_words(question, &asked);
+        let mut context = match scope {
             In::Meeting(id) => self.one_meeting(work, id, &words).await,
             In::Folder(id) => self.one_folder(work, id, &words).await,
             In::All => self.all_meetings(work, &words).await,
+        }?;
+        if actions::asks(question, before) {
+            let targets = super::actions::targets(&self.db(), scope, question).map_err(database)?;
+            let found = js::trim(&context.found);
+            let found = (!found.is_empty()).then_some(found);
+            let text = targets.text(profile.uses_tools());
+            let all: Vec<&str> = found.into_iter().chain([&*text]).collect();
+            context.found = all.join("\n\n");
+            context.targets = Some(targets);
         }
+        Ok(context)
     }
 
     async fn one_meeting(
@@ -673,6 +691,7 @@ impl Core {
             found,
             sources: work.sources,
             steps: work.steps,
+            targets: None,
         })
     }
 
@@ -792,6 +811,7 @@ impl Core {
             found: found.parts.join("\n\n"),
             sources: work.sources,
             steps: work.steps,
+            targets: None,
         })
     }
 
@@ -891,31 +911,33 @@ impl Core {
             found: found.parts.join("\n\n"),
             sources: work.sources,
             steps: work.steps,
+            targets: None,
         })
     }
 }
 
 impl crate::OpenstyleCore {
     /// What Ask reads before it answers, for the comparison with the Electron app. `scope`: as the Electron app stores
-    /// it. `model`: the id, if it is on this Mac, and its window.
+    /// it. `before`: who wrote, and the text. `model`: the id, if it is on this Mac, and its window.
     pub async fn ask_reads(
         &self,
         scope: &serde_json::Value,
         question: &str,
-        before: &[&str],
+        before: &[(&str, &str)],
         model: (&str, bool, Option<usize>),
         now: i64,
     ) -> Result<serde_json::Value, CoreError> {
-        let id = || scope["id"].as_str().unwrap_or_default().to_owned();
-        let within = match scope["kind"].as_str() {
-            Some("meeting") => In::Meeting(id()),
-            Some("folder") => In::Folder(id()),
-            _ => In::All,
+        let past = |(who, text): &(&str, &str)| Past {
+            is_user: *who == "user",
+            text: (*text).into(),
+            proposes: false,
         };
+        let before: Vec<Past> = before.iter().map(past).collect();
+        let within = In::of(scope);
         let profile = openstyle_ask::profile::profile(model.0, model.1, model.2);
         let c = self
             .0
-            .ask_context(&within, question, before, &profile, now)
+            .ask_context(&within, question, &before, &profile, now)
             .await?;
         let labels = c.sources.all().iter().map(|s| &s.label);
         let turns: Vec<_> = labels

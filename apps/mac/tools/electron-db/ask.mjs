@@ -8,6 +8,7 @@ const { SourceMap } = await server("chat/types.ts");
 const cites = await server("chat/citations.ts");
 const dates = await server("chat/dates.ts");
 const { chatProfile } = await server("chat/profile.ts");
+const actions = await server("chat/actions.ts");
 const { buildChatSystemPrompt } = await server("chat/prompts.ts");
 
 const sources = (all) => {
@@ -31,6 +32,19 @@ const rules = {
   dates: (text, now) => {
     const { dateFrom, dateTo } = dates.parseDates(text, now);
     return dateFrom && [dateFrom, dateTo];
+  },
+  asks: (question, before) =>
+    actions.detectActionIntent(
+      question,
+      before.map(([content, proposes]) => ({
+        content,
+        blocks: proposes ? [{ kind: "action_proposal" }] : [],
+      })),
+    ),
+  split: (answer) => actions.extractActionProposals(answer, null).cleanedText,
+  curtain: (parts) => {
+    const filter = actions.createActionFenceFilter();
+    return [...parts.map((part) => filter.push(part)), filter.flush()];
   },
   range: (from, to) => {
     const range = dates.isoToRange(from, to);

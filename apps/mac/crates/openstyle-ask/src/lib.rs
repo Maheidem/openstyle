@@ -1,5 +1,6 @@
 //! The rules of Ask, the questions about meetings (`apps/server/src/lib/chat`). No database and no model here.
 
+pub mod actions;
 pub mod cites;
 pub mod dates;
 pub mod profile;
