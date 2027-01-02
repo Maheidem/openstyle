@@ -254,4 +254,112 @@ impl Db {
         let rows = query.query_map([meeting], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
+
+    /// The short form for a list. The newest row is the first.
+    pub fn agent_meetings(&self, within: Within, cut: Cut) -> Result<(Vec<Value>, i64), Error> {
+        let (within, id) = within.sql();
+        let sql = format!("SELECT count(*) FROM meetings WHERE {within}");
+        let total = self.conn.query_row(&sql, [&id], |r| r.get(0))?;
+        let Cut { limit, offset } = cut;
+        let sql = format!(
+            "SELECT id, title, started_at, duration_ms, status, folder_id FROM meetings WHERE {within}
+             ORDER BY created_at DESC, id DESC LIMIT {limit} OFFSET {offset}"
+        );
+        Ok((self.rows(&sql, [id])?, total))
+    }
+
+    pub fn agent_meeting(&self, id: &str) -> Result<Option<Value>, Error> {
+        Ok(self
+            .rows("SELECT * FROM meetings WHERE id = ?1", [id])?
+            .pop())
+    }
+
+    /// The summary that counts now.
+    pub fn agent_summary(&self, meeting: &str) -> Result<Option<Value>, Error> {
+        let sql = "SELECT markdown, llm_provider, llm_model, cost_usd, created_at, meeting_id, input_tokens, output_tokens,
+              summary_json, partial FROM meeting_summaries WHERE meeting_id = ?1";
+        let mut row = self.rows(sql, [meeting])?.pop();
+        if let Some(row) = &mut row {
+            row["partial"] = (row["partial"] == 1).into();
+        }
+        Ok(row)
+    }
+
+    /// The summaries that a newer one replaced, the newest first.
+    pub fn agent_versions(&self, meeting: &str) -> Result<Vec<Value>, Error> {
+        let sql = "SELECT id, markdown, llm_provider, llm_model, created_at, replaced_at, partial
+            FROM meeting_summary_versions WHERE meeting_id = ?1 ORDER BY id DESC";
+        let mut rows = self.rows(sql, [meeting])?;
+        for row in &mut rows {
+            row["partial"] = (row["partial"] == 1).into();
+        }
+        Ok(rows)
+    }
+
+    /// All pieces of the sound, and those that failed.
+    pub fn agent_segments(&self, meeting: &str) -> Result<(i64, i64), Error> {
+        let sql = "SELECT count(*), COALESCE(SUM(status = 'failed'), 0) FROM meeting_segments WHERE meeting_id = ?1";
+        let counts = self
+            .conn
+            .query_row(sql, [meeting], |r| Ok((r.get(0)?, r.get(1)?)));
+        Ok(counts?)
+    }
+
+    /// The voices of a meeting, the texts without a voice, and when the person changed a voice last.
+    pub fn agent_speakers(&self, meeting: &str) -> Result<(Vec<Value>, i64, Option<i64>), Error> {
+        let sql = "SELECT s.speaker_label AS label, COUNT(*) AS segmentCount,
+              (SELECT COALESCE(q.enhanced_text, q.text) FROM meeting_segments q WHERE q.meeting_id = ?1 AND q.source = 'system'
+                 AND q.speaker_label = s.speaker_label ORDER BY LENGTH(COALESCE(q.enhanced_text, q.text)) DESC LIMIT 1) AS quote,
+              p.display_name AS displayName, p.suggested_name AS suggestedName, p.suggested_evidence AS suggestedEvidence,
+              CASE p.suggested_kind WHEN 'role' THEN 'role' ELSE 'name' END AS suggestedKind, p.merged_into AS mergedInto,
+              COALESCE(p.auto_assigned, 0) AS autoAssigned,
+              CASE WHEN p.auto_source IN ('voiceprint', 'calendar_1on1') THEN p.auto_source END AS autoSource,
+              p.auto_confidence AS autoConfidence
+            FROM meeting_segments s LEFT JOIN meeting_speakers p ON p.meeting_id = ?1 AND p.speaker_label = s.speaker_label
+            WHERE s.meeting_id = ?1 AND s.source = 'system' AND s.speaker_label IS NOT NULL GROUP BY s.speaker_label";
+        let mut all = self.rows(sql, [meeting])?;
+        for row in &mut all {
+            row["autoAssigned"] = (row["autoAssigned"] == 1).into();
+            if let Some(quote) = row["quote"].as_str() {
+                // In UTF-16 units, as JavaScript cuts.
+                let units: Vec<u16> = quote.encode_utf16().take(140).collect();
+                row["quote"] = String::from_utf16_lossy(&units).into();
+            }
+        }
+        let sql = "SELECT COUNT(*) FROM meeting_segments WHERE meeting_id = ?1 AND source = 'system' AND speaker_label IS NULL";
+        let unknown = self.conn.query_row(sql, [meeting], |r| r.get(0))?;
+        let sql = "SELECT MAX(confirmed_at) FROM meeting_speakers WHERE meeting_id = ?1";
+        let changed = self.conn.query_row(sql, [meeting], |r| r.get(0))?;
+        Ok((all, unknown, changed))
+    }
+
+    /// `guests`: JSON. `None`: nobody.
+    pub fn set_guests(&self, meeting: &str, guests: Option<&str>) -> Result<(), Error> {
+        let sql = "UPDATE meetings SET calendar_attendees = ?2 WHERE id = ?1";
+        self.conn.execute(sql, params![meeting, guests])?;
+        Ok(())
+    }
+
+    /// All of them or none. Gives the first id that is not in the meeting.
+    pub fn set_enhanced_texts(
+        &self,
+        meeting: &str,
+        all: &[(&str, Option<&str>)],
+    ) -> Result<Option<String>, Error> {
+        self.together(|db| {
+            let sql = "SELECT 1 FROM meeting_segments WHERE id = ?1 AND meeting_id = ?2";
+            let mut known = db.conn.prepare_cached(sql)?;
+            for (id, _) in all {
+                if !known.exists([id, meeting])? {
+                    return Ok(Some((*id).into()));
+                }
+            }
+            let sql = "UPDATE meeting_segments SET enhanced_text = ?2 WHERE id = ?1";
+            let mut change = db.conn.prepare_cached(sql)?;
+            for (id, text) in all {
+                change.execute(params![id, text])?;
+            }
+            Ok(None)
+        })
+    }
 }

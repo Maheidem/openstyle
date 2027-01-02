@@ -411,6 +411,11 @@ fn slower(
     write_journal(folder, journal)
 }
 
+/// `sync.json` of this folder, when it is good.
+pub fn journal(folder: &Path) -> Option<Map<String, Value>> {
+    serde_json::from_slice(&fs::read(folder.join(SYNC)).ok()?).ok()
+}
+
 /// The clock of both channels for `merge`. `None`: the folder has none, for example after an import.
 pub fn sync(folder: &Path) -> Option<Sync> {
     let journal: Value = serde_json::from_slice(&fs::read(folder.join(SYNC)).ok()?).ok()?;

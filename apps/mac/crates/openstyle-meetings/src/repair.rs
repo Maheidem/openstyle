@@ -88,3 +88,20 @@ pub fn plan(journal: &Map<String, Value>) -> Option<Mismatch> {
     let rate = get("sampleRate").as_f64()?;
     is_uniform(get("syncMarkers"), rate, factor).then_some(found)
 }
+
+/// For a person: samples that do not fit, or the wrong rate and if the track is repaired.
+pub fn state(journal: &Map<String, Value>) -> (Option<f64>, Option<(Mismatch, bool)>) {
+    let rate = |key: &str| {
+        let rate = journal.get("repair")?[key].as_u64()?;
+        u32::try_from(rate).ok().filter(|r| *r > 0)
+    };
+    if let (Some(from_rate), Some(to_rate)) = (rate("fromRate"), rate("toRate")) {
+        return (None, Some((Mismatch { from_rate, to_rate }, true)));
+    }
+    if let Some(found) = plan(journal).filter(|_| !journal.contains_key("repairError")) {
+        return (None, Some((found, false)));
+    }
+    let part = |key: &str| journal.get(key).unwrap_or(&Value::Null);
+    let [mic, system, rate] = ["micSamples", "systemSamples", "sampleRate"].map(part);
+    (ratio_warning(mic, system, rate), None)
+}

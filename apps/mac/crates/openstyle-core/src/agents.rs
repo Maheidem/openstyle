@@ -3,6 +3,7 @@
 mod folders;
 mod history;
 mod items;
+mod meetings;
 mod vocabulary;
 
 use crate::{Core, CoreError, OpenstyleCore, database};
@@ -133,6 +134,23 @@ impl Core {
 
     async fn run_tool(self: &Arc<Self>, name: &str, args: &Args, agent: &str) -> Result<Value, No> {
         match name {
+            "list_meetings" => self.list_meetings(args),
+            "get_meeting" => self.get_meeting(args),
+            "update_meeting" => self.update_meeting(args),
+            "set_calendar_link" => self.set_calendar_link(args),
+            "set_attendees" => self.set_attendees(args),
+            "list_tags" => self.list_tags(args),
+            "set_meeting_tags" => self.set_meeting_tags(args),
+            "move_meetings" => self.move_meetings(args),
+            "delete_meeting" => self.remove_meeting(args).await,
+            "get_live_transcript" => self.get_live_transcript(),
+            "get_transcript" => self.get_transcript(args),
+            "set_enhanced_segments" => self.set_enhanced_segments(args),
+            "update_speaker" => self.update_speaker(args),
+            "get_summary_versions" => self.get_summary_versions(args),
+            "set_summary" => self.set_summary(args, agent),
+            "start_meeting_job" => self.start_meeting_job(args).await,
+            "cancel_meeting_job" => self.cancel_job(args),
             "list_folders" => self.list_folders(args),
             "create_folder" => self.create_folder(args),
             "update_folder" => self.update_folder(args),

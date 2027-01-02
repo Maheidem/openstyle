@@ -345,7 +345,14 @@ impl Both {
         let vague = ["Error (400): HTTP 400", "Error (400): Invalid request"];
         let vague = vague.iter().any(|v| real["wrong"] == *v);
         let says = own["wrong"].as_str().unwrap_or_default();
-        let named = vague && says.starts_with("Error (400): ") && says.len() > 20;
+        // The sentences of this app end with a point.
+        let point = |v: &Value| {
+            v["wrong"]
+                .as_str()
+                .map(|t| t.trim_end_matches('.').to_owned())
+        };
+        let same = point(&real).is_some() && point(&real) == point(&own);
+        let named = same || vague && says.starts_with("Error (400): ") && says.len() > 20;
         let mut both = [real, own.clone()];
         for (value, names) in both.iter_mut().zip(&mut self.names) {
             names.plain(value, self.started);
@@ -803,5 +810,175 @@ async fn the_open_items_are_the_ones_of_the_electron_app() {
     both.end(&[
         ("ledger_items", "text, kind, folder_id, first_meeting_id, created_at"),
         ("ledger_marks", "meeting_id, meeting_date, status, owner, reason, quote, quote_start_ms, quote_ok, writer_model, item_id IS NULL"),
+    ]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_meetings_are_the_ones_of_the_electron_app() {
+    let rows = library()
+        + "INSERT INTO meeting_speakers (meeting_id, speaker_label, suggested_name, suggested_evidence, suggested_kind, auto_assigned, auto_source, auto_confidence, updated_at, confirmed_at) VALUES ('m04', 'S2', 'Ana', 'says so', 'role', 1, 'voiceprint', 0.75, 1, 1767000000000);
+           INSERT INTO meeting_speakers (meeting_id, speaker_label, merged_into, updated_at) VALUES ('m02', 'S2', 'S1', 1);
+           UPDATE meeting_segments SET speaker_label = NULL WHERE id = 'm05-1';
+           UPDATE meeting_segments SET source = 'mic', speaker_label = NULL WHERE id = 'm06-0';
+           UPDATE meetings SET speaker_names_lost = '[\"Zoe\"]', retention_exempt = 1, context = 'About it' WHERE id = 'm05';
+           UPDATE meeting_summaries SET partial = 1 WHERE meeting_id = 'm04';
+           UPDATE meetings SET audio_dir = NULL WHERE id = 'm01';";
+    let mut both = Both::new(&rows);
+    for args in [
+        json!({}),
+        json!({ "limit": 5, "offset": 21 }),
+        json!({ "folder_id": "none" }),
+        json!({ "path": "Work", "limit": 3 }),
+        json!({ "folder_id": "nope" }),
+        json!({ "path": "nope" }),
+    ] {
+        both.call("list_meetings", args).await;
+    }
+    for id in ["m00", "m01", "m02", "m03", "m04", "m05", "m06", "nope"] {
+        for tool in ["get_meeting", "get_transcript", "get_summary_versions"] {
+            both.call(tool, json!({ "meeting_id": id })).await;
+        }
+    }
+    let part = json!({ "meeting_id": "m02", "offset": 1, "limit": 1 });
+    both.call("get_transcript", part).await;
+    both.call(
+        "get_transcript",
+        json!({ "meeting_id": "m02", "offset": 9 }),
+    )
+    .await;
+    both.call("list_tags", json!({ "limit": 1 })).await;
+    for args in [
+        json!({ "title": " New " }),
+        json!({ "title": "  " }),
+        json!({}),
+        json!({ "context": "  a ", "language": null }),
+        json!({ "context": null }),
+        json!({ "context": "" }),
+        json!({ "language": " pt " }),
+        json!({ "language": "   " }),
+    ] {
+        let mut args = args;
+        args["meeting_id"] = json!("m02");
+        both.call("update_meeting", args).await;
+    }
+    both.call(
+        "update_meeting",
+        json!({ "meeting_id": "nope", "title": "x" }),
+    )
+    .await;
+    let event = |title: &str| json!({ "id": "e", "title": title, "start": 1, "end": 2, "url": "https://x", "attendees": [{ "name": "A", "email": "a@x", "isOrganizer": true }] });
+    // `m02` has a title of the person, `m01` has none, and `m03` has the one of a file or of nobody.
+    for id in ["m01", "m02", "m03", "nope"] {
+        for event in [event("Event"), event(" "), event("Other"), json!(null)] {
+            let args = json!({ "meeting_id": id, "event": event });
+            both.call("set_calendar_link", args).await;
+            both.call("get_meeting", json!({ "meeting_id": id })).await;
+        }
+    }
+    for (id, all) in [
+        (
+            "m01",
+            json!([{ "name": " Bo " }, { "name": "C", "email": " c@x " }]),
+        ),
+        ("m02", json!([])),
+        ("m03", json!([{ "name": "  " }])),
+        ("nope", json!([])),
+    ] {
+        both.call(
+            "set_attendees",
+            json!({ "meeting_id": id, "attendees": all }),
+        )
+        .await;
+    }
+    let many: Vec<String> = (0..21).map(|n| format!("t{n}")).collect();
+    for (id, tags) in [
+        ("m01", json!(["B  x", "a", "A "])),
+        ("m02", json!([])),
+        ("m03", json!(many)),
+        ("nope", json!(["a"])),
+    ] {
+        both.call(
+            "set_meeting_tags",
+            json!({ "meeting_id": id, "tags": tags }),
+        )
+        .await;
+    }
+    for args in [
+        json!({ "meeting_ids": ["m01", "m02", "m01"], "path": "art" }),
+        json!({ "meeting_ids": ["m02"], "folder_id": null }),
+        json!({ "meeting_ids": ["m03"], "folder_id": "nope" }),
+        json!({ "meeting_ids": ["m03", "nope"], "folder_id": "art" }),
+        json!({ "meeting_ids": ["m03"] }),
+        json!({ "meeting_ids": ["m03"], "folder_id": "art", "path": "art" }),
+    ] {
+        both.call("move_meetings", args).await;
+    }
+    for args in [
+        json!({ "label": "S1", "display_name": " Bo " }),
+        json!({ "label": "S2", "merged_into": "S1" }),
+        json!({ "label": "S2", "merged_into": null, "display_name": "Cy" }),
+        json!({ "label": "S1", "display_name": null }),
+        json!({ "label": "S9", "display_name": "x" }),
+        json!({ "label": "S1", "merged_into": "S9" }),
+        json!({ "label": "S1" }),
+    ] {
+        let mut args = args;
+        args["meeting_id"] = json!("m06");
+        both.call("update_speaker", args).await;
+    }
+    for (id, all) in [
+        (
+            "m01",
+            json!([{ "id": "m01-0", "enhanced_text": " x " }, { "id": "m01-2", "enhanced_text": null }]),
+        ),
+        (
+            "m01",
+            json!([{ "id": "m01-1", "enhanced_text": "y" }, { "id": "m02-0", "enhanced_text": "z" }]),
+        ),
+        ("nope", json!([{ "id": "a", "enhanced_text": null }])),
+    ] {
+        both.call(
+            "set_enhanced_segments",
+            json!({ "meeting_id": id, "segments": all }),
+        )
+        .await;
+    }
+    let fields = json!({ "openQuestions": ["Who?"], "overview": "o", "keyPoints": ["k"], "decisions": [], "actionItems": [{ "task": "t", "owner": null, "due": "Friday" }] });
+    for (id, text) in [
+        ("m02", " # One "),
+        ("m02", "# Two"),
+        ("m00", "# New"),
+        ("m02", "  "),
+        ("nope", "x"),
+    ] {
+        let args = json!({ "meeting_id": id, "markdown": text, "summary_json": fields });
+        both.call("set_summary", args).await;
+        both.call("get_summary_versions", json!({ "meeting_id": id }))
+            .await;
+        both.call("get_meeting", json!({ "meeting_id": id })).await;
+    }
+    for args in [
+        json!({ "meeting_id": "m07" }),
+        json!({ "meeting_id": "m07", "confirm": true }),
+        json!({ "meeting_id": "m07", "confirm": true }),
+    ] {
+        both.call("delete_meeting", args).await;
+    }
+    both.call("cancel_meeting_job", json!({ "meeting_id": "m01" }))
+        .await;
+    both.call("cancel_meeting_job", json!({ "meeting_id": "nope" }))
+        .await;
+    both.call(
+        "start_meeting_job",
+        json!({ "meeting_id": "nope", "kind": "enhance" }),
+    )
+    .await;
+    both.end(&[
+        ("meetings", "id, title, title_source, status, folder_id, language, context, calendar_event_id, calendar_title, calendar_start, calendar_url, calendar_attendees"),
+        ("meeting_tags JOIN tags ON tags.id = tag_id", "meeting_id, name, source"),
+        ("meeting_segments", "id, text, enhanced_text"),
+        ("meeting_speakers", "meeting_id, speaker_label, display_name, suggested_name, merged_into, auto_assigned, auto_source, confirmed_at"),
+        ("meeting_summaries", "meeting_id, markdown, summary_json, llm_provider, llm_model, input_tokens, cost_usd, partial, created_at"),
+        ("meeting_summary_versions", "meeting_id, markdown, summary_json, llm_provider, replaced_at"),
     ]);
 }

@@ -54,8 +54,9 @@ pub struct Summary {
     pub json: String,
     pub provider: Option<String>,
     pub model: Option<String>,
-    pub input_tokens: i64,
-    pub output_tokens: i64,
+    /// `None`: no model of the app wrote it.
+    pub input_tokens: Option<i64>,
+    pub output_tokens: Option<i64>,
     pub cost: Option<f64>,
     /// A part of it comes from an answer that the limit cut.
     pub partial: bool,
