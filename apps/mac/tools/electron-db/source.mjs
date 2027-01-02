@@ -9,17 +9,24 @@ export const repo = resolve(
   "../../../..",
 );
 
+// Node removes types, but it cannot read a field in the list of a constructor. The MCP tools have one such class.
+const plain = (source) =>
+  stripTypeScriptTypes(
+    source
+      .replace(/\breadonly (\w+\??:)/g, "$1")
+      .replace(
+        /private constructor\(private (\w+): ([^)]*)\) \{\}/,
+        "private $1: $2; private constructor($1: $2) { this.$1 = $1; }",
+      ),
+  );
+
 registerHooks({
   load(url, context, next) {
-    // Node removes types, but cannot read a field in the list of a constructor. No test here needs
-    // such a field.
     if (!/\/(apps|packages)\/.*\.ts$/.test(url)) return next(url, context);
     const source = readFileSync(fileURLToPath(url), "utf8");
     return {
       format: "module",
-      source: stripTypeScriptTypes(
-        source.replace(/\breadonly (\w+\??:)/g, "$1"),
-      ),
+      source: plain(source),
       shortCircuit: true,
     };
   },
