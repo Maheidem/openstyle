@@ -5,7 +5,7 @@ use openstyle_meetings::{
     repair,
     tracks::{self, now_ms},
 };
-use openstyle_model::{MeetingEvent, MeetingGuest, MeetingJobKind};
+use openstyle_model::{MeetingEvent, MeetingGuest, MeetingJob, MeetingJobKind, MeetingStep};
 use openstyle_providers::js;
 use serde_json::{Map, Value, json};
 use std::{path::Path, sync::Arc};
@@ -45,6 +45,22 @@ pub(super) fn kind(kind: MeetingJobKind) -> &'static str {
         MeetingJobKind::Title => "title",
         MeetingJobKind::Delete => "delete",
     }
+}
+
+/// What it does now, with the words of the Electron app. `None`: it hears the sound.
+pub(super) fn phase(job: &MeetingJob) -> Option<&'static str> {
+    if job.finds_speakers {
+        return Some("diarizing");
+    }
+    Some(match job.step? {
+        MeetingStep::Preparing => "preparing",
+        MeetingStep::Correcting => "reading",
+        MeetingStep::Speakers => "speakers",
+        MeetingStep::Summarizing => "summarizing",
+        MeetingStep::Saving => "saving",
+        MeetingStep::Tags => "tags",
+        MeetingStep::Title => "title",
+    })
 }
 
 /// What the clocks of a recording say about its two tracks.
@@ -131,7 +147,7 @@ impl Core {
         drop(db);
         let job = self.app().meeting_job(id.into());
         let job = job.map(|j| {
-            json!({ "kind": kind(j.kind), "phase": j.finds_speakers.then_some("diarizing"), "done": j.done, "total": j.total, "failed": j.failed, "waits": j.waits })
+            json!({ "kind": kind(j.kind), "phase": phase(&j), "done": j.done, "total": j.total, "failed": j.failed, "waits": j.waits })
         });
         out.insert("job".into(), json!(job));
         let folder = out["audio_dir"].as_str();

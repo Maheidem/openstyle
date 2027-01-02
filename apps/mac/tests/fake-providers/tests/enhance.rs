@@ -515,6 +515,144 @@ async fn a_cancel_keeps_what_is_there() {
     assert_eq!(case.run("a").state, MeetingRunState::Succeeded);
 }
 
+impl Case {
+    /// As an agent asks. The second value is true for an error.
+    async fn agent(&self, tool: &str, args: Value) -> (Value, bool) {
+        use openstyle_agents::door::{Answer, Question};
+        let question = Question {
+            agent: "test/1".into(),
+            tool: Some(tool.into()),
+            args,
+        };
+        match self.core.answer_agent(question).await {
+            Answer::Done(text) => (serde_json::from_str(&text).unwrap(), false),
+            Answer::Wrong(text) | Answer::Off(text) => (text.into(), true),
+        }
+    }
+}
+
+/// An agent starts the work, sees it, cannot change the meeting under it, and stops it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_agent_works_on_a_meeting() {
+    let case = Case::new();
+    case.meeting("a", &short(&talk(5, 400)));
+    case.model("notes-150");
+    let a = json!({ "meeting_id": "a" });
+    let start = |kind: &str| json!({ "meeting_id": "a", "kind": kind });
+    let ok = json!({ "ok": true, "id": "a" });
+    assert_eq!(
+        case.agent("start_meeting_job", start("enhance")).await,
+        (ok.clone(), false)
+    );
+    case.until("the first pieces", || {
+        let job = case.core.meeting_job("a".into()).unwrap();
+        job.done >= 1 && job.step == Some(MeetingStep::Correcting)
+    })
+    .await;
+    let (jobs, _) = case.agent("list_jobs", json!({})).await;
+    let job = &jobs["meetings"][0];
+    assert_eq!(jobs["meetings"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        [
+            &job["meeting_id"],
+            &job["title"],
+            &job["kind"],
+            &job["phase"],
+            &job["waits"]
+        ]
+        .map(Value::to_string),
+        [
+            "\"a\"",
+            "\"Meeting a\"",
+            "\"enhance\"",
+            "\"reading\"",
+            "false"
+        ]
+    );
+    assert!(
+        job["done"].as_u64() >= Some(1) && job["total"].as_u64() > job["done"].as_u64(),
+        "{job}"
+    );
+    let (meeting, _) = case.agent("get_meeting", a.clone()).await;
+    assert_eq!(meeting["job"]["kind"], "enhance");
+    for (tool, args) in [
+        ("start_meeting_job", start("summarize")),
+        ("update_meeting", json!({ "meeting_id": "a", "title": "x" })),
+        (
+            "move_meetings",
+            json!({ "meeting_ids": ["a"], "folder_id": null }),
+        ),
+        (
+            "set_enhanced_segments",
+            json!({ "meeting_id": "a", "segments": [{ "id": "a-0", "enhanced_text": "x" }] }),
+        ),
+    ] {
+        let (text, wrong) = case.agent(tool, args).await;
+        let text = text.as_str().unwrap();
+        assert!(
+            wrong && text.starts_with("Conflict (409): A job runs on this meeting."),
+            "{tool}: {text}"
+        );
+    }
+    assert_eq!(
+        case.agent("cancel_meeting_job", a.clone()).await,
+        (ok.clone(), false)
+    );
+    case.wait("a").await;
+    assert_eq!(case.run("a").state, MeetingRunState::Cancelled);
+    let (jobs, _) = case.agent("list_jobs", json!({})).await;
+    assert_eq!(jobs["meetings"], json!([]));
+
+    case.model("notes");
+    case.meeting("b", &short(&talk(5, 130)));
+    let start = |kind: &str| json!({ "meeting_id": "b", "kind": kind });
+    let ok = json!({ "ok": true, "id": "b" });
+    assert_eq!(
+        case.agent("start_meeting_job", start("summarize")).await,
+        (ok, false)
+    );
+    case.wait("b").await;
+    assert_eq!(case.run("b").state, MeetingRunState::Succeeded);
+    let (meeting, _) = case
+        .agent("get_meeting", json!({ "meeting_id": "b" }))
+        .await;
+    assert_eq!(meeting["status"], "summarized");
+    // A new transcript cannot come: first without a voice model, then without a sound. The old one stays.
+    let count = || {
+        case.sql("SELECT count(*) AS n FROM meeting_segments WHERE meeting_id = 'b'")[0]["n"]
+            .clone()
+    };
+    let before = count();
+    for why in [
+        "No voice model is set up yet.",
+        "The sound of this meeting is not there any more.",
+    ] {
+        let (text, wrong) = case.agent("start_meeting_job", start("transcribe")).await;
+        assert!(wrong && text == format!("Conflict (409): {why}"), "{text}");
+        assert_eq!(count(), before);
+        let (meeting, _) = case
+            .agent("get_meeting", json!({ "meeting_id": "b" }))
+            .await;
+        assert_eq!(
+            [&meeting["status"], &meeting["job"]],
+            [&json!("summarized"), &Value::Null]
+        );
+        let voice = ModelChoice {
+            provider: "server".into(),
+            id: format!("server/{}/voice", case.server),
+            name: "voice".into(),
+        };
+        case.core
+            .set_default_model(ModelKind::Voice, voice)
+            .unwrap();
+    }
+    let (text, wrong) = case.agent("start_meeting_job", start("diarize")).await;
+    assert!(
+        wrong && text.as_str().unwrap().starts_with("Conflict (409): "),
+        "{text}"
+    );
+}
+
 /// The app ends in the middle. The next start goes on, and asks no question twice.
 #[tokio::test(flavor = "multi_thread")]
 async fn the_end_of_the_app_in_the_middle() {

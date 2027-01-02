@@ -1,4 +1,7 @@
-use super::{Args, No, meetings::kind};
+use super::{
+    Args, No,
+    meetings::{kind, phase},
+};
 use crate::{Core, OpenstyleCore, setup::model_state};
 use openstyle_model::ModelState;
 use openstyle_providers::{
@@ -180,7 +183,7 @@ impl Core {
             let title = title.as_deref().map(js::trim).filter(|t| !t.is_empty());
             meetings.push(json!({
                 "meeting_id": id, "title": title, "kind": kind(job.kind),
-                "phase": job.finds_speakers.then_some("diarizing"), "done": job.done, "total": job.total, "waits": job.waits,
+                "phase": phase(&job), "done": job.done, "total": job.total, "waits": job.waits,
             }));
         }
         let one = |(kind, provider, id, card): (&str, &str, &String, &Card)| {
