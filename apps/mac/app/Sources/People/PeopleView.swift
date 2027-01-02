@@ -233,6 +233,7 @@ private struct PersonPage: View {
             } actions: {
                 OSButton(model.sounds == person.id ? "Stop" : "Listen", symbol: model.sounds == person.id ? .stop : .play, size: .sm) { model.play(person: person.id) }.disabled(!person.hasSound)
                 OSMenuButton("Actions for \(person.name)") {
+                    OSMenuItem("Ask about \(person.name)", symbol: .ask) { app.ask(about: .all, draft: "What did we discuss with \(person.name) lately, and which tasks are open?") }
                     OSMenuItem("Rename", symbol: .edit) { model.renames = true }
                     OSMenuItem(person.isOwner ? "This is not me" : "This is me", symbol: .check) { model.setOwner(person, !person.isOwner) }
                     if (model.people?.persons.count ?? 0) > 1 { OSMenuItem("Merge with another person…", symbol: .people) { model.merging = .init(first: person) } }

@@ -14,6 +14,15 @@ struct SettingsView: View {
             OSSection("Dictation") { OSList(framed: false) { dictation } }
             OSSection("Languages") { OSList(framed: false) { languages } }
             OSSection("Meetings") { OSList(framed: false) { meetings } }
+            if !model.askFolders.isEmpty {
+                OSSection("Ask") {
+                    OSList(framed: false) {
+                        OSSettingRow("Changes without a question", note: "In these folders, Ask changes titles, tags, folders, speakers and tasks at once.", stacked: true) {
+                            OSFlow { ForEach(model.askFolders, id: \.id) { folder in OSToken(folder.name, removeLabel: "Ask me again in \(folder.name)") { model.askAgain(in: folder) } } }
+                        }
+                    }
+                }
+            }
             OSSection("Permissions") { OSList(framed: false) { permissions } }
             OSSection("History") { OSList(framed: false) { history } }
             OSSection("General") {

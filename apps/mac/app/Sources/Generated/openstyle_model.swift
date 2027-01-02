@@ -682,6 +682,541 @@ public func FfiConverterTypeApiKey_lift(_ buf: RustBuffer) throws -> ApiKey {
 }
 
 
+public struct AskConversation: Equatable, Hashable {
+    public var thread: AskThread
+    public var messages: [AskMessage]
+    /**
+     * An answer comes now: see `ask_live`.
+     */
+    public var isAnswering: Bool
+    /**
+     * Why the last question has no answer.
+     */
+    public var failure: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(thread: AskThread, messages: [AskMessage], 
+        /**
+         * An answer comes now: see `ask_live`.
+         */isAnswering: Bool, 
+        /**
+         * Why the last question has no answer.
+         */failure: String?) {
+        self.thread = thread
+        self.messages = messages
+        self.isAnswering = isAnswering
+        self.failure = failure
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AskConversation: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAskConversation: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AskConversation {
+        return
+            try AskConversation(
+                thread: FfiConverterTypeAskThread.read(from: &buf), 
+                messages: FfiConverterSequenceTypeAskMessage.read(from: &buf), 
+                isAnswering: FfiConverterBool.read(from: &buf), 
+                failure: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AskConversation, into buf: inout [UInt8]) {
+        FfiConverterTypeAskThread.write(value.thread, into: &buf)
+        FfiConverterSequenceTypeAskMessage.write(value.messages, into: &buf)
+        FfiConverterBool.write(value.isAnswering, into: &buf)
+        FfiConverterOptionString.write(value.failure, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAskConversation_lift(_ buf: RustBuffer) throws -> AskConversation {
+    return try FfiConverterTypeAskConversation.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAskConversation_lower(_ value: AskConversation) -> RustBuffer {
+    return FfiConverterTypeAskConversation.lower(value)
+}
+
+
+/**
+ * A folder where Ask changes things without a question.
+ */
+public struct AskFolder: Equatable, Hashable {
+    public var id: String
+    public var name: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, name: String) {
+        self.id = id
+        self.name = name
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AskFolder: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAskFolder: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AskFolder {
+        return
+            try AskFolder(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AskFolder, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAskFolder_lift(_ buf: RustBuffer) throws -> AskFolder {
+    return try FfiConverterTypeAskFolder.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAskFolder_lower(_ value: AskFolder) -> RustBuffer {
+    return FfiConverterTypeAskFolder.lower(value)
+}
+
+
+/**
+ * An answer that still comes.
+ */
+public struct AskLive: Equatable, Hashable {
+    /**
+     * Goes up with each change.
+     */
+    public var number: UInt64
+    public var stage: AskStage
+    public var text: String
+    public var sources: [AskSource]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * Goes up with each change.
+         */number: UInt64, stage: AskStage, text: String, sources: [AskSource]) {
+        self.number = number
+        self.stage = stage
+        self.text = text
+        self.sources = sources
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AskLive: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAskLive: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AskLive {
+        return
+            try AskLive(
+                number: FfiConverterUInt64.read(from: &buf), 
+                stage: FfiConverterTypeAskStage.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf), 
+                sources: FfiConverterSequenceTypeAskSource.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AskLive, into buf: inout [UInt8]) {
+        FfiConverterUInt64.write(value.number, into: &buf)
+        FfiConverterTypeAskStage.write(value.stage, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterSequenceTypeAskSource.write(value.sources, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAskLive_lift(_ buf: RustBuffer) throws -> AskLive {
+    return try FfiConverterTypeAskLive.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAskLive_lower(_ value: AskLive) -> RustBuffer {
+    return FfiConverterTypeAskLive.lower(value)
+}
+
+
+public struct AskMessage: Equatable, Hashable {
+    public var id: Int64
+    public var isUser: Bool
+    /**
+     * Markdown, with the marks of its sources.
+     */
+    public var text: String
+    public var sources: [AskSource]
+    public var proposals: [AskProposal]
+    public var end: AskEnd
+    public var model: String?
+    public var ms: Int64?
+    public var createdAt: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: Int64, isUser: Bool, 
+        /**
+         * Markdown, with the marks of its sources.
+         */text: String, sources: [AskSource], proposals: [AskProposal], end: AskEnd, model: String?, ms: Int64?, createdAt: Int64) {
+        self.id = id
+        self.isUser = isUser
+        self.text = text
+        self.sources = sources
+        self.proposals = proposals
+        self.end = end
+        self.model = model
+        self.ms = ms
+        self.createdAt = createdAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AskMessage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAskMessage: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AskMessage {
+        return
+            try AskMessage(
+                id: FfiConverterInt64.read(from: &buf), 
+                isUser: FfiConverterBool.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf), 
+                sources: FfiConverterSequenceTypeAskSource.read(from: &buf), 
+                proposals: FfiConverterSequenceTypeAskProposal.read(from: &buf), 
+                end: FfiConverterTypeAskEnd.read(from: &buf), 
+                model: FfiConverterOptionString.read(from: &buf), 
+                ms: FfiConverterOptionInt64.read(from: &buf), 
+                createdAt: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AskMessage, into buf: inout [UInt8]) {
+        FfiConverterInt64.write(value.id, into: &buf)
+        FfiConverterBool.write(value.isUser, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterSequenceTypeAskSource.write(value.sources, into: &buf)
+        FfiConverterSequenceTypeAskProposal.write(value.proposals, into: &buf)
+        FfiConverterTypeAskEnd.write(value.end, into: &buf)
+        FfiConverterOptionString.write(value.model, into: &buf)
+        FfiConverterOptionInt64.write(value.ms, into: &buf)
+        FfiConverterInt64.write(value.createdAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAskMessage_lift(_ buf: RustBuffer) throws -> AskMessage {
+    return try FfiConverterTypeAskMessage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAskMessage_lower(_ value: AskMessage) -> RustBuffer {
+    return FfiConverterTypeAskMessage.lower(value)
+}
+
+
+public struct AskProposal: Equatable, Hashable {
+    public var id: String
+    public var change: AskChange
+    public var state: AskChangeState
+    /**
+     * The folder that "always allow" means. `None`: there is none.
+     */
+    public var folder: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, change: AskChange, state: AskChangeState, 
+        /**
+         * The folder that "always allow" means. `None`: there is none.
+         */folder: String?) {
+        self.id = id
+        self.change = change
+        self.state = state
+        self.folder = folder
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AskProposal: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAskProposal: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AskProposal {
+        return
+            try AskProposal(
+                id: FfiConverterString.read(from: &buf), 
+                change: FfiConverterTypeAskChange.read(from: &buf), 
+                state: FfiConverterTypeAskChangeState.read(from: &buf), 
+                folder: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AskProposal, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterTypeAskChange.write(value.change, into: &buf)
+        FfiConverterTypeAskChangeState.write(value.state, into: &buf)
+        FfiConverterOptionString.write(value.folder, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAskProposal_lift(_ buf: RustBuffer) throws -> AskProposal {
+    return try FfiConverterTypeAskProposal.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAskProposal_lower(_ value: AskProposal) -> RustBuffer {
+    return FfiConverterTypeAskProposal.lower(value)
+}
+
+
+/**
+ * The place behind a mark such as `[S1]`.
+ */
+public struct AskSource: Equatable, Hashable {
+    /**
+     * `S1`
+     */
+    public var label: String
+    public var kind: AskSourceKind
+    public var meeting: String
+    public var title: String?
+    public var startedAt: Int64?
+    /**
+     * Only in a transcript.
+     */
+    public var startMs: Int64?
+    /**
+     * The first words of the place.
+     */
+    public var text: String
+    /**
+     * False: the person deleted the meeting.
+     */
+    public var isThere: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * `S1`
+         */label: String, kind: AskSourceKind, meeting: String, title: String?, startedAt: Int64?, 
+        /**
+         * Only in a transcript.
+         */startMs: Int64?, 
+        /**
+         * The first words of the place.
+         */text: String, 
+        /**
+         * False: the person deleted the meeting.
+         */isThere: Bool) {
+        self.label = label
+        self.kind = kind
+        self.meeting = meeting
+        self.title = title
+        self.startedAt = startedAt
+        self.startMs = startMs
+        self.text = text
+        self.isThere = isThere
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AskSource: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAskSource: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AskSource {
+        return
+            try AskSource(
+                label: FfiConverterString.read(from: &buf), 
+                kind: FfiConverterTypeAskSourceKind.read(from: &buf), 
+                meeting: FfiConverterString.read(from: &buf), 
+                title: FfiConverterOptionString.read(from: &buf), 
+                startedAt: FfiConverterOptionInt64.read(from: &buf), 
+                startMs: FfiConverterOptionInt64.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf), 
+                isThere: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AskSource, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterTypeAskSourceKind.write(value.kind, into: &buf)
+        FfiConverterString.write(value.meeting, into: &buf)
+        FfiConverterOptionString.write(value.title, into: &buf)
+        FfiConverterOptionInt64.write(value.startedAt, into: &buf)
+        FfiConverterOptionInt64.write(value.startMs, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterBool.write(value.isThere, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAskSource_lift(_ buf: RustBuffer) throws -> AskSource {
+    return try FfiConverterTypeAskSource.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAskSource_lower(_ value: AskSource) -> RustBuffer {
+    return FfiConverterTypeAskSource.lower(value)
+}
+
+
+public struct AskThread: Equatable, Hashable {
+    public var id: String
+    public var scope: AskScope
+    /**
+     * `None`: nobody asked anything yet.
+     */
+    public var title: String?
+    public var createdAt: Int64
+    public var updatedAt: Int64
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, scope: AskScope, 
+        /**
+         * `None`: nobody asked anything yet.
+         */title: String?, createdAt: Int64, updatedAt: Int64) {
+        self.id = id
+        self.scope = scope
+        self.title = title
+        self.createdAt = createdAt
+        self.updatedAt = updatedAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AskThread: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAskThread: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AskThread {
+        return
+            try AskThread(
+                id: FfiConverterString.read(from: &buf), 
+                scope: FfiConverterTypeAskScope.read(from: &buf), 
+                title: FfiConverterOptionString.read(from: &buf), 
+                createdAt: FfiConverterInt64.read(from: &buf), 
+                updatedAt: FfiConverterInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AskThread, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterTypeAskScope.write(value.scope, into: &buf)
+        FfiConverterOptionString.write(value.title, into: &buf)
+        FfiConverterInt64.write(value.createdAt, into: &buf)
+        FfiConverterInt64.write(value.updatedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAskThread_lift(_ buf: RustBuffer) throws -> AskThread {
+    return try FfiConverterTypeAskThread.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAskThread_lower(_ value: AskThread) -> RustBuffer {
+    return FfiConverterTypeAskThread.lower(value)
+}
+
+
 public struct BatchFailed: Equatable, Hashable {
     /**
      * The kind of the fault, as in a run. `run_failed` or `partly_done` when there is none.
@@ -6462,6 +6997,563 @@ public func FfiConverterTypeVoicesFound_lift(_ buf: RustBuffer) throws -> Voices
 }
 
 
+/**
+ * What Ask wants to change.
+ */
+
+public enum AskChange: Equatable, Hashable {
+    
+    case finishTask(task: String, done: Bool
+    )
+    case tags(meeting: String?, add: [String], remove: [String]
+    )
+    case move(meetings: [String], 
+        /**
+         * `None`: out of their folders.
+         */folder: String?, isNew: Bool
+    )
+    case renameMeeting(from: String?, to: String
+    )
+    case nameSpeaker(from: String, to: String
+    )
+    /**
+     * Two voices are one person.
+     */
+    case joinSpeakers(from: String, into: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension AskChange: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAskChange: FfiConverterRustBuffer {
+    typealias SwiftType = AskChange
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AskChange {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .finishTask(task: try FfiConverterString.read(from: &buf), done: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 2: return .tags(meeting: try FfiConverterOptionString.read(from: &buf), add: try FfiConverterSequenceString.read(from: &buf), remove: try FfiConverterSequenceString.read(from: &buf)
+        )
+        
+        case 3: return .move(meetings: try FfiConverterSequenceString.read(from: &buf), folder: try FfiConverterOptionString.read(from: &buf), isNew: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 4: return .renameMeeting(from: try FfiConverterOptionString.read(from: &buf), to: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 5: return .nameSpeaker(from: try FfiConverterString.read(from: &buf), to: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 6: return .joinSpeakers(from: try FfiConverterString.read(from: &buf), into: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AskChange, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .finishTask(task,done):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(task, into: &buf)
+            FfiConverterBool.write(done, into: &buf)
+            
+        
+        case let .tags(meeting,add,remove):
+            writeInt(&buf, Int32(2))
+            FfiConverterOptionString.write(meeting, into: &buf)
+            FfiConverterSequenceString.write(add, into: &buf)
+            FfiConverterSequenceString.write(remove, into: &buf)
+            
+        
+        case let .move(meetings,folder,isNew):
+            writeInt(&buf, Int32(3))
+            FfiConverterSequenceString.write(meetings, into: &buf)
+            FfiConverterOptionString.write(folder, into: &buf)
+            FfiConverterBool.write(isNew, into: &buf)
+            
+        
+        case let .renameMeeting(from,to):
+            writeInt(&buf, Int32(4))
+            FfiConverterOptionString.write(from, into: &buf)
+            FfiConverterString.write(to, into: &buf)
+            
+        
+        case let .nameSpeaker(from,to):
+            writeInt(&buf, Int32(5))
+            FfiConverterString.write(from, into: &buf)
+            FfiConverterString.write(to, into: &buf)
+            
+        
+        case let .joinSpeakers(from,into):
+            writeInt(&buf, Int32(6))
+            FfiConverterString.write(from, into: &buf)
+            FfiConverterString.write(into, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAskChange_lift(_ buf: RustBuffer) throws -> AskChange {
+    return try FfiConverterTypeAskChange.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAskChange_lower(_ value: AskChange) -> RustBuffer {
+    return FfiConverterTypeAskChange.lower(value)
+}
+
+
+
+
+public enum AskChangeState: Equatable, Hashable {
+    
+    case waits
+    /**
+     * `by_itself`: the person always allows it in this folder.
+     */
+    case done(byItself: Bool
+    )
+    case refused
+    case failed(text: String
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension AskChangeState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAskChangeState: FfiConverterRustBuffer {
+    typealias SwiftType = AskChangeState
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AskChangeState {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .waits
+        
+        case 2: return .done(byItself: try FfiConverterBool.read(from: &buf)
+        )
+        
+        case 3: return .refused
+        
+        case 4: return .failed(text: try FfiConverterString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AskChangeState, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .waits:
+            writeInt(&buf, Int32(1))
+        
+        
+        case let .done(byItself):
+            writeInt(&buf, Int32(2))
+            FfiConverterBool.write(byItself, into: &buf)
+            
+        
+        case .refused:
+            writeInt(&buf, Int32(3))
+        
+        
+        case let .failed(text):
+            writeInt(&buf, Int32(4))
+            FfiConverterString.write(text, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAskChangeState_lift(_ buf: RustBuffer) throws -> AskChangeState {
+    return try FfiConverterTypeAskChangeState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAskChangeState_lower(_ value: AskChangeState) -> RustBuffer {
+    return FfiConverterTypeAskChangeState.lower(value)
+}
+
+
+
+
+public enum AskEnd: Equatable, Hashable {
+    
+    case complete
+    /**
+     * The person stopped it.
+     */
+    case stopped
+    /**
+     * The model did not come to its end.
+     */
+    case cut
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension AskEnd: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAskEnd: FfiConverterRustBuffer {
+    typealias SwiftType = AskEnd
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AskEnd {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .complete
+        
+        case 2: return .stopped
+        
+        case 3: return .cut
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AskEnd, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .complete:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .stopped:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .cut:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAskEnd_lift(_ buf: RustBuffer) throws -> AskEnd {
+    return try FfiConverterTypeAskEnd.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAskEnd_lower(_ value: AskEnd) -> RustBuffer {
+    return FfiConverterTypeAskEnd.lower(value)
+}
+
+
+
+/**
+ * What a conversation of Ask is about.
+ */
+
+public enum AskScope: Equatable, Hashable {
+    
+    case meeting(id: String
+    )
+    /**
+     * With the folders in it.
+     */
+    case folder(id: String
+    )
+    case all
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension AskScope: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAskScope: FfiConverterRustBuffer {
+    typealias SwiftType = AskScope
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AskScope {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .meeting(id: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 2: return .folder(id: try FfiConverterString.read(from: &buf)
+        )
+        
+        case 3: return .all
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AskScope, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case let .meeting(id):
+            writeInt(&buf, Int32(1))
+            FfiConverterString.write(id, into: &buf)
+            
+        
+        case let .folder(id):
+            writeInt(&buf, Int32(2))
+            FfiConverterString.write(id, into: &buf)
+            
+        
+        case .all:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAskScope_lift(_ buf: RustBuffer) throws -> AskScope {
+    return try FfiConverterTypeAskScope.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAskScope_lower(_ value: AskScope) -> RustBuffer {
+    return FfiConverterTypeAskScope.lower(value)
+}
+
+
+
+
+public enum AskSourceKind: Equatable, Hashable {
+    
+    case transcript
+    case summary
+    case task
+    case decision
+    /**
+     * Nobody answered it yet.
+     */
+    case question
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension AskSourceKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAskSourceKind: FfiConverterRustBuffer {
+    typealias SwiftType = AskSourceKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AskSourceKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .transcript
+        
+        case 2: return .summary
+        
+        case 3: return .task
+        
+        case 4: return .decision
+        
+        case 5: return .question
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AskSourceKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .transcript:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .summary:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .task:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .decision:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .question:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAskSourceKind_lift(_ buf: RustBuffer) throws -> AskSourceKind {
+    return try FfiConverterTypeAskSourceKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAskSourceKind_lower(_ value: AskSourceKind) -> RustBuffer {
+    return FfiConverterTypeAskSourceKind.lower(value)
+}
+
+
+
+
+public enum AskStage: Equatable, Hashable {
+    
+    /**
+     * It reads the meetings.
+     */
+    case reading
+    /**
+     * The model starts, or it thinks.
+     */
+    case thinking
+    /**
+     * The model looks for more. `what`: the words that it looks for.
+     */
+    case searching(what: String?
+    )
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension AskStage: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAskStage: FfiConverterRustBuffer {
+    typealias SwiftType = AskStage
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AskStage {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .reading
+        
+        case 2: return .thinking
+        
+        case 3: return .searching(what: try FfiConverterOptionString.read(from: &buf)
+        )
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AskStage, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .reading:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .thinking:
+            writeInt(&buf, Int32(2))
+        
+        
+        case let .searching(what):
+            writeInt(&buf, Int32(3))
+            FfiConverterOptionString.write(what, into: &buf)
+            
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAskStage_lift(_ buf: RustBuffer) throws -> AskStage {
+    return try FfiConverterTypeAskStage.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAskStage_lower(_ value: AskStage) -> RustBuffer {
+    return FfiConverterTypeAskStage.lower(value)
+}
+
+
+
 
 public enum BatchOf: Equatable, Hashable {
     
@@ -9155,6 +10247,81 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterString.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAskMessage: FfiConverterRustBuffer {
+    typealias SwiftType = [AskMessage]
+
+    public static func write(_ value: [AskMessage], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAskMessage.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AskMessage] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AskMessage]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAskMessage.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAskProposal: FfiConverterRustBuffer {
+    typealias SwiftType = [AskProposal]
+
+    public static func write(_ value: [AskProposal], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAskProposal.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AskProposal] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AskProposal]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAskProposal.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAskSource: FfiConverterRustBuffer {
+    typealias SwiftType = [AskSource]
+
+    public static func write(_ value: [AskSource], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAskSource.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AskSource] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AskSource]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAskSource.read(from: &buf))
         }
         return seq
     }

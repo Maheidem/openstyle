@@ -509,6 +509,22 @@ fileprivate struct FfiConverterUInt32: FfiConverterPrimitive {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterUInt64: FfiConverterPrimitive {
+    typealias FfiType = UInt64
+    typealias SwiftType = UInt64
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UInt64 {
+        return try lift(readInt(&buf))
+    }
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        writeInt(&buf, lower(value))
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterInt64: FfiConverterPrimitive {
     typealias FfiType = Int64
     typealias SwiftType = Int64
@@ -2046,6 +2062,61 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func vocabulary(search: String, limit: UInt32, offset: UInt32) throws  -> VocabularyPage
     
     /**
+     * The person says yes. `always`: from now on, Ask does not wait for it in this folder. A change that does not
+     * work is no error here: the answer shows why.
+     */
+    func applyAskChange(thread: String, id: String, always: Bool) throws  -> AskMessage
+    
+    /**
+     * Saves the question and starts its answer, which comes also when nobody asks for it. Gives the id of the
+     * question. An error: nothing is saved.
+     */
+    func ask(thread: String, question: String) throws  -> Int64
+    
+    /**
+     * The folders where Ask changes things without a question.
+     */
+    func askAllowedFolders() throws  -> [AskFolder]
+    
+    func askConversation(thread: String) throws  -> AskConversation
+    
+    /**
+     * Waits until the answer has changed after `number`. `None`: it is complete, and `ask_conversation` has it.
+     */
+    func askLive(thread: String, number: UInt64) async  -> AskLive?
+    
+    /**
+     * How many meetings Ask looks at.
+     */
+    func askScopeSize(scope: AskScope) throws  -> UInt32
+    
+    /**
+     * The last used ones first.
+     */
+    func askThreads(scope: AskScope) throws  -> [AskThread]
+    
+    /**
+     * With all its messages.
+     */
+    func deleteAskThread(thread: String) throws 
+    
+    func disallowAskFolder(id: String) throws 
+    
+    func newAskThread(scope: AskScope) throws  -> AskThread
+    
+    /**
+     * The person says no.
+     */
+    func refuseAskChange(thread: String, id: String) throws  -> AskMessage
+    
+    func renameAskThread(thread: String, title: String) throws 
+    
+    /**
+     * The text that is there stays as the answer.
+     */
+    func stopAsk(thread: String) 
+    
+    /**
      * Those that wait stay as they are, and the work on the current one is cancelled.
      */
     func cancelMeetingBatch()  -> MeetingBatch
@@ -2833,6 +2904,172 @@ open func vocabulary(search: String, limit: UInt32, offset: UInt32)throws  -> Vo
         FfiConverterUInt32.lower(offset),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * The person says yes. `always`: from now on, Ask does not wait for it in this folder. A change that does not
+     * work is no error here: the answer shows why.
+     */
+open func applyAskChange(thread: String, id: String, always: Bool)throws  -> AskMessage  {
+    return try  FfiConverterTypeAskMessage_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_apply_ask_change(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(thread),
+        FfiConverterString.lower(id),
+        FfiConverterBool.lower(always),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Saves the question and starts its answer, which comes also when nobody asks for it. Gives the id of the
+     * question. An error: nothing is saved.
+     */
+open func ask(thread: String, question: String)throws  -> Int64  {
+    return try  FfiConverterInt64.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_ask(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(thread),
+        FfiConverterString.lower(question),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The folders where Ask changes things without a question.
+     */
+open func askAllowedFolders()throws  -> [AskFolder]  {
+    return try  FfiConverterSequenceTypeAskFolder.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_ask_allowed_folders(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+open func askConversation(thread: String)throws  -> AskConversation  {
+    return try  FfiConverterTypeAskConversation_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_ask_conversation(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(thread),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Waits until the answer has changed after `number`. `None`: it is complete, and `ask_conversation` has it.
+     */
+open func askLive(thread: String, number: UInt64)async  -> AskLive?  {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_ask_live(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(thread),FfiConverterUInt64.lower(number)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionTypeAskLive.lift,
+            errorHandler: nil
+            
+        )
+}
+    
+    /**
+     * How many meetings Ask looks at.
+     */
+open func askScopeSize(scope: AskScope)throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_ask_scope_size(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAskScope_lower(scope),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The last used ones first.
+     */
+open func askThreads(scope: AskScope)throws  -> [AskThread]  {
+    return try  FfiConverterSequenceTypeAskThread.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_ask_threads(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAskScope_lower(scope),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * With all its messages.
+     */
+open func deleteAskThread(thread: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_delete_ask_thread(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(thread),uniffiCallStatus
+    )
+}
+}
+    
+open func disallowAskFolder(id: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_disallow_ask_folder(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+}
+}
+    
+open func newAskThread(scope: AskScope)throws  -> AskThread  {
+    return try  FfiConverterTypeAskThread_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_new_ask_thread(
+            self.uniffiCloneHandle(),
+        FfiConverterTypeAskScope_lower(scope),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The person says no.
+     */
+open func refuseAskChange(thread: String, id: String)throws  -> AskMessage  {
+    return try  FfiConverterTypeAskMessage_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_refuse_ask_change(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(thread),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+})
+}
+    
+open func renameAskThread(thread: String, title: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_rename_ask_thread(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(thread),
+        FfiConverterString.lower(title),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The text that is there stays as the answer.
+     */
+open func stopAsk(thread: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_stop_ask(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(thread),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -4769,6 +5006,30 @@ fileprivate struct FfiConverterOptionTypeLiveSound: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeAskLive: FfiConverterRustBuffer {
+    typealias SwiftType = AskLive?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAskLive.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAskLive.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeLlmRun: FfiConverterRustBuffer {
     typealias SwiftType = LlmRun?
 
@@ -5004,6 +5265,56 @@ fileprivate struct FfiConverterSequenceTypeApiKey: FfiConverterRustBuffer {
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeApiKey.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAskFolder: FfiConverterRustBuffer {
+    typealias SwiftType = [AskFolder]
+
+    public static func write(_ value: [AskFolder], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAskFolder.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AskFolder] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AskFolder]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAskFolder.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeAskThread: FfiConverterRustBuffer {
+    typealias SwiftType = [AskThread]
+
+    public static func write(_ value: [AskThread], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAskThread.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AskThread] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AskThread]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAskThread.read(from: &buf))
         }
         return seq
     }
@@ -5499,6 +5810,45 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_vocabulary() != 59968) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_apply_ask_change() != 14674) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_ask() != 50745) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_ask_allowed_folders() != 56921) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_ask_conversation() != 62611) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_ask_live() != 7356) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_ask_scope_size() != 50791) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_ask_threads() != 9988) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_delete_ask_thread() != 39573) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_disallow_ask_folder() != 29708) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_new_ask_thread() != 24344) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_refuse_ask_change() != 33362) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_rename_ask_thread() != 8746) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_stop_ask() != 9682) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_meeting_batch() != 42412) {

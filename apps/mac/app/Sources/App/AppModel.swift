@@ -3,18 +3,18 @@ import Observation
 import OpenstyleDesignSystem
 
 enum Page: Int, CaseIterable {
-    case home, dictations, meetings, people, vocabulary, tone, models, settings
+    case home, dictations, meetings, ask, people, vocabulary, tone, models, settings
 
-    var title: String { ["Home", "Dictations", "Meetings", "People", "Vocabulary", "Cleanup", "Models", "Settings"][rawValue] }
-    /// With ⌘. Two numbers are free for the next pages, and ⌘, opens the settings as in each app of the Mac.
-    var key: String { ["1", "2", "3", "5", "7", "8", "9", ","][rawValue] }
-    var symbol: OSSymbol { [.home, .mic, .meetings, .people, .vocabulary, .tone, .models, .settings][rawValue] }
+    var title: String { ["Home", "Dictations", "Meetings", "Ask", "People", "Vocabulary", "Cleanup", "Models", "Settings"][rawValue] }
+    /// With ⌘. ⌘6 is free for the next page, and ⌘, opens the settings as in each app of the Mac.
+    var key: String { ["1", "2", "3", "4", "5", "7", "8", "9", ","][rawValue] }
+    var symbol: OSSymbol { [.home, .mic, .meetings, .ask, .people, .vocabulary, .tone, .models, .settings][rawValue] }
 }
 
 /// The state of the app. The windows only show it, so it stays when they close.
 @MainActor @Observable final class AppModel {
     let core: OpenstyleCore, devices: Devices, output: TextOutput, flow: DictationFlow, meeting: MeetingFlow
-    let dictations: DictationsModel, vocabulary: VocabularyModel, tone: ToneModel, settings: SettingsModel, models: ModelsModel, meetings: MeetingsModel, people: PeopleModel
+    let dictations: DictationsModel, vocabulary: VocabularyModel, tone: ToneModel, settings: SettingsModel, models: ModelsModel, meetings: MeetingsModel, people: PeopleModel, ask: AskModel
     /// The sound of a meeting does not go on without its page.
     var page = Page.home { didSet { if page != .meetings { meetings.page?.quiet() }; if page != .people { people.quiet() } } }
     /// The step of the first run. `nil`: the normal window.
@@ -37,6 +37,7 @@ enum Page: Int, CaseIterable {
         meeting = MeetingFlow(core, microphoneAllowed: devices.microphoneAllowed)
         meetings = MeetingsModel(core, player: devices.player)
         people = PeopleModel(core, player: devices.samples())
+        ask = AskModel(core, board: devices.board)
         (dictations, vocabulary) = (DictationsModel(core), VocabularyModel(core))
         (tone, settings, models) = (ToneModel(core, devices), SettingsModel(core), ModelsModel(core))
         setup = ((try? core.setting(key: "native_setup_done")) ?? nil) == "true" ? nil : .welcome
@@ -44,6 +45,7 @@ enum Page: Int, CaseIterable {
         settings.changed = { [weak self] in self?.settingsChanged() }
         meetings.inSight = { [weak self] in self?.page == .meetings }
         meeting.onChanged = { [weak self] in self?.meetings.load() }
+        ask.onChanged = { [weak self] in self?.meetings.load(); self?.settings.load() }
         meeting.onStart = { [weak self] in self?.meetings.page?.quiet(); self?.people.quiet() }
         meeting.onAttention = { [weak self] in self?.open(.meetings) }
         flow.onSaved = { [weak self] in self?.dictations.load() }
@@ -113,6 +115,12 @@ enum Page: Int, CaseIterable {
     /// From another page, with its way to the meeting.
     func show(meeting id: String) { page = .meetings; meetings.show(meeting: id) }
 
+    /// The place behind a mark of an answer.
+    func show(_ source: AskSource) { if source.isThere { page = .meetings; meetings.show(source) } }
+    func show(source label: String, of message: AskMessage) { if let source = message.sources.first(where: { $0.label == label }) { show(source) } }
+    /// Goes to the page for questions, from a meeting, a folder or a person.
+    func ask(about scope: AskScope, draft: String = "") { ask.begin(scope, draft: draft); page = .ask }
+
     func open(_ page: Page) {
         self.page = page
         openWindow()
@@ -135,6 +143,7 @@ enum Page: Int, CaseIterable {
         meetings.close()
         models.close()
         people.close()
+        ask.close()
         // These save first what the person typed.
         settings.close()
         vocabulary.close()

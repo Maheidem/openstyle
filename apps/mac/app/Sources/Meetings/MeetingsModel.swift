@@ -262,6 +262,12 @@ import OpenstyleDesignSystem
         page?.show(hit, for: search.asked?.words ?? [])
     }
 
+    /// The place behind a mark of an answer.
+    func show(_ source: AskSource) {
+        show(meeting: source.meeting)
+        page?.show(at: source.startMs)
+    }
+
     func show(folder id: String) { search.leave(); chooses = false; (open, naming) = (.folder(id), nil); expanded.insert(id); load() }
 
     /// Its folder opens too, so that the row is in sight.

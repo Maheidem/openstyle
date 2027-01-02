@@ -139,7 +139,7 @@ struct MeetingScreen: View {
         OSMenuItem("Context for the AI", symbol: .document) { page.form = .context }
         OSMenuItem("Language", symbol: .language) { page.form = .language }
         if page.advanced { OSMenuItem("Model calls", symbol: .inspect) { page.inspect(.runs) } }
-        MeetingItems(model: list, flow: flow, meeting: page.meeting)
+        MeetingItems(app: app, model: list, flow: flow, meeting: page.meeting)
     }
     private func item(_ step: Step) -> some View { OSMenuItem(step.title, symbol: step.symbol, action: step.action).disabled(busy || step.needsModel && !page.hasModel) }
 

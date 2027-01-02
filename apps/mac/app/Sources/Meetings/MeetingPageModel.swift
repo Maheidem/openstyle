@@ -121,6 +121,18 @@ import OpenstyleDesignSystem
         }
     }
 
+    /// Goes to the text of this time. `nil`: the summary.
+    func show(at start: Int64?) {
+        guard core != nil else { return }
+        closeInspector()
+        found = nil
+        guard let start else { (tab, version) = (.summary, nil); return }
+        (tab, corrected) = (.transcript, true)
+        guard let line = lines.last(where: { $0.startMs <= start }) else { return }
+        shown += 1
+        found = (line.id, shown)
+    }
+
     func inspect(_ place: InspectorModel.Place) {
         guard let core else { return }
         stopEditing()

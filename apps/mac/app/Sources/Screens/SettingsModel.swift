@@ -40,6 +40,8 @@ import OpenstyleDesignSystem
     private(set) var asksCalendar = false
     /// The question before a shorter time for the sound.
     var shorterSound: Int?
+    /// Where Ask changes things without a question.
+    private(set) var askFolders: [AskFolder] = []
     /// It shows the calls of the AI models.
     private(set) var advanced = false
     private(set) var fault: String?
@@ -101,6 +103,7 @@ import OpenstyleDesignSystem
         longestHours = Self.number((text("meeting_max_duration_hours") ?? "").trimmingCharacters(in: .whitespaces), 24) ?? 4
         usesCalendar = text("calendar_enabled") == "true"
         advanced = text("advanced_mode") == "true"
+        askFolders = (try? core.askAllowedFolders()) ?? []
     }
 
     private static func number(_ text: String, _ most: Int) -> Int? { text.allSatisfy { $0.isASCII && $0.isNumber } ? Int(text).flatMap { (1 ... most).contains($0) ? $0 : nil } : nil }
@@ -119,6 +122,7 @@ import OpenstyleDesignSystem
 
     func set(hotkey: OSHotkey?) { if let hotkey { set(["hotkey": hotkey.accelerator]) } }
     func set(hotkey: OSHotkey?, for language: String) { change { try $0.setLanguageHotkey(language: language, accelerator: hotkey?.accelerator) } }
+    func askAgain(in folder: AskFolder) { change { try $0.disallowAskFolder(id: folder.id) } }
     func set(toggles: Bool) { set(["hotkey_mode": toggles ? "toggle" : "hold"]) }
     func set(translates: Bool) { set(["translate_mode": String(translates)]) }
     func set(pastes: Bool) { set(["output_mode": pastes ? "paste" : "clipboard"]) }

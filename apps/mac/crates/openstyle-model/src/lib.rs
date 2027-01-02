@@ -1247,7 +1247,10 @@ pub struct AskThread {
 pub enum AskSourceKind {
     Transcript,
     Summary,
-    Item,
+    Task,
+    Decision,
+    /// Nobody answered it yet.
+    Question,
 }
 
 /// The place behind a mark such as `[S1]`.

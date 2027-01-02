@@ -85,7 +85,7 @@ private struct MeetingList: View {
                     if model.total > 0 { SearchBar(app: app, search: model.search, folder: folder) }
                     ImportCard(app: app, model: model, button: alone || model.total > 0 || model.open != .nothing)
                     BatchNews(model: model)
-                    MeetingFolders(model: model, flow: flow)
+                    MeetingFolders(app: app, model: model, flow: flow)
                 }
                 .padding(OSSpace.space4)
                 .padding(.top, OSSpace.space4)
@@ -220,6 +220,7 @@ struct MeetingRecorder: View {
 
 /// The folders with their meetings. A meeting goes to another folder with the mouse or with its menu.
 struct MeetingFolders: View {
+    let app: AppModel
     let model: MeetingsModel, flow: MeetingFlow
     /// The folder under the meeting that the person drags. The outer `nil`: none.
     @State private var over: String??
@@ -252,7 +253,7 @@ struct MeetingFolders: View {
     private func folderRow(_ folder: MeetingFolder, _ level: Int) -> some View {
         let open = Binding { model.expanded.contains(folder.id) } set: { _ in model.toggle(folder.id) }
         return OSFolderRow(folder.name, color: folder.shown, count: Int(folder.meetings), level: level, selected: model.open == .folder(folder.id), target: over == .some(folder.id), isOpen: open, texts: .init(open: "Open \(folder.name)", close: "Close \(folder.name)", more: "Actions for \(folder.name)")) { model.show(folder: folder.id) } items: {
-            FolderItems(model: model, folder: folder)
+            FolderItems(app: app, model: model, folder: folder)
         }
         .modifier(Drop(folder: folder.id, over: $over, model: model))
     }
@@ -262,7 +263,7 @@ struct MeetingFolders: View {
             MeetingBadge(model: model, flow: flow, meeting: meeting)
         }
         .draggable(MeetingsModel.drag + meeting.id)
-        .contextMenu { MeetingItems(model: model, flow: flow, meeting: meeting) }
+        .contextMenu { MeetingItems(app: app, model: model, flow: flow, meeting: meeting) }
     }
 }
 
@@ -322,9 +323,11 @@ struct MeetingBadge: View {
 }
 
 struct FolderItems: View {
+    let app: AppModel
     let model: MeetingsModel, folder: MeetingFolder
 
     var body: some View {
+        OSMenuItem("Ask about this folder", symbol: .ask) { app.ask(about: .folder(id: folder.id)) }
         OSMenuItem("Rename", symbol: .edit) { model.naming = .rename(folder.id) }
         OSMenuItem("Edit description", symbol: .document) { model.describes = folder }
         if model.folder(folder.parent) == nil { OSMenuItem("New folder in it", symbol: .folderAdd) { model.add(in: folder.id) } }
@@ -340,9 +343,11 @@ struct FolderItems: View {
 }
 
 struct MeetingItems: View {
+    let app: AppModel
     let model: MeetingsModel, flow: MeetingFlow, meeting: Meeting
 
     var body: some View {
+        OSMenuItem("Ask about this meeting", symbol: .ask) { app.ask(about: .meeting(id: meeting.id)) }
         OSMenuItem("Rename", symbol: .edit) { model.naming = .meeting(meeting.id) }
         if !model.folders.isEmpty { OSMenuItem("Move to…", symbol: .folder) { model.moves = .meeting(meeting) } }
         Divider()
@@ -360,7 +365,7 @@ struct FolderPage: View {
         OSMeetingHeader(folder.name, details: [Meeting.count(Int(folder.meetings))] + (folder.meetings == 0 ? [] : [Meeting.length(folder.durationMs)])) {
             if let parent = model.folder(folder.parent) { HStack(spacing: OSSpace.space1) { OSFolderDot(parent.shown); Text(parent.name).osText(.label, OSColor.Neutral.foreground).lineLimit(1) } }
         } actions: {
-            OSMenuButton("Actions for this folder") { FolderItems(model: model, folder: folder) }
+            OSMenuButton("Actions for this folder") { FolderItems(app: app, model: model, folder: folder) }
         }
         HStack(alignment: .top, spacing: OSSpace.space2) {
             Text(folder.description ?? "No description.").osText(.body, folder.description == nil ? OSColor.Neutral.mutedForeground : OSColor.Neutral.foreground).fixedSize(horizontal: false, vertical: true)
@@ -406,7 +411,7 @@ struct FolderPage: View {
     private func meetingRow(_ meeting: Meeting) -> some View {
         let check = OSRowCheck("Choose \(meeting.name)", on: model.chosen.contains(meeting.id)) { model.choose(meeting.id, range: $0, in: order) }
         return OSMeetingRow(meeting.name, details: meeting.facts, selected: false, check: model.chooses ? check : nil) { model.show(meeting: meeting.id) } badges: { MeetingBadge(model: model, flow: flow, meeting: meeting) }
-            .contextMenu { MeetingItems(model: model, flow: flow, meeting: meeting) }
+            .contextMenu { MeetingItems(app: app, model: model, flow: flow, meeting: meeting) }
     }
 
     private var order: [String] { groups.flatMap { $0.meetings.map(\.id) } }

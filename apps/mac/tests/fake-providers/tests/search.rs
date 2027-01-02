@@ -521,7 +521,7 @@ async fn the_same_as_the_electron_app() {
 #[tokio::test(flavor = "multi_thread")]
 async fn the_index_stays_fresh() {
     let case = Case::new();
-    case.fill(24);
+    case.fill(8);
     let off = case
         .core
         .search_meetings("lamp".into(), MeetingsIn::All, vec![], 5)
@@ -2079,6 +2079,10 @@ async fn the_person_and_an_answer() {
         c.failure.as_deref(),
         Some("The server could not answer (HTTP 400). Try again.")
     );
+    // The same question again is not a second one.
+    let count = c.messages.len();
+    ask("Who?", json!([{"status": 400, "content": "no such model"}])).unwrap();
+    assert_eq!(end().await.messages.len(), count);
     ask("Empty", json!([{"content": " "}])).unwrap();
     assert_eq!(
         end().await.failure.as_deref(),

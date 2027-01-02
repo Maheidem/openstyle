@@ -263,6 +263,9 @@ impl Core {
             thread: thread.into(),
             turn,
         };
+        // The same question once more, because its answer did not come: it stands there already.
+        let last = self.db().messages(thread).map_err(database)?.pop();
+        let again = last.filter(|m| m.is_user && m.content == question);
         let asked = Message {
             thread: thread.into(),
             is_user: true,
@@ -272,8 +275,13 @@ impl Core {
             created_at: now(),
             ..Message::default()
         };
-        let id = self.db().add_message(&asked, Some(&title(question)));
-        let id = id.map_err(database)?;
+        let id = match again {
+            Some(m) => m.id,
+            None => {
+                let added = self.db().add_message(&asked, Some(&title(question)));
+                added.map_err(database)?
+            }
+        };
         self.turns.forget(thread);
         let scope = match (row.meeting, row.folder) {
             (Some(id), _) => In::Meeting(id),

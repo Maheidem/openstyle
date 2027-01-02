@@ -130,22 +130,47 @@ fn proposal(p: Proposal) -> AskProposal {
     }
 }
 
+/// "[decision] We ship — Plan", or "decision: We ship": the model reads the kind and the title, but the person sees them
+/// in another place.
+fn item(c: &Cite) -> (AskSourceKind, &str) {
+    let text = c.text.trim_start_matches('[');
+    let (kind, rest) = text
+        .split_once("] ")
+        .filter(|_| c.text.starts_with('['))
+        .or_else(|| text.split_once(": "))
+        .unwrap_or(("", text));
+    let (kind, text) = match kind {
+        "decision" => (AskSourceKind::Decision, rest),
+        "question" => (AskSourceKind::Question, rest),
+        "action" => (AskSourceKind::Task, rest),
+        _ => (AskSourceKind::Task, &*c.text),
+    };
+    let end = c.title.as_ref().map(|t| format!(" — {t}"));
+    (
+        kind,
+        end.and_then(|e| text.strip_suffix(&*e)).unwrap_or(text),
+    )
+}
+
 impl Core {
     pub(crate) fn ask_sources(&self, cites: &[Cite]) -> Vec<AskSource> {
         let db = self.db();
-        let one = |c: &Cite| AskSource {
-            label: c.label.clone(),
-            kind: match &*c.kind {
-                "summary" => AskSourceKind::Summary,
-                "item" => AskSourceKind::Item,
-                _ => AskSourceKind::Transcript,
-            },
-            is_there: db.ask_about(&c.meeting_id).is_ok_and(|m| m.is_some()),
-            meeting: c.meeting_id.clone(),
-            title: c.title.clone(),
-            started_at: c.started_at,
-            start_ms: c.start_ms,
-            text: c.text.clone(),
+        let one = |c: &Cite| {
+            let (kind, text) = match &*c.kind {
+                "summary" => (AskSourceKind::Summary, &*c.text),
+                "item" => item(c),
+                _ => (AskSourceKind::Transcript, &*c.text),
+            };
+            AskSource {
+                label: c.label.clone(),
+                kind,
+                is_there: db.ask_about(&c.meeting_id).is_ok_and(|m| m.is_some()),
+                meeting: c.meeting_id.clone(),
+                title: c.title.clone(),
+                started_at: c.started_at,
+                start_ms: c.start_ms,
+                text: text.into(),
+            }
         };
         cites.iter().map(one).collect()
     }

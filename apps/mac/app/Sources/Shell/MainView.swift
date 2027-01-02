@@ -40,6 +40,9 @@ struct MainView: View {
         .osModal(isPresented: shown(app.meetings, \.describes)) { if let folder = app.meetings.describes { DescriptionForm(model: app.meetings, folder: folder) } }
         .osModal(isPresented: shown(app.people, \.naming)) { if let naming = app.people.naming { NamingForm(model: app.people, naming: naming) } }
         .osModal(isPresented: shown(app.people, \.merging)) { if let merging = app.people.merging { MergePersonsForm(model: app.people, merging: merging) } }
+        .osDialog("Delete this conversation?", isPresented: shown(app.ask, \.toDelete), message: "“\(app.ask.toDelete?.name ?? "")”: its questions and answers leave this Mac. You cannot get them back.", confirm: "Delete", cancel: "Cancel", destructive: true) { [thread = app.ask.toDelete] in
+            if let thread { app.ask.delete(thread) }
+        }
         .osDialog(forgets.title, isPresented: shown(app.people, \.toRemove), message: forgets.message, confirm: "Forget", cancel: "Cancel", destructive: true) { [what = app.people.toRemove] in
             if let what { app.people.remove(what) }
         }
@@ -63,11 +66,11 @@ struct MainView: View {
                     OSNavItem(page.title, symbol: page.symbol, selected: app.page == page, shortcut: "⌘\(page.key)") { app.page = page }
                 }
             }
-            if app.page == .meetings { MeetingsView(app: app, model: app.meetings, flow: app.meeting) } else if app.page == .people { PeopleView(app: app, model: app.people) } else { OSPage {
+            if app.page == .meetings { MeetingsView(app: app, model: app.meetings, flow: app.meeting) } else if app.page == .people { PeopleView(app: app, model: app.people) } else if app.page == .ask { AskView(app: app, model: app.ask) } else { OSPage {
                 switch app.page {
                 case .home: HomeView(app: app)
                 case .dictations: DictationsView(app: app, model: app.dictations)
-                case .meetings, .people: EmptyView()
+                case .meetings, .people, .ask: EmptyView()
                 case .vocabulary: VocabularyView(model: app.vocabulary)
                 case .tone: ToneView(model: app.tone)
                 case .models: ModelsView(model: app.models)
