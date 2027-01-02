@@ -41,6 +41,7 @@ private struct ThreadList: View {
                     OSButton("New", symbol: .add, size: .sm) { model.open(nil) }.accessibilityLabel("New conversation").disabled(model.open == nil && !model.showsList)
                 }
                 Text("Conversations about \(model.scopeName)").osText(.caption, OSColor.Neutral.mutedForeground).fixedSize(horizontal: false, vertical: true)
+                if let fault = model.readFault { OSNotice(fault, tone: .destructive) }
                 if let fault = model.fault, fault.place == .list { OSNotice(fault.words, tone: .destructive) }
                 if model.threads.isEmpty {
                     OSEmptyState("No conversations yet", note: "Your questions stay here.", symbol: .ask)
@@ -87,7 +88,8 @@ private struct Conversation: View {
                 VStack(alignment: .leading, spacing: OSSpace.space6) {
                     if narrow { HStack { OSButton("All conversations", symbol: .chevronLeft, kind: .ghost, size: .sm) { model.showsList = true } } }
                     if model.messages.isEmpty { start } else { all }
-                    if let fault = model.fault, fault.place == .answer { notice(fault) }
+                    if narrow, let fault = model.readFault { OSNotice(fault, tone: .destructive) }
+                    if let fault = model.fault, fault.place == .answer, !model.hasCard(fault) { notice(fault) }
                 }
                 .padding(.horizontal, OSSpace.space8)
                 .padding(.vertical, OSSpace.space8)
@@ -130,7 +132,7 @@ private struct Conversation: View {
         ForEach(model.messages, id: \.id) { message in
             if message.isUser { OSQuestion(message.text) } else { AnswerView(app: app, model: model, message: message, isLast: message.id == last) }
         }
-        if model.isBusy { LiveAnswer(app: app, model: model) } else if let question = model.unanswered, model.fault == nil {
+        if model.isBusy { LiveAnswer(app: app, model: model) } else if let question = model.unanswered, model.fault?.place != .answer {
             if let why = model.conversation?.failure {
                 OSNotice(why, tone: .destructive) { OSButton("Try again", size: .xs) { model.send(question) } }
             } else {
@@ -226,12 +228,13 @@ private struct ProposalView: View {
     let model: AskModel, proposal: AskProposal
 
     var body: some View {
+        let problem = proposal.problem ?? (model.fault?.proposal == proposal.id ? model.fault?.words : nil)
         if let status = proposal.status {
             OSProposalCard(proposal.title, detail: proposal.detail, symbol: proposal.symbol, status: status)
         } else {
-            OSProposalCard(proposal.title, detail: proposal.detail, symbol: proposal.symbol, problem: proposal.problem) {
-                OSButton(proposal.problem == nil ? "Do it" : "Try again", kind: .primary, size: .sm) { model.apply(proposal) }.accessibilityLabel("\(proposal.problem == nil ? "Do it" : "Try again"): \(proposal.title)")
-                if let folder = proposal.folder, proposal.problem == nil { OSButton("Always in \(folder)", size: .sm) { model.apply(proposal, always: true) }.accessibilityLabel("Always in \(folder): \(proposal.title)") }
+            OSProposalCard(proposal.title, detail: proposal.detail, symbol: proposal.symbol, problem: problem) {
+                OSButton(problem == nil ? "Do it" : "Try again", kind: .primary, size: .sm) { model.apply(proposal) }.accessibilityLabel("\(problem == nil ? "Do it" : "Try again"): \(proposal.title)")
+                if let folder = proposal.folder, problem == nil { OSButton("Always in \(folder)", size: .sm) { model.apply(proposal, always: true) }.accessibilityLabel("Always in \(folder): \(proposal.title)") }
                 OSButton("No", kind: .ghost, size: .sm) { model.refuse(proposal) }.accessibilityLabel("No: \(proposal.title)")
             }
         }

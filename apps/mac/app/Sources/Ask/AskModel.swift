@@ -11,6 +11,8 @@ import OpenstyleDesignSystem
         let words: String, place: Place
         /// An AI model is missing.
         var needsModel = false
+        /// The change that did not work. Its card says it.
+        var proposal: String?
     }
 
     /// The most characters of a question.
@@ -28,7 +30,10 @@ import OpenstyleDesignSystem
     private(set) var folders: [MeetingFolder] = []
     /// A meeting in the choice of the scope: the one that the person asked about last.
     private(set) var meeting: Meeting?
+    /// It stays until the person does something else.
     private(set) var fault: Fault?
+    /// The app cannot read the conversations. It goes away with the next answer of the core.
+    private(set) var readFault: String?
     private(set) var renames: String?
     private(set) var nameFault: String?
     var toDelete: AskThread?
@@ -87,6 +92,9 @@ import OpenstyleDesignSystem
     /// The last question has no answer, and none comes.
     var unanswered: String? { isBusy ? nil : messages.last.flatMap { $0.isUser ? $0.text : nil } }
 
+    /// The card of the change says it. Without the card, for example in a conversation that is gone, the page does.
+    func hasCard(_ fault: Fault) -> Bool { messages.contains { $0.proposals.contains { $0.id == fault.proposal } } }
+
     // MARK: reading
 
     /// The page came, or something changed outside it.
@@ -101,12 +109,12 @@ import OpenstyleDesignSystem
             size = Int(try core.askScopeSize(scope: scope))
             if let open, !threads.contains(where: { $0.id == open }) { self.open = nil }
             try read(core)
-            if fault?.place == .list { fault = nil }
+            readFault = nil
             if fault?.needsModel == true, ((try? core.defaultModel(kind: .llm)) ?? nil) != nil { fault = nil }
         } catch {
             // The meeting or the folder is gone.
-            if scope != .all { meeting = nil; return show(.all) }
-            fault = Fault(words: DictationFlow.words(error), place: .list)
+            if scope != .all, case CoreError.Invalid = error { meeting = nil; return show(.all) }
+            readFault = DictationFlow.words(error)
         }
     }
 
@@ -215,20 +223,20 @@ import OpenstyleDesignSystem
 
     // MARK: what Ask wants to change
 
-    func apply(_ proposal: AskProposal, always: Bool = false) { decide { try $0.applyAskChange(thread: $1, id: proposal.id, always: always) } }
-    func refuse(_ proposal: AskProposal) { decide { try $0.refuseAskChange(thread: $1, id: proposal.id) } }
+    func apply(_ proposal: AskProposal, always: Bool = false) { decide(proposal) { try $0.applyAskChange(thread: $1, id: proposal.id, always: always) } }
+    func refuse(_ proposal: AskProposal) { decide(proposal) { try $0.refuseAskChange(thread: $1, id: proposal.id) } }
 
-    private func decide(_ step: (OpenstyleCore, String) throws -> AskMessage) {
+    private func decide(_ proposal: AskProposal, _ step: (OpenstyleCore, String) throws -> AskMessage) {
         guard let core, let open else { return }
         fault = nil
-        do { _ = try step(core, open) } catch { fault = Fault(words: DictationFlow.words(error), place: .answer) }
+        do { _ = try step(core, open) } catch { fault = Fault(words: DictationFlow.words(error), place: .answer, proposal: proposal.id) }
         load()
         onChanged()
     }
 
     // MARK: the conversations
 
-    func rename(_ thread: AskThread) { (renames, nameFault) = (thread.id, nil) }
+    func rename(_ thread: AskThread) { (renames, nameFault, fault) = (thread.id, nil, nil) }
     func stopRenaming() { renames = nil }
     func save(_ name: String, of thread: String) {
         guard let core else { return }
