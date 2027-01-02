@@ -28,7 +28,7 @@ import SwiftUI
             return stop("Give a data folder: Openstyle --data <folder>. There is no default folder in this build.")
         }
         let folder = URL(fileURLWithPath: dir)
-        do { try begin(folder, KeychainSecrets(folder), .mac(), .inTheApp) } catch { return stop(error.localizedDescription) }
+        do { try begin(folder, KeychainSecrets(folder), .mac(), .inTheApp(folder)) } catch { return stop(error.localizedDescription) }
         NSApp.mainMenu = Menus.make(self)
         tray.addToMenuBar()
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in MainActor.assumeIsolated { self?.model?.meeting.woke() } }

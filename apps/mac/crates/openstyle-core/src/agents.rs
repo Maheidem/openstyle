@@ -253,10 +253,9 @@ impl OpenstyleCore {
             CoreError::Setup {
                 text: match e.kind() {
                     std::io::ErrorKind::AddrInUse => {
-                        "Another Openstyle with the same data is open, and the agents use that one."
-                            .into()
+                        "Another Openstyle with the same data is open. Close it, then try again.".into()
                     }
-                    _ => format!("The agents cannot reach this app: {e}"),
+                    _ => "AI apps cannot reach Openstyle now. Try again. If it stays like this, start Openstyle again.".into(),
                 },
             }
         })?);

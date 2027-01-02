@@ -2280,6 +2280,20 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func openToAgents(listener: AgentListener) throws 
     
     /**
+     * `replaces`: the person saw that another Openstyle is there. Without it, that one stays, and the row says so. An
+     * error: it did not work, and the person can run the command.
+     */
+    func addAgentApp(app: AgentApp, replaces: Bool) async throws  -> AgentAppRow
+    
+    /**
+     * The AI apps, in the order of the screen. It asks each one, so it takes some seconds. Empty: this build has no
+     * program for them.
+     */
+    func agentApps() async  -> [AgentAppRow]
+    
+    func removeAgentApp(app: AgentApp) async throws  -> AgentAppRow
+    
+    /**
      * The person says yes. `always`: from now on, Ask does not wait for it in this folder. A change that does not
      * work is no error here: the answer shows why.
      */
@@ -2350,6 +2364,11 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
      * Starts the work on many meetings, or adds them to the work that runs. Nobody gets the same work twice.
      */
     func startMeetingBatch(work: MeetingWork, of: BatchOf) throws  -> MeetingBatch
+    
+    /**
+     * The text of a sound or video file, as if the person had dictated it. A cancel leaves nothing.
+     */
+    func dictateFile(file: String, cancel: Cancel) async throws  -> Dictation
     
     /**
      * Corrects words, looks for the names of the voices, and writes a summary, tags and a title. It returns
@@ -3162,6 +3181,63 @@ open func openToAgents(listener: AgentListener)throws   {try rustCallWithError(F
 }
     
     /**
+     * `replaces`: the person saw that another Openstyle is there. Without it, that one stays, and the row says so. An
+     * error: it did not work, and the person can run the command.
+     */
+open func addAgentApp(app: AgentApp, replaces: Bool)async throws  -> AgentAppRow  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_add_agent_app(
+                        self.uniffiCloneHandle(),FfiConverterTypeAgentApp_lower(app),FfiConverterBool.lower(replaces)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeAgentAppRow_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
+     * The AI apps, in the order of the screen. It asks each one, so it takes some seconds. Empty: this build has no
+     * program for them.
+     */
+open func agentApps()async  -> [AgentAppRow]  {
+    return
+        try!  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_agent_apps(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterSequenceTypeAgentAppRow.lift,
+            errorHandler: nil
+            
+        )
+}
+    
+open func removeAgentApp(app: AgentApp)async throws  -> AgentAppRow  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_remove_agent_app(
+                        self.uniffiCloneHandle(),FfiConverterTypeAgentApp_lower(app)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeAgentAppRow_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
      * The person says yes. `always`: from now on, Ask does not wait for it in this folder. A change that does not
      * work is no error here: the answer shows why.
      */
@@ -3373,6 +3449,25 @@ open func startMeetingBatch(work: MeetingWork, of: BatchOf)throws  -> MeetingBat
         FfiConverterTypeBatchOf_lower(of),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * The text of a sound or video file, as if the person had dictated it. A cancel leaves nothing.
+     */
+open func dictateFile(file: String, cancel: Cancel)async throws  -> Dictation  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_dictate_file(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(file),FfiConverterTypeCancel_lower(cancel)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeDictation_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
 }
     
     /**
@@ -5503,6 +5598,31 @@ fileprivate struct FfiConverterSequenceString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeAgentAppRow: FfiConverterRustBuffer {
+    typealias SwiftType = [AgentAppRow]
+
+    public static func write(_ value: [AgentAppRow], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeAgentAppRow.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [AgentAppRow] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [AgentAppRow]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeAgentAppRow.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeApiKey: FfiConverterRustBuffer {
     typealias SwiftType = [ApiKey]
 
@@ -6076,6 +6196,15 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_open_to_agents() != 41294) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_add_agent_app() != 49137) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_agent_apps() != 51475) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_remove_agent_app() != 51410) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_openstyle_core_checksum_method_openstylecore_apply_ask_change() != 14674) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -6125,6 +6254,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_start_meeting_batch() != 40750) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_dictate_file() != 447) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_enhance_meeting() != 60979) {

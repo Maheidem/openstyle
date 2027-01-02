@@ -51,6 +51,7 @@ struct MainView: View {
         }
         .osModal(isPresented: shown(app.models, \.picks), size: .wide) { if let kind = app.models.picks { ModelPicker(model: app.models, kind: kind) } }
         .osModal(isPresented: shown(app.models, \.form)) { if let form = app.models.form { ModelForm(model: app.models, form: form) } }
+        .osModal(isPresented: Binding { app.agents.shows } set: { app.agents.shows = $0 }, size: .wide) { AgentsForm(app: app, model: app.agents) }
         .osModal(isPresented: shown(app.vocabulary, \.draft)) { VocabularyForm(model: app.vocabulary) }
         .osModal(isPresented: Binding { app.tone.addsApp } set: { app.tone.addsApp = $0 }) { ToneAppsForm(model: app.tone) }
     }
@@ -65,9 +66,9 @@ struct MainView: View {
                 .accessibilityElement(children: .combine)
                 .padding(.top, OSSpace.space8)
                 .padding(.bottom, OSSpace.space5)
-                ForEach(Page.allCases, id: \.self) { page in
-                    OSNavItem(page.title, symbol: page.symbol, selected: app.page == page, shortcut: "⌘\(page.key)") { app.page = page }
-                }
+                ForEach(Page.allCases.filter { !$0.isLast }, id: \.self) { item($0) }
+                Spacer(minLength: 0)
+                ForEach(Page.allCases.filter(\.isLast), id: \.self) { item($0) }
             }
             if app.page == .meetings { MeetingsView(app: app, model: app.meetings, flow: app.meeting) } else if app.page == .people { PeopleView(app: app, model: app.people) } else if app.page == .ask { AskView(app: app, model: app.ask) } else { OSPage {
                 switch app.page {
@@ -78,10 +79,16 @@ struct MainView: View {
                 case .tone: ToneView(model: app.tone)
                 case .models: ModelsView(model: app.models)
                 case .settings: SettingsView(app: app, model: app.settings)
+                case .importing: ImportView(app: app, model: app.imports)
+                case .help: HelpView(app: app)
                 }
             }
             .id(app.page) } // each page starts at its top
         }
+    }
+
+    private func item(_ page: Page) -> some View {
+        OSNavItem(page.title, symbol: page.symbol, selected: app.page == page, shortcut: page.key.map { "⌘\($0)" }) { app.page = page }
     }
 
     private var forgets: (title: String, message: String) {

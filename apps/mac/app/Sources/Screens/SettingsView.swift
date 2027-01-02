@@ -15,6 +15,7 @@ struct SettingsView: View {
             OSSection("Languages") { OSList(framed: false) { languages } }
             OSSection("Meetings") { OSList(framed: false) { meetings } }
             OSSection("Ask") { OSList(framed: false) { ask } }
+            OSSection("Agents (MCP)") { agents }
             OSSection("Permissions") { OSList(framed: false) { permissions } }
             OSSection("History") { OSList(framed: false) { history } }
             OSSection("General") {
@@ -147,6 +148,21 @@ struct SettingsView: View {
                 OSFlow { ForEach(model.askFolders, id: \.id) { folder in OSToken(folder.name, removeLabel: "Ask me again in \(folder.name)") { model.askAgain(in: folder) } } }
             }
         }
+    }
+
+    @ViewBuilder private var agents: some View {
+        let agents = app.agents
+        OSList(framed: false) {
+            OSSettingRow("Agent access", note: "Lets AI apps on this Mac work with Openstyle.") {
+                HStack(spacing: OSSpace.space3) {
+                    OSToggle("Agent access", isOn: Binding { agents.isOn } set: { agents.set(on: $0) }, labelHidden: true)
+                    if agents.isOn, agents.fault == nil { OSStatus("Ready", tone: .success) }
+                }
+            }
+        }
+        if agents.isOn, let fault = agents.fault { OSNotice(fault, tone: .warning) { OSButton("Try again", size: .xs) { agents.connect() } } }
+        AgentsNote()
+        AgentRows(app: app, model: agents)
     }
 
     private func texts(_ shortcut: OSHotkey?) -> OSHotkeyRecorder.Texts {

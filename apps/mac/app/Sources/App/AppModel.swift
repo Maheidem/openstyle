@@ -3,24 +3,26 @@ import Observation
 import OpenstyleDesignSystem
 
 enum Page: Int, CaseIterable {
-    case home, dictations, meetings, ask, people, vocabulary, tone, models, settings
+    case home, dictations, meetings, ask, people, importing, vocabulary, tone, models, settings, help
 
-    var title: String { ["Home", "Dictations", "Meetings", "Ask", "People", "Vocabulary", "Cleanup", "Models", "Settings"][rawValue] }
-    /// With ⌘. ⌘6 is free for the next page, and ⌘, opens the settings as in each app of the Mac.
-    var key: String { ["1", "2", "3", "4", "5", "7", "8", "9", ","][rawValue] }
-    var symbol: OSSymbol { [.home, .mic, .meetings, .ask, .people, .vocabulary, .tone, .models, .settings][rawValue] }
+    var title: String { ["Home", "Dictations", "Meetings", "Ask", "People", "Import", "Vocabulary", "Cleanup", "Models", "Settings", "Help"][rawValue] }
+    /// With ⌘. ⌘, opens the settings as in each app of the Mac.
+    var key: String? { ["1", "2", "3", "4", "5", "6", "7", "8", "9", ",", nil][rawValue] }
+    /// At the bottom of the sidebar.
+    var isLast: Bool { self == .settings || self == .help }
+    var symbol: OSSymbol { [.home, .mic, .meetings, .ask, .people, .importFile, .vocabulary, .tone, .models, .settings, .help][rawValue] }
 }
 
 /// The state of the app. The windows only show it, so it stays when they close.
 @MainActor @Observable final class AppModel {
     let core: OpenstyleCore, devices: Devices, output: TextOutput, flow: DictationFlow, meeting: MeetingFlow
-    let dictations: DictationsModel, vocabulary: VocabularyModel, tone: ToneModel, settings: SettingsModel, models: ModelsModel, meetings: MeetingsModel, people: PeopleModel, ask: AskModel
+    let dictations: DictationsModel, vocabulary: VocabularyModel, tone: ToneModel, settings: SettingsModel, models: ModelsModel, meetings: MeetingsModel, people: PeopleModel, ask: AskModel, imports: ImportModel, agents: AgentsModel
     /// The question in the small window over the other apps.
     let quick: AskModel
     /// The sound of a meeting does not go on without its page.
     var page = Page.home { didSet { if page != .meetings { meetings.page?.quiet() }; if page != .people { people.quiet() } } }
     /// The step of the first run. `nil`: the normal window.
-    var setup: SetupView.Step?
+    var setup: SetupView.Step? { didSet { if let setup, setup.rawValue >= SetupView.Step.model.rawValue, agents.rows == nil { agents.look() } } }
     private(set) var hotkeys: [DictationHotkey] = []
     private(set) var microphoneAllowed: Bool?
     private(set) var accessibilityAllowed = false
@@ -54,6 +56,7 @@ enum Page: Int, CaseIterable {
         ask = AskModel(core, board: devices.board)
         quick = AskModel(core, board: devices.board)
         (dictations, vocabulary) = (DictationsModel(core), VocabularyModel(core))
+        (imports, agents) = (ImportModel(core), AgentsModel(core))
         (tone, settings, models) = (ToneModel(core, devices), SettingsModel(core), ModelsModel(core))
         setup = ((try? core.setting(key: "native_setup_done")) ?? nil) == "true" ? nil : .welcome
         models.changed = { [weak self] in self?.refresh(); self?.tone.load() }
@@ -64,12 +67,16 @@ enum Page: Int, CaseIterable {
         meeting.onStart = { [weak self] in self?.meetings.page?.quiet(); self?.people.quiet() }
         meeting.onAttention = { [weak self] in self?.open(.meetings) }
         flow.onSaved = { [weak self] in self?.dictations.load() }
+        imports.onSaved = { [weak self] in self?.dictations.load() }
         refresh()
-        do { try core.openToAgents(listener: AgentCalls { [weak self] in self?.agentChanged() }) } catch { agentsFault = DictationFlow.words(error) }
+        agents.open = { [weak self] in
+            do { try core.openToAgents(listener: AgentCalls { self?.agentChanged() }) } catch { return DictationFlow.words(error) }
+            return nil
+        }
+        agents.onOff = { [weak self] in self?.agentChanged() }
+        agents.connect()
     }
 
-    /// Why the other AI apps cannot reach this one.
-    private(set) var agentsFault: String?
     @ObservationIgnored private var fresh: Task<Void, Never>?
     /// An agent changed something. Many changes at once are one new look. What the person types stays.
     private func agentChanged() {
@@ -232,6 +239,8 @@ enum Page: Int, CaseIterable {
         models.close()
         people.close()
         ask.close()
+        imports.close()
+        agents.close()
         // These save first what the person typed.
         settings.close()
         vocabulary.close()

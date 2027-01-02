@@ -96,6 +96,9 @@ struct SetupView: View {
             row("Accessibility", app.accessibilityAllowed, .accessibility)
             row("Voice model", app.hasVoiceModel, .models)
             OSRow("Shortcut", symbol: .keyboard) { EmptyView() } trailing: { OSKeys(app.caps) }
+            if !app.agents.found.isEmpty {
+                OSRow("Use it with your AI apps", note: "Optional. Found on this Mac: \(app.agents.found.map(\.app.name).joined(separator: ", ")).", symbol: .terminal) { EmptyView() } trailing: { OSButton("Set up…", size: .sm) { app.agents.shows = true } }
+            }
         }
     }
 
