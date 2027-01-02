@@ -3,12 +3,14 @@
 mod common;
 
 use common::Fake;
+use flate2::{Compression, write::GzEncoder};
 use openstyle_core::*;
 use sha2::{Digest, Sha256};
 use std::{
     fs,
     io::{Read, Write},
     net::TcpListener,
+    os::unix::fs::PermissionsExt,
     path::{Path, PathBuf},
     process::Command,
     sync::{
@@ -17,6 +19,7 @@ use std::{
     },
     time::{Duration, Instant},
 };
+use tar::EntryType::{self, Directory, Link, Regular, Symlink};
 
 struct NoSecrets;
 impl SecretStore for NoSecrets {
@@ -28,26 +31,59 @@ impl SecretStore for NoSecrets {
     }
 }
 
-/// An archive as the release has it. The program in it is the false worker.
-fn archive(folder: &Path, program: Option<&str>) -> Vec<u8> {
-    let inside = folder.join("mlx_asr_worker");
-    fs::create_dir_all(&inside).unwrap();
-    if let Some(program) = program {
-        let _ = fs::remove_file(inside.join("mlx_asr_worker"));
-        std::os::unix::fs::symlink(program, inside.join("mlx_asr_worker")).unwrap();
+/// One entry: its path, its kind, and its content or the target of its link.
+type Entry<'a> = (&'a str, EntryType, &'a [u8]);
+
+/// An archive with exactly these entries, also with those that no tool writes.
+fn pack(entries: &[Entry]) -> Vec<u8> {
+    let mut all = tar::Builder::new(GzEncoder::new(vec![], Compression::fast()));
+    for (path, kind, data) in entries {
+        let mut header = tar::Header::new_gnu();
+        header.as_old_mut().name[..path.len()].copy_from_slice(path.as_bytes());
+        header.set_entry_type(*kind);
+        header.set_mode(0o755);
+        let is_file = *kind == EntryType::Regular;
+        if !is_file {
+            header.as_old_mut().linkname[..data.len()].copy_from_slice(data);
+        }
+        let data = if is_file { *data } else { &[] };
+        header.set_size(data.len() as u64);
+        header.set_cksum();
+        all.append(&header, data).unwrap();
     }
-    let file = folder.join("worker.tar.gz");
-    let done = Command::new("/usr/bin/tar")
-        .args([
-            "-czf".as_ref(),
-            file.as_os_str(),
-            "-C".as_ref(),
-            folder.as_os_str(),
-            "mlx_asr_worker".as_ref(),
-        ])
-        .status();
-    assert!(done.unwrap().success());
-    fs::read(file).unwrap()
+    all.into_inner().unwrap().finish().unwrap()
+}
+
+/// The false worker as a file, with a library and a link to it as in the real archive.
+fn archive() -> Vec<u8> {
+    let program = fs::read(common::PROGRAM).unwrap();
+    pack(&[
+        ("mlx_asr_worker/", Directory, b""),
+        ("mlx_asr_worker/mlx_asr_worker", Regular, &program),
+        ("mlx_asr_worker/_internal/", Directory, b""),
+        (
+            "mlx_asr_worker/_internal/libmlx.dylib",
+            Symlink,
+            b"mlx/lib/libmlx.dylib",
+        ),
+        (
+            "mlx_asr_worker/_internal/mlx/lib/back",
+            Symlink,
+            b"../../mlx",
+        ),
+        (
+            "mlx_asr_worker/_internal/mlx/lib/libmlx.dylib",
+            Regular,
+            b"library",
+        ),
+    ])
+}
+
+fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// Gives these bytes to each question, and counts them.
@@ -83,12 +119,10 @@ struct Case {
 
 impl Case {
     fn new() -> Self {
-        let case = Self {
+        Self {
             dir: tempfile::tempdir().unwrap(),
             fake: Fake::start(),
-        };
-        fs::create_dir(case.path("make")).unwrap();
-        case
+        }
     }
     fn path(&self, name: &str) -> PathBuf {
         self.dir.path().join(name)
@@ -97,11 +131,8 @@ impl Case {
         self.path("cache/mlx-asr/runtime/darwin-arm64")
     }
     fn release(&self, version: &str, url: &str, bytes: &[u8]) {
-        let sha256: String = Sha256::digest(bytes)
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
-        let text = serde_json::json!({ "version": version, "url": url, "sha256": sha256, "size": bytes.len() });
+        let program = sha256(&fs::read(common::PROGRAM).unwrap());
+        let text = serde_json::json!({ "version": version, "url": url, "sha256": sha256(bytes), "size": bytes.len(), "program_sha256": program });
         fs::write(self.path("worker.json"), text.to_string()).unwrap();
     }
     fn open(&self) -> Arc<OpenstyleCore> {
@@ -153,7 +184,7 @@ fn wav() -> Vec<u8> {
 #[test]
 fn a_model_brings_its_program_and_works() {
     let case = Case::new();
-    let bytes = archive(&case.path("make"), Some(common::PROGRAM));
+    let bytes = archive();
     let (url, count) = serve(bytes.clone());
     case.release("one", &url, &bytes);
     let core = case.open();
@@ -203,7 +234,7 @@ fn a_model_brings_its_program_and_works() {
 #[test]
 fn another_content_never_gets_its_place() {
     let case = Case::new();
-    let bytes = archive(&case.path("make"), Some(common::PROGRAM));
+    let bytes = archive();
     let mut wrong = bytes.clone();
     *wrong.last_mut().unwrap() ^= 1;
     let (url, _) = serve(wrong);
@@ -218,8 +249,7 @@ fn another_content_never_gets_its_place() {
     core.stop();
 
     // The right content, but without the program in it.
-    fs::remove_dir_all(case.path("make")).unwrap();
-    let empty = archive(&case.path("make"), None);
+    let empty = pack(&[("mlx_asr_worker/", Directory, b"")]);
     let (url, _) = serve(empty.clone());
     case.release("one", &url, &empty);
     let core = case.open();
@@ -245,6 +275,215 @@ fn another_content_never_gets_its_place() {
     }
 }
 
+/// The release names these archives with their right SHA-256, and still nothing of them gets its place or runs.
+#[test]
+fn a_dangerous_archive_never_gets_its_place() {
+    let case = Case::new();
+    let (ran, outside) = (case.path("ran"), case.path("outside.sh"));
+    fs::write(&outside, format!("#!/bin/sh\ntouch '{}'\n", ran.display())).unwrap();
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o755)).unwrap();
+    let outside = outside.to_string_lossy().into_owned();
+    let program = fs::read(common::PROGRAM).unwrap();
+    let good: Entry = ("mlx_asr_worker/mlx_asr_worker", Regular, &program);
+    let inside = "mlx_asr_worker/_internal/link";
+    let cases: Vec<(&str, Vec<Entry>)> = vec![
+        (
+            "the program is a link",
+            vec![("mlx_asr_worker/mlx_asr_worker", Symlink, outside.as_bytes())],
+        ),
+        (
+            "the program is a link inside",
+            vec![
+                ("mlx_asr_worker/_internal/a", Regular, &program),
+                ("mlx_asr_worker/mlx_asr_worker", Symlink, b"_internal/a"),
+            ],
+        ),
+        (
+            "the folder is a link",
+            vec![("mlx_asr_worker", Symlink, b"/tmp"), good],
+        ),
+        (
+            "an absolute link",
+            vec![good, (inside, Symlink, outside.as_bytes())],
+        ),
+        (
+            "a link up",
+            vec![good, (inside, Symlink, b"../../../outside.sh")],
+        ),
+        (
+            "a link to the program",
+            vec![good, (inside, Symlink, b"../mlx_asr_worker")],
+        ),
+        ("a link to nothing", vec![good, (inside, Symlink, b"gone")]),
+        (
+            "a link beside the libraries",
+            vec![good, ("mlx_asr_worker/link", Symlink, b"_internal")],
+        ),
+        // By its words the second one stays inside, but the first one moves it.
+        (
+            "two links",
+            vec![
+                good,
+                ("mlx_asr_worker/_internal/a/b/", Directory, b""),
+                ("mlx_asr_worker/_internal/a/b/up", Symlink, b"../.."),
+                (
+                    "mlx_asr_worker/_internal/a/b/out",
+                    Symlink,
+                    b"up/../mlx_asr_worker",
+                ),
+            ],
+        ),
+        (
+            "a file through a link",
+            vec![
+                good,
+                (inside, Symlink, b"."),
+                ("mlx_asr_worker/_internal/link/file", Regular, b"x"),
+            ],
+        ),
+        (
+            "a file through a link with other letters",
+            vec![
+                good,
+                (inside, Symlink, b"."),
+                ("mlx_asr_worker/_internal/LINK/file", Regular, b"x"),
+            ],
+        ),
+        ("a path twice", vec![good, good]),
+        (
+            "a hard link",
+            vec![good, (inside, Link, b"mlx_asr_worker/mlx_asr_worker")],
+        ),
+        ("a pipe", vec![good, (inside, EntryType::Fifo, b"")]),
+        ("a device", vec![good, (inside, EntryType::Char, b"")]),
+        (
+            "a path up",
+            vec![good, ("mlx_asr_worker/../../evil", Regular, b"x")],
+        ),
+        (
+            "an absolute path",
+            vec![good, ("/tmp/openstyle-evil", Regular, b"x")],
+        ),
+        ("another folder", vec![good, ("more/file", Regular, b"x")]),
+        (
+            "another program",
+            vec![("mlx_asr_worker/mlx_asr_worker", Regular, b"#!/bin/sh\n")],
+        ),
+    ];
+    for (what, entries) in cases {
+        let bytes = pack(&entries);
+        let (url, _) = serve(bytes.clone());
+        case.release("one", &url, &bytes);
+        let core = case.open();
+        core.download_model("local-mlx".into(), ID.into()).unwrap();
+        let ModelState::Failed { text } = ended(&core) else {
+            panic!("{what}: it is there")
+        };
+        assert!(text.contains("has not all its files"), "{what}: {text}");
+        let model = ModelChoice {
+            provider: "local-mlx".into(),
+            id: ID.into(),
+            name: "Qwen".into(),
+        };
+        core.set_default_model(ModelKind::Voice, model).unwrap();
+        let rt = tokio::runtime::Runtime::new().unwrap();
+        assert!(
+            rt.block_on(core.dictate(wav(), DictationOptions::default(), Cancel::new(), None))
+                .is_err(),
+            "{what}"
+        );
+        core.stop();
+        assert!(!case.place().exists(), "{what}");
+        assert!(!ran.exists(), "{what}: it ran");
+        // Nothing stays, and nothing is outside.
+        let left: Vec<_> = fs::read_dir(case.path("cache/mlx-asr"))
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert!(left.iter().all(|n| n == "runtime"), "{what}: {left:?}");
+        assert!(
+            !case.path("cache/evil").exists() && !Path::new("/tmp/openstyle-evil").exists(),
+            "{what}"
+        );
+    }
+}
+
+/// Somebody changes the program that is there, and leaves `metadata.json` as it is. It never runs, and a download repairs it.
+#[test]
+fn a_changed_program_does_not_run() {
+    let case = Case::new();
+    let bytes = archive();
+    let (url, count) = serve(bytes.clone());
+    case.release("one", &url, &bytes);
+    let (ran, outside) = (case.path("ran"), case.path("outside.sh"));
+    let script = format!("#!/bin/sh\ntouch '{}'\n", ran.display());
+    fs::write(&outside, &script).unwrap();
+    fs::set_permissions(&outside, fs::Permissions::from_mode(0o755)).unwrap();
+    let folder = case.place().join("mlx_asr_worker");
+    let program = folder.join("mlx_asr_worker");
+    let link = |to: &Path, at: &Path| std::os::unix::fs::symlink(to, at);
+    let changes: [(&str, &dyn Fn()); 6] = [
+        ("content", &|| fs::write(&program, &script).unwrap()),
+        ("link", &|| {
+            fs::remove_file(&program).unwrap();
+            link(&outside, &program).unwrap();
+        }),
+        ("hard link", &|| {
+            fs::hard_link(&program, case.path("second")).unwrap()
+        }),
+        ("not executable", &|| {
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o644)).unwrap()
+        }),
+        ("folder", &|| {
+            fs::rename(&folder, case.path("moved")).unwrap();
+            link(&case.path("moved"), &folder).unwrap();
+        }),
+        ("library", &|| {
+            let library = folder.join("_internal/libmlx.dylib");
+            fs::remove_file(&library).unwrap();
+            link(&outside, &library).unwrap();
+            // A running app looks at the libraries again only when the program changed too. A new start always looks.
+            fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).unwrap();
+        }),
+    ];
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    let hear = |core: &OpenstyleCore| {
+        rt.block_on(core.dictate(wav(), DictationOptions::default(), Cancel::new(), None))
+    };
+    for (at, (what, change)) in changes.into_iter().enumerate() {
+        let core = case.open();
+        core.download_model("local-mlx".into(), ID.into()).unwrap();
+        assert_eq!(ended(&core), ModelState::Ready, "{what}");
+        assert_eq!(
+            count.load(SeqCst),
+            at + 1,
+            "{what}: one download for each repair"
+        );
+        let model = ModelChoice {
+            provider: "local-mlx".into(),
+            id: ID.into(),
+            name: "Qwen".into(),
+        };
+        core.set_default_model(ModelKind::Voice, model).unwrap();
+        // The app knows the good one already, and nothing started yet.
+        change();
+        assert_eq!(state(&core), ModelState::NotDownloaded, "{what}");
+        let fault = hear(&core).unwrap_err().to_string();
+        assert!(fault.contains("not complete"), "{what}: {fault}");
+        core.stop();
+        assert!(!ran.exists(), "{what}: it ran");
+        let _ = fs::remove_dir_all(case.path("moved"));
+        // No repair by itself in this test.
+        let sql = "DELETE FROM model_configs; DELETE FROM settings";
+        let file = case.path("data/openstyle-native.sqlite");
+        let _ = Command::new("/usr/bin/sqlite3").arg(file).arg(sql).status();
+    }
+    let core = case.open();
+    core.download_model("local-mlx".into(), ID.into()).unwrap();
+    assert_eq!(ended(&core), ModelState::Ready);
+    core.stop();
+}
+
 /// The Electron app left an older program. The app takes the new one by itself, because the person uses such a model.
 #[test]
 fn the_program_renews_itself_after_an_update() {
@@ -258,7 +497,7 @@ fn the_program_renews_itself_after_an_update() {
     )
     .unwrap();
     common::add_model(&case.path("models"), common::ASR[1]);
-    let bytes = archive(&case.path("make"), Some(common::PROGRAM));
+    let bytes = archive();
     let (url, count) = serve(bytes.clone());
     case.release("new", &url, &bytes);
 
@@ -297,7 +536,7 @@ fn the_program_renews_itself_after_an_update() {
 #[test]
 fn the_archive_in_the_app() {
     let case = Case::new();
-    let bytes = archive(&case.path("make"), Some(common::PROGRAM));
+    let bytes = archive();
     common::add_model(&case.path("models"), common::ASR[1]);
     let model = ModelChoice {
         provider: "local-mlx".into(),
@@ -495,4 +734,43 @@ fn the_programs_of_the_app_hear_a_sentence() {
         assert!(file.raw.to_lowercase().contains("fox"), "{}", file.raw);
     }
     core.stop();
+}
+
+/// By hand, with the archive that scripts/build_mlx_asr_worker.sh made and the file of scripts/worker. It runs no model.
+///   OPENSTYLE_WORKER=<build/mlx-worker/mlx-worker.json> cargo nextest run -p fake-providers --test worker
+///   --run-ignored only the_real_archive --no-capture
+#[test]
+#[ignore = "needs the real archive"]
+fn the_real_archive_gets_its_place() {
+    let case = Case::new();
+    let from = PathBuf::from(std::env::var("OPENSTYLE_WORKER").unwrap());
+    fs::copy(&from, case.path("worker.json")).unwrap();
+    fs::copy(
+        from.with_file_name("worker.tar.gz"),
+        case.path("worker.tar.gz"),
+    )
+    .unwrap();
+    let core = case.open();
+    let began = Instant::now();
+    core.download_model("local-mlx".into(), ID.into()).unwrap();
+    assert_eq!(ended(&core), ModelState::Ready);
+    println!("there after {:?}", began.elapsed());
+    let began = Instant::now();
+    (0..20).for_each(|_| assert_eq!(state(&core), ModelState::Ready));
+    println!("20 looks at all models: {:?}", began.elapsed());
+    core.stop();
+    let core = case.open();
+    let began = Instant::now();
+    assert_eq!(state(&core), ModelState::Ready);
+    println!("first look after a new start: {:?}", began.elapsed());
+    core.stop();
+    let links = |folder: &Path| {
+        let out = Command::new("/usr/bin/find")
+            .arg(folder)
+            .args(["-type", "l"])
+            .output()
+            .unwrap();
+        String::from_utf8(out.stdout).unwrap().lines().count()
+    };
+    assert_eq!(links(&case.place()), 23);
 }

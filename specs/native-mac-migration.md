@@ -1030,9 +1030,12 @@ With `OpenstyleDesignSystem` 1.5.9.
 **The local models**
 
 - `whisper-server` and `coreml-asr` are in `Contents/Helpers`, with the signature of the app. `scripts/signature` also refuses a program that needs a newer macOS than the app.
-- The MLX program has 157 MB as an archive. The app has a signed file that names it, with its version, size and SHA-256. The archive is in the app, or the app downloads it. Only the content that the app knows is unpacked, in a folder of its own, and then it takes its place in one step.
-- It is in the folder of the Electron app (`~/.cache/freestyle/mlx-asr/runtime/darwin-arm64`) with the same `metadata.json`. The two apps take it from each other when the version is the right one.
+- The MLX program has 157 MB as an archive. The app has a signed file that names it, with its version, its size, its SHA-256 and that of the program in it. The archive is in the app, or the app downloads it. Only the content that the app knows is unpacked, in a folder of its own, and then it takes its place in one step.
+- It is in the folder of the Electron app (`~/.cache/freestyle/mlx-asr/runtime/darwin-arm64`) with the same `metadata.json`. The Electron app takes the one of this app when the version is the right one. This app takes only the program that its signed file names: another build of the same version comes again as a download.
 - An MLX model is "ready" only with the right program. Its download brings both. After an update of the app, the program renews itself when the person uses such a model and its files are there. An old program never runs.
+- **The archive cannot write or point to another place.** The app looks at each entry first: only files and folders in `mlx_asr_worker/`, and links only between the libraries in `_internal/`. No hard link, no device, no path twice, and no path through a link. The links are written last, and then each one must end at a real file there. The real archive has 23 of them.
+- **The app looks at the program before each start:** a file and not a link, in real folders, with one name on the disk, executable, and with the right SHA-256. The content counts again after each change of the file. When something is wrong, the model is "not downloaded", and a new download repairs it.
+- Limit: a change of a library in `_internal/` shows only when it is a link to the outside. The SHA-256 covers the program itself.
 - The app that people have uses the models that are on the Mac already. Each other build keeps its own in its data folder.
 - The recommended language model depends on the memory of the Mac, as in the Electron app: SenseNova-Loop 9B from 16 GB on, else Gemma 4 E2B.
 
