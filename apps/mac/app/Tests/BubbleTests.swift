@@ -259,9 +259,10 @@ import XCTest
         model.send(try question("When do we ship?", [["content": ["On ", "Friday."], "gap": 200]]))
         await down(key)
         XCTAssertFalse(isOpen)
+        XCTAssertEqual(app.ask.threads.count, 1, "the page shows it at once")
         await answered()
-        app.ask.load()
-        XCTAssertEqual(app.ask.threads.count, 1)
+        app.ask.open(model.open)
+        XCTAssertEqual(app.ask.messages.count, 2)
         // The end of the app closes the window.
         await down(key)
         XCTAssertTrue(isOpen)

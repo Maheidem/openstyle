@@ -56,7 +56,7 @@ struct AskBubbleView: View {
                 OSQuestion(question.text)
                 if model.isBusy { LiveAnswer(model: model, compact: true, onSource: show) } else if let answer = model.messages.last, !answer.isUser { AnswerView(model: model, message: answer, isLast: true, compact: true, onSource: show) } else { NoAnswer(model: model) }
             }
-            if let fault = model.fault ?? model.readFault.map({ .init(words: $0, place: .list) }), !model.hasCard(fault) { AskFault(fault: fault) { app.leaveBubble(to: .models) } }
+            if let fault = model.fault ?? model.readFault.map({ .init(words: $0, place: .list) }), !model.hasCard(fault) { AskFault(fault: fault) { app.open(.models) } }
         } footer: {
             if let wider = model.wider { OSButton("Ask in \(model.name(of: wider))", kind: .ghost, size: .sm) { model.widen() }.disabled(model.isBusy) }
             Spacer(minLength: 0)
@@ -66,7 +66,7 @@ struct AskBubbleView: View {
 
     private func show(_ source: AskSource) {
         guard source.isThere else { return }
-        app.leaveBubble(to: .meetings)
+        app.open(.meetings)
         app.show(source)
     }
 }

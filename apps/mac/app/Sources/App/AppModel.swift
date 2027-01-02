@@ -144,13 +144,12 @@ enum Page: Int, CaseIterable {
         case .nothing: .all
         }
     }
-    func leaveBubble(to page: Page) { closeBubble(); open(page) }
-    /// The same conversation with all its room. A question that did not go yet comes along.
+    /// The same conversation with all its room. A question that did not go yet comes along. The small window closes when the main one gets the keyboard.
     func openInAsk() {
         ask.show(quick.scope)
         ask.open(quick.open)
         if !quick.text.isEmpty { (ask.text, quick.text) = (quick.text, "") }
-        leaveBubble(to: .ask)
+        open(.ask)
     }
     /// The page can show what the small window wrote.
     func bubbleClosed() { if page == .ask { ask.load() } }
