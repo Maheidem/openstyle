@@ -257,3 +257,23 @@ fn a_fault_leaves_nothing_half() {
     assert_eq!(fs::read(case.path("freestyle.db")).unwrap(), bytes);
     assert!(!case.path(FILE).exists());
 }
+
+/// The Electron app crashed: its newest rows are only in the WAL, and nobody has the file open. Whoever opens it with
+/// SQLite now moves these rows and removes the WAL. This app must not.
+#[test]
+fn after_a_crash_of_the_electron_app() {
+    let (open, case) = (Case::new(), Case(tempfile::tempdir().unwrap()));
+    let electron = Connection::open(open.path("freestyle.db")).unwrap();
+    let sql = "PRAGMA journal_mode = WAL; INSERT INTO settings (key, value) VALUES ('owner_name', 'Zoe');";
+    electron.execute_batch(sql).unwrap();
+    for name in ["freestyle.db", "freestyle.db-wal"] {
+        fs::write(case.path(name), fs::read(open.path(name)).unwrap()).unwrap();
+    }
+    let before = case.old();
+    assert_eq!(before.len(), 2);
+    assert_eq!(case.take().unwrap(), Took::Data);
+    assert!(case.old() == before, "the old files changed");
+    let db = case.open();
+    assert_eq!(setting(&db, "owner_name").as_deref(), Some("Zoe"));
+    assert_eq!(rows(&db.conn), rows(&electron));
+}
