@@ -1,0 +1,1689 @@
+[
+  {
+    "name": "list_meetings",
+    "description": "List the meetings, newest first, one page at a time. Each item is short: id, title, started_at, duration_ms, status, folder_id, folder_path, tags and the kind of the running job. total counts all meetings of the filter. For the summary, the notes and the transcript, use get_meeting and get_transcript.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "folder_id": {
+          "description": "Only the meetings of this folder (from list_folders). A parent folder includes its child folders. \"none\" gives the meetings with no folder.",
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "description": "Only the meetings of this folder, by path. The folder path: \"Parent/Child\" for a child folder, \"Parent\" for a top-level folder. Names match without case. Give folder_id or path, not both.",
+          "type": "string",
+          "minLength": 1
+        },
+        "limit": {
+          "description": "The number of items to give, 1 to 100. The default is 20.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "offset": {
+          "description": "The number of items to skip. Call again with offset = next_offset until next_offset is null.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "get_meeting",
+    "description": "Get one meeting: title, status, language, context, tags, calendar event, summary and the running job. stored_asr_segments counts the raw ASR rows of both channels, also the failed, empty and filtered rows. It is not the transcript length: get_transcript total counts the merged transcript segments, so it is often smaller.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "meeting_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The meeting id (from list_meetings)."
+        }
+      },
+      "required": ["meeting_id"]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "update_meeting",
+    "description": "Change the title, the language or the context notes of a meeting. Give at least one field. Fields you do not give stay the same.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "meeting_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The meeting id (from list_meetings)."
+        },
+        "title": {
+          "description": "The new title.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 512
+        },
+        "language": {
+          "description": "The transcription language code, for example \"en\". null clears it.",
+          "anyOf": [
+            { "type": "string", "minLength": 2, "maxLength": 8 },
+            { "type": "null" }
+          ]
+        },
+        "context": {
+          "description": "Free-text notes about the meeting. Summary and speaker naming use them. null or empty clears them.",
+          "anyOf": [{ "type": "string", "maxLength": 2000 }, { "type": "null" }]
+        }
+      },
+      "required": ["meeting_id"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "set_calendar_link",
+    "description": "Link a meeting to a calendar event, or remove the link with event: null. An empty title, or a title that came from the old event, takes the event title.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "meeting_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The meeting id (from list_meetings)."
+        },
+        "event": {
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 512,
+                  "description": "The calendar event id."
+                },
+                "title": {
+                  "type": "string",
+                  "maxLength": 512,
+                  "description": "The event title."
+                },
+                "start": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "The event start, epoch milliseconds."
+                },
+                "end": {
+                  "type": "integer",
+                  "minimum": -9007199254740991,
+                  "maximum": 9007199254740991,
+                  "description": "The event end, epoch milliseconds."
+                },
+                "url": {
+                  "anyOf": [
+                    { "type": "string", "maxLength": 2048 },
+                    { "type": "null" }
+                  ],
+                  "description": "The meeting link, or null."
+                },
+                "attendees": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "name": { "type": "string", "maxLength": 200 },
+                      "email": { "type": "string", "maxLength": 320 },
+                      "isOrganizer": { "type": "boolean" }
+                    },
+                    "required": ["name", "email", "isOrganizer"]
+                  },
+                  "description": "The attendees of the event."
+                }
+              },
+              "required": ["id", "title", "start", "end", "url", "attendees"]
+            },
+            { "type": "null" }
+          ],
+          "description": "The event to link, or null to remove the link."
+        }
+      },
+      "required": ["meeting_id", "event"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "set_attendees",
+    "description": "Set the full attendee list of a meeting by hand. It needs no calendar event, and a linked event stays linked. Speaker naming uses the names. An empty list removes all attendees.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "meeting_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The meeting id (from list_meetings)."
+        },
+        "attendees": {
+          "maxItems": 200,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200,
+                "description": "The attendee name."
+              },
+              "email": {
+                "description": "The attendee email, if known.",
+                "type": "string",
+                "maxLength": 320
+              }
+            },
+            "required": ["name"]
+          },
+          "description": "All attendees of the meeting."
+        }
+      },
+      "required": ["meeting_id", "attendees"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_tags",
+    "description": "List the meeting tags with the number of meetings for each tag, one page at a time.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "limit": {
+          "description": "The number of items to give, 1 to 100. The default is 20.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "offset": {
+          "description": "The number of items to skip. Call again with offset = next_offset until next_offset is null.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "set_meeting_tags",
+    "description": "Set the full tag list of a meeting. The list replaces the old tags. An empty list removes all tags.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "meeting_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The meeting id (from list_meetings)."
+        },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "All tag names that the meeting must have."
+        }
+      },
+      "required": ["meeting_id", "tags"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "move_meetings",
+    "description": "Move meetings into a folder (folder_id or path), or out of all folders with folder_id: null.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "meeting_ids": {
+          "minItems": 1,
+          "maxItems": 200,
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 },
+          "description": "The meetings to move."
+        },
+        "folder_id": {
+          "description": "The target folder id (from list_folders), or null for no folder.",
+          "anyOf": [{ "type": "string", "minLength": 1 }, { "type": "null" }]
+        },
+        "path": {
+          "description": "The folder path: \"Parent/Child\" for a child folder, \"Parent\" for a top-level folder. Names match without case. Give folder_id or path, not both.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["meeting_ids"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "delete_meeting",
+    "description": "Delete a meeting with its audio, transcript and summary. This cannot be undone. A running job on it stops.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "meeting_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The meeting id (from list_meetings)."
+        },
+        "confirm": {
+          "description": "Set true only after the user agreed to this delete. Without it the tool does nothing.",
+          "type": "boolean"
+        }
+      },
+      "required": ["meeting_id"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "search_meetings",
+    "description": "Search the meetings by meaning (transcript, title, tags, summary). Gives the best hits with a snippet. Each hit has folder_id and folder_path. When search is off, the answer gives the reason.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "query": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The search text."
+        },
+        "folder_id": {
+          "description": "Search only in the meetings of this folder (from list_folders). A parent folder includes its child folders. \"none\" gives the meetings with no folder.",
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "description": "Search only in the meetings of this folder, by path. The folder path: \"Parent/Child\" for a child folder, \"Parent\" for a top-level folder. Names match without case. Give folder_id or path, not both.",
+          "type": "string",
+          "minLength": 1
+        },
+        "tags": {
+          "description": "Only meetings with one of these tags.",
+          "type": "array",
+          "items": { "type": "string" }
+        },
+        "k": {
+          "description": "The number of hits, 1 to 50. The default is 10. Each hit has a snippet of at most 400 characters.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 50
+        }
+      },
+      "required": ["query"]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "get_live_transcript",
+    "description": "Read the live transcript of the meeting that records now. recording is true while the meeting records; paused is true while the user paused it. live_transcriber is the state of the live transcription (starting, warming, ready or unavailable), not of the meeting. Each final line has a seq. To follow the transcript, call again with since_seq = cursor of the last answer: you get each new final line once, from both channels. A line can come again with a higher seq when its text changes; keep the one with the highest seq for the same source and startMs. partial holds the open line of each channel (mic is the user, system is the others).",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "meeting_id": {
+          "description": "The recording meeting. Leave it out to use the meeting that records now.",
+          "type": "string",
+          "minLength": 1
+        },
+        "since_seq": {
+          "description": "Give only the final lines with a seq above this value (the cursor of the last answer).",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "since_ms": {
+          "description": "Old cursor, kept for old callers: the final lines that end after this time (ms from the recording start). It can skip a line of the other channel. Use since_seq.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "get_transcript",
+    "description": "Read the transcript of a meeting, one page at a time, in time order. Each segment has the speaker, the times, the raw text and the enhanced text. The answer also lists the speaker labels. Call again with offset = next_offset until next_offset is null.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "meeting_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The meeting id (from list_meetings)."
+        },
+        "offset": {
+          "description": "The first segment to give. The default is 0.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "limit": {
+          "description": "The number of segments to give, 1 to 1000. The default is 200.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 1000
+        }
+      },
+      "required": ["meeting_id"]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "set_enhanced_segments",
+    "description": "Write the enhanced (fixed) text of transcript segments, for example to correct names. The raw ASR text never changes. The segment ids come from get_transcript. null or an empty text removes the enhanced text of a segment.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "meeting_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The meeting id (from list_meetings)."
+        },
+        "segments": {
+          "minItems": 1,
+          "maxItems": 5000,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The segment id (from get_transcript)."
+              },
+              "enhanced_text": {
+                "anyOf": [
+                  { "type": "string", "maxLength": 20000 },
+                  { "type": "null" }
+                ],
+                "description": "The fixed text of the segment, or null."
+              }
+            },
+            "required": ["id", "enhanced_text"],
+            "additionalProperties": false
+          },
+          "description": "The segments to change. Other segments stay the same."
+        }
+      },
+      "required": ["meeting_id", "segments"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "update_speaker",
+    "description": "Name a speaker of a meeting, or merge one speaker label into another. The labels come from get_transcript (speakers).",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "meeting_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The meeting id (from list_meetings)."
+        },
+        "label": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The speaker label, for example \"S1\"."
+        },
+        "display_name": {
+          "description": "The real name of the speaker. null clears it.",
+          "anyOf": [
+            { "type": "string", "minLength": 1, "maxLength": 80 },
+            { "type": "null" }
+          ]
+        },
+        "merged_into": {
+          "description": "Merge this label into that label. null removes the merge.",
+          "anyOf": [
+            { "type": "string", "minLength": 1, "maxLength": 16 },
+            { "type": "null" }
+          ]
+        }
+      },
+      "required": ["meeting_id", "label"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "get_summary_versions",
+    "description": "List the older summaries of a meeting, newest first. The current summary is in get_meeting.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "meeting_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The meeting id (from list_meetings)."
+        }
+      },
+      "required": ["meeting_id"]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "set_summary",
+    "description": "Replace the summary of a meeting with your own. The old summary stays in get_summary_versions. Give the Markdown text and the same content as summary_json; the folder Overview reads its action items, decisions and open questions.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "meeting_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The meeting id (from list_meetings)."
+        },
+        "markdown": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200000,
+          "description": "The summary as Markdown, as the app shows it."
+        },
+        "summary_json": {
+          "type": "object",
+          "properties": {
+            "overview": {
+              "type": "string",
+              "maxLength": 1500,
+              "description": "A short overview paragraph."
+            },
+            "keyPoints": {
+              "type": "array",
+              "items": { "type": "string", "maxLength": 1500 },
+              "description": "The key points."
+            },
+            "decisions": {
+              "type": "array",
+              "items": { "type": "string", "maxLength": 1500 },
+              "description": "The decisions."
+            },
+            "actionItems": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "properties": {
+                  "task": {
+                    "type": "string",
+                    "maxLength": 1500,
+                    "description": "The task."
+                  },
+                  "owner": {
+                    "anyOf": [
+                      { "type": "string", "maxLength": 80 },
+                      { "type": "null" }
+                    ],
+                    "description": "Who does it, or null."
+                  },
+                  "due": {
+                    "anyOf": [
+                      { "type": "string", "maxLength": 80 },
+                      { "type": "null" }
+                    ],
+                    "description": "When, as spoken (\"next Friday\"), or null."
+                  }
+                },
+                "required": ["task", "owner", "due"]
+              },
+              "description": "The action items."
+            },
+            "openQuestions": {
+              "type": "array",
+              "items": { "type": "string", "maxLength": 1500 },
+              "description": "The open questions."
+            }
+          },
+          "required": [
+            "overview",
+            "keyPoints",
+            "decisions",
+            "actionItems",
+            "openQuestions"
+          ],
+          "description": "The summary fields."
+        }
+      },
+      "required": ["meeting_id", "markdown", "summary_json"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "start_meeting_job",
+    "description": "Start a job on a meeting: transcribe (full new pass), retry_failed (only failed chunks), diarize (find speakers), enhance (fix the transcript, then summarize) or summarize. Most jobs run in the background: follow them with list_jobs or get_meeting.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "meeting_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The meeting id (from list_meetings)."
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "enhance",
+            "summarize",
+            "transcribe",
+            "retry_failed",
+            "diarize"
+          ],
+          "description": "The job to start."
+        }
+      },
+      "required": ["meeting_id", "kind"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "cancel_meeting_job",
+    "description": "Ask the running job of a meeting to stop. Finished parts stay. Speaker identification cannot stop.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "meeting_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The meeting id (from list_meetings)."
+        }
+      },
+      "required": ["meeting_id"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_jobs",
+    "description": "List the meeting jobs that run or wait, and the state of the built-in models.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {}
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_folders",
+    "description": "List the meeting folders with their meeting counts and dates, one page at a time. Each folder has its id, its path and parent_id. The counts of a parent include its child folders. Folders have 2 levels: a top-level folder can hold child folders; a child folder cannot. The path of a child is \"Parent/Child\". need_stage.<stage>.ready counts the meetings that need that stage and can run it now; blocked counts the ones that need it but cannot run it (no audio, or no AI model). A meeting that was transcribed again after its summary has a summary and also needs summarize.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "limit": {
+          "description": "The number of items to give, 1 to 100. The default is 20.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "offset": {
+          "description": "The number of items to skip. Call again with offset = next_offset until next_offset is null.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "create_folder",
+    "description": "Create a meeting folder. The name must be new under its parent, and it cannot contain \"/\". Folders have 2 levels: a top-level folder can hold child folders; a child folder cannot. The path of a child is \"Parent/Child\".",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The folder name."
+        },
+        "description": {
+          "description": "What the folder is about.",
+          "anyOf": [{ "type": "string" }, { "type": "null" }]
+        },
+        "color": {
+          "description": "The folder color. null removes it.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "red",
+                "orange",
+                "amber",
+                "green",
+                "teal",
+                "blue",
+                "violet",
+                "pink"
+              ]
+            },
+            { "type": "null" }
+          ]
+        },
+        "parent": {
+          "description": "The parent folder: its path (\"Parent\") or its id. Leave it out for a top-level folder.",
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "required": ["name"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "update_folder",
+    "description": "Change the name, the description, the color or the parent of a folder. Give at least one field. Folders have 2 levels: a top-level folder can hold child folders; a child folder cannot. The path of a child is \"Parent/Child\".",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "folder_id": {
+          "description": "The folder id (from list_folders).",
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "description": "The folder path: \"Parent/Child\" for a child folder, \"Parent\" for a top-level folder. Names match without case. Give folder_id or path, not both.",
+          "type": "string",
+          "minLength": 1
+        },
+        "name": {
+          "description": "The new name.",
+          "type": "string",
+          "minLength": 1
+        },
+        "description": {
+          "description": "The new description. null clears it.",
+          "anyOf": [{ "type": "string" }, { "type": "null" }]
+        },
+        "color": {
+          "description": "The folder color. null removes it.",
+          "anyOf": [
+            {
+              "type": "string",
+              "enum": [
+                "red",
+                "orange",
+                "amber",
+                "green",
+                "teal",
+                "blue",
+                "violet",
+                "pink"
+              ]
+            },
+            { "type": "null" }
+          ]
+        },
+        "parent": {
+          "description": "Move the folder: the new parent as a path (\"Parent\") or an id. null or \"\" moves it to the top level. A folder with child folders cannot get a parent.",
+          "anyOf": [{ "type": "string" }, { "type": "null" }]
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "delete_folder",
+    "description": "Delete an empty folder. Move its meetings out first (move_meetings), and move or delete its child folders. This cannot be undone.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "folder_id": {
+          "description": "The folder id (from list_folders).",
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "description": "The folder path: \"Parent/Child\" for a child folder, \"Parent\" for a top-level folder. Names match without case. Give folder_id or path, not both.",
+          "type": "string",
+          "minLength": 1
+        },
+        "confirm": {
+          "description": "Set true only after the user agreed to this delete. Without it the tool does nothing.",
+          "type": "boolean"
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "get_folder_overview",
+    "description": "Get the Overview of a folder: the action items, decisions and open questions from the summaries of its meetings. A parent folder includes its child folders. Each action item has a key for set_action_item_done. counts.with_summary counts the meetings that have a summary, also an old one. need_stage.<stage>.ready counts the meetings that need that stage and can run it now; blocked counts the ones that need it but cannot run it (no audio, or no AI model). A meeting that was transcribed again after its summary has a summary and also needs summarize.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "folder_id": {
+          "description": "The folder id (from list_folders).",
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "description": "The folder path: \"Parent/Child\" for a child folder, \"Parent\" for a top-level folder. Names match without case. Give folder_id or path, not both.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "set_action_item_done",
+    "description": "Mark an action item of a folder Overview as done or not done. On a parent folder, the mark of an item from a child folder is saved on the child folder.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "folder_id": {
+          "description": "The folder id (from list_folders).",
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "description": "The folder path: \"Parent/Child\" for a child folder, \"Parent\" for a top-level folder. Names match without case. Give folder_id or path, not both.",
+          "type": "string",
+          "minLength": 1
+        },
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The action item key (from get_folder_overview)."
+        },
+        "done": {
+          "type": "boolean",
+          "description": "true marks it done, false marks it open."
+        }
+      },
+      "required": ["key", "done"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "get_folder_standing",
+    "description": "Get the saved standing text of a folder (where the project stands now). It does not call a model.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "folder_id": {
+          "description": "The folder id (from list_folders).",
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "description": "The folder path: \"Parent/Child\" for a child folder, \"Parent\" for a top-level folder. Names match without case. Give folder_id or path, not both.",
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "set_folder_standing",
+    "description": "Save your own standing text of a folder (where the project stands now), as bullets. It replaces the saved text and calls no model.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "folder_id": {
+          "description": "The folder id (from list_folders).",
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "description": "The folder path: \"Parent/Child\" for a child folder, \"Parent\" for a top-level folder. Names match without case. Give folder_id or path, not both.",
+          "type": "string",
+          "minLength": 1
+        },
+        "bullets": {
+          "minItems": 1,
+          "maxItems": 6,
+          "type": "array",
+          "items": { "type": "string", "minLength": 1, "maxLength": 240 },
+          "description": "One short line for each bullet, 6 at most, with no list marks."
+        }
+      },
+      "required": ["bullets"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_ask_threads",
+    "description": "List the Ask threads (questions about meetings), newest first, one page at a time. Give meeting_id, or folder_id or path, for the threads of that scope. Give neither for the threads about all meetings. A folder gives only the threads asked on that folder, not on its child folders. Each thread has folder_id and folder_path.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "meeting_id": {
+          "description": "The threads about this meeting.",
+          "type": "string",
+          "minLength": 1
+        },
+        "folder_id": {
+          "description": "The threads about this folder.",
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "description": "The folder path: \"Parent/Child\" for a child folder, \"Parent\" for a top-level folder. Names match without case. Give folder_id or path, not both.",
+          "type": "string",
+          "minLength": 1
+        },
+        "limit": {
+          "description": "The number of items to give, 1 to 100. The default is 20.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "offset": {
+          "description": "The number of items to skip. Call again with offset = next_offset until next_offset is null.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "get_ask_thread",
+    "description": "Get one Ask thread with all its questions and answers.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "thread_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The thread id (from list_ask_threads)."
+        }
+      },
+      "required": ["thread_id"]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "rename_ask_thread",
+    "description": "Give an Ask thread a new title.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "thread_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The thread id (from list_ask_threads)."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200,
+          "description": "The new title."
+        }
+      },
+      "required": ["thread_id", "title"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "delete_ask_thread",
+    "description": "Delete an Ask thread with all its questions and answers. This cannot be undone.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "thread_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The thread id (from list_ask_threads)."
+        },
+        "confirm": {
+          "description": "Set true only after the user agreed to this delete. Without it the tool does nothing.",
+          "type": "boolean"
+        }
+      },
+      "required": ["thread_id"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_dictations",
+    "description": "List the dictation history, newest first, one page at a time. Each item has the raw text, the cleaned text and the models.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "search": {
+          "description": "Only dictations that contain this text.",
+          "type": "string"
+        },
+        "limit": {
+          "description": "The number of items to give, 1 to 100. The default is 20.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "offset": {
+          "description": "The number of items to skip. Call again with offset = next_offset until next_offset is null.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        },
+        "start_date": {
+          "description": "Only dictations on or after this date (YYYY-MM-DD).",
+          "type": "string"
+        },
+        "end_date": {
+          "description": "Only dictations on or before this date (YYYY-MM-DD).",
+          "type": "string"
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "get_dictation",
+    "description": "Get one dictation of the history.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "dictation_id": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The dictation id (from list_dictations)."
+        }
+      },
+      "required": ["dictation_id"]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "delete_dictation",
+    "description": "Delete one dictation of the history. This cannot be undone.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "dictation_id": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The dictation id (from list_dictations)."
+        },
+        "confirm": {
+          "description": "Set true only after the user agreed to this delete. Without it the tool does nothing.",
+          "type": "boolean"
+        }
+      },
+      "required": ["dictation_id"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_open_items",
+    "description": "List the open items (action items, decisions and questions) that the meetings raised, newest mark first, one page at a time. Each item has its marks (raised, open, done, dropped, changed) in date order. nowStatus is the last mark.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "folder_id": {
+          "description": "Only the items of this folder (from list_folders). A parent folder includes its child folders. \"none\" gives the meetings with no folder.",
+          "type": "string",
+          "minLength": 1
+        },
+        "path": {
+          "description": "Only the items of this folder, by path. The folder path: \"Parent/Child\" for a child folder, \"Parent\" for a top-level folder. Names match without case. Give folder_id or path, not both.",
+          "type": "string",
+          "minLength": 1
+        },
+        "kind": {
+          "description": "Only items of this kind.",
+          "type": "string",
+          "enum": ["action", "decision", "question"]
+        },
+        "status": {
+          "description": "open (the default): not done and not dropped. done: done or dropped. all: every item.",
+          "type": "string",
+          "enum": ["open", "done", "all"]
+        },
+        "limit": {
+          "description": "The number of items to give, 1 to 100. The default is 20.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "offset": {
+          "description": "The number of items to skip. Call again with offset = next_offset until next_offset is null.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "create_open_item",
+    "description": "Add a new open item that a meeting raised. The item goes to the folder of the meeting and gets a raised mark.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "meeting_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The meeting that raised the item (from list_meetings)."
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["action", "decision", "question"],
+          "description": "action, decision or question."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000,
+          "description": "The item, in one line."
+        },
+        "quote": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "A short quote from the meeting transcript that shows this. quote_ok in the answer says if the quote was found."
+        },
+        "owner": {
+          "description": "Who owns the item, if known.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        }
+      },
+      "required": ["meeting_id", "kind", "text", "quote"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "update_open_item",
+    "description": "Change the text or the kind of an open item. Give at least one field. To change its state, use add_open_item_mark.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "item_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The open item id (from list_open_items)."
+        },
+        "text": {
+          "description": "The new text.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1000
+        },
+        "kind": {
+          "description": "The new kind.",
+          "type": "string",
+          "enum": ["action", "decision", "question"]
+        }
+      },
+      "required": ["item_id"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "add_open_item_mark",
+    "description": "Record what a meeting says about an open item: still open, done, dropped or changed. The meeting must be in the folder of the item, or in a child folder of it. Marks cannot be changed or removed.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "item_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The open item id (from list_open_items)."
+        },
+        "meeting_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The meeting that says this (from list_meetings)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["open", "done", "dropped", "changed"],
+          "description": "The state of the item after this meeting."
+        },
+        "quote": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 240,
+          "description": "A short quote from the meeting transcript that shows this. quote_ok in the answer says if the quote was found."
+        },
+        "owner": {
+          "description": "Who owns the item, if known.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "reason": {
+          "description": "Why the state changed, if the meeting says it.",
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 500
+        }
+      },
+      "required": ["item_id", "meeting_id", "status", "quote"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "delete_open_item",
+    "description": "Delete an open item with all its marks. This cannot be undone.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "item_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The open item id (from list_open_items)."
+        },
+        "confirm": {
+          "description": "Set true only after the user agreed to this delete. Without it the tool does nothing.",
+          "type": "boolean"
+        }
+      },
+      "required": ["item_id"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_vocabulary",
+    "description": "List the vocabulary entries (terms and notes), one page at a time.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "search": {
+          "description": "Only entries whose term or notes contain this text.",
+          "type": "string"
+        },
+        "limit": {
+          "description": "The number of items to give, 1 to 100. The default is 20.",
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100
+        },
+        "offset": {
+          "description": "The number of items to skip. Call again with offset = next_offset until next_offset is null.",
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 9007199254740991
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "add_vocabulary",
+    "description": "Add vocabulary entries. A term that exists already is skipped. The answer gives the counts of imported and skipped entries.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "entries": {
+          "minItems": 1,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "term": {
+                "type": "string",
+                "minLength": 1,
+                "description": "The term, for example a name or a product."
+              },
+              "notes": {
+                "description": "How to say or use the term.",
+                "anyOf": [{ "type": "string" }, { "type": "null" }]
+              }
+            },
+            "required": ["term"]
+          },
+          "description": "The entries to add."
+        }
+      },
+      "required": ["entries"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "update_vocabulary",
+    "description": "Change the term or the notes of a vocabulary entry.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "vocabulary_id": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The entry id (from list_vocabulary)."
+        },
+        "term": {
+          "description": "The new term.",
+          "type": "string",
+          "minLength": 1
+        },
+        "notes": {
+          "description": "The new notes. An empty text clears them.",
+          "type": "string"
+        }
+      },
+      "required": ["vocabulary_id"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "delete_vocabulary",
+    "description": "Delete a vocabulary entry. This cannot be undone.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "vocabulary_id": {
+          "type": "integer",
+          "exclusiveMinimum": 0,
+          "maximum": 9007199254740991,
+          "description": "The entry id (from list_vocabulary)."
+        },
+        "confirm": {
+          "description": "Set true only after the user agreed to this delete. Without it the tool does nothing.",
+          "type": "boolean"
+        }
+      },
+      "required": ["vocabulary_id"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": true,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_settings",
+    "description": "List the app settings that you can change, with the type, the allowed values, a description and the current value. value null means the default.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {}
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "set_setting",
+    "description": "Change one app setting. The key must come from list_settings. Give the value as text: \"true\"/\"false\" for a boolean, digits for an integer, JSON text for a json setting.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "key": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The setting key (from list_settings)."
+        },
+        "value": { "type": "string", "description": "The new value, as text." }
+      },
+      "required": ["key", "value"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "get_app_settings",
+    "description": "Get the app-shell settings of the Openstyle app: pill_position, auto_update, update_channel and launch_at_login. They need the running app.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {}
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "set_app_settings",
+    "description": "Change app-shell settings of the Openstyle app. Give at least one field. A switch of update_channel to stable on a Dev (alpha) build installs the Stable version at once. The answer holds all four values after the change.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "pill_position": {
+          "description": "Where the dictation pill shows on the screen.",
+          "type": "string",
+          "enum": ["top-center", "top-right", "bottom-center", "bottom-right"]
+        },
+        "auto_update": {
+          "description": "true: the app looks for updates by itself.",
+          "type": "boolean"
+        },
+        "update_channel": {
+          "description": "The update channel.",
+          "type": "string",
+          "enum": ["stable", "dev"]
+        },
+        "launch_at_login": {
+          "description": "true: the app starts when the user logs in.",
+          "type": "boolean"
+        }
+      }
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "list_models",
+    "description": "List the models: configured (the speech and LLM models set up in the app), builtin (the local MLX LLMs with download state) and task_assignments (which model each LLM task uses).",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {}
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "download_model",
+    "description": "Start the download of a built-in local LLM. It runs in the background. Follow it with get_download_status.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "model_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The id of a built-in local model (from list_models, builtin.models[].model)."
+        }
+      },
+      "required": ["model_id"]
+    },
+    "annotations": {
+      "readOnlyHint": false,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  },
+  {
+    "name": "get_download_status",
+    "description": "Get the download state of a built-in local LLM: status, progress and error.",
+    "inputSchema": {
+      "type": "object",
+      "$schema": "https://json-schema.org/draft/2020-12/schema",
+      "properties": {
+        "model_id": {
+          "type": "string",
+          "minLength": 1,
+          "description": "The id of a built-in local model (from list_models, builtin.models[].model)."
+        }
+      },
+      "required": ["model_id"]
+    },
+    "annotations": {
+      "readOnlyHint": true,
+      "destructiveHint": false,
+      "idempotentHint": true,
+      "openWorldHint": false
+    }
+  }
+]
