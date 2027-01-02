@@ -35,6 +35,9 @@ enum Page: Int, CaseIterable {
     private(set) var askHotkeyFault = false
     @ObservationIgnored var toggleBubble: () -> Void = {}
     @ObservationIgnored var closeBubble: () -> Void = {}
+    /// The small window closed before its answer was complete.
+    @ObservationIgnored private var isUnseen = false
+    @ObservationIgnored private var isHandedOver = false
     @ObservationIgnored private var stops: [() -> Void] = []
     /// What the app listens to. `ask`: the hotkey for the small window.
     private struct Listening: Equatable { var all: [DictationHotkey] = [], ask: AskHotkey? }
@@ -148,11 +151,23 @@ enum Page: Int, CaseIterable {
     func openInAsk() {
         ask.show(quick.scope)
         ask.open(quick.open)
-        if !quick.text.isEmpty { (ask.text, quick.text) = (quick.text, "") }
+        // What the person wrote on the page stays there, and the other words stay in the small window.
+        if quick.hasText, !ask.hasText { (ask.text, quick.text) = (quick.text, "") }
+        isHandedOver = true
         open(.ask)
     }
     /// The page can show what the small window wrote.
-    func bubbleClosed() { if page == .ask { ask.load() } }
+    func bubbleClosed() {
+        // The page has the conversation now, so the small window lets it go.
+        if isHandedOver { quick.open(nil) }
+        (isUnseen, isHandedOver) = (quick.isBusy, false)
+        if page == .ask { ask.load() }
+    }
+    /// The small window opens. An answer that still comes, or that ended without the window, is there first.
+    func beginQuick() {
+        if !quick.isBusy, !isUnseen || quick.open == nil { quick.begin(inSight) }
+        isUnseen = false
+    }
 
     func allowMicrophone() async {
         if microphoneAllowed == nil { microphoneAllowed = await devices.askForMicrophone() } else { devices.openSettings(.microphone) }

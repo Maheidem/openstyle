@@ -933,7 +933,7 @@ In the 2 other questions, Gemma gives an empty answer. The Electron app saves it
 
 ## 28. Phase 3-4b Evidence: Ask from Any App (2027-01-02)
 
-With `OpenstyleDesignSystem` 1.5.8.
+With `OpenstyleDesignSystem` 1.5.9.
 
 | What | File |
 |---|---|
@@ -941,9 +941,9 @@ With `OpenstyleDesignSystem` 1.5.8.
 | The small window, and the wait of a dictation | `app/Sources/Ask/AskBubble.swift` |
 | The keys of both, and what is in sight | `app/Sources/App/AppModel.swift` |
 
-- **The shortcut:** Control, Option and K, or another one with a modifier and a key. It is off until the person turns on "Ask from any app" in Settings. The switch is the one of the Electron app (`meeting_chat_enabled`), so who had it on has it on. Here it is only for this window, and the page always shows. A dictation with the same keys goes first, and Settings says so.
+- **The shortcut:** Control, Option and K, or another one with a modifier and a key. It is off until the person turns on "Ask from any app" in Settings. The switch is the one of the Electron app (`meeting_chat_enabled`), so who had it on has it on. Here it is only for this window, and the page always shows. A dictation with the same keys goes first, and Settings says so. Settings also says when the shortcut needs the permission Accessibility, with the way to it.
 - **The wait:** the shortcut of a dictation can be the start of this one: Control and Option come before K. Only then, and only while the window is on and its shortcut works, a dictation waits 150 ms for the last key. The end of a dictation never waits. A short tap is what it was. A dictation that runs keeps its keys.
-- **The window:** it looks at the open meeting or folder, else at all meetings. Each time it starts a new conversation. It shows the last question with its answer, the sources and the changes. One button asks the same question one step wider: the folder, the folder around it, all meetings. "Open in Ask" goes on with the same conversation on the page. The other app stays in front. An answer goes on when the window closes.
+- **The window:** it looks at the open meeting or folder, else at all meetings. It starts a new conversation, but an answer that still comes, or that ended while the window was closed, is there first, with its own scope. The next time after the person saw it, or after the page took it, there is a new one. It shows the last question with its answer, the sources and the changes. One button asks the same question one step wider: the folder, the folder around it, all meetings. A change has only "Do it" and "No" there, because "Always in <folder>" asks first and needs the page. "Open in Ask" goes on with the same conversation on the page. What the person wrote on the page stays, and then the words of the small window stay there too. Without a meeting, the window says that Ask needs one. The other app stays in front. An answer goes on when the window closes.
 - **Compared with the Electron code:** which accelerators are good, which ones have a key, and which one comes before which: equal for all pairs of 28 names (`keys.mjs`).
 - **Different from the Electron app, on purpose:** the same keys close the window again. Words that did not go are still there the next time. In the mode "Toggle", the end of a dictation does not wait. "Ask in <folder>" is a new conversation there.
 

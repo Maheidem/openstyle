@@ -237,6 +237,115 @@ import XCTest
         XCTAssertNil(screen.app.window, "the app does not come to the front")
     }
 
+    /// Closed and open again while the answer comes: the same conversation goes on.
+    func testTheWindowComesBackToItsAnswer() async throws {
+        try fill()
+        turnOn()
+        app.page = .meetings
+        app.meetings.show(meeting: "m1")
+        await down(key)
+        model.send(try question("When do we ship?", [["content": "On Friday. ", "repeat": 14, "gap": 200]]))
+        await screen.until("the first words") { self.model.live?.text.isEmpty == false }
+        let thread = try XCTUnwrap(model.open)
+        try clean()
+        XCTAssertNotNil(view?.voices.first { $0.label == "Stop" && $0.isControl })
+        try picture("bubble-live")
+        await down(key)
+        XCTAssertFalse(isOpen)
+        let before = model.live?.text.count ?? 0
+        app.meetings.show(meeting: "m2")
+        await down(key)
+        XCTAssertTrue(isOpen && model.isBusy)
+        XCTAssertEqual(model.open, thread)
+        XCTAssertEqual(model.scope, .meeting(id: "m1"))
+        await screen.until("more words") { (self.model.live?.text.count ?? 0) > before }
+        view?.settle()
+        says("In Weekly plan")
+        // It ends without the window. The next time the whole answer is there.
+        await down(key)
+        XCTAssertFalse(isOpen)
+        await answered()
+        await down(key)
+        XCTAssertEqual(model.open, thread)
+        view?.settle()
+        says("On Friday. On Friday.")
+        // Now the person has seen it.
+        await down(key)
+        await down(key)
+        XCTAssertTrue(isOpen)
+        XCTAssertNil(model.open)
+        XCTAssertEqual(model.scope, .meeting(id: "m2"))
+        XCTAssertTrue(model.messages.isEmpty)
+    }
+
+    /// The page took the conversation, so the small window does not show it again. Words on the page stay.
+    func testThePageKeepsItsOwnWords() async throws {
+        try fill()
+        turnOn()
+        app.ask.text = "My own words"
+        await down(key)
+        model.send(try question("When do we ship?", [["content": "On Friday. ", "repeat": 20, "gap": 200]]))
+        await screen.until("the first words") { self.model.live?.text.isEmpty == false }
+        model.text = "And who"
+        let thread = model.open
+        try press("Open in Ask")
+        XCTAssertFalse(isOpen)
+        XCTAssertEqual(app.ask.open, thread)
+        XCTAssertEqual(app.ask.text, "My own words")
+        XCTAssertEqual(model.text, "And who")
+        XCTAssertTrue(app.ask.isBusy)
+        await down(key)
+        XCTAssertNil(model.open)
+        XCTAssertFalse(model.isBusy)
+    }
+
+    /// The changes, a fault, many sources and a very long title, in the little room that there is.
+    func testWhatNeedsRoom() async throws {
+        try fill()
+        turnOn()
+        await down(key)
+        model.show(.folder(id: "shop"))
+        let rename = "```openstyle-action\n{\"type\":\"rename_meeting\",\"meeting\":\"M1\",\"title\":\"Launch plan\"}\n```"
+        model.send(try question("rename the meeting", [["content": "I can do this:\n\n\(rename)"]]))
+        await answered()
+        try clean()
+        says("Do it: Rename a meeting"); says("No: Rename a meeting")
+        says("Always", false)
+        try picture("bubble-change")
+
+        model.open(nil)
+        model.send(try question("Is it there?", [["status": 400, "content": "no such model"]]))
+        await screen.until("a fault") { self.model.conversation?.failure != nil }
+        try clean()
+        says("could not answer (HTTP 400)"); says("Try again")
+        says("(HTTP 400). Try again.", false)
+        try picture("bubble-fault")
+
+        model.show(.all)
+        let lines = ["We ship on **Friday** [S1], and Ana sends the offer [S2].\n\n", "The lamp costs ninety euros [S2].\n\n", "The printer needs a week [S1].\n\n"]
+        model.send(try question("Tell me all", [["content": lines]]))
+        await answered()
+        try clean()
+        try press("sources")
+        says("Hide the sources")
+        for number in 1 ... 2 { says("Open: \(number) · ") }
+        try picture("bubble-sources")
+
+        try screen.sql("UPDATE meetings SET title = 'The long meeting about the spring launch, the price of the lamp, the offer to the printer and all other things' WHERE id = 'm1'; UPDATE meeting_folders SET name = 'Shop for lamps, chairs and tables in Lisbon and Porto' WHERE id = 'shop';")
+        model.begin(.meeting(id: "m1"))
+        view?.settle()
+        says("In The long meeting about the spring launch")
+        try picture("bubble-long-title")
+    }
+
+    func testWithoutMeetings() async throws {
+        turnOn()
+        await down(key)
+        view?.settle()
+        says("Ask answers from your meetings. Record or import one first.")
+        try picture("bubble-no-meetings")
+    }
+
     func testWithoutAModel() async throws {
         turnOn()
         await down(key)
@@ -300,7 +409,25 @@ import XCTest
         settings.set(hotkey: try keys("Command+Shift+J"))
         view.settle()
         XCTAssertTrue(has("A dictation has this shortcut now"))
+        XCTAssertFalse(has("Press it again to close the window."))
+        try screen.sql("INSERT INTO meeting_folders (id, name, created_at, updated_at) VALUES ('shop', 'Shop', 1, 1); INSERT INTO settings (key, value) VALUES ('chat_auto_allow_folders', '[\"shop\"]');")
+        settings.load()
+        view.settle()
+        XCTAssertTrue(has("Changes without a question"))
         try view.picture("bubble-settings-taken")
+        settings.set(hotkey: try keys("Control+Shift+Alt"))
+        settings.set(askHotkey: try keys("Command+Shift+J"))
+        view.settle()
+        XCTAssertTrue(has("Press it again to close the window."))
+        // Without the permission, no shortcut works.
+        screen.mac.accessibilityAllowed = false
+        app.comeBack()
+        view.settle()
+        XCTAssertTrue(has("Turn on Accessibility. This shortcut needs it."))
+        XCTAssertFalse(has("Press it again to close the window."))
+        try view.picture("bubble-settings-accessibility")
+        screen.mac.accessibilityAllowed = true
+        app.comeBack()
         settings.set(askHotkey: nil)
         XCTAssertEqual(settings.askHotkey?.accelerator, key)
         XCTAssertNotNil(screen.mac.hotkeys[key])

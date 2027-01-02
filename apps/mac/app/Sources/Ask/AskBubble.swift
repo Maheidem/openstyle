@@ -38,7 +38,7 @@ import SwiftUI
     }
 
     private func toggle() {
-        if !panel.isOpen { app.quick.begin(app.inSight) }
+        if !panel.isOpen { app.beginQuick() }
         panel.toggle()
     }
 }
@@ -56,6 +56,7 @@ struct AskBubbleView: View {
                 OSQuestion(question.text)
                 if model.isBusy { LiveAnswer(model: model, compact: true, onSource: show) } else if let answer = model.messages.last, !answer.isUser { AnswerView(model: model, message: answer, isLast: true, compact: true, onSource: show) } else { NoAnswer(model: model) }
             }
+            if model.messages.isEmpty, model.size == 0 { OSNotice("Ask answers from your meetings. Record or import one first.", tone: .neutral) }
             if let fault = model.fault ?? model.readFault.map({ .init(words: $0, place: .list) }), !model.hasCard(fault) { AskFault(fault: fault) { app.open(.models) } }
         } footer: {
             if let wider = model.wider { OSButton("Ask in \(model.name(of: wider))", kind: .ghost, size: .sm) { model.widen() }.disabled(model.isBusy) }

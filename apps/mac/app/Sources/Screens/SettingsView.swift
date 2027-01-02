@@ -132,11 +132,13 @@ struct SettingsView: View {
     @ViewBuilder private var ask: some View {
         OSSettingRow("Ask from any app", note: "A shortcut opens a small window for a question about your meetings.") { OSToggle("Ask from any app", isOn: Binding { model.askHotkey?.isOn == true } set: { model.set(asksAnywhere: $0) }, labelHidden: true) }
         if let hotkey = model.askHotkey, hotkey.isOn {
-            let keys = OSHotkey(accelerator: hotkey.accelerator)
-            OSSettingRow("Shortcut for Ask", note: hotkey.after.isEmpty ? "Press it again to close the window." : "A dictation starts a moment later, because its shortcut begins with the same keys.") {
+            let keys = OSHotkey(accelerator: hotkey.accelerator), works = !hotkey.isTaken && !app.askHotkeyFault && app.accessibilityAllowed
+            OSSettingRow("Shortcut for Ask", note: !works ? nil : hotkey.after.isEmpty ? "Press it again to close the window." : "A dictation starts a moment later, because its shortcut begins with the same keys.") {
                 VStack(alignment: .leading, spacing: OSSpace.space2) {
                     OSHotkeyRecorder("Shortcut for Ask", hotkey: Binding { keys } set: { model.set(askHotkey: $0) }, texts: .init(change: "Change", clear: "Use ⌃⌥K", cancel: "Cancel", press: "Press the keys. Esc cancels", release: "Let go to save", needsModifier: "Add a modifier", taken: "Use a modifier and a key that no dictation has"), canClear: keys?.caps != ["⌃", "⌥", "K"], isTaken: { model.isNotForAsk($0) }, onRecording: { app.records($0, for: "ask") })
-                    if hotkey.isTaken { OSNotice("A dictation has this shortcut now, so it does not open Ask.", tone: .warning) } else if app.askHotkeyFault { OSNotice("This shortcut does not work now. Openstyle tries it again.", tone: .warning) }
+                    if hotkey.isTaken { OSNotice("A dictation has this shortcut now, so it does not open Ask.", tone: .warning) } else if !app.accessibilityAllowed {
+                        OSNotice("Turn on Accessibility. This shortcut needs it.", tone: .warning) { OSButton("Open Accessibility settings", size: .sm) { app.devices.openSettings(.accessibility) } }
+                    } else if app.askHotkeyFault { OSNotice("This shortcut does not work now. Openstyle tries it again.", tone: .warning) }
                 }
             }
         }

@@ -210,7 +210,7 @@ struct AnswerView: View {
             if !message.text.isEmpty { OSAnswerText(message.text, cites: cites, compact: compact) { show($0) } }
             if message.end == .stopped { Text("You stopped this answer.").osText(.caption, OSColor.Neutral.mutedForeground) }
             if message.end == .cut { OSNotice("The AI model did not finish this answer.", tone: .warning) }
-            ForEach(message.proposals, id: \.id) { ProposalView(model: model, proposal: $0) }
+            ForEach(message.proposals, id: \.id) { ProposalView(model: model, proposal: $0, compact: compact) }
             if model.opened.contains(message.id) {
                 ForEach(cites) { cite in OSSourceCard(cite, open: "Open", removed: "This meeting was deleted") { show($0) } }
             }
@@ -255,6 +255,8 @@ struct LiveAnswer: View {
 /// A change that waits for the person, or what became of it.
 private struct ProposalView: View {
     let model: AskModel, proposal: AskProposal
+    /// The small window has no room for the question before "Always". The page has.
+    let compact: Bool
 
     var body: some View {
         let problem = proposal.problem ?? (model.fault?.proposal == proposal.id ? model.fault?.words : nil)
@@ -263,7 +265,7 @@ private struct ProposalView: View {
         } else {
             OSProposalCard(proposal.title, detail: proposal.detail, symbol: proposal.symbol, problem: problem) {
                 OSButton(problem == nil ? "Do it" : "Try again", kind: .primary, size: .sm) { model.apply(proposal) }.accessibilityLabel("\(problem == nil ? "Do it" : "Try again"): \(proposal.title)")
-                if let folder = proposal.folder, problem == nil { OSButton("Always in \(folder)", size: .sm) { model.toAllow = proposal }.accessibilityLabel("Always in \(folder): \(proposal.title)") }
+                if let folder = proposal.folder, problem == nil, !compact { OSButton("Always in \(folder)", size: .sm) { model.toAllow = proposal }.accessibilityLabel("Always in \(folder): \(proposal.title)") }
                 OSButton("No", kind: .ghost, size: .sm) { model.refuse(proposal) }.accessibilityLabel("No: \(proposal.title)")
             }
         }
