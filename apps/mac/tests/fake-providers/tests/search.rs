@@ -1069,17 +1069,31 @@ async fn the_memory_of_a_folder() {
         (7, "home"),
     ] {
         let id = format!("m{m:02}");
-        case.until("the index", |s| s.ready == 24).await;
-        let copy = case.dir.path().join(format!("{id}.db"));
-        case.sql(&format!("VACUUM INTO '{}';", text(&copy)));
-        let theirs = case
-            .electron(
-                &copy,
-                "memory",
-                &[json!({"meetingId": id, "folderId": folder})],
-            )
-            .remove(0);
-        let (ids, calls) = run(&id).await;
+        // The index of the meeting before can still change after its run. Only the same index gives the same memory.
+        let others = || {
+            case.sql(&format!(
+                "SELECT group_concat(id) AS ids FROM meeting_chunks WHERE meeting_id <> '{id}'"
+            ))
+        };
+        let (theirs, ids, calls) = loop {
+            case.until("the index", |s| s.ready == 24).await;
+            let before = others();
+            let copy = case.dir.path().join(format!("{id}.db"));
+            let _ = std::fs::remove_file(&copy);
+            case.sql(&format!("VACUUM INTO '{}';", text(&copy)));
+            let theirs = case
+                .electron(
+                    &copy,
+                    "memory",
+                    &[json!({"meetingId": id, "folderId": folder})],
+                )
+                .remove(0);
+            let (ids, calls) = run(&id).await;
+            if others() == before {
+                break (theirs, ids, calls);
+            }
+            println!("{id}: the index changed, so once more");
+        };
         if theirs.is_null() {
             assert!(
                 ids.is_null() && !calls.contains("Earlier meetings in this folder"),
