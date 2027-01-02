@@ -11,12 +11,12 @@ struct PeopleView: View {
         GeometryReader { box in
             if box.size.width >= MeetingsView.narrow {
                 HStack(spacing: 0) {
-                    PersonList(model: model).frame(width: Self.column)
+                    PersonList(model: model, alone: false).frame(width: Self.column)
                     Rectangle().fill(OSColor.Neutral.border).frame(width: OSSize.hairline)
                     side(back: false)
                 }
             } else if model.open == .nothing {
-                PersonList(model: model)
+                PersonList(model: model, alone: true)
             } else {
                 side(back: true)
             }
@@ -29,10 +29,10 @@ struct PeopleView: View {
         OSPage {
             VStack(alignment: .leading, spacing: OSSpace.space5) {
                 if back { HStack { OSButton("All people", symbol: .chevronLeft, kind: .ghost, size: .sm) { model.show(.nothing) } } }
-                if let news = model.news { OSNotice(news, tone: .neutral) }
+                if back, let fault = model.readFault { OSNotice(fault, tone: .destructive) }
                 switch model.open {
                 case .nothing:
-                    if model.people?.persons.isEmpty == false { OSEmptyState("Nobody is open", note: "Choose a person in the list.", symbol: .people) } else if model.people != nil { OSEmptyState("Nobody yet", note: "Give a speaker of a meeting a name. Then Openstyle learns the voice, and knows it in other meetings.", symbol: .people) }
+                    if model.people?.persons.isEmpty == false { OSEmptyState("Nobody is open", note: "Choose a person in the list.", symbol: .people) } else if model.people != nil { Nobody() }
                 case .check: CheckPage(app: app, model: model)
                 case .person: if let detail = model.detail { PersonPage(app: app, model: model, detail: detail) }
                 }
@@ -42,10 +42,29 @@ struct PeopleView: View {
     }
 }
 
+private struct Nobody: View {
+    var body: some View { OSEmptyState("Nobody yet", note: "Give a speaker of a meeting a name. Then Openstyle learns the voice, and knows it in other meetings.", symbol: .people) }
+}
+
+/// What the app says about something that the person did: below its row, or at the top of its part when there is no row (any more).
+private struct Said: View {
+    let model: PeopleModel, part: PeopleModel.Spot.Part
+    var key: String?, besides: [String] = []
+
+    var body: some View {
+        if let answer = model.answer, answer.spot.part == part, key == nil ? answer.spot.key.map({ !besides.contains($0) }) ?? true : key == answer.spot.key {
+            // In the list, the notice keeps away from its lines.
+            OSNotice(answer.words, tone: answer.isFault ? .destructive : .neutral).padding(key == nil ? 0 : OSSpace.space3)
+        }
+    }
+}
+
 /// The left column. Its scroll bar stays while a modal is open, as in the meetings.
 private struct PersonList: View {
     @Environment(\.isEnabled) private var enabled
     @Bindable var model: PeopleModel
+    /// There is no other column.
+    let alone: Bool
 
     var body: some View {
         ScrollView {
@@ -59,12 +78,14 @@ private struct PersonList: View {
                         if let count = model.people?.persons.count, count > 0 { OSMenuItem("Forget all voices", symbol: .trash, role: .destructive) { model.toRemove = .all(count) } }
                     }
                 }
-                Text("Openstyle knows these voices. They never leave this Mac.").osText(.caption, OSColor.Neutral.mutedForeground).fixedSize(horizontal: false, vertical: true)
-                if let fault = model.fault(at: .list) { OSNotice(fault, tone: .destructive) }
+                Text("What Openstyle learns about a voice stays on this Mac.").osText(.caption, OSColor.Neutral.mutedForeground).fixedSize(horizontal: false, vertical: true)
+                if let fault = model.readFault { OSNotice(fault, tone: .destructive) }
+                Said(model: model, part: .list)
                 look
                 if model.toCheck > 0 || model.open == .check {
                     OSSegments("Show", selection: Binding { model.open == .check } set: { model.show($0 ? .check : .nothing) }, options: [(false, "People"), (true, "To check (\(model.toCheck))")]).fixedSize()
                 }
+                if alone, model.people?.persons.isEmpty == true { Nobody() }
                 if let all = model.people?.persons, !all.isEmpty {
                     OSSearchField("Search people", text: $model.search, clearLabel: "Clear search")
                     let shown = model.persons
@@ -99,7 +120,7 @@ private struct PersonList: View {
             if let count = model.people?.notLookedAt, count > 0 {
                 OSNotice(count == 1 ? "Openstyle did not look for voices in 1 meeting yet." : "Openstyle did not look for voices in \(count) meetings yet.", tone: .neutral) { OSButton("Look now", size: .xs) { model.startScan() } }
             } else if let scan = model.scan, scan.ended == .done {
-                OSNotice("Voices in \(Meeting.count(Int(scan.heard))). \(scan.found.named) have a name now, and \(scan.found.asked) wait for your answer.", tone: .neutral)
+                OSNotice("Openstyle heard voices in \(Meeting.count(Int(scan.heard))). \(Person.found(scan.found) ?? "It knows none of those without a name.")", tone: .neutral)
             }
         }
     }
@@ -112,55 +133,74 @@ private struct CheckPage: View {
 
     var body: some View {
         Text("To check").osText(.documentTitle, OSColor.Neutral.foreground).accessibilityAddTraits(.isHeader)
-        if let fault = model.fault(at: .check) { OSNotice(fault, tone: .destructive) }
         if let all = model.people {
+            // The last row of a part takes its part away.
+            if all.questions.isEmpty { Said(model: model, part: .questions) }
+            if all.unknown.isEmpty { Said(model: model, part: .unknown) }
+            if all.pairs.isEmpty { Said(model: model, part: .pairs) }
             if model.toCheck == 0 { OSEmptyState("Nothing to check", note: "When Openstyle is not sure about a voice, it asks you here.", symbol: .check) }
             if !all.questions.isEmpty {
-                OSSection("Is this right?") { OSList { ForEach(all.questions, id: \.place.key) { question($0) } } }
+                OSSection("Is this right?") {
+                    Said(model: model, part: .questions, besides: all.questions.map(\.place.key))
+                    OSList { ForEach(all.questions, id: \.place.key) { q in VStack(alignment: .leading, spacing: 0) { question(q); Said(model: model, part: .questions, key: q.place.key) } } }
+                }
             }
             if !all.unknown.isEmpty {
-                OSSection("Who is this?") { OSList { ForEach(all.unknown, id: \.places.first?.key) { unknown($0) } } }
+                OSSection("Who is this?") {
+                    Said(model: model, part: .unknown, besides: all.unknown.map(\.key))
+                    OSList { ForEach(all.unknown, id: \.key) { u in VStack(alignment: .leading, spacing: 0) { unknown(u); Said(model: model, part: .unknown, key: u.key) } } }
+                }
             }
-            if !all.pairs.isEmpty {
-                OSSection("Is this one person?") { OSList { ForEach(all.pairs, id: \.key) { PairRow(model: model, pair: $0) } } }
-            }
+            if !all.pairs.isEmpty { Pairs(title: "Is this one person?", model: model, pairs: all.pairs, part: .pairs) }
         }
     }
 
     private func question(_ q: VoiceQuestion) -> some View {
-        OSRow("\(q.name)?", note: [q.place.name, q.place.startedAt.map(Meeting.day), q.likeness.map(Person.alike)].compactMap { $0 }.joined(separator: " · ")) { EmptyView() } trailing: {
-            PlayButton(model: model, key: q.place.key, name: "this voice", there: q.place.hasSound) { model.play(q.place) }
-            OSButton("Yes", size: .sm) { model.confirm(q.place, q.name) }.accessibilityLabel("Yes, this is \(q.name)")
+        let spot = PeopleModel.Spot(.questions, q.place.key)
+        return OSRow("\(q.name)?", note: [q.place.name, q.place.startedAt.map(Meeting.day), q.likeness.map(Person.alike)].compactMap { $0 }.joined(separator: " · ")) { EmptyView() } trailing: {
+            PlayButton(model: model, key: q.place.key, name: "this voice", there: q.place.hasSound) { model.play(q.place, spot) }
+            OSButton("Yes", size: .sm) { model.confirm(q.place, q.name, spot) }.accessibilityLabel("Yes, this is \(q.name)")
             OSMenuButton("More answers for \(q.name)") {
-                OSMenuItem("Another person…", symbol: .edit) { model.naming = .init(places: [q.place], from: q.name) }
+                OSMenuItem("Another person…", symbol: .edit) { model.naming = .init(places: [q.place], from: q.name, spot: spot) }
                 OSMenuItem("Not \(q.name)", symbol: .close) { model.refuse(question: q) }
-                OSMenuItem("This is no voice", symbol: .soundOff) { model.noise([q.place]) }
+                OSMenuItem("This is no voice", symbol: .soundOff) { model.noise([q.place], spot) }
                 OSMenuItem("Open the meeting", symbol: .meetings) { app.show(meeting: q.place.meeting) }
             }
         }
     }
 
     private func unknown(_ u: UnknownVoice) -> some View {
-        let place = u.places.first { $0.hasSound } ?? u.places[0]
+        let place = u.places.first { $0.hasSound } ?? u.places[0], spot = PeopleModel.Spot(.unknown, u.key)
         return OSRow("A voice in \(Meeting.count(u.places.count))", note: [Person.time(u.speechMs), u.folders.isEmpty ? u.places[0].name : u.folders.joined(separator: ", ")].joined(separator: " · ")) { EmptyView() } trailing: {
-            PlayButton(model: model, key: place.key, name: "this voice", there: place.hasSound) { model.play(place) }
-            OSButton("Name…", size: .sm) { model.naming = .init(places: u.places) }.accessibilityLabel("Name the voice in \(Meeting.count(u.places.count))")
+            PlayButton(model: model, key: place.key, name: "this voice", there: place.hasSound) { model.play(place, spot) }
+            OSButton("Name…", size: .sm) { model.naming = .init(places: u.places, spot: spot) }.accessibilityLabel("Name the voice in \(Meeting.count(u.places.count))")
             OSMenuButton("More for this voice") {
-                OSMenuItem("This is no voice", symbol: .soundOff) { model.noise(u.places) }
+                OSMenuItem("This is no voice", symbol: .soundOff) { model.noise(u.places, spot) }
                 OSMenuItem("Open the newest meeting", symbol: .meetings) { app.show(meeting: u.places[0].meeting) }
             }
         }
     }
 }
 
+private struct Pairs: View {
+    let title: String, model: PeopleModel, pairs: [PersonPair], part: PeopleModel.Spot.Part
+
+    var body: some View {
+        OSSection(title) {
+            Said(model: model, part: part, besides: pairs.map(\.key))
+            OSList { ForEach(pairs, id: \.key) { pair in VStack(alignment: .leading, spacing: 0) { PairRow(model: model, pair: pair, spot: .init(part, pair.key)); Said(model: model, part: part, key: pair.key) } } }
+        }
+    }
+}
+
 /// Two persons who sound alike.
 private struct PairRow: View {
-    let model: PeopleModel, pair: PersonPair
+    let model: PeopleModel, pair: PersonPair, spot: PeopleModel.Spot
 
     var body: some View {
         OSRow("\(pair.firstName) and \(pair.secondName)", note: [Person.alike(pair.likeness), pair.isSame ? "Probably one person" : nil].compactMap { $0 }.joined(separator: " · ")) { EmptyView() } trailing: {
-            OSButton("Merge…", size: .sm) { if let first = model.person(pair.first) { model.merging = .init(first: first, second: model.person(pair.second)) } }.accessibilityLabel("Merge \(pair.firstName) and \(pair.secondName)")
-            OSButton("Not the same", kind: .ghost, size: .sm) { model.areDifferent(pair) }.accessibilityLabel("\(pair.firstName) and \(pair.secondName) are not the same")
+            OSButton("Merge…", size: .sm) { if let first = model.person(pair.first) { model.merging = .init(first: first, second: model.person(pair.second), spot: spot) } }.accessibilityLabel("Merge \(pair.firstName) and \(pair.secondName)")
+            OSButton("Not the same", kind: .ghost, size: .sm) { model.areDifferent(pair, spot) }.accessibilityLabel("\(pair.firstName) and \(pair.secondName) are not the same")
         }
     }
 }
@@ -199,7 +239,7 @@ private struct PersonPage: View {
                 }
             }
         }
-        if let fault = model.fault(at: .person) { OSNotice(fault, tone: .destructive) }
+        Said(model: model, part: .person)
         OSFlow {
             OSStat(Person.time(person.speechMs), label: "Speech learned", note: person.strength.words)
             if let share = detail.averageShare { OSStat("\(share)%", label: "Of the speech", note: "On average") }
@@ -208,33 +248,45 @@ private struct PersonPage: View {
         if let profile = model.profile { ProfileView(app: app, model: model, person: person, profile: profile) }
         OSSection("Other names") {
             Text("For example an email address, as a calendar shows this person.").osText(.caption, OSColor.Neutral.mutedForeground)
-            OSTagLine("Other names", tags: person.aliases, edit: person.aliases.isEmpty ? "Add a name" : "Change the other names", all: { "Show \($0) more names" }) { model.editsAliases = true }
-                .osPopover(isPresented: $model.editsAliases) {
-                    OSTagEditor(tags: person.aliases, text: $model.alias, suggestions: [], texts: .init(add: "Add a name", suggestions: "") { "Remove the name \($0)" }, onAdd: { model.setAliases(person, person.aliases + [$0]) }, onRemove: { name in model.setAliases(person, person.aliases.filter { $0 != name }) })
-                }
+            HStack(spacing: 0) {
+                if person.aliases.isEmpty { OSButton("Add a name", size: .xs) { model.editsAliases = true } } else { OSTagLine("Other names", tags: person.aliases, edit: "Change the other names", all: { "Show \($0) more names" }) { model.editsAliases = true } }
+            }
+            .osPopover(isPresented: $model.editsAliases) { AliasEditor(model: model, person: person) }
         }
-        if !detail.similar.isEmpty { OSSection("Sounds like") { OSList { ForEach(detail.similar, id: \.key) { PairRow(model: model, pair: $0) } } } }
+        if detail.similar.isEmpty { Said(model: model, part: .similar) } else { Pairs(title: "Sounds like", model: model, pairs: detail.similar, part: .similar) }
         if !detail.folders.isEmpty {
             OSSection("Folders") { Text(detail.folders.map { "\($0.name) (\($0.meetings))" }.joined(separator: ", ")).osText(.body, OSColor.Neutral.foreground).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
         }
         OSSection("Meetings") {
-            if detail.meetings.isEmpty { Text("No voice has this name any more.").osText(.body, OSColor.Neutral.mutedForeground) } else { OSList { ForEach(detail.meetings, id: \.place.key) { meeting($0) } } }
+            Said(model: model, part: .meetings, besides: detail.meetings.map(\.place.key))
+            if detail.meetings.isEmpty { Text("No voice has this name any more.").osText(.body, OSColor.Neutral.mutedForeground) } else { OSList { ForEach(detail.meetings, id: \.place.key) { m in VStack(alignment: .leading, spacing: 0) { meeting(m); Said(model: model, part: .meetings, key: m.place.key) } } } }
         }
     }
 
     private func meeting(_ m: PersonMeeting) -> some View {
-        OSRow(m.place.name, note: [m.place.startedAt.map(Meeting.day), m.share.map { "\($0)% of the speech" }, m.place.folder].compactMap { $0 }.joined(separator: " · ")) {
+        let spot = PeopleModel.Spot(.meetings, m.place.key)
+        return OSRow(m.place.name, note: [m.place.startedAt.map(Meeting.day), m.share.map { "\($0)% of the speech" }, m.place.folder].compactMap { $0 }.joined(separator: " · ")) {
             if m.state != .confirmed { OSBadge([m.state == .found ? "Found" : "Not sure", m.likeness.map(Person.alike)].compactMap { $0 }.joined(separator: " · "), tone: m.state == .found ? .neutral : .warning) }
         } trailing: {
-            PlayButton(model: model, key: m.place.key, name: "the voice in \(m.place.name)", there: m.place.hasSound) { model.play(m.place) }
-            if m.state != .confirmed { OSButton("Yes", size: .sm) { model.confirm(m.place, person.name) }.accessibilityLabel("Yes, this is \(person.name) in \(m.place.name)") }
+            PlayButton(model: model, key: m.place.key, name: "the voice in \(m.place.name)", there: m.place.hasSound) { model.play(m.place, spot) }
+            if m.state != .confirmed { OSButton("Yes", size: .sm) { model.confirm(m.place, person.name, spot) }.accessibilityLabel("Yes, this is \(person.name) in \(m.place.name)") }
             OSMenuButton("Actions for \(m.place.name)") {
                 OSMenuItem("Open the meeting", symbol: .meetings) { app.show(meeting: m.place.meeting) }
-                OSMenuItem("Another person…", symbol: .edit) { model.naming = .init(places: [m.place], from: person.name) }
-                OSMenuItem("Not \(person.name)", symbol: .close) { model.refuse(m.place) }
-                OSMenuItem("This is no voice", symbol: .soundOff) { model.noise([m.place]) }
+                OSMenuItem("Another person…", symbol: .edit) { model.naming = .init(places: [m.place], from: person.name, spot: spot) }
+                OSMenuItem("Not \(person.name)", symbol: .close) { model.refuse(m.place, spot) }
+                OSMenuItem("This is no voice", symbol: .soundOff) { model.noise([m.place], spot) }
             }
         }
+    }
+}
+
+/// The other names of a person, in a popover. A name that the app refuses stays in the field, with the reason.
+struct AliasEditor: View {
+    @Bindable var model: PeopleModel
+    let person: Person
+
+    var body: some View {
+        OSTagEditor(tags: person.aliases, text: $model.alias, suggestions: [], texts: .init(add: "Add a name", suggestions: "") { "Remove the name \($0)" }, state: model.fault(at: .aliases).map(OSFieldState.error) ?? .normal, onAdd: { model.setAliases(person, person.aliases + [$0]) }, onRemove: { name in model.setAliases(person, person.aliases.filter { $0 != name }) })
     }
 }
 
@@ -247,7 +299,7 @@ private struct ProfileView: View {
     var body: some View {
         OSSection("Profile") {
             if model.needsModel { OSNotice("This needs an AI model.", tone: .neutral) { OSButton("Choose a model", size: .xs) { model.choosesModel(); app.page = .models } } }
-            if let fault = model.fault(at: .profile) { OSNotice(fault, tone: .destructive) }
+            Said(model: model, part: .profile)
             if model.writes {
                 OSJobCard("An AI model reads the meetings", progress: nil, cancel: "Cancel") { model.cancelWriting() }
             } else if let at = profile.writtenAt {
@@ -259,37 +311,60 @@ private struct ProfileView: View {
             if !model.writes, profile.canWrite { OSButton(profile.writtenAt == nil ? "Write" : "Write again", symbol: .sparkles, size: .xs) { model.write() } }
         }
         if profile.writtenAt != nil {
-            items("\(person.name) has to do", profile.theirs, .theirs)
-            items("You have to do for \(person.name)", profile.yours, .yours)
-            items("Knows about", profile.expertise, .expertise)
-            items("How \(person.name) works", profile.style, .style)
+            items("\(person.name) has to do", .theirs)
+            items("You have to do for \(person.name)", .yours)
+            items("Knows about", .expertise)
+            items("How \(person.name) works", .style)
         }
         OSSection("Your notes") {
-            OSTextArea("Your notes about \(person.name)", text: $model.notes, prompt: "No AI model reads or changes them").frame(height: 88)
+            Text("No AI model reads or changes them.").osText(.caption, OSColor.Neutral.mutedForeground)
+            Said(model: model, part: .notes)
+            OSTextArea("Your notes about \(person.name)", text: $model.notes).frame(height: 88)
         } actions: {
             if model.notesChanged { OSButton("Save", size: .xs) { model.saveNotes() }.accessibilityLabel("Save your notes") }
         }
     }
 
-    @ViewBuilder private func items(_ title: String, _ all: [ProfileItem], _ section: ProfileSection) -> some View {
-        if !all.isEmpty {
+    @ViewBuilder private func items(_ title: String, _ section: ProfileSection) -> some View {
+        let rows = model.rows(section)
+        if !rows.isEmpty {
             OSSection(title) {
-                OSList {
-                    ForEach(all, id: \.id) { item in
-                        if model.editing?.id == item.id {
-                            OSNameField("Text", name: item.text, save: "Save", cancel: "Cancel") { model.save($0, section) } onCancel: { model.edit(nil) }.padding(OSSpace.space2)
-                        } else {
-                            OSItemRow(item.text, sources: item.meetings.map(\.source), onOpen: { app.show(meeting: $0.id) }) {
-                                OSIconButton("Change “\(item.text)”", symbol: .edit, size: .xs) { model.edit(item) }
-                                OSIconButton("Do not show “\(item.text)”", symbol: .close, size: .xs) { model.hide(item, section) }
-                            }
-                        }
-                    }
-                }
+                Said(model: model, part: .items(section), besides: rows.compactMap { $0?.id ?? model.hidden?.id })
+                OSList { ForEach(rows, id: \.rowKey) { item in VStack(alignment: .leading, spacing: 0) { row(item, section) } } }
             }
         }
     }
+
+    @ViewBuilder private func row(_ item: ProfileItem?, _ section: ProfileSection) -> some View {
+        if let item, model.editing?.id == item.id {
+            OSNameField("Text", name: item.text, save: "Save", cancel: "Cancel", state: model.fault(at: .items(section), item.id).map(OSFieldState.error) ?? .normal) { model.save($0, section) } onCancel: { model.edit(nil) }.padding(OSSpace.space2)
+        } else if let item {
+            OSItemRow(item.text, sources: item.meetings.map(\.source), onOpen: { app.show(meeting: $0.id) }) { ProfileItemActions(item: item, onEdit: { model.edit(item) }, onHide: { model.hide(item, section) }) }
+            Said(model: model, part: .items(section), key: item.id)
+        } else {
+            // Where the person looks: in the place of the row that went away.
+            OSRow("This does not show any more.") { EmptyView() } trailing: { OSButton("Undo", size: .xs) { model.bringBack() } }
+            Said(model: model, part: .items(section), key: model.hidden?.id)
+        }
+    }
 }
+
+/// What a person can do with an item of a profile.
+struct ProfileItemActions: View {
+    let item: ProfileItem
+    let onEdit: () -> Void, onHide: () -> Void
+
+    var body: some View {
+        OSIconButton("Change “\(item.text)”", symbol: .edit, size: .xs, action: onEdit)
+        OSIconButton("Do not show “\(item.text)”", symbol: .close, size: .xs, action: onHide)
+    }
+}
+
+private extension ProfileItem? {
+    var rowKey: String { self?.id ?? "away" }
+}
+
+extension UnknownVoice { var key: String { places.first?.key ?? "" } }
 
 /// Who some voices are.
 struct NamingForm: View {
@@ -301,6 +376,7 @@ struct NamingForm: View {
         VStack(alignment: .leading, spacing: OSSpace.space3) {
             Text(naming.places.count == 1 ? "Who is this in \(naming.places[0].name)?" : "Who is this in \(Meeting.count(naming.places.count))?").osText(.sectionTitle, OSColor.Neutral.foreground).lineLimit(2).accessibilityAddTraits(.isHeader)
             OSTextField("Name", text: $text, prompt: "Name", state: model.fault(at: .form).map(OSFieldState.error) ?? .normal).focused($focused).onSubmit(save)
+            if let fault = model.fault(at: .sound) { OSNotice(fault, tone: .destructive) }
             let names = model.names(text)
             if !names.isEmpty {
                 VStack(alignment: .leading, spacing: OSSpace.space1) {
@@ -310,7 +386,7 @@ struct NamingForm: View {
             }
             HStack(spacing: OSSpace.space2) {
                 let place = naming.places.first { $0.hasSound }
-                OSButton(model.sounds == nil ? "Listen" : "Stop", symbol: model.sounds == nil ? .play : .stop, kind: .ghost) { if let place { model.play(place) } }.disabled(place == nil)
+                OSButton(model.sounds == nil ? "Listen" : "Stop", symbol: model.sounds == nil ? .play : .stop, kind: .ghost) { if let place { model.play(place, .init(.sound)) } }.disabled(place == nil)
                 Spacer(minLength: 0)
                 OSButton("Cancel") { model.naming = nil }.keyboardShortcut(.cancelAction)
                 OSButton("Save", kind: .primary, action: save).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -332,8 +408,8 @@ struct MergePersonsForm: View {
         VStack(alignment: .leading, spacing: OSSpace.space4) {
             if let fault = model.fault(at: .form) { OSNotice(fault, tone: .destructive) }
             if let second = merging.second {
-                OSMergeForm(merging.first.shown, second.shown, keep: Binding { model.merging?.keep } set: { model.merging?.keep = $0 }, texts: .init(title: "Are they one person?", note: "All meetings and other names go to the name that you keep. You cannot undo this.", merge: "Merge", cancel: "Cancel"), onMerge: { model.merge(from: $1.id, into: $0.id) }, onCancel: { model.merging = nil }) { person in
-                    PlayButton(model: model, key: person.id, name: "the voice of \(person.name)", there: model.person(person.id)?.hasSound == true) { model.play(person: person.id) }
+                OSMergeForm(merging.first.shown, second.shown, keep: Binding { model.merging?.keep } set: { model.merging?.keep = $0 }, texts: .init(title: "Are they one person?", note: "All meetings, other names and your notes go to the name that you keep. The profile of the other one goes away. You cannot undo this.", merge: "Merge", cancel: "Cancel"), onMerge: { model.merge(from: $1.id, into: $0.id) }, onCancel: { model.merging = nil }) { person in
+                    PlayButton(model: model, key: person.id, name: "the voice of \(person.name)", there: model.person(person.id)?.hasSound == true) { model.play(person: person.id, .init(.form)) }
                 }
             } else {
                 Text("Who is the same person as \(merging.first.name)?").osText(.sectionTitle, OSColor.Neutral.foreground).lineLimit(2).accessibilityAddTraits(.isHeader)
@@ -351,6 +427,11 @@ extension Person {
     static func time(_ ms: Int64) -> String {
         let (hours, minutes) = (ms / 3_600_000, ms / 60_000 % 60)
         return hours > 0 ? "\(hours)h \(minutes)m" : minutes > 0 ? "\(minutes)m" : "\(ms / 1_000)s"
+    }
+    /// `nil`: the look found nobody.
+    static func found(_ all: VoicesFound) -> String? {
+        let named = all.named == 1 ? "1 voice has a name now" : "\(all.named) voices have a name now", asked = all.asked == 1 ? "1 waits for your answer" : "\(all.asked) wait for your answer"
+        return all.named + all.asked == 0 ? nil : all.asked == 0 ? "\(named)." : all.named == 0 ? "\(all.asked == 1 ? "1 voice waits" : "\(all.asked) voices wait") for your answer." : "\(named), and \(asked)."
     }
     static func alike(_ likeness: Double) -> String { "\(Int((likeness * 100).rounded()))% alike" }
 }

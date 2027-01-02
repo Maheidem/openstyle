@@ -60,7 +60,7 @@ struct MainView: View {
                 .padding(.top, OSSpace.space8)
                 .padding(.bottom, OSSpace.space5)
                 ForEach(Page.allCases, id: \.self) { page in
-                    OSNavItem(page.title, symbol: page.symbol, selected: app.page == page, shortcut: "⌘\(page.rawValue + 1)") { app.page = page }
+                    OSNavItem(page.title, symbol: page.symbol, selected: app.page == page, shortcut: "⌘\(page.key)") { app.page = page }
                 }
             }
             if app.page == .meetings { MeetingsView(app: app, model: app.meetings, flow: app.meeting) } else if app.page == .people { PeopleView(app: app, model: app.people) } else { OSPage {
@@ -79,7 +79,7 @@ struct MainView: View {
     }
 
     private var forgets: (title: String, message: String) {
-        let after = "The names in the meetings stay. You cannot get the voice and the profile back."
+        let after = "The names in the meetings stay. You cannot get the voice, the profile and your notes back."
         return switch app.people.toRemove {
         case let .person(person): ("Forget the voice of \(person.name)?", after)
         case let .all(count): (count == 1 ? "Forget the voice of 1 person?" : "Forget the voices of \(count) people?", after)

@@ -859,10 +859,20 @@ With `OpenstyleDesignSystem` 1.5.7.
 | 31 profiles from a false model, with hidden and changed items | the same rows |
 | Gemma 4 E2B on 6 persons of the old chat eval (`real_profiles`, by hand) | 6 of 6 profiles are the same |
 
-- **Private:** the numbers of a voice stay in the database of this Mac. No model and no cloud gets them: a profile is written from texts. A sample plays from memory, and no file is written.
+- **Private:** what the app learns about a voice (its numbers) and the samples stay on this Mac. No model and no cloud gets them. A profile is different: the names, the summaries and some texts of the meetings go to the AI model that the person chose, also when that one is in a cloud. A sample plays from memory, and no file is written.
 - **Learning:** a name that the person gives to a voice, also in the transcript, teaches the app this voice. A new transcript then looks for the known persons. Only a sure match gives a name by itself. Else the app asks, and it never changes a name that the person gave.
-- **The page:** the persons at the left, and one person or "To check" at the right. "To check" has the questions, the voices without a name in several meetings, and the persons who sound alike. Its place is after Meetings, so Vocabulary, Cleanup, Models and Settings are now ⌘5 to ⌘8.
+- **The page:** the persons at the left, and one person or "To check" at the right. "To check" has the questions, the voices without a name in several meetings, and the persons who sound alike. What the app says about an action shows at its row, and a read of the page does not take it away. An item of a profile that the person hides has "Undo" in its place.
 - **Different from the Electron app:** a merge keeps "This is me". After a rename, the old name stays as another name, so the person keeps the meetings. The Electron app shows "0 meetings" then. After a new transcript, "This is no voice" and "Not this person" of the old one go away, because the numbers of the voices are new: the Electron app keeps them, and then they hit another voice. A faulty answer of the model is asked again. A profile can be cancelled while a model writes. Notes are saved when the person goes to another page. "Forget all voices" asks in a dialog.
+- **Different on purpose, because the Electron app has a fault:**
+  - Two persons never have the same name, also not as another name (`speaker-auto-id.ts:864`). "Ana" finds the person "Ana Souza" who has "Ana" as another name, and makes no second one. A rename or another name that somebody has is refused.
+  - When the diarizer hears nobody, or does not work in a new transcript, the numbers, the noise marks and the refusals of the old voices go away (`speaker-auto-id.ts:130`).
+  - Without a meeting that says something, a new profile takes the old text away. The own notes and the hidden items stay (`person-dossier.ts:613`).
+  - A merge keeps the own notes of both persons. The profile of the other one goes away.
+  - A name that the person gives while a new transcript comes wins over the old one.
+  - A person who goes away while a model writes: the run fails, and nothing is saved.
+  - A cancel of the look through older meetings also stops its last part, and takes that part back.
+- **Files and numbers that are not ours:** a track opens only with 8 to 192 kHz, one cut has 64 MB at the most, and a file with a second name, a link or a pipe is no track. The page says that a sound is there only for the folder of a meeting of this app. A voice has 4,096 finite numbers at the most. A database with a broken foreign key does not open.
+- **Keys:** each page has its own one: ⌘1 Home, ⌘2 Dictations, ⌘3 Meetings, ⌘5 People, ⌘7 Vocabulary, ⌘8 Cleanup, ⌘9 Models, and ⌘, Settings. ⌘4 is for Ask (phase 3-4), and ⌘6 is free.
 - **Not here:** "Ask about this person" comes with phase 3-4.
 
 **Not proven:** real voices, and the real helper for the voices together with this page.

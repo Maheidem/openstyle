@@ -5,31 +5,41 @@ import OpenstyleDesignSystem
 /// The persons whose voice the app knows, and what waits for an answer.
 @MainActor @Observable final class PeopleModel {
     enum Open: Hashable { case nothing, check, person(String) }
-    /// Where a fault shows: where the person did something.
-    enum Place: Equatable { case list, person, profile, check, form }
-    struct Fault: Equatable { let words: String, place: Place }
+    /// The part of the page where the person did something, and the row in it.
+    struct Spot: Equatable {
+        enum Part: Equatable { case list, person, profile, items(ProfileSection), notes, aliases, similar, meetings, questions, unknown, pairs, form, sound }
+        let part: Part
+        var key: String?
+        init(_ part: Part, _ key: String? = nil) { (self.part, self.key) = (part, key) }
+    }
+    /// What the app says about it, at the same place. It stays until the person does something else.
+    struct Answer: Equatable { let words: String, spot: Spot, isFault: Bool }
+    /// An item that the person took away, for the way back. `at`: its row.
+    struct Hidden: Equatable { let section: ProfileSection, id: String, at: Int, item: HiddenItem }
     /// A question that takes something away for ever.
     enum Removal: Equatable { case person(Person), all(Int) }
     /// The form for the name of some voices. `from`: the name that they have now.
-    struct Naming: Equatable { let places: [VoicePlace]; var from: String? }
+    struct Naming: Equatable { let places: [VoicePlace]; var from: String?; var spot = Spot(.person) }
     /// Two persons who are one. The second one is chosen in the form.
-    struct Merging: Equatable { let first: Person; var second: Person?; var keep: String? }
+    struct Merging: Equatable { let first: Person; var second: Person?; var keep: String?; var spot = Spot(.person) }
 
     private(set) var people: People?
     private(set) var detail: PersonDetail?
     private(set) var profile: PersonProfile?
     private(set) var scan: VoiceScan?
-    private(set) var fault: Fault?
-    private(set) var news: String?
+    private(set) var answer: Answer?
+    /// The app cannot read the persons. It goes away with the next answer of the core.
+    private(set) var readFault: String?
+    private(set) var hidden: Hidden?
     private(set) var open = Open.nothing
     var search = ""
     var renames = false { didSet { nameFault = nil } }
     private(set) var nameFault: String?
-    var naming: Naming?
-    var merging: Merging?
+    var naming: Naming? { didSet { if naming != nil { answer = nil } } }
+    var merging: Merging? { didSet { if oldValue == nil, merging != nil { answer = nil } } }
     var toRemove: Removal?
     /// The field for one more other name.
-    var editsAliases = false { didSet { alias = "" } }
+    var editsAliases = false { didSet { alias = ""; if answer?.spot.part == .aliases { answer = nil } } }
     var alias = ""
     /// What the person typed, until it is saved.
     var notes = ""
@@ -48,6 +58,7 @@ import OpenstyleDesignSystem
     @ObservationIgnored private var started = 0
     @ObservationIgnored private var asked = 0
     @ObservationIgnored private var answered = 0
+    @ObservationIgnored private var listens = 0
 
     init(_ core: OpenstyleCore, player: SamplePlayer) { (self.core, self.player) = (core, player) }
 
@@ -57,8 +68,9 @@ import OpenstyleDesignSystem
         quiet()
         for task in work.values { task.cancel() }
         work = [:]
-        (naming, merging, toRemove) = (nil, nil, nil)
+        (naming, merging, toRemove, hidden, looks, asks) = (nil, nil, nil, nil, false, nil)
     }
+    var works: Int { work.count }
 
     // MARK: what is there
 
@@ -75,7 +87,20 @@ import OpenstyleDesignSystem
         let typed = typed.trimmingCharacters(in: .whitespacesAndNewlines)
         return Array((people?.persons ?? []).map(\.name).filter { $0 != typed && $0 != naming?.from && (typed.isEmpty || $0.localizedStandardContains(typed)) }.prefix(6))
     }
-    func fault(at place: Place) -> String? { fault?.place == place ? fault?.words : nil }
+    func fault(at part: Spot.Part, _ key: String? = nil) -> String? { answer?.isFault == true && answer?.spot == Spot(part, key) ? answer?.words : nil }
+    /// What the list shows. `nil`: the place of the item that the person took away.
+    func rows(_ section: ProfileSection) -> [ProfileItem?] {
+        let all: [ProfileItem] = switch section {
+        case .expertise: profile?.expertise ?? []
+        case .style: profile?.style ?? []
+        case .theirs: profile?.theirs ?? []
+        case .yours: profile?.yours ?? []
+        }
+        guard let hidden, hidden.section == section else { return all }
+        var rows: [ProfileItem?] = all.filter { $0.id != hidden.id }
+        rows.insert(nil, at: min(hidden.at, rows.count))
+        return rows
+    }
 
     // MARK: reading
 
@@ -106,7 +131,7 @@ import OpenstyleDesignSystem
             if scan != now { scan = now }
             writesByItself = ((try? core.setting(key: "people_dossier_auto_enabled")) ?? nil) != "false"
             if needsModel, ((try? core.defaultModel(kind: .llm)) ?? nil) != nil { needsModel = false }
-            if fault?.place == .list { fault = nil }
+            readFault = nil
             // The person can be at another one by now.
             guard let id, open == .person(id) else { return }
             guard let one else { return show(.nothing) }
@@ -116,7 +141,7 @@ import OpenstyleDesignSystem
             if profile != one.1 { profile = one.1 }
             if isNew || !edited { notes = one.1.notes }
         } catch {
-            if self.core != nil, number > answered { (answered, fault) = (number, Fault(words: DictationFlow.words(error), place: .list)) }
+            if self.core != nil, number > answered { (answered, readFault) = (number, DictationFlow.words(error)) }
         }
     }
 
@@ -137,7 +162,7 @@ import OpenstyleDesignSystem
         guard open != next else { return }
         saveNotes()
         quiet()
-        (open, detail, profile, notes, editsAliases, editing, renames, news, fault, needsModel) = (next, nil, nil, "", false, nil, false, nil, nil, false)
+        (open, detail, profile, notes, editsAliases, editing, renames, answer, hidden, needsModel) = (next, nil, nil, "", false, nil, false, nil, nil, false)
         load()
     }
 
@@ -146,55 +171,65 @@ import OpenstyleDesignSystem
     func quiet() { if sounds != nil { player.stop() }; sounds = nil }
 
     /// A second press stops it.
-    func play(_ place: VoicePlace) { play(place.key) { try await $0.voiceSample(meeting: place.meeting, label: place.label) } }
-    func play(person id: String) { play(id) { try await $0.personSample(id: id) } }
+    func play(_ place: VoicePlace, _ spot: Spot) { play(place.key, spot) { try await $0.voiceSample(meeting: place.meeting, label: place.label) } }
+    func play(person id: String, _ spot: Spot = Spot(.person)) { play(id, spot) { try await $0.personSample(id: id) } }
 
-    private func play(_ key: String, _ sample: @escaping (OpenstyleCore) async throws -> Data?) {
+    private func play(_ key: String, _ spot: Spot, _ sample: @escaping (OpenstyleCore) async throws -> Data?) {
         let was = sounds
         quiet()
         guard was != key else { return }
+        if answer?.spot == spot { answer = nil }
         sounds = key
+        listens += 1
+        let number = listens
         run { model, core in
             let sound = try? await sample(core)
-            guard model.sounds == key else { return }
-            guard let sound, model.player.play(sound, ended: { [weak model] in if model?.sounds == key { model?.sounds = nil } }) else {
+            // The person stopped it, or wants another one or the same one again.
+            guard model.sounds == key, model.listens == number else { return }
+            guard let sound, model.player.play(sound, ended: { [weak model] in if model?.listens == number { model?.sounds = nil } }) else {
                 model.sounds = nil
-                return model.fail("The sound of this voice is not there any more.", model.here)
+                return model.fail("The sound of this voice is not there any more.", spot)
             }
         }
     }
 
     // MARK: what the person does
 
-    private var here: Place { if naming != nil || merging != nil { .form } else if open == .check { .check } else if open == .nothing { .list } else { .person } }
-    private func fail(_ words: String, _ place: Place) { fault = Fault(words: words, place: place) }
+    private func fail(_ words: String, _ spot: Spot) { answer = Answer(words: words, spot: spot, isFault: true) }
+    private func tell(_ words: String, _ spot: Spot) { answer = Answer(words: words, spot: spot, isFault: false) }
 
-    @discardableResult private func change(_ place: Place, _ step: (OpenstyleCore) throws -> Void) -> Bool {
+    /// When it does not work, all stays as it is, also the way back.
+    @discardableResult private func change(_ spot: Spot, _ step: (OpenstyleCore) throws -> Void) -> Bool {
         guard let core else { return false }
-        (fault, news) = (nil, nil)
-        do { try step(core) } catch { fail(DictationFlow.words(error), place); return false }
+        do { try step(core) } catch { fail(DictationFlow.words(error), spot); return false }
+        (answer, hidden) = (nil, nil)
         load()
         return true
     }
 
     /// Yes, this voice is the one that the app found.
-    func confirm(_ place: VoicePlace, _ name: String) { change(here) { news = Self.words(try $0.confirmVoice(meeting: place.meeting, label: place.label, name: name), name) } }
-    func refuse(_ place: VoicePlace) { change(here) { try $0.refuseVoice(meeting: place.meeting, label: place.label) } }
-    func refuse(question: VoiceQuestion) { change(here) { try $0.refuseQuestion(meeting: question.place.meeting, label: question.place.label) } }
-    func noise(_ places: [VoicePlace]) { change(here) { try $0.voicesAreNoise(places: places) } }
+    func confirm(_ place: VoicePlace, _ name: String, _ spot: Spot) {
+        var learned = VoiceLearned.learned
+        if change(spot, { learned = try $0.confirmVoice(meeting: place.meeting, label: place.label, name: name) }) { tell(Self.words(learned, name), spot) }
+    }
+    func refuse(_ place: VoicePlace, _ spot: Spot) { change(spot) { try $0.refuseVoice(meeting: place.meeting, label: place.label) } }
+    func refuse(question: VoiceQuestion) { change(Spot(.questions, question.place.key)) { try $0.refuseQuestion(meeting: question.place.meeting, label: question.place.label) } }
+    func noise(_ places: [VoicePlace], _ spot: Spot) { change(spot) { try $0.voicesAreNoise(places: places) } }
 
     func save(name: String) {
         guard let naming else { return }
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        let done = change(.form) { core in
+        var words = "\(naming.places.count) voices have the name “\(name)” now."
+        let done = change(Spot(.form)) { core in
             if naming.places.count == 1, let place = naming.places.first {
-                news = Self.words(try core.confirmVoice(meeting: place.meeting, label: place.label, name: name), name)
+                words = Self.words(try core.confirmVoice(meeting: place.meeting, label: place.label, name: name), name)
             } else {
                 _ = try core.confirmVoices(places: naming.places, name: name)
-                news = "“\(name)” has a name in \(Meeting.count(naming.places.count)) now."
             }
         }
-        if done { self.naming = nil }
+        guard done else { return }
+        self.naming = nil
+        tell(words, naming.spot)
     }
 
     static func words(_ learned: VoiceLearned, _ name: String) -> String {
@@ -211,49 +246,49 @@ import OpenstyleDesignSystem
         guard let core else { return }
         do { try core.renamePerson(id: id, name: name); renames = false; load() } catch { nameFault = DictationFlow.words(error) }
     }
-    func setAliases(_ person: Person, _ all: [String]) { if change(.person, { try $0.setPersonAliases(id: person.id, aliases: all) }) { alias = "" } }
-    func setOwner(_ person: Person, _ on: Bool) { change(.person) { try $0.setOwner(id: on ? person.id : nil) } }
-    func areDifferent(_ pair: PersonPair) { change(here) { try $0.personsAreDifferent(a: pair.first, b: pair.second) } }
+    func setAliases(_ person: Person, _ all: [String]) { if change(Spot(.aliases), { try $0.setPersonAliases(id: person.id, aliases: all) }) { alias = "" } }
+    func setOwner(_ person: Person, _ on: Bool) { change(Spot(.person)) { try $0.setOwner(id: on ? person.id : nil) } }
+    func areDifferent(_ pair: PersonPair, _ spot: Spot) { change(spot) { try $0.personsAreDifferent(a: pair.first, b: pair.second) } }
 
     func merge(from: String, into: String) {
-        guard change(.form, { try $0.mergePersons(from: from, into: into) }) else { return }
+        guard let spot = merging?.spot, change(Spot(.form), { try $0.mergePersons(from: from, into: into) }) else { return }
         merging = nil
         if open == .person(from) { show(.person(into)) }
-        news = "They are one person now."
+        if case .person = open { tell("They are one person now.", Spot(.person)) } else { tell("They are one person now.", spot) }
     }
 
     func remove(_ what: Removal) {
         switch what {
-        case let .person(person): if change(.person, { try $0.forgetPerson(id: person.id) }) { show(.nothing) }
-        case .all: if change(.list, { try $0.forgetAllPersons() }) { show(.nothing) }
+        case let .person(person): if change(Spot(.person), { try $0.forgetPerson(id: person.id) }) { show(.nothing) }
+        case .all: if change(Spot(.list), { try $0.forgetAllPersons() }) { show(.nothing) }
         }
     }
 
     // MARK: the look through the library
 
-    func startScan() { change(.list) { scan = try $0.scanVoices() } }
+    func startScan() { change(Spot(.list)) { scan = try $0.scanVoices() } }
     func cancelScan() { core?.cancelVoiceScan() }
     /// Only with what the app knows already.
     func findKnown() {
         guard !looks else { return }
-        looks = true
+        (looks, answer) = (true, nil)
         run { model, core in
             let found = try? await core.findKnownVoices()
             model.looks = false
             guard model.core != nil else { return }
             await model.read(core)
-            if let found { model.news = found.named + found.asked == 0 ? "No voice without a name is one that Openstyle knows." : "\(found.named) voices have a name now, and \(found.asked) wait for your answer." } else { model.fail("The look for voices did not work.", .list) }
+            if let found { model.tell(Person.found(found) ?? "No voice without a name is one that Openstyle knows.", Spot(.list)) } else { model.fail("The look for voices did not work.", Spot(.list)) }
         }
     }
 
     // MARK: the profile
 
-    func setWritesByItself(_ on: Bool) { change(.list) { try $0.setSetting(key: "people_dossier_auto_enabled", value: on ? "true" : "false") }; writesByItself = on }
+    func setWritesByItself(_ on: Bool) { if change(Spot(.list), { try $0.setSetting(key: "people_dossier_auto_enabled", value: on ? "true" : "false") }) { writesByItself = on } }
 
     func write() {
         guard case let .person(id) = open, !writes else { return }
         saveNotes()
-        (asks, fault, needsModel) = (id, nil, false)
+        (asks, answer, hidden, needsModel) = (id, nil, nil, false)
         run { model, core in
             var words: String?, needs = false
             do { try await core.writePersonProfile(id: id) } catch CoreError.Cancelled {} catch CoreError.Setup { needs = true } catch { words = DictationFlow.words(error) }
@@ -262,27 +297,33 @@ import OpenstyleDesignSystem
             if model.asks == id { model.asks = nil }
             guard model.open == .person(id) else { return }
             model.needsModel = needs
-            if let words { model.fail(words, .profile) }
+            if let words { model.fail(words, Spot(.profile)) }
         }
     }
     func cancelWriting() { if case let .person(id) = open { core?.cancelPersonProfile(id: id) } }
     func choosesModel() { needsModel = false }
 
-    func edit(_ item: ProfileItem?) { editing = item }
+    func edit(_ item: ProfileItem?) { (editing, answer) = (item, nil) }
     func save(_ text: String, _ section: ProfileSection) {
         guard case let .person(id) = open, let item = editing else { return }
-        if change(.profile, { try $0.changeProfileItem(id: id, section: section, item: item.id, text: text) }) { editing = nil }
+        if change(Spot(.items(section), item.id), { try $0.changeProfileItem(id: id, section: section, item: item.id, text: text) }) { editing = nil }
     }
     func hide(_ item: ProfileItem, _ section: ProfileSection) {
         guard case let .person(id) = open else { return }
-        change(.profile) { try $0.hideProfileItem(id: id, section: section, item: item.id) }
+        let at = rows(section).compactMap { $0 }.firstIndex { $0.id == item.id } ?? 0
+        var gone: HiddenItem?
+        if change(Spot(.items(section), item.id), { gone = try $0.hideProfileItem(id: id, section: section, item: item.id) }), let gone { hidden = Hidden(section: section, id: item.id, at: at, item: gone) }
+    }
+    func bringBack() {
+        guard case let .person(id) = open, let hidden else { return }
+        change(Spot(.items(hidden.section), hidden.id)) { try $0.showProfileItem(id: id, section: hidden.section, hidden: hidden.item) }
     }
 
     var notesChanged: Bool { profile.map { $0.notes != notes } ?? false }
     /// Also when the person goes to another page.
     func saveNotes() {
         guard let core, notesChanged, let id = detail?.person.id else { return }
-        do { try core.setPersonNotes(id: id, text: notes); load() } catch { fail(DictationFlow.words(error), .profile) }
+        do { try core.setPersonNotes(id: id, text: notes); load() } catch { fail(DictationFlow.words(error), Spot(.notes)) }
     }
 }
 

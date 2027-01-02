@@ -6,6 +6,8 @@ enum Page: Int, CaseIterable {
     case home, dictations, meetings, people, vocabulary, tone, models, settings
 
     var title: String { ["Home", "Dictations", "Meetings", "People", "Vocabulary", "Cleanup", "Models", "Settings"][rawValue] }
+    /// With ⌘. Two numbers are free for the next pages, and ⌘, opens the settings as in each app of the Mac.
+    var key: String { ["1", "2", "3", "5", "7", "8", "9", ","][rawValue] }
     var symbol: OSSymbol { [.home, .mic, .meetings, .people, .vocabulary, .tone, .models, .settings][rawValue] }
 }
 

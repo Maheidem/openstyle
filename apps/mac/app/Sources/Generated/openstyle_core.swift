@@ -2113,9 +2113,9 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func changeProfileItem(id: String, section: ProfileSection, item: String, text: String) throws 
     
     /**
-     * It does not come back, also when a model writes again.
+     * It does not come back, also when a model writes again. The answer is the way back for `show_profile_item`.
      */
-    func hideProfileItem(id: String, section: ProfileSection, item: String) throws 
+    func hideProfileItem(id: String, section: ProfileSection, item: String) throws  -> HiddenItem
     
     /**
      * What the app knows about a person.
@@ -2126,6 +2126,11 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
      * The own notes. No model changes them or reads them.
      */
     func setPersonNotes(id: String, text: String) throws 
+    
+    /**
+     * The person wants it back, at the place where it was.
+     */
+    func showProfileItem(id: String, section: ProfileSection, hidden: HiddenItem) throws 
     
     /**
      * A model writes it again. The notes stay, and an item that went away does not come back.
@@ -3031,9 +3036,10 @@ open func changeProfileItem(id: String, section: ProfileSection, item: String, t
 }
     
     /**
-     * It does not come back, also when a model writes again.
+     * It does not come back, also when a model writes again. The answer is the way back for `show_profile_item`.
      */
-open func hideProfileItem(id: String, section: ProfileSection, item: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+open func hideProfileItem(id: String, section: ProfileSection, item: String)throws  -> HiddenItem  {
+    return try  FfiConverterTypeHiddenItem_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
         uniffiCallStatus in
     uniffi_openstyle_core_fn_method_openstylecore_hide_profile_item(
             self.uniffiCloneHandle(),
@@ -3041,7 +3047,7 @@ open func hideProfileItem(id: String, section: ProfileSection, item: String)thro
         FfiConverterTypeProfileSection_lower(section),
         FfiConverterString.lower(item),uniffiCallStatus
     )
-}
+})
 }
     
     /**
@@ -3072,6 +3078,20 @@ open func setPersonNotes(id: String, text: String)throws   {try rustCallWithErro
             self.uniffiCloneHandle(),
         FfiConverterString.lower(id),
         FfiConverterString.lower(text),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The person wants it back, at the place where it was.
+     */
+open func showProfileItem(id: String, section: ProfileSection, hidden: HiddenItem)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_show_profile_item(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterTypeProfileSection_lower(section),
+        FfiConverterTypeHiddenItem_lower(hidden),uniffiCallStatus
     )
 }
 }
@@ -5526,13 +5546,16 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_change_profile_item() != 54961) {
         return InitializationResult.apiChecksumMismatch
     }
-    if (uniffi_openstyle_core_checksum_method_openstylecore_hide_profile_item() != 51864) {
+    if (uniffi_openstyle_core_checksum_method_openstylecore_hide_profile_item() != 58825) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_person_profile() != 47562) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_set_person_notes() != 9797) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_show_profile_item() != 47866) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_write_person_profile() != 40120) {

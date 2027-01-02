@@ -1692,6 +1692,79 @@ public func FfiConverterTypeFoundationStatus_lift(_ buf: RustBuffer) throws -> F
 }
 
 
+/**
+ * An item of a profile that went away, for the way back.
+ */
+public struct HiddenItem: Equatable, Hashable {
+    /**
+     * As it was in the database.
+     */
+    public var item: String
+    public var at: UInt32
+    /**
+     * It was not away before.
+     */
+    public var isNew: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * As it was in the database.
+         */item: String, at: UInt32, 
+        /**
+         * It was not away before.
+         */isNew: Bool) {
+        self.item = item
+        self.at = at
+        self.isNew = isNew
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HiddenItem: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHiddenItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HiddenItem {
+        return
+            try HiddenItem(
+                item: FfiConverterString.read(from: &buf), 
+                at: FfiConverterUInt32.read(from: &buf), 
+                isNew: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HiddenItem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.item, into: &buf)
+        FfiConverterUInt32.write(value.at, into: &buf)
+        FfiConverterBool.write(value.isNew, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHiddenItem_lift(_ buf: RustBuffer) throws -> HiddenItem {
+    return try FfiConverterTypeHiddenItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHiddenItem_lower(_ value: HiddenItem) -> RustBuffer {
+    return FfiConverterTypeHiddenItem.lower(value)
+}
+
+
 public struct HistoryEntry: Equatable, Hashable {
     public var id: Int64
     public var raw: String
