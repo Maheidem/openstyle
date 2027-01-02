@@ -56,79 +56,85 @@ fn check(
         }
         return value.cloned().unwrap_or_default();
     }
-    let size = |what: &str, count: f64, least: &str, most: &str, unit: &str| {
-        let say = |side: &str, sign: &str, limit: &Value| {
-            format!("Too {side}: expected {what} to {sign}{limit}{unit}")
-        };
-        let verb = if unit.is_empty() { "be " } else { "have " };
-        let limit = |key: &str| schema.get(key).and_then(|l| Some((l, l.as_f64()?)));
-        if let Some((l, n)) = limit(least)
-            && count < n
-        {
-            return Some(say("small", &format!("{verb}>="), l));
-        }
-        if let Some((l, n)) = limit("exclusiveMinimum")
-            && count <= n
-        {
-            return Some(say("small", &format!("{verb}>"), l));
-        }
-        if let Some((l, n)) = limit(most)
-            && count > n
-        {
-            return Some(say("big", &format!("{verb}<="), l));
-        }
-        None
-    };
-    let found = match (wants, value) {
-        ("string", Some(Value::String(text))) => size(
-            "string",
-            text.encode_utf16().count() as f64,
-            "minLength",
-            "maxLength",
-            " characters",
-        ),
+    let mut say = |text: String| wrong.push(at(path, text));
+    let fits = match (wants, value) {
         ("integer", Some(Value::Number(n))) => {
-            let n = n.as_f64().unwrap_or(f64::NAN);
-            if n.fract() != 0.0 {
-                Some("Invalid input: expected int, received number".into())
-            } else if n.abs() > SAFE {
-                let (side, sign) = if n > 0.0 { ("big", "<=") } else { ("small", ">=-") };
-                Some(format!(
-                    "Too {side}: expected int to be {sign}9007199254740991"
-                ))
+            let n = n.as_f64().unwrap_or_default();
+            if n.fract() == 0.0 {
+                true
             } else {
-                size("number", n, "minimum", "maximum", "")
+                say("Invalid input: expected int, received number".into());
+                return Value::Null;
             }
         }
-        ("boolean", Some(Value::Bool(_))) => None,
-        ("array", Some(Value::Array(all))) => {
+        ("integer", _) => false,
+        _ => kind(value) == wants,
+    };
+    if !fits {
+        let wants = if wants == "integer" { "number" } else { wants };
+        let found = kind(value);
+        say(format!("Invalid input: expected {wants}, received {found}"));
+    }
+    match value {
+        Some(Value::Object(given)) if fits => object(schema, given, path, wrong),
+        Some(Value::Array(all)) => {
             let mut clean = vec![];
-            for (i, one) in all.iter().enumerate() {
+            for (i, one) in all.iter().enumerate().take_while(|_| fits) {
                 path.push(i.to_string());
                 clean.push(check(&schema["items"], Some(one), path, wrong));
                 path.pop();
             }
-            let size = size("array", all.len() as f64, "minItems", "maxItems", " items");
+            let size = size(schema, "array", all.len() as f64);
             wrong.extend(size.map(|text| at(path, text)));
-            return clean.into();
+            clean.into()
         }
-        ("object", Some(Value::Object(given))) => {
-            return object(schema, given, path, wrong);
+        // zod looks at the length of each value that has one, also when a list must be there.
+        Some(Value::String(text)) => {
+            let size = size(schema, "string", text.encode_utf16().count() as f64);
+            wrong.extend(size.map(|text| at(path, text)));
+            text.as_str().into()
         }
-        _ => Some(format!(
-            "Invalid input: expected {}, received {}",
-            if wants == "integer" { "number" } else { wants },
-            kind(value)
-        )),
-    };
-    wrong.extend(found.map(|text| at(path, text)));
-    match value {
-        // `2.0` is the whole number 2 for JavaScript.
-        Some(Value::Number(n)) if wants == "integer" && !n.is_i64() => {
-            n.as_f64().map(|n| (n as i64).into()).unwrap_or_default()
+        Some(Value::Number(n)) if fits => {
+            let n = n.as_f64().unwrap_or_default();
+            if n > SAFE {
+                say(format!("Too big: expected int to be <={SAFE}"));
+            } else if n < -SAFE {
+                say(format!("Too small: expected int to be >=-{SAFE}"));
+            }
+            wrong.extend(size(schema, "number", n).map(|text| at(path, text)));
+            // `2.0` is the whole number 2 for JavaScript.
+            (n as i64).into()
         }
         _ => value.cloned().unwrap_or_default(),
     }
+}
+
+/// The sentence for a value that is too big or too small.
+fn size(schema: &Value, what: &str, count: f64) -> Option<String> {
+    let (least, most, have) = match schema["type"].as_str()? {
+        "string" => ("minLength", "maxLength", "have"),
+        "array" => ("minItems", "maxItems", "have"),
+        "integer" if what == "number" => ("minimum", "maximum", "be"),
+        _ => return None,
+    };
+    let unit = match what {
+        "string" => " characters",
+        "array" => " items",
+        _ => "",
+    };
+    let limit = |key: &str| schema[key].as_f64();
+    // The schemas hold the limits of JavaScript for a number without its own ones.
+    let own = |limit: &f64| limit.abs() < SAFE;
+    let (side, sign, limit) = if let Some(l) = limit(least).filter(|l| own(l) && count < *l) {
+        ("small", ">=", l)
+    } else if let Some(l) = limit("exclusiveMinimum").filter(|l| count <= *l) {
+        ("small", ">", l)
+    } else {
+        ("big", "<=", limit(most).filter(|l| own(l) && count > *l)?)
+    };
+    Some(format!(
+        "Too {side}: expected {what} to {have} {sign}{limit}{unit}"
+    ))
 }
 
 /// The biggest whole number of JavaScript.
@@ -158,7 +164,7 @@ fn object(
         let extra: Vec<_> = given
             .keys()
             .filter(|k| !known.contains_key(*k))
-            .map(|k| format!("{k:?}"))
+            .map(|k| format!("\"{k}\""))
             .collect();
         if !extra.is_empty() {
             let s = if extra.len() > 1 { "s" } else { "" };

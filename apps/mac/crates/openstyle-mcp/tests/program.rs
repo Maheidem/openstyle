@@ -178,7 +178,10 @@ async fn an_agent_of_the_newest_protocol_works_too() {
         params
     };
     let found = agent.ask("server/discover", with_meta(json!({}))).await;
-    assert!(found["result"]["capabilities"]["tools"].is_object(), "{found}");
+    assert!(
+        found["result"]["capabilities"]["tools"].is_object(),
+        "{found}"
+    );
     let list = agent.ask("tools/list", with_meta(json!({}))).await;
     assert_eq!(names(&list), ["openstyle_status"]);
     let wants = json!({ "notifications": { "toolsListChanged": true } });

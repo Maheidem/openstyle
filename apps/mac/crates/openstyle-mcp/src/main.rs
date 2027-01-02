@@ -126,7 +126,8 @@ impl ServerHandler for Server {
         let text = |text: String| vec![ContentBlock::text(text)];
         Ok(match ask.await {
             Answer::Done(_) if status => CallToolResult::success(text(
-                "Openstyle is running, and its tools are available. Read the tool list again.".into(),
+                "Openstyle is running, and its tools are available. Read the tool list again."
+                    .into(),
             )),
             Answer::Done(json) => CallToolResult::success(text(json)),
             Answer::Wrong(why) | Answer::Off(why) => CallToolResult::error(text(why)),
@@ -171,7 +172,9 @@ impl ServerHandler for Server {
 /// The values of the app around this program. `Openstyle` and `unknown` outside of an app.
 fn bundle() -> (String, String) {
     let here = std::env::current_exe().and_then(|p| p.canonicalize());
-    let info = here.ok().and_then(|p| Some(p.ancestors().nth(3)?.join("Info.plist")));
+    let info = here
+        .ok()
+        .and_then(|p| Some(p.ancestors().nth(3)?.join("Info.plist")));
     let value = |key: &str| {
         let out = std::process::Command::new("/usr/bin/plutil")
             .args(["-extract", key, "raw", "-o", "-"])

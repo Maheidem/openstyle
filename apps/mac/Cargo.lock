@@ -524,6 +524,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "futures-util",
+ "openstyle-agents",
  "openstyle-core",
  "openstyle-db",
  "openstyle-meetings",
