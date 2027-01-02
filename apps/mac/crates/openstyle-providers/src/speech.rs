@@ -146,7 +146,7 @@ impl Speech {
 
     /// The aligner is on the disk, and this build can run it.
     pub fn can_align(&self) -> bool {
-        self.programs.mlx.is_some() && self.programs.has_model(&DATA.aligner.hf_id)
+        self.programs.has_mlx() && self.programs.has_model(&DATA.aligner.hf_id)
     }
 
     /// After a cancelled `align`: the aligner does not work on for nobody.

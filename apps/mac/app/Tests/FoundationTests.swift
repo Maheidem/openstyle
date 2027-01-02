@@ -75,15 +75,25 @@ import XCTest
             all.append("fluidaudio-diarize")
             XCTAssertTrue(models.hasPrefix(Bundle.main.bundlePath))
             let probe = try run("fluidaudio-diarize", ["--probe", "--models-dir", models])
-            XCTAssertEqual(probe.text.trimmingCharacters(in: .whitespacesAndNewlines), "READY")
+            // Core ML can print a warning of its own before the answer.
+            XCTAssertEqual(probe.text.split(whereSeparator: \.isNewline).last, "READY", probe.text)
             let none = try run("fluidaudio-diarize", ["--probe", "--models-dir", screen.dir.path])
             XCTAssertTrue(none.text.contains("NOT_READY"), "it looks only in this folder: \(none.text)")
         }
+        if programs.whisperServer != nil {
+            all += ["whisper-server", "coreml-asr"]
+            let help = try run("whisper-server", ["--help"])
+            XCTAssertTrue(help.text.contains("--model"), help.text)
+        }
+        // A build for the work on the app never uses the models or the data of the person.
+        XCTAssertNil(Programs.usualFolder)
+        XCTAssertFalse(programs.takesOver)
+        for folder in [programs.mlxCache, programs.whisperModels, programs.coremlModels, programs.hfHome] { XCTAssertTrue(try XCTUnwrap(folder).hasPrefix("/models/")) }
         for name in all {
             let one = try signature(Bundle.main.bundleURL.appending(path: "Contents/Helpers/\(name)").path)
             XCTAssertEqual([one.team, "\(one.flags & 0x10000)"], [app.team, "\(app.flags & 0x10000)"], "\(name) is signed as the app")
         }
-        try XCTSkipIf(all.count < 4, "Without the large programs: run scripts/programs.")
+        try XCTSkipIf(all.count < 6, "Without the large programs: run scripts/programs.")
     }
 
     private func signature(_ path: String) throws -> (team: String?, flags: UInt32) {

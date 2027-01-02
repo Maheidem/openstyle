@@ -14,5 +14,11 @@ export function getWhisperCmakeArgs({ forBundledRelease = false } = {}) {
     args.push("-DGGML_NATIVE=OFF");
   }
 
+  // Without these, the program runs only on a Mac like the one that built it:
+  // the same macOS or newer, and the same instructions of the processor.
+  if (process.platform === "darwin" && forBundledRelease) {
+    args.push("-DCMAKE_OSX_DEPLOYMENT_TARGET=14.0", "-DGGML_NATIVE=OFF");
+  }
+
   return args;
 }

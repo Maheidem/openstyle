@@ -1140,8 +1140,6 @@ async fn the_settings_and_models_are_the_ones_of_the_electron_app() {
         let model = model.as_object_mut().unwrap();
         // The old app also tells how much memory it would give to the model.
         assert!(model.shift_remove("fit").is_some() && model.shift_remove("family").is_some());
-        // It recommends one by the memory of the Mac. The page Models of this app always has the same one.
-        model["recommended"] = (model["model"] == "gemma-4-e2b-qat-4bit").into();
     };
     let [mut real, own] = both.two("list_models", json!({})).await;
     for model in real["builtin"]["models"].as_array_mut().unwrap() {

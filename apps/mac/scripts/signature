@@ -26,6 +26,9 @@ for p in "$APP" "$C"/Helpers/* "$C/Resources/mcp/openstyle-mcp" "$C/Frameworks/v
     grep -q "^Signature=adhoc" <<<"$S" || bad "$N is not ad hoc, but the app is"
   fi
   R=$(rights "$p") || { bad "$N: its rights cannot be read"; continue; }
+  # Each program must start on the oldest macOS of the app.
+  LOW=$(otool -l "$([ -d "$p" ] && echo "$p/Contents/MacOS/Openstyle" || echo "$p")" | awk '/LC_BUILD_VERSION/{b=1} b&&/minos/{print $2;exit}')
+  awk -v v="${LOW:-99}" 'BEGIN{exit !(v+0<=15)}' || bad "$N needs macOS ${LOW:-?}"
   # Only what each one needs. macOS asks for the app, but the program that opens the device needs the right too.
   case "$N" in
     Openstyle.app) WANT="device.audio-input personal-information.calendars" ;;

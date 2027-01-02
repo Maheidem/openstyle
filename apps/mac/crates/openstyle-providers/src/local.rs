@@ -1,6 +1,7 @@
 //! One local model in its own process: started when it is needed, kept for a while, then stopped.
 
 use crate::http::Error;
+use crate::worker::Managed;
 use openstyle_workers::{Event, Ready, Spec, Worker};
 use std::{
     ffi::OsString,
@@ -19,8 +20,10 @@ use tokio::{
 /// The programs of the app. `None`: this build does not have it.
 #[derive(Clone, Debug, Default)]
 pub struct Programs {
-    /// The MLX worker, for speech and for the cleanup.
+    /// The MLX worker, for speech and for the cleanup, in a fixed place.
     pub mlx: Option<PathBuf>,
+    /// The one that the app downloads, when there is none in a fixed place.
+    pub worker: Option<Managed>,
     pub whisper: Option<PathBuf>,
     pub whisper_models: Option<PathBuf>,
     /// `coreml-asr`, and the folder with one folder for each of its models.
@@ -80,12 +83,36 @@ impl Programs {
         }
     }
 
+    /// The language model for this Mac, by its memory (`recommendedMlxLlmId`).
+    pub fn recommended_llm(&self) -> &'static str {
+        match self.ram.unwrap_or_else(crate::pool::ram) >= 16 << 30 {
+            true => "sensenova-loop-9b-4bit",
+            false => "gemma-4-e2b-qat-4bit",
+        }
+    }
+
+    /// This build can run MLX models, now or after a download.
+    pub fn runs_mlx(&self) -> bool {
+        self.mlx.is_some() || self.worker.is_some()
+    }
+
+    /// Nothing is left to download for it.
+    pub fn has_mlx(&self) -> bool {
+        self.mlx.is_some() || self.worker.as_ref().is_some_and(Managed::there)
+    }
+
     /// The MLX worker never downloads by itself: a missing model is an error, and not some
     /// gigabytes that nobody asked for.
     pub fn mlx_spec(&self, args: &[&str]) -> Result<Spec, Error> {
-        let program = self.mlx.as_ref();
-        let program =
-            program.ok_or_else(|| Error::Setup("This build has no MLX worker.".into()))?;
+        let program = match (&self.mlx, &self.worker) {
+            (Some(program), _) => program.clone(),
+            (None, Some(worker)) if worker.there() => worker.program(),
+            (None, Some(_)) => {
+                let text = "The program for the models of this Mac is not complete. Download the model again in Models.";
+                return Err(Error::Setup(text.into()));
+            }
+            (None, None) => return Err(Error::Setup("This build has no MLX worker.".into())),
+        };
         let mut spec = Spec::new(program, Ready::Json);
         spec.args = args.iter().map(Into::into).collect();
         spec.env = vec![

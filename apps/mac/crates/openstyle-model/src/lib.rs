@@ -22,6 +22,12 @@ pub struct FoundationStatus {
 pub struct Programs {
     #[uniffi(default)]
     pub mlx_worker: Option<String>,
+    /// The file in the app that names the MLX worker of this build, and the folder where the app keeps it. Both or
+    /// none. `mlx_worker` goes first.
+    #[uniffi(default)]
+    pub mlx_release: Option<String>,
+    #[uniffi(default)]
+    pub mlx_cache: Option<String>,
     #[uniffi(default)]
     pub whisper_server: Option<String>,
     /// The folder with the `ggml-….bin` files.
@@ -46,6 +52,10 @@ pub struct Programs {
     pub voice_models: Option<String>,
     #[uniffi(default)]
     pub ffmpeg: Option<String>,
+    /// Only the app that people have: the data folder is that of the Electron app, and the first start takes its data.
+    /// Each other build refuses such a folder.
+    #[uniffi(default)]
+    pub takes_over: bool,
     /// How the AI apps of the person start our program. `None`: Openstyle looks for none of them.
     #[uniffi(default)]
     pub agents: Option<AgentProgram>,

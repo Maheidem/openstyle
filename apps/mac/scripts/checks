@@ -10,7 +10,7 @@ finds() {
 
 # The programs and the models: each file away, and each file empty.
 A="$T/Contents"; M="$A/Resources/models"; mkdir -p "$A/Helpers"
-for p in fluidaudio-diarize ffmpeg; do echo x > "$A/Helpers/$p"; chmod +x "$A/Helpers/$p"; done
+for p in fluidaudio-diarize ffmpeg coreml-asr whisper-server; do echo x > "$A/Helpers/$p"; chmod +x "$A/Helpers/$p"; done
 for m in speaker-diarization/{Segmentation,FBank,Embedding,PldaRho} silero-vad/silero-vad-unified-256ms-v6.2.1; do
   mkdir -p "$M/$m.mlmodelc"/{weights,analytics}
   for f in metadata.json model.mil coremldata.bin weights/weight.bin analytics/coremldata.bin; do echo x > "$M/$m.mlmodelc/$f"; done
@@ -39,6 +39,9 @@ sign Helpers/macos-meeting-capture "$both"; finds "the recorder can read the cal
 sign Helpers/macos-calendar "$both"; finds "the calendar can use the microphone" "macos-calendar $wrong" scripts/signature "$T/app/Openstyle.app"
 sign Helpers/macos-calendar ""; finds "the calendar has no right" "macos-calendar $wrong" scripts/signature "$T/app/Openstyle.app"
 sign Helpers/macos-fast-paste $E/Recorder.entitlements; finds "a program with a right too many" "macos-fast-paste $wrong" scripts/signature "$T/app/Openstyle.app"
+cp -R "$APP" "$T/new.app"; printf 'int main(){return 0;}' > "$T/new.c"; xcrun clang -target arm64-apple-macos26.0 "$T/new.c" -o "$T/new.app/Contents/Helpers/macos-fast-paste"
+mkdir "$T/new"; mv "$T/new.app" "$T/new/Openstyle.app"; codesign --force --sign "$S" ${H[@]+"${H[@]}"} --timestamp=none "$T/new/Openstyle.app/Contents/Helpers/macos-fast-paste" 2>/dev/null
+finds "a program for a newer macOS" "macos-fast-paste needs macOS 26.0" scripts/signature "$T/new/Openstyle.app"
 sign Resources/mcp/openstyle-mcp "$both"; finds "the program for the agents with a right" "openstyle-mcp $wrong" scripts/signature "$T/app/Openstyle.app"
 rm -rf "$T/app"; mkdir "$T/app"; cp -R "$APP" "$T/app/"; rm "$T/app/Openstyle.app/Contents/Resources/mcp/openstyle-mcp"
 finds "no program for the agents" "openstyle-mcp has none" scripts/signature "$T/app/Openstyle.app"

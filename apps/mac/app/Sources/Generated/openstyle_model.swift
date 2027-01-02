@@ -5815,6 +5815,12 @@ public func FfiConverterTypeProfileItem_lift(_ buf: RustBuffer) throws -> Profil
  */
 public struct Programs: Equatable, Hashable {
     public var mlxWorker: String?
+    /**
+     * The file in the app that names the MLX worker of this build, and the folder where the app keeps it. Both or
+     * none. `mlx_worker` goes first.
+     */
+    public var mlxRelease: String?
+    public var mlxCache: String?
     public var whisperServer: String?
     /**
      * The folder with the `ggml-….bin` files.
@@ -5843,6 +5849,11 @@ public struct Programs: Equatable, Hashable {
     public var voiceModels: String?
     public var ffmpeg: String?
     /**
+     * Only the app that people have: the data folder is that of the Electron app, and the first start takes its data.
+     * Each other build refuses such a folder.
+     */
+    public var takesOver: Bool
+    /**
      * How the AI apps of the person start our program. `None`: Openstyle looks for none of them.
      */
     public var agents: AgentProgram?
@@ -5853,7 +5864,11 @@ public struct Programs: Equatable, Hashable {
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
-    public init(mlxWorker: String? = nil, whisperServer: String? = nil, 
+    public init(mlxWorker: String? = nil, 
+        /**
+         * The file in the app that names the MLX worker of this build, and the folder where the app keeps it. Both or
+         * none. `mlx_worker` goes first.
+         */mlxRelease: String? = nil, mlxCache: String? = nil, whisperServer: String? = nil, 
         /**
          * The folder with the `ggml-….bin` files.
          */whisperModels: String? = nil, coremlWorker: String? = nil, 
@@ -5873,12 +5888,18 @@ public struct Programs: Equatable, Hashable {
          * The folder with the models of `fluidaudio-diarize`.
          */voiceModels: String? = nil, ffmpeg: String? = nil, 
         /**
+         * Only the app that people have: the data folder is that of the Electron app, and the first start takes its data.
+         * Each other build refuses such a folder.
+         */takesOver: Bool = false, 
+        /**
          * How the AI apps of the person start our program. `None`: Openstyle looks for none of them.
          */agents: AgentProgram? = nil, 
         /**
          * No download and no question to models.dev. The variable `HF_HUB_OFFLINE` does the same.
          */offline: Bool = false) {
         self.mlxWorker = mlxWorker
+        self.mlxRelease = mlxRelease
+        self.mlxCache = mlxCache
         self.whisperServer = whisperServer
         self.whisperModels = whisperModels
         self.coremlWorker = coremlWorker
@@ -5888,6 +5909,7 @@ public struct Programs: Equatable, Hashable {
         self.helpers = helpers
         self.voiceModels = voiceModels
         self.ffmpeg = ffmpeg
+        self.takesOver = takesOver
         self.agents = agents
         self.offline = offline
     }
@@ -5909,6 +5931,8 @@ public struct FfiConverterTypePrograms: FfiConverterRustBuffer {
         return
             try Programs(
                 mlxWorker: FfiConverterOptionString.read(from: &buf), 
+                mlxRelease: FfiConverterOptionString.read(from: &buf), 
+                mlxCache: FfiConverterOptionString.read(from: &buf), 
                 whisperServer: FfiConverterOptionString.read(from: &buf), 
                 whisperModels: FfiConverterOptionString.read(from: &buf), 
                 coremlWorker: FfiConverterOptionString.read(from: &buf), 
@@ -5918,6 +5942,7 @@ public struct FfiConverterTypePrograms: FfiConverterRustBuffer {
                 helpers: FfiConverterOptionString.read(from: &buf), 
                 voiceModels: FfiConverterOptionString.read(from: &buf), 
                 ffmpeg: FfiConverterOptionString.read(from: &buf), 
+                takesOver: FfiConverterBool.read(from: &buf), 
                 agents: FfiConverterOptionTypeAgentProgram.read(from: &buf), 
                 offline: FfiConverterBool.read(from: &buf)
         )
@@ -5925,6 +5950,8 @@ public struct FfiConverterTypePrograms: FfiConverterRustBuffer {
 
     public static func write(_ value: Programs, into buf: inout [UInt8]) {
         FfiConverterOptionString.write(value.mlxWorker, into: &buf)
+        FfiConverterOptionString.write(value.mlxRelease, into: &buf)
+        FfiConverterOptionString.write(value.mlxCache, into: &buf)
         FfiConverterOptionString.write(value.whisperServer, into: &buf)
         FfiConverterOptionString.write(value.whisperModels, into: &buf)
         FfiConverterOptionString.write(value.coremlWorker, into: &buf)
@@ -5934,6 +5961,7 @@ public struct FfiConverterTypePrograms: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.helpers, into: &buf)
         FfiConverterOptionString.write(value.voiceModels, into: &buf)
         FfiConverterOptionString.write(value.ffmpeg, into: &buf)
+        FfiConverterBool.write(value.takesOver, into: &buf)
         FfiConverterOptionTypeAgentProgram.write(value.agents, into: &buf)
         FfiConverterBool.write(value.offline, into: &buf)
     }

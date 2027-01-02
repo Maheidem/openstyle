@@ -85,10 +85,18 @@ targets:
           mkdir -p "$APP/Helpers" "$APP/Resources/models"
           rsync -a --delete "$FROM/models/" "$APP/Resources/models/"
           [ "$ENABLE_HARDENED_RUNTIME" = YES ] && RUNTIME="--options runtime" || RUNTIME=""
-          for p in fluidaudio-diarize ffmpeg; do
-            rm -f "$APP/Helpers/$p"; cp "$FROM/bin/darwin-arm64/$p" "$APP/Helpers/$p"
+          for p in bin/darwin-arm64/{fluidaudio-diarize,ffmpeg,coreml-asr} whisper/darwin-arm64/whisper-server; do
+            FILE="$FROM/$p"; p=$(basename "$p"); rm -f "$APP/Helpers/$p"; cp "$FILE" "$APP/Helpers/$p"
             codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" $RUNTIME --timestamp=none "$APP/Helpers/$p"
           done
+      # What names the program for the MLX models, and perhaps that program itself: scripts/worker makes this folder. Without it, the app has no MLX models.
+      - name: Worker
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          TO="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/mlx-worker"; rm -rf "$TO"
+          [ -s "$SRCROOT/../build/mlx-worker/mlx-worker.json" ] || { echo "warning: no MLX worker. Run scripts/worker."; exit 0; }
+          cp -R "$SRCROOT/../build/mlx-worker" "$TO"
       # The tests run in the Debug app. Without this, macOS brings it to the front when it starts. main.swift makes it a normal app again when it is not a test.
       # The input makes Xcode write Info.plist first. Without it, Xcode can write the file later and the change is lost.
       - name: Quiet tests

@@ -8,6 +8,7 @@ use crate::{
     js,
     local::Programs,
     speech,
+    worker::Managed,
 };
 use reqwest::{Client, Response, Url, header::CONTENT_TYPE, redirect::Policy};
 use serde_json::{Value, json};
@@ -198,6 +199,14 @@ impl Models {
         })
     }
 
+    /// The files of an MLX model are there, also without its program.
+    pub fn has_files(&self, provider: &str, id: &str) -> bool {
+        match self.job(provider, id) {
+            Ok(Job::Hub(repos)) => repos.iter().all(|r| r.there(&self.programs)),
+            _ => false,
+        }
+    }
+
     fn there(&self, job: &Job) -> bool {
         match job {
             Job::Whisper(file, folder) => {
@@ -205,7 +214,11 @@ impl Models {
                 let known = DATA.whisper_models.iter().find(|m| m.file == *file);
                 known.is_some_and(|m| size.is_ok_and(|s| s as f64 >= m.card.size as f64 * 0.95))
             }
-            Job::Hub(repos) => repos.iter().all(|r| r.there(&self.programs)),
+            // All of them are for MLX, so they need its program too.
+            Job::Hub(repos) => {
+                (self.programs.has_mlx() || !self.programs.runs_mlx())
+                    && repos.iter().all(|r| r.there(&self.programs))
+            }
             Job::CoreMl(model, folder) => speech::coreml_there(model, folder),
         }
     }
@@ -338,10 +351,18 @@ impl Models {
                 let hub = hub.ok_or_else(|| Error::Setup("There is no model folder.".into()))?;
                 let files = all.iter().flat_map(|(_, (_, files))| files);
                 self.room(&hub, files.map(|f| f.size).sum(), progress)?;
+                let worker = self.programs.worker.as_ref();
+                let worker = worker.filter(|w| self.programs.mlx.is_none() && !w.there());
+                if let Some(worker) = worker {
+                    progress.total.fetch_add(worker.wanted.size, Relaxed);
+                }
                 for (repo, (sha, files)) in &all {
                     self.snapshot(&hub, repo, sha, files, progress).await?;
                 }
-                Ok(())
+                match worker {
+                    Some(worker) => self.worker(worker, progress).await,
+                    None => Ok(()),
+                }
             }
             Job::CoreMl(model, folder) if model.backend == "whispernotes" => {
                 self.whispernotes(model, folder, progress).await
@@ -361,6 +382,67 @@ impl Models {
                 progress.last(|| finish(model, part, folder))
             }
         }
+    }
+
+    /// The program for the MLX models. Its content must be the one that this app knows.
+    async fn worker(&self, worker: &Managed, progress: &Progress) -> Result<(), Error> {
+        let _alone = worker.installs.lock().await;
+        let wanted = &worker.wanted;
+        if worker.there() {
+            progress.done.fetch_add(wanted.size, Relaxed);
+            return Ok(()); // another download brought it
+        }
+        std::fs::create_dir_all(&worker.folder).map_err(disk)?;
+        // Unpacked it is about four times as large.
+        let free = rustix::fs::statvfs(&worker.folder).map(|s| s.f_bavail * s.f_frsize);
+        if free.is_ok_and(|f| f < wanted.size * 5 + SPARE) {
+            let need = (wanted.size * 5 + SPARE) as f64 / 1e9;
+            let text = format!(
+                "There is not enough room on the disk. Free about {need:.1} GB and try again."
+            );
+            return Err(Error::Setup(text));
+        }
+        let file = File {
+            path: "The program for the models".into(),
+            size: wanted.size,
+            blob: wanted.sha256.clone(),
+            sha256: Some(wanted.sha256.to_lowercase()),
+        };
+        let before = progress.done.load(Relaxed);
+        if let Some(inside) = &wanted.inside {
+            let (from, hash) = (inside.clone(), file.sha256.clone());
+            let same = tokio::task::spawn_blocking(move || {
+                let (mut own, mut hasher) = (std::fs::File::open(from)?, Sha256::new());
+                std::io::copy(&mut own, &mut hasher)?;
+                let own = hasher.finalize();
+                let own: String = own.iter().map(|b| format!("{b:02x}")).collect();
+                Ok::<_, std::io::Error>(hash == Some(own))
+            });
+            let same = same.await.map_err(|e| Error::Worker(e.to_string()))?;
+            if !same.map_err(disk)? {
+                let text =
+                    "The program for the models in this app is damaged. Install Openstyle again.";
+                return Err(Error::Answer(text.into()));
+            }
+            progress.done.fetch_add(wanted.size, Relaxed);
+            return worker.unpack(inside, |change| progress.last(change)).await;
+        }
+        for wait in [2, 5, 10, 0] {
+            match self
+                .stream(&wanted.url, &file, &worker.folder, progress)
+                .await
+            {
+                Ok(archive) => {
+                    return worker
+                        .unpack(archive.path(), |change| progress.last(change))
+                        .await;
+                }
+                Err(e) if wait == 0 || !matches!(e, Error::Unreachable(..)) => return Err(e),
+                Err(_) => progress.done.store(before, Relaxed),
+            }
+            tokio::time::sleep(self.programs.wait(Duration::from_secs(wait))).await;
+        }
+        unreachable!("the last try returns")
     }
 
     fn hub(&self) -> &str {
@@ -717,7 +799,7 @@ fn public(url: &Url) -> bool {
         }
 }
 
-fn part_folder(parent: &Path) -> Result<tempfile::TempDir, Error> {
+pub(crate) fn part_folder(parent: &Path) -> Result<tempfile::TempDir, Error> {
     old_parts(parent);
     let part = tempfile::Builder::new().prefix(PART).tempdir_in(parent);
     part.map_err(disk)
@@ -741,7 +823,7 @@ fn old_parts(folder: &Path) {
     }
 }
 
-async fn command<const N: usize>(
+pub(crate) async fn command<const N: usize>(
     program: impl AsRef<std::ffi::OsStr>,
     args: [&std::ffi::OsStr; N],
 ) -> Result<(), Error> {
@@ -812,7 +894,7 @@ fn lost(error: reqwest::Error) -> Error {
     Error::Unreachable("Hugging Face".into(), error.without_url().to_string())
 }
 
-fn disk(error: std::io::Error) -> Error {
+pub(crate) fn disk(error: std::io::Error) -> Error {
     match error.kind() {
         std::io::ErrorKind::StorageFull => {
             Error::Setup("There is no more room on the disk.".into())

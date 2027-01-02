@@ -117,7 +117,7 @@ impl Core {
             "sizeBytes": model.card.size,
             "contextTokens": model.context_tokens,
             "maxOutputTokens": model.max_output_tokens,
-            "recommended": model.card.recommended,
+            "recommended": id == self.models.programs().recommended_llm(),
             "status": status(&state),
         });
         if let Some((done, total, percent, speed)) = progress(&state) {
@@ -136,7 +136,7 @@ impl Core {
         drop(db);
         let tasks = tasks.filter(|t| !t.is_empty());
         let tasks = tasks.map(|t| serde_json::from_str(&t).unwrap_or(Value::String(t)));
-        let can = self.models.programs().mlx.is_some();
+        let can = self.models.programs().runs_mlx();
         let models = DATA.llm_models.iter().filter_map(|m| self.own_llm(&m.id));
         Ok(json!({
             "configured": configured,

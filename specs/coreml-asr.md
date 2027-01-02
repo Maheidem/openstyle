@@ -37,7 +37,7 @@ Instead of spawning a one-shot CLI per utterance (where Core ML load + ANE speci
 apps/electron/native/coreml-asr/   (SwiftPM package → resources/bin/darwin-arm64/coreml-asr)
 ├── Package.swift                  (depends on FluidAudio >= 0.18.7)
 └── Sources/coreml-asr/
-    ├── main.swift                 (fd-1 redirect, --guard parent-death watchdog, JSONL loop)
+    ├── CoreMlAsrMain.swift        (fd-1 redirect, --guard parent-death watchdog, JSONL loop)
     ├── Protocol.swift             (JSONL request/response structs)
     ├── Backend.swift              (CoreMlAsrBackend protocol)
     ├── FluidAudioBackend.swift    (Cohere 2.0 Nano, Cohere 2.0 Full, Parakeet v3 + vocab, Qwen3-ASR)

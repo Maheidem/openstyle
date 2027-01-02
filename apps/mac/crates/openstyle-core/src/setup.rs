@@ -130,6 +130,32 @@ async fn run<T: Send + 'static>(work: impl Future<Output = T> + Send + 'static) 
     }
 }
 
+impl Core {
+    /// After an update of the app, its models can need another worker. The person chose these models, and their files
+    /// are there, so the app renews the worker by itself. A fault shows on the page of the models.
+    pub(crate) fn renew_worker(&self) {
+        let programs = self.models.programs();
+        if !programs.runs_mlx() || programs.has_mlx() || programs.offline {
+            return;
+        }
+        let chosen = |kind| self.db().default_model(kind).ok().flatten();
+        for (kind, provider) in [("voice", "local-mlx"), ("llm", "local-mlx-llm")] {
+            let Some(model) = chosen(kind).filter(|m| m.provider == provider) else {
+                continue;
+            };
+            let short = model
+                .id
+                .strip_prefix(&format!("{provider}/"))
+                .unwrap_or(&model.id);
+            if self.models.has_files(provider, short) {
+                let _runtime = RT.enter();
+                let _ = self.models.download(provider, short);
+                return; // one is enough: the worker is the same for all
+            }
+        }
+    }
+}
+
 #[uniffi::export]
 impl OpenstyleCore {
     /// The models that the app knows: those of this Mac first, then the clouds. Those of a server
@@ -157,14 +183,17 @@ impl OpenstyleCore {
                 ram: card.ram.clone(),
                 speed: card.speed.clone(),
                 quality: card.quality.clone(),
-                recommended: card.recommended,
+                recommended: match provider {
+                    "local-mlx-llm" => id == programs.recommended_llm(),
+                    _ => card.recommended,
+                },
                 notice: None,
                 runs_here,
                 state,
             });
         };
         let (voice, llm) = (ModelKind::Voice, ModelKind::Llm);
-        let mlx = programs.mlx.is_some();
+        let mlx = programs.runs_mlx();
         for m in &DATA.asr_models {
             local(voice, "local-mlx", "Local MLX", &m.id, &m.card, mlx);
         }
