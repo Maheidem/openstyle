@@ -23,4 +23,5 @@ pub mod speech;
 pub mod stages;
 pub mod stream;
 pub mod structured;
+pub mod talk;
 pub mod text;

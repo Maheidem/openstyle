@@ -390,6 +390,11 @@ pub(crate) fn google_samples(model: &str) -> bool {
     !re!(r"^gemini-(?:3\.(?:[5-9]|\d{2,})\b|[4-9])", "").test(model)
 }
 
+/// Gemini from version 3 on: a call of a tool has a signature.
+pub(crate) fn gemini_signs(model: &str) -> bool {
+    re!(r"^gemini-", "").test(model) && !re!(r"^gemini-(?:[12](?:\.|-|$)|pro)", "").test(model)
+}
+
 /// The body of one cleanup call. `model` is the name on the wire, and `id` the name in the app.
 pub fn chat_body(
     provider: &str,
