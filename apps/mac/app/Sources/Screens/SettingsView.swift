@@ -17,7 +17,7 @@ struct SettingsView: View {
             if !model.askFolders.isEmpty {
                 OSSection("Ask") {
                     OSList(framed: false) {
-                        OSSettingRow("Changes without a question", note: "In these folders, Ask changes titles, tags, folders, speakers and tasks at once.", stacked: true) {
+                        OSSettingRow("Changes without a question", note: "In these folders and the folders in them, Ask changes titles, tags, folders, speakers and tasks at once.", stacked: true) {
                             OSFlow { ForEach(model.askFolders, id: \.id) { folder in OSToken(folder.name, removeLabel: "Ask me again in \(folder.name)") { model.askAgain(in: folder) } } }
                         }
                     }

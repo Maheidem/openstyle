@@ -1,5 +1,5 @@
 import AppKit
-import OpenstyleDesignSystem
+@testable import OpenstyleDesignSystem
 import XCTest
 @testable import Openstyle
 
@@ -73,10 +73,20 @@ import XCTest
         says("Ask about all meetings")
         says("summaries of 3 meetings")
         says("No conversations yet")
+        says("If you use an online model, its provider gets these texts.")
         eachControlHasAName("start")
         try picture("ask-start")
         try press("What did we decide?")
         XCTAssertEqual(model.text, "What did we decide?")
+        // What the person wrote stays, also when the question comes from another page.
+        model.text = "My own words"
+        view.settle()
+        XCTAssertFalse(try XCTUnwrap(view.voices.first { $0.label == "Who does what next?" }).enabled)
+        screen.model.ask(about: .all, draft: "What about Ana?")
+        XCTAssertEqual(model.text, "My own words")
+        model.text = " "
+        screen.model.ask(about: .all, draft: "What about Ana?")
+        XCTAssertEqual(model.text, "What about Ana?")
         let typed = try question("And what now?", [["content": "Fine."]])
         model.text = typed
         model.send(typed)
@@ -94,12 +104,18 @@ import XCTest
         says("Writes")
         try clean()
         try view.picture("ask-live")
+        // Each mark has its number from its first moment.
+        await screen.until("the second source") { (self.model.live?.sources.count ?? 2) >= 2 }
+        let numbers = model.live?.sources.cites.map { [$0.id, "\($0.number ?? 0)"] } ?? []
         XCTAssertNotNil(view.voices.first { $0.label == "Stop" && $0.isControl })
         await answered()
         try clean()
         says("gemma-4-e2b")
         says("We ship on Friday")
         XCTAssertEqual(model.messages.last?.sources.map(\.label), ["S1", "S2", "S3"])
+        let final = try XCTUnwrap(model.messages.last?.sources.cites.map { [$0.id, "\($0.number ?? 0)"] })
+        XCTAssertEqual(final, [["S1", "1"], ["S2", "2"], ["S3", "3"]])
+        XCTAssertEqual(Array(final.prefix(numbers.count)), numbers)
         eachControlHasAName("answer")
         try picture("ask-answer")
         try press("3 sources")
@@ -126,6 +142,13 @@ import XCTest
         model.send(try question("What does the lamp cost?", [["content": "Ninety euros [S2][S5]."]]))
         await answered()
         let answer = try XCTUnwrap(model.messages.last), source = try XCTUnwrap(answer.sources.first { $0.kind == .transcript })
+        try clean()
+        // VoiceOver hears which one a button opens, with its number and its time.
+        try press("\(answer.sources.count) source")
+        view.settle()
+        let time = try XCTUnwrap(answer.sources.cites.first { $0.id == source.label }?.time), number = try XCTUnwrap(answer.sources.firstIndex { $0.label == source.label }) + 1
+        XCTAssertNotNil(view.voices.first { $0.label.hasPrefix("Open: \(number) · Transcript \(time), ") && $0.isControl }, "\(labels())")
+        try picture("ask-source-time")
         screen.model.show(source: source.label, of: answer)
         XCTAssertEqual(screen.model.page, .meetings)
         await screen.until("the meeting") { self.screen.model.meetings.page?.id == source.meeting }
@@ -167,6 +190,7 @@ import XCTest
         await screen.until("a fault") { self.model.conversation?.failure != nil }
         try clean()
         says("could not answer (HTTP 400)")
+        says("(HTTP 400). Try again.", false)
         try picture("ask-fault")
         try press("Try again")
         await answered()
@@ -240,7 +264,19 @@ import XCTest
         try screen.sql("DROP TRIGGER no")
         model.open(model.open)
         view.settle()
+        // "Always" asks first. A Cancel changes nothing, and the card still waits.
         try press("Always in Shop: Mark a task as done")
+        view.settle()
+        says("Let Ask make changes in Shop without asking?")
+        says("You can stop this in Settings.")
+        try picture("ask-always")
+        try press("Cancel")
+        view.settle()
+        XCTAssertTrue(try core.askAllowedFolders().isEmpty)
+        XCTAssertNotNil(view.voices.first { $0.label == "Do it: Mark a task as done" && $0.isControl })
+        try press("Always in Shop: Mark a task as done")
+        view.settle()
+        try press("Always allow")
         view.settle()
         XCTAssertEqual(try core.askAllowedFolders().map(\.name), ["Shop"])
         try picture("ask-decided", height: 1_400)
@@ -249,11 +285,14 @@ import XCTest
         await answered()
         says("Done automatically".uppercased())
         XCTAssertEqual(try core.meeting(id: "m1").title, "Plan")
+        try clean()
+        try picture("ask-by-itself", height: 1_400)
 
         // The way back is in the settings.
         screen.model.page = .settings
         view.settle()
         says("Changes without a question")
+        says("In these folders and the folders in them, Ask changes titles, tags, folders, speakers and tasks at once.")
         screen.app.window!.setContentSize(NSSize(width: 1_080, height: 2_400)); view.settle()
         try view.picture("ask-settings")
         try press("Ask me again in Shop")
@@ -312,6 +351,7 @@ import XCTest
         model.toDelete = thread
         view.settle()
         says("Delete this conversation?")
+        try picture("ask-delete")
         try press("Delete")
         await screen.until("gone") { self.model.threads.count == 2 }
         XCTAssertNil(model.open)
@@ -344,6 +384,66 @@ import XCTest
         model.send(try question("Once more", [["content": "Here it is."]]))
         await answered()
         XCTAssertEqual(model.messages.last?.text, "Here it is.")
+    }
+
+    /// The conversations about a meeting or a folder go away with it, and the question says so.
+    func testADeleteNamesTheConversations() async throws {
+        try await begin()
+        try screen.sql("INSERT INTO meeting_folders (id, name, created_at, updated_at) VALUES ('old', 'Old ideas', 1, 1), ('bare', 'Nothing', 1, 1); INSERT INTO chat_threads (id, folder_id, title, created_at, updated_at) VALUES ('t', 'old', 'What was it?', 1, 1);")
+        screen.model.page = .meetings
+        let meetings = screen.model.meetings
+        await screen.until("the folders") { meetings.folders.count == 5 }
+        meetings.folderToDelete = meetings.folders.first { $0.id == "bare" }
+        view.settle()
+        says("“Nothing” is empty. No meeting is deleted.")
+        says("The conversations about this folder", false)
+        meetings.folderToDelete = nil
+        view.settle()
+        meetings.folderToDelete = meetings.folders.first { $0.id == "old" }
+        view.settle()
+        says("“Old ideas” is empty. No meeting is deleted. The conversations about this folder are deleted, and you cannot get them back.")
+        try picture("ask-delete-folder")
+        try press("Delete")
+        await screen.until("the folder is gone") { meetings.folders.count == 4 }
+        XCTAssertTrue(try core.askThreads(scope: .folder(id: "bare")).isEmpty)
+        meetings.toDelete = try core.meeting(id: "m1")
+        view.settle()
+        says("its sound, transcript, summary and the conversations about it leave this Mac. You cannot get them back.")
+        try picture("ask-delete-meeting")
+    }
+
+    /// In a small window: the way to the list is there in each state, and a new name gets the keys.
+    func testASmallWindow() async throws {
+        try await begin()
+        let window = screen.app.window!
+        window.setContentSize(NSSize(width: 760, height: 480))
+        func hasList(_ when: String) { view.settle(); 
+            let button = view.voices.first { $0.label == "All conversations" && $0.isControl && $0.enabled }
+            XCTAssertTrue(button.map { window.frame.contains($0.frame) } == true, "\(when): \(button?.frame ?? .zero) in \(window.frame)")
+        }
+        hasList("the start")
+        model.send(try question("Write it all down", [["content": "We ship on Friday [S1], and Ana sends the offer.\n\n", "repeat": 30, "gap": 80]]))
+        await screen.until("a long text") { (self.model.live?.text.count ?? 0) > 600 }
+        try clean()
+        hasList("a live answer")
+        try view.picture("ask-live-narrow")
+        await answered()
+        try clean()
+        hasList("a long answer")
+        try press("1 source")
+        hasList("the sources")
+        try view.picture("ask-sources-narrow")
+
+        try press("All conversations")
+        view.settle()
+        window.makeKeyAndOrderFront(nil)
+        model.rename(try XCTUnwrap(model.threads.first))
+        await screen.until("the cursor in the name") {
+            self.view.settle()
+            guard let editor = window.firstResponder as? NSTextView, editor.isEditable else { return false }
+            return editor.string == "Write it all down"
+        }
+        try view.picture("ask-rename-narrow")
     }
 
     func testTheWaysToThePage() async throws {

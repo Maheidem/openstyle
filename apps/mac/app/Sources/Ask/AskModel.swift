@@ -37,6 +37,8 @@ import OpenstyleDesignSystem
     private(set) var renames: String?
     private(set) var nameFault: String?
     var toDelete: AskThread?
+    /// "Always in <folder>" asks first.
+    var toAllow: AskProposal?
     /// What the person writes now.
     var text = ""
     var search = ""
@@ -66,7 +68,7 @@ import OpenstyleDesignSystem
         onChanged = {}
         stopFollowing()
         copies?.cancel()
-        (toDelete, renames) = (nil, nil)
+        (toDelete, toAllow, renames) = (nil, nil, nil)
     }
 
     // MARK: what is there
@@ -179,8 +181,12 @@ import OpenstyleDesignSystem
     func begin(_ scope: AskScope, draft: String = "") {
         show(scope)
         open(nil)
-        if !draft.isEmpty { text = draft }
+        self.draft(draft)
     }
+
+    var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// What the person wrote stays.
+    func draft(_ draft: String) { if !draft.isEmpty, !hasText { text = draft } }
 
     // MARK: a question
 
@@ -267,8 +273,18 @@ extension AskMessage {
     }
 }
 
+extension String {
+    /// The button next to it says the same.
+    var beforeTryAgain: String { hasSuffix(" Try again.") ? String(dropLast(" Try again.".count)) : self }
+}
+
+extension [AskSource] {
+    /// With their numbers. The core keeps their order while an answer comes, so a number never changes.
+    var cites: [OSCite] { enumerated().map { $1.shown($0 + 1) } }
+}
+
 extension AskSource {
-    var shown: OSCite {
+    func shown(_ number: Int) -> OSCite {
         let kind = switch kind {
         case .transcript: "Transcript"
         case .summary: "Summary"
@@ -279,7 +295,7 @@ extension AskSource {
         let time = startMs.map { Duration.milliseconds($0).formatted($0 >= 3_600_000 ? .time(pattern: .hourMinuteSecond) : .time(pattern: .minuteSecond(padMinuteToLength: 2))) }
         let name = title.flatMap { $0.isEmpty ? nil : $0 } ?? "Untitled meeting"
         let day = startedAt.map { Date(ms: $0).formatted(.dateTime.day().month(.abbreviated).year()) }
-        return OSCite(id: label, title: [name, day].compactMap { $0 }.joined(separator: " · "), kind: kind, time: time, snippet: text, removed: !isThere)
+        return OSCite(id: label, title: [name, day].compactMap { $0 }.joined(separator: " · "), kind: kind, time: time, snippet: text, number: number, removed: !isThere)
     }
 }
 

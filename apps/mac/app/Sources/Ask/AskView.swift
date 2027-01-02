@@ -84,9 +84,9 @@ private struct Conversation: View {
 
     var body: some View {
         VStack(spacing: 0) {
+            if narrow { back }
             ScrollView {
                 VStack(alignment: .leading, spacing: OSSpace.space6) {
-                    if narrow { HStack { OSButton("All conversations", symbol: .chevronLeft, kind: .ghost, size: .sm) { model.showsList = true } } }
                     if model.messages.isEmpty { start } else { all }
                     if narrow, let fault = model.readFault { OSNotice(fault, tone: .destructive) }
                     if let fault = model.fault, fault.place == .answer, !model.hasCard(fault) { notice(fault) }
@@ -107,6 +107,16 @@ private struct Conversation: View {
         .background { OSPaneBackground(.window) }
     }
 
+    /// Above the answers, so that it stays in sight when they move.
+    private var back: some View {
+        HStack { OSButton("All conversations", symbol: .chevronLeft, kind: .ghost, size: .sm) { model.showsList = true } }
+            .padding(.horizontal, OSSpace.space8)
+            .padding(.top, OSSpace.space8)
+            .padding(.bottom, OSSpace.space2)
+            .frame(maxWidth: Self.column, alignment: .leading)
+            .frame(maxWidth: .infinity)
+    }
+
     private var composer: some View {
         OSComposer(text: $model.text, limit: AskModel.limit, busy: model.isBusy, texts: .init(label: "Your question", prompt: "Ask about \(model.scopeName)", send: "Ask", stop: "Stop"), onSend: { model.send($0) }, onStop: { model.stop() }) { ScopeSelect(app: app, model: model) }
             .padding(.horizontal, OSSpace.space8)
@@ -119,11 +129,13 @@ private struct Conversation: View {
         if model.size == 0 {
             OSEmptyState("No meetings here", note: "Ask answers from your meetings. Record or import one first.", symbol: .ask)
         } else {
-            OSEmptyState("Ask about \(model.scopeName)", note: "Openstyle reads \(model.size == 1 ? "the transcript and the summary of 1 meeting" : "the transcripts and summaries of \(model.size) meetings"), and shows where each answer comes from.", symbol: .ask)
+            OSEmptyState("Ask about \(model.scopeName)", note: "Openstyle reads \(model.size == 1 ? "the transcript and the summary of 1 meeting" : "the transcripts and summaries of \(model.size) meetings"), and shows where each answer comes from. If you use an online model, its provider gets these texts.", symbol: .ask)
             OSFlow {
-                ForEach(["What did we decide?", "Who does what next?", "Write a follow-up email"], id: \.self) { example in OSButton(example, size: .sm) { model.text = example } }
+                ForEach(["What did we decide?", "Who does what next?", "Write a follow-up email"], id: \.self) { example in OSButton(example, size: .sm) { model.draft(example) } }
             }
             .frame(maxWidth: .infinity)
+            // An example never takes the place of what the person wrote.
+            .disabled(model.hasText)
         }
     }
 
@@ -134,7 +146,7 @@ private struct Conversation: View {
         }
         if model.isBusy { LiveAnswer(app: app, model: model) } else if let question = model.unanswered, model.fault?.place != .answer {
             if let why = model.conversation?.failure {
-                OSNotice(why, tone: .destructive) { OSButton("Try again", size: .xs) { model.send(question) } }
+                OSNotice(why.beforeTryAgain, tone: .destructive) { OSButton("Try again", size: .xs) { model.send(question) } }
             } else {
                 OSNotice("This question has no answer.", tone: .neutral) { OSButton("Ask again", size: .xs) { model.send(question) } }
             }
@@ -177,7 +189,7 @@ struct AnswerView: View {
     var compact = false
 
     var body: some View {
-        let cites = message.sources.map(\.shown)
+        let cites = message.sources.cites
         let question = model.messages.last { $0.isUser && $0.id < message.id }?.text
         OSAnswer("Openstyle", details: message.details) {
             if !message.text.isEmpty { OSAnswerText(message.text, cites: cites, compact: compact) { app.show(source: $0.id, of: message) } }
@@ -207,7 +219,7 @@ struct LiveAnswer: View {
     var body: some View {
         OSAnswer("Openstyle", status: status) {
             if let live = model.live, !live.text.isEmpty {
-                OSAnswerText(live.text, cites: live.sources.map(\.shown), streaming: true, compact: compact) { cite in
+                OSAnswerText(live.text, cites: live.sources.cites, streaming: true, compact: compact) { cite in
                     if let source = live.sources.first(where: { $0.label == cite.id }) { app.show(source) }
                 }
             }
@@ -234,7 +246,7 @@ private struct ProposalView: View {
         } else {
             OSProposalCard(proposal.title, detail: proposal.detail, symbol: proposal.symbol, problem: problem) {
                 OSButton(problem == nil ? "Do it" : "Try again", kind: .primary, size: .sm) { model.apply(proposal) }.accessibilityLabel("\(problem == nil ? "Do it" : "Try again"): \(proposal.title)")
-                if let folder = proposal.folder, problem == nil { OSButton("Always in \(folder)", size: .sm) { model.apply(proposal, always: true) }.accessibilityLabel("Always in \(folder): \(proposal.title)") }
+                if let folder = proposal.folder, problem == nil { OSButton("Always in \(folder)", size: .sm) { model.toAllow = proposal }.accessibilityLabel("Always in \(folder): \(proposal.title)") }
                 OSButton("No", kind: .ghost, size: .sm) { model.refuse(proposal) }.accessibilityLabel("No: \(proposal.title)")
             }
         }

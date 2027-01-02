@@ -1249,7 +1249,9 @@ async fn the_same_context_as_the_electron_app() {
                     openstyle_providers::budget::estimate(text) as u64
                 };
                 assert!(size("found") + size("fixed") < window, "{q}");
-                *ways.entry("cut".into()).or_default() += 1;
+                let part = if is_cut("found") { "found" } else { "fixed" };
+                let kind = q["scope"]["kind"].as_str().unwrap();
+                *ways.entry(format!("cut {part} {kind}")).or_default() += 1;
                 continue;
             }
             for key in ["heading", "fixed", "found", "cites", "steps"] {
@@ -1288,13 +1290,17 @@ async fn the_same_context_as_the_electron_app() {
         );
         (ways, kinds.len())
     };
-    compare("without").await;
+    let (ways, _) = compare("without").await;
+    for kind in ["all", "folder", "meeting"] {
+        let cut = format!("cut found {kind}");
+        assert!(ways.contains_key(&cut), "{ways:?}");
+    }
     case.ready().await;
     case.until("the index", |s| s.ready == 24).await;
     compare("with").await;
     case.sql(LEDGER);
     let (mut ways, kinds) = compare("with_items").await;
-    assert!(ways.remove("cut").is_some());
+    ways.retain(|way, _| !way.starts_with("cut"));
     assert!(ways.len() == 4 && kinds > 100, "{ways:?} {kinds}");
     let open = case
         .core
