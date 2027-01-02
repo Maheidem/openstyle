@@ -1,7 +1,7 @@
 //! The rows about persons and their voices (`speaker-auto-id.ts`, `people-insights.ts`).
 
 use crate::{Db, Error};
-use rusqlite::{OptionalExtension, Row, params};
+use rusqlite::{OptionalExtension, Row, Transaction, TransactionBehavior, params};
 
 /// A person whose voice the app knows: a row of `speaker_voiceprints`.
 #[derive(Clone, Debug, PartialEq)]
@@ -97,6 +97,8 @@ pub struct NamedVoice {
     pub summary: Option<String>,
 }
 
+pub const GONE: Error = Error::Invalid("This person is not there any more.");
+
 const PERSON: &str = "id, display_name, name_norm, aliases_json, COALESCE(is_owner, 0) AS is_owner, embedding, sample_count,
     total_speech_ms, updated_at, created_at";
 
@@ -181,6 +183,23 @@ impl Db {
     pub fn forget_marks(&self, meeting: &str) -> Result<(), Error> {
         for table in ["meeting_speaker_noise", "speaker_voiceprint_rejections"] {
             let sql = format!("DELETE FROM {table} WHERE meeting_id = ?1");
+            self.conn.execute(&sql, [meeting])?;
+        }
+        Ok(())
+    }
+
+    /// The voices whose label no text of the meeting has any more, and what the person said about them.
+    pub fn forget_old_voices(&self, meeting: &str) -> Result<(), Error> {
+        for table in [
+            "meeting_speaker_embeddings",
+            "meeting_speaker_noise",
+            "speaker_voiceprint_rejections",
+        ] {
+            let sql = format!(
+                "DELETE FROM {table} WHERE meeting_id = ?1 AND speaker_label NOT IN
+                   (SELECT speaker_label FROM meeting_segments
+                     WHERE meeting_id = ?1 AND source = 'system' AND speaker_label IS NOT NULL)"
+            );
             self.conn.execute(&sql, [meeting])?;
         }
         Ok(())
@@ -511,6 +530,20 @@ impl Db {
             "UPDATE meeting_speakers SET display_name = ?1, updated_at = ?2 WHERE LOWER(TRIM(display_name)) = ?3",
             params![to.name, now, from.norm],
         )?;
+        // No model can write the own notes again, so those of both stay.
+        let notes =
+            |p: &Person| Ok::<_, Error>(self.profile(&p.id)?.map_or(String::new(), |p| p.notes));
+        let all = [notes(to)?, notes(from)?];
+        if !all[1].trim().is_empty() {
+            let all: Vec<&str> = all
+                .iter()
+                .map(|n| n.trim())
+                .filter(|n| !n.is_empty())
+                .collect();
+            let own = self.profile(&to.id)?.unwrap_or_default();
+            let notes = all.join("\n\n");
+            self.save_profile(&to.id, &Profile { notes, ..own }, now)?;
+        }
         Ok(())
     }
 
@@ -578,9 +611,10 @@ impl Db {
         Ok(rows.query_map([], person)?.collect::<Result<_, _>>()?)
     }
 
-    /// All of `work` or nothing of it.
+    /// All of `work` or nothing of it. It writes from its start: when another program writes now, SQLite waits for that
+    /// one only here, and not at the first change after a read.
     pub fn together<T>(&self, work: impl FnOnce(&Self) -> Result<T, Error>) -> Result<T, Error> {
-        let tx = self.conn.unchecked_transaction()?;
+        let tx = Transaction::new_unchecked(&self.conn, TransactionBehavior::Immediate)?;
         let done = work(self)?;
         tx.commit()?;
         Ok(done)
@@ -603,10 +637,10 @@ impl Db {
         Ok(self.conn.query_row(sql, [person], row).optional()?)
     }
 
-    /// All but the time. Nothing when the person is gone.
+    /// All but the time. An error when the person went away in the meantime: then nothing is saved.
     pub fn save_profile(&self, person: &str, p: &Profile, now: i64) -> Result<(), Error> {
         let [expertise, style, theirs, yours] = &p.sections;
-        self.conn.execute(
+        let saved = self.conn.execute(
             "INSERT INTO person_dossiers (voiceprint_id, input_hash, role_summary, expertise_json, style_json,
                open_loops_theirs_json, open_loops_yours_json, user_notes, dismissed_keys_json, meeting_count_processed,
                generated_at, updated_at)
@@ -619,7 +653,10 @@ impl Db {
                updated_at = excluded.updated_at",
             params![person, p.input_hash, p.role, expertise, style, theirs, yours, p.notes, p.gone, p.meetings, p.written_at, now],
         )?;
-        Ok(())
+        match saved {
+            0 => Err(GONE),
+            _ => Ok(()),
+        }
     }
 
     /// Each voice with a name, and what the meeting says. The oldest meeting first.

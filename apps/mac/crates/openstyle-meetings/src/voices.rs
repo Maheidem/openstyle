@@ -34,11 +34,15 @@ const REST: f64 = 0.05;
 
 pub type Vector = Vec<f32>;
 
-/// With the length 1. `None`: there is no voice in it.
+/// The most numbers of one voice. The diarizer gives 256.
+const MOST: usize = 4_096;
+
+/// With the length 1. `None`: there is no voice in it, or a number is too large to be one of a voice.
 pub fn unit(numbers: impl IntoIterator<Item = f64>) -> Option<Vector> {
     let (mut all, mut sum) = (vec![], 0.0);
     for n in numbers {
-        if !n.is_finite() {
+        // A large number has no end as an `f32`.
+        if !(n as f32).is_finite() || all.len() == MOST {
             return None;
         }
         all.push(n as f32);
@@ -54,6 +58,9 @@ pub fn to_bytes(vector: &[f32]) -> Vec<u8> {
 }
 
 pub fn from_bytes(bytes: &[u8]) -> Option<Vector> {
+    if bytes.len() > MOST * 4 {
+        return None;
+    }
     let (all, rest) = bytes.as_chunks::<4>();
     let all: Vector = all.iter().map(|b| f32::from_le_bytes(*b)).collect();
     (rest.is_empty() && !all.is_empty() && all.iter().all(|n| n.is_finite())).then_some(all)

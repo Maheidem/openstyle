@@ -1168,6 +1168,16 @@ pub struct ProfileItem {
     pub meetings: Vec<ItemMeeting>,
 }
 
+/// An item of a profile that went away, for the way back.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct HiddenItem {
+    /// As it was in the database.
+    pub item: String,
+    pub at: u32,
+    /// It was not away before.
+    pub is_new: bool,
+}
+
 /// What a model wrote about a person from the meetings, and the own notes.
 #[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
 pub struct PersonProfile {

@@ -1,9 +1,8 @@
 //! How a voice sounds (`people-insights.ts`), and the look for voices in older meetings (`library-scan.ts`).
 
 use super::*;
-use openstyle_meetings::tracks;
 use std::{
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{Arc, Mutex, MutexGuard},
 };
 
@@ -102,9 +101,34 @@ impl Core {
         let all = self.db().without_voices().map_err(database)?.into_iter();
         let all = all.filter_map(|(id, title, folder, _)| {
             let own = self.meetings.own(&id, &folder)?;
-            own.join(SOUND).exists().then_some((id, title, own))
+            own.join(SOUND).is_file().then_some((id, title, own))
         });
         Ok(all.collect())
+    }
+
+    /// The last part of a look: it learns the names that the person gave, and finds these persons. After a cancel, a
+    /// part that did not end changes nothing.
+    pub(super) fn use_voices(&self) -> Result<(), CoreError> {
+        let stopped = || self.scans.stopped();
+        let learned = self.together(|db| {
+            let mut learned = 0;
+            for (meeting, label, name) in db.to_learn(voices::LEARN_MS)? {
+                if stopped() {
+                    return Err(STOPPED);
+                }
+                learned += u32::from(
+                    learn(db, &meeting, &label, &name, now_ms())?.0 == VoiceLearned::Learned,
+                );
+            }
+            match stopped() {
+                true => Err(STOPPED),
+                false => Ok(learned),
+            }
+        })?;
+        self.scans.now().0.learned = learned;
+        let found = self.find_known(stopped)?;
+        self.scans.now().0.found = found;
+        Ok(())
     }
 
     async fn scan(self: &Arc<Self>) -> Result<(), CoreError> {
@@ -142,6 +166,7 @@ impl Core {
                 };
                 // The texts and their labels stay as they are.
                 if let Some(heard) = heard
+                    && !self.scans.stopped()
                     && self.keep_voices(&id, &heard, false)?
                 {
                     self.scans.now().0.heard += 1;
@@ -150,19 +175,7 @@ impl Core {
             self.scans.now().0.done += 1;
         }
         self.scans.now().0.title = None;
-        let learned = self.together(|db| {
-            let mut learned = 0;
-            for (meeting, label, name) in db.to_learn(voices::LEARN_MS)? {
-                learned += u32::from(
-                    learn(db, &meeting, &label, &name, now_ms())?.0 == VoiceLearned::Learned,
-                );
-            }
-            Ok(learned)
-        })?;
-        self.scans.now().0.learned = learned;
-        let found = self.find_known()?;
-        self.scans.now().0.found = found;
-        Ok(())
+        self.use_voices()
     }
 }
 
@@ -189,7 +202,8 @@ impl OpenstyleCore {
                     let person = db.person(&id)?.ok_or(GONE)?;
                     let all = appearances(&db)?;
                     let own = of(&all, &all_names(&person), false).into_iter();
-                    let own = own.filter(|a| has_sound(a.audio_dir.as_deref()));
+                    let own = own
+                        .filter(|a| core.sounds().has(&a.meeting, a.audio_dir.as_deref(), SOUND));
                     Ok(own.map(|a| (a.meeting.clone(), a.label.clone())).collect())
                 };
                 read().map_err(database)?

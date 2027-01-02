@@ -3,7 +3,7 @@
 use super::{folder::About, *};
 use openstyle_db::{
     Error as DbError,
-    people::{Person as Who, Profile},
+    people::{GONE, Person as Who, Profile},
 };
 use openstyle_meetings::{
     dossier::{self, Input, Item, Meeting, Section},
@@ -12,7 +12,6 @@ use openstyle_meetings::{
 use std::collections::HashSet;
 
 const AUTO: &str = "people_dossier_auto_enabled";
-const GONE: DbError = DbError::Invalid("This person is not there any more.");
 
 fn place(section: ProfileSection) -> usize {
     match section {
@@ -90,7 +89,12 @@ impl Flow {
         let old = db.profile(&person.id).map_err(broken)?.unwrap_or_default();
         let away: HashSet<String> = gone(&old).into_iter().collect();
         let new = match answer.is_null() {
-            true => Profile { meetings: 0, ..old },
+            // Nothing says it any more. The own notes and what the person took away stay.
+            true => Profile {
+                notes: old.notes,
+                gone: old.gone,
+                ..Profile::default()
+            },
             false => Profile {
                 role: dossier::role(&answer),
                 sections: Section::ALL
@@ -102,10 +106,15 @@ impl Flow {
         let counts = json!({"meetings": input.count});
         let new = Profile {
             input_hash: input.hash,
-            written_at: Some(now()),
+            written_at: (!answer.is_null()).then(now),
             ..new
         };
-        db.save_profile(&person.id, &new, now()).map_err(broken)?;
+        let not_saved = |e| match e {
+            DbError::Invalid(why) => stop("save_failed", why),
+            _ => stop("internal", "The database does not answer."),
+        };
+        db.save_profile(&person.id, &new, now())
+            .map_err(not_saved)?;
         Ok(((), counts))
     }
 }
@@ -121,10 +130,7 @@ impl Core {
                 .person(&id)
                 .map_err(database)?
                 .ok_or_else(|| database(GONE))?;
-            let old = db
-                .profile(&id)
-                .map_err(database)?
-                .filter(|p| p.written_at.is_some());
+            let old = db.profile(&id).map_err(database)?;
             let hash = input(&db, &person).map_err(database)?.hash;
             if auto && old.is_some_and(|p| p.input_hash == hash) {
                 return Ok(());
@@ -236,7 +242,8 @@ impl Core {
                 role: row.role,
                 notes: row.notes,
                 written_at: row.written_at,
-                can_write: !input.lines.is_empty(),
+                // Without a meeting, to write again takes the old text away.
+                can_write: !input.lines.is_empty() || row.written_at.is_some(),
                 is_writing: self.folders.writes(id),
             })
         };
@@ -265,11 +272,13 @@ impl OpenstyleCore {
 
     /// The own notes. No model changes them or reads them.
     pub fn set_person_notes(&self, id: String, text: String) -> Result<(), CoreError> {
-        let text = js::first(&text, 4_000).to_owned();
         let save = |db: &openstyle_db::Db| {
             db.person(&id)?.ok_or(GONE)?;
             let old = db.profile(&id)?.unwrap_or_default();
-            db.save_profile(&id, &Profile { notes: text, ..old }, now())
+            // The notes of two persons can be longer together, and a small change must not cut them.
+            let most = js::len(&old.notes).max(4_000);
+            let notes = js::first(&text, most).to_owned();
+            db.save_profile(&id, &Profile { notes, ..old }, now())
         };
         self.0.db().together(save).map_err(database)
     }
@@ -292,18 +301,49 @@ impl OpenstyleCore {
         })
     }
 
-    /// It does not come back, also when a model writes again.
+    /// It does not come back, also when a model writes again. The answer is the way back for `show_profile_item`.
     pub fn hide_profile_item(
         &self,
         id: String,
         section: ProfileSection,
         item: String,
-    ) -> Result<(), CoreError> {
+    ) -> Result<HiddenItem, CoreError> {
+        let mut hidden = None;
         self.0.change_items(&id, section, |all, away| {
             let at = all.iter().position(|i| i.id == item)?;
-            let key = dossier::key(&all.remove(at).text);
-            if !away.contains(&key) {
+            let item = all.remove(at);
+            let key = dossier::key(&item.text);
+            let is_new = !away.contains(&key);
+            if is_new {
                 away.push(key);
+            }
+            hidden = Some(HiddenItem {
+                item: json!(item).to_string(),
+                at: at as u32,
+                is_new,
+            });
+            Some(())
+        })?;
+        hidden.ok_or_else(|| invalid("This is not there any more."))
+    }
+
+    /// The person wants it back, at the place where it was.
+    pub fn show_profile_item(
+        &self,
+        id: String,
+        section: ProfileSection,
+        hidden: HiddenItem,
+    ) -> Result<(), CoreError> {
+        let item: Item = serde_json::from_str(&hidden.item)
+            .map_err(|_| invalid("This is not there any more."))?;
+        self.0.change_items(&id, section, |all, away| {
+            let key = dossier::key(&item.text);
+            if hidden.is_new {
+                away.retain(|k| *k != key);
+            }
+            // A model can have written it again in the meantime.
+            if !all.iter().any(|i| dossier::key(&i.text) == key) {
+                all.insert((hidden.at as usize).min(all.len()), item);
             }
             Some(())
         })

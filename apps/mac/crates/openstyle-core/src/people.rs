@@ -1,38 +1,42 @@
 //! Persons and their voices (`speaker-auto-id.ts`, `people-insights.ts`). Each action is one transaction. A name that
 //! the person at this Mac confirmed never changes by itself.
 
-use crate::{Core, OpenstyleCore, RT, database, transcripts::invalid};
+use crate::{Core, OpenstyleCore, RT, database, meetings::Meetings, transcripts::invalid};
 use openstyle_db::{
     Db, Error,
-    people::{Appearance, Person as Row, VoiceRow},
+    people::{Appearance, GONE, Person as Row, VoiceRow},
 };
 use openstyle_meetings::{
     diarize::Voices,
     names::{is_role, normalize},
-    tracks::now_ms,
+    tracks::{self, now_ms},
     voices::{self, Hints, Person as Known, Strength, Vector, Voice},
 };
 use openstyle_model::*;
 use openstyle_providers::js;
 use serde_json::{Value, json};
-use std::{
-    collections::{BTreeSet, HashMap, HashSet},
-    path::Path,
-};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 pub(crate) mod voice;
 
 const OWNER: &str = "owner_name";
-const SOUND: &str = "system.wav";
+const SOUND: &str = tracks::SYSTEM;
+const MICROPHONE: &str = tracks::MIC;
 /// Almost the same numbers: this sample is in them already.
 const IN_IT: f64 = 0.995;
+/// It takes all changes of one transaction back.
+const STOPPED: Error = Error::Invalid("The person stopped it.");
 
-fn has_sound(folder: Option<&str>) -> bool {
-    folder.is_some_and(|f| !f.is_empty() && Path::new(f).join(SOUND).exists())
-}
+/// Which sounds are there. Only the folder of a meeting of this app counts: a copied database can name another one,
+/// and then nobody hears from here what is in it.
+#[derive(Clone, Copy)]
+pub(crate) struct Sounds<'a>(&'a Meetings);
 
-fn has_microphone(folder: Option<&str>) -> bool {
-    folder.is_some_and(|f| !f.is_empty() && Path::new(f).join("mic.wav").exists())
+impl Sounds<'_> {
+    fn has(self, meeting: &str, folder: Option<&str>, file: &str) -> bool {
+        let own = folder.and_then(|f| self.0.own(meeting, f));
+        own.is_some_and(|f| f.join(file).is_file())
+    }
 }
 
 /// The id of the person at this Mac, and all names.
@@ -88,6 +92,25 @@ fn with_name(persons: &[Row], name: Option<&str>) -> Option<String> {
         .map(|p| p.id.clone())
 }
 
+/// Who has one of these names, as the own name or as another one: two persons never have the same. `not`: the person
+/// who gets them.
+fn taken<'a>(
+    persons: &[Row],
+    names: impl IntoIterator<Item = &'a str>,
+    not: &str,
+) -> Option<(String, String)> {
+    let others: Vec<(&Row, HashSet<String>)> = persons
+        .iter()
+        .filter(|p| p.id != not)
+        .map(|p| (p, all_names(p)))
+        .collect();
+    names.into_iter().find_map(|name| {
+        let norm = normalize(name);
+        let (other, _) = others.iter().find(|(_, all)| all.contains(&norm))?;
+        Some((js::trim(name).to_owned(), other.name.clone()))
+    })
+}
+
 /// The voices with these labels as one.
 fn joined(all: &[VoiceRow], labels: &[String]) -> Option<(Vector, i64)> {
     let own = all.iter().filter(|v| labels.contains(&v.label));
@@ -115,7 +138,10 @@ fn learn(
     let Some((new, ms)) = joined(&all, &labels).filter(|(_, ms)| *ms >= voices::LEARN_MS) else {
         return Ok((VoiceLearned::TooShort, None));
     };
-    let person = match db.person_named(&norm)? {
+    let persons = db.persons_by_row()?;
+    let known =
+        with_name(&persons, Some(name)).and_then(|id| persons.into_iter().find(|p| p.id == id));
+    let person = match known {
         Some(known) => {
             let old = voices::from_bytes(&known.vector).filter(|_| known.samples >= 1);
             let likeness = old.as_ref().map(|o| voices::likeness(o, &new));
@@ -138,7 +164,12 @@ fn learn(
                 return Ok((VoiceLearned::NoVoice, None));
             };
             Row {
-                name: name.into(),
+                // Another name of this person does not become the name.
+                name: if known.norm == norm {
+                    name.into()
+                } else {
+                    known.name.clone()
+                },
                 vector: voices::to_bytes(&vector),
                 samples: known.samples + 1,
                 speech_ms: known.speech_ms + ms,
@@ -223,7 +254,7 @@ fn learn_again(db: &Db, id: &str, now: i64) -> Result<bool, Error> {
 }
 
 /// Looks for the persons in a meeting: how many voices got a name, and how many a question.
-pub(crate) fn find_persons(db: &Db, meeting: &str, now: i64) -> Result<(usize, usize), Error> {
+fn find_persons(db: &Db, sounds: Sounds, meeting: &str, now: i64) -> Result<(usize, usize), Error> {
     let Some(facts) = db.enhance_facts(meeting)? else {
         return Ok((0, 0));
     };
@@ -252,7 +283,7 @@ pub(crate) fn find_persons(db: &Db, meeting: &str, now: i64) -> Result<(usize, u
         },
         owner: owner(db, &persons)?.1,
         // A file has all voices in one sound. A recording here has the own voice apart.
-        with_owner: has_sound(folder) && !has_microphone(folder),
+        with_owner: sounds.has(meeting, folder, SOUND) && !sounds.has(meeting, folder, MICROPHONE),
         not: db.rejected(meeting)?.into_iter().collect(),
     };
     let confirmed = db
@@ -319,7 +350,7 @@ fn strength(speech_ms: i64) -> VoiceStrength {
     }
 }
 
-fn place(a: &Appearance, speech_ms: i64) -> VoicePlace {
+fn place(sounds: Sounds, a: &Appearance, speech_ms: i64) -> VoicePlace {
     VoicePlace {
         meeting: a.meeting.clone(),
         title: a.title.clone().filter(|t| !t.is_empty()),
@@ -327,7 +358,7 @@ fn place(a: &Appearance, speech_ms: i64) -> VoicePlace {
         folder: a.folder.as_ref().map(|(_, name)| name.clone()),
         label: a.label.clone(),
         speech_ms,
-        has_sound: has_sound(a.audio_dir.as_deref()),
+        has_sound: sounds.has(&a.meeting, a.audio_dir.as_deref(), SOUND),
     }
 }
 
@@ -336,7 +367,7 @@ fn thousandth(x: f64) -> f64 {
 }
 
 /// A person with what the meetings say. `own`: the voices with one of the names.
-fn person(p: &Row, is_owner: bool, own: &[&Appearance]) -> Person {
+fn person(sounds: Sounds, p: &Row, is_owner: bool, own: &[&Appearance]) -> Person {
     let meetings: HashSet<&str> = own.iter().map(|a| &*a.meeting).collect();
     let folders: BTreeSet<&str> = own
         .iter()
@@ -355,7 +386,9 @@ fn person(p: &Row, is_owner: bool, own: &[&Appearance]) -> Person {
         samples: p.samples as u32,
         meetings: meetings.len() as u32,
         folders,
-        has_sound: own.iter().any(|a| has_sound(a.audio_dir.as_deref())),
+        has_sound: own
+            .iter()
+            .any(|a| sounds.has(&a.meeting, a.audio_dir.as_deref(), SOUND)),
         last_seen_at: own.iter().filter_map(|a| a.started_at).max(),
     }
 }
@@ -387,7 +420,7 @@ fn appearances(db: &Db) -> Result<Vec<(Appearance, String, String)>, Error> {
         .collect())
 }
 
-fn questions(db: &Db, persons: &[Row]) -> Result<Vec<VoiceQuestion>, Error> {
+fn questions(db: &Db, sounds: Sounds, persons: &[Row]) -> Result<Vec<VoiceQuestion>, Error> {
     let names: HashSet<String> = owner(db, persons)?.1.iter().map(|n| normalize(n)).collect();
     let first = names
         .iter()
@@ -398,17 +431,17 @@ fn questions(db: &Db, persons: &[Row]) -> Result<Vec<VoiceQuestion>, Error> {
         // With a microphone of its own, the person at this Mac is none of the others.
         let name = normalize(a.suggested.as_deref().unwrap_or_default());
         let own = names.contains(&name) || !name.contains(' ') && first.contains(&*name);
-        !(own && has_microphone(a.audio_dir.as_deref()))
+        !(own && sounds.has(&a.meeting, a.audio_dir.as_deref(), MICROPHONE))
     });
     let speech = all.map(|a| VoiceQuestion {
-        place: place(&a, 0),
+        place: place(sounds, &a, 0),
         name: a.suggested.unwrap_or_default(),
         likeness: a.confidence,
     });
     Ok(speech.collect())
 }
 
-fn unknown(db: &Db) -> Result<Vec<UnknownVoice>, Error> {
+fn unknown(db: &Db, sounds: Sounds) -> Result<Vec<UnknownVoice>, Error> {
     let all = db.unknown_voices(voices::LOOK_MS)?.into_iter();
     let all: Vec<_> = all
         .filter_map(|u| Some((voices::from_bytes(&u.voice.vector)?, u)))
@@ -425,7 +458,7 @@ fn unknown(db: &Db) -> Result<Vec<UnknownVoice>, Error> {
             folder: u.folder.clone(),
             label: u.voice.label.clone(),
             speech_ms: u.voice.speech_ms,
-            has_sound: has_sound(u.audio_dir.as_deref()),
+            has_sound: sounds.has(&u.meeting, u.audio_dir.as_deref(), SOUND),
         });
         let places: Vec<VoicePlace> = places.collect();
         let mut folders: Vec<String> = places.iter().filter_map(|p| p.folder.clone()).collect();
@@ -459,7 +492,7 @@ fn are_different(all: &HashSet<(String, String)>, a: &str, b: &str) -> bool {
     all.contains(&(a.min(b).into(), a.max(b).into()))
 }
 
-fn people(db: &Db) -> Result<People, Error> {
+fn people(db: &Db, sounds: Sounds) -> Result<People, Error> {
     let mut persons = db.persons()?;
     let owner = owner(db, &persons)?.0;
     let is_owner = |p: &Row| p.is_owner || owner.as_ref() == Some(&p.id);
@@ -483,21 +516,21 @@ fn people(db: &Db) -> Result<People, Error> {
         }
     }
     by_likeness(&mut pairs);
-    let questions = questions(db, &persons)?;
+    let questions = questions(db, sounds, &persons)?;
     persons.sort_by_key(|p| !is_owner(p));
     Ok(People {
         persons: persons
             .iter()
-            .map(|p| person(p, is_owner(p), &of(&all, &all_names(p), false)))
+            .map(|p| person(sounds, p, is_owner(p), &of(&all, &all_names(p), false)))
             .collect(),
         pairs,
         questions,
-        unknown: unknown(db)?,
+        unknown: unknown(db, sounds)?,
         not_looked_at: 0,
     })
 }
 
-fn detail(db: &Db, id: &str) -> Result<Option<PersonDetail>, Error> {
+fn detail(db: &Db, sounds: Sounds, id: &str) -> Result<Option<PersonDetail>, Error> {
     let Some(row) = db.person(id)? else {
         return Ok(None);
     };
@@ -522,7 +555,7 @@ fn detail(db: &Db, id: &str) -> Result<Option<PersonDetail>, Error> {
             .map_or((0, None), |(sum, l)| (*sum, Some(l)));
         let ms = labels.and_then(|l| l.get(&a.label)).copied().unwrap_or(0);
         PersonMeeting {
-            place: place(a, ms),
+            place: place(sounds, a, ms),
             duration_ms: a.duration_ms,
             state: match a.confirmed_at {
                 _ if is_asked(a) => NameState::Asked,
@@ -586,8 +619,10 @@ fn detail(db: &Db, id: &str) -> Result<Option<PersonDetail>, Error> {
     let sounding: Vec<&Appearance> = own.iter().copied().filter(|a| !is_asked(a)).collect();
     Ok(Some(PersonDetail {
         person: Person {
-            has_sound: sounding.iter().any(|a| has_sound(a.audio_dir.as_deref())),
-            ..person(&row, is_owner, &own)
+            has_sound: sounding
+                .iter()
+                .any(|a| sounds.has(&a.meeting, a.audio_dir.as_deref(), SOUND)),
+            ..person(sounds, &row, is_owner, &own)
         },
         first_seen_at: own.iter().filter_map(|a| a.started_at).min(),
         average_share: (!shares.is_empty())
@@ -608,18 +643,24 @@ fn good_name(name: &str) -> Result<&str, CoreError> {
     }
 }
 
-const GONE: Error = Error::Invalid("This person is not there any more.");
-
 impl Core {
     fn together<T>(&self, work: impl FnOnce(&Db) -> Result<T, Error>) -> Result<T, CoreError> {
         self.db().together(work).map_err(database)
     }
 
-    fn find_known(&self) -> Result<VoicesFound, CoreError> {
+    pub(crate) fn sounds(&self) -> Sounds<'_> {
+        Sounds(&self.meetings)
+    }
+
+    /// `stopped`: the person does not want it any more. Then it changes nothing.
+    fn find_known(&self, stopped: impl Fn() -> bool) -> Result<VoicesFound, CoreError> {
         self.together(|db| {
             let mut all = VoicesFound::default();
             for meeting in db.with_open_voices()? {
-                let (named, asked) = find_persons(db, &meeting, now_ms())?;
+                if stopped() {
+                    return Err(STOPPED);
+                }
+                let (named, asked) = find_persons(db, self.sounds(), &meeting, now_ms())?;
                 all.meetings += 1;
                 all.named += named as u32;
                 all.asked += asked as u32;
@@ -647,7 +688,8 @@ impl Core {
                     speech_ms: v.speech_ms,
                 })
                 .collect();
-            if !all.is_empty() {
+            // With new labels, the old voices are about nobody. Also when the diarizer heard none.
+            if new_labels || !all.is_empty() {
                 db.save_voices(meeting, &all, now_ms())?;
             }
             Ok(!all.is_empty())
@@ -657,7 +699,7 @@ impl Core {
     /// Looks for the known persons in a new transcript. A transcript without names is still good.
     pub(crate) fn look_for_persons(&self, meeting: &str) {
         if self
-            .together(|db| find_persons(db, meeting, now_ms()))
+            .together(|db| find_persons(db, self.sounds(), meeting, now_ms()))
             .is_err()
         {
             eprintln!("The persons of a meeting were not looked for.");
@@ -688,7 +730,7 @@ impl OpenstyleCore {
     pub async fn people(&self) -> Result<People, CoreError> {
         let core = self.0.clone();
         let work = RT.spawn_blocking(move || {
-            let all = people(&core.db()).map_err(database)?;
+            let all = people(&core.db(), core.sounds()).map_err(database)?;
             Ok(People {
                 not_looked_at: core.not_looked_at()?.len() as u32,
                 ..all
@@ -700,7 +742,7 @@ impl OpenstyleCore {
     pub async fn person(&self, id: String) -> Result<PersonDetail, CoreError> {
         let core = self.0.clone();
         let work = RT.spawn_blocking(move || {
-            let found = detail(&core.db(), &id).map_err(database)?;
+            let found = detail(&core.db(), core.sounds(), &id).map_err(database)?;
             found.ok_or_else(|| database(GONE))
         });
         work.await.unwrap_or(Err(CoreError::Cancelled))
@@ -709,7 +751,7 @@ impl OpenstyleCore {
     /// Looks for the known persons in all meetings with a voice that has no name.
     pub async fn find_known_voices(&self) -> Result<VoicesFound, CoreError> {
         let core = self.0.clone();
-        let work = RT.spawn_blocking(move || core.find_known());
+        let work = RT.spawn_blocking(move || core.find_known(|| false));
         work.await.unwrap_or(Err(CoreError::Cancelled))
     }
 
@@ -798,7 +840,7 @@ impl OpenstyleCore {
         let name = good_name(&name)?;
         self.0.together(|db| {
             let (person, norm) = (db.person(&id)?.ok_or(GONE)?, normalize(name));
-            if db.person_named(&norm)?.is_some_and(|p| p.id != id) {
+            if taken(&db.persons_by_row()?, [name], &id).is_some() {
                 return Err(Error::Exists("There is a person with this name already."));
             }
             let mut aliases = voices::aliases(&person.aliases);
@@ -824,6 +866,15 @@ impl OpenstyleCore {
             let person = db.person(&id)?.ok_or(GONE)?;
             let aliases =
                 voices::clean_aliases(aliases.iter().map(String::as_str), Some(&person.name));
+            // A name that was there before stays, so that an old double one can be taken away.
+            let had = all_names(&person);
+            let new = aliases
+                .iter()
+                .map(String::as_str)
+                .filter(|a| !had.contains(&normalize(a)));
+            if taken(&db.persons_by_row()?, new, &id).is_some() {
+                return Err(Error::Exists("Another person has this name already."));
+            }
             db.save_person(&Row {
                 aliases: json!(aliases).to_string(),
                 updated_at: now_ms(),

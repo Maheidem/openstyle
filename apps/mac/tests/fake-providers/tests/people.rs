@@ -305,7 +305,21 @@ impl Case {
                 .iter()
                 .any(|p| p.is_owner && p.id == self.id(name))
         };
-        match random.below(17) {
+        // Two persons never have the same name here, also not as another name. The Electron app makes a second person.
+        let persons = now(self.core.people()).unwrap().persons;
+        let has = |p: &Person, name: &str| {
+            let all = p.aliases.iter().chain([&p.name]);
+            all.map(|n| normalize(n)).any(|n| n == normalize(name))
+        };
+        let taken =
+            |by: &str, name: &str| persons.iter().any(|p| p.id != self.id(by) && has(p, name));
+        let known = persons.iter().find(|p| has(p, name));
+        let act = random.below(17);
+        let name = match act {
+            0..=4 | 14 => known.map_or(name, |p| &p.name),
+            _ => name,
+        };
+        match act {
             0..=3 => {
                 let _ = core.confirm_voice(a.0.clone(), a.1.clone(), name.into());
                 json!(["confirm", a, name])
@@ -326,11 +340,11 @@ impl Case {
                 core.voices_are_noise(own[..2].to_vec()).unwrap();
                 json!(["noise", places[..2]])
             }
-            8 => {
+            8 if !taken(name, other) => {
                 let _ = core.rename_person(self.id(name), other.into());
                 json!(["rename", name, other])
             }
-            9 => {
+            9 if !taken(name, other) && !taken(name, "Annie") => {
                 let _ = core.set_person_aliases(
                     self.id(name),
                     vec![other.into(), "Annie".into(), "annie ".into()],
@@ -757,7 +771,13 @@ async fn the_same_profiles_as_the_electron_app() {
         let (own, theirs) = (rows(&case.file), rows(&case.copy));
         same += own.len();
         for (own, theirs) in own.iter().zip(&theirs) {
+            // Without a meeting, this app has no text, and the Electron app has an old one.
+            let empty = theirs["meeting_count_processed"] == 0;
             for (key, own) in own.as_object().unwrap() {
+                if empty && key == "new" {
+                    assert_eq!(own, 1);
+                    continue;
+                }
                 assert_eq!(
                     own, &theirs[key],
                     "{seed}: {key} of {}",
@@ -847,6 +867,243 @@ async fn only_here() {
         ),
     );
     assert!(!sounds(row).await);
+    // And nobody hears that there is one.
+    let of_row = |p: &VoicePlace| row["id"] == p.meeting.as_str();
+    sql(
+        &case.file,
+        &format!(
+            "INSERT OR REPLACE INTO meeting_speakers (meeting_id, speaker_label, display_name, updated_at) VALUES ('{}', '{}', 'Another name', 1);",
+            row["id"].as_str().unwrap(),
+            row["speaker_label"].as_str().unwrap()
+        ),
+    );
+    let detail = case.core.person(after.id.clone()).await.unwrap();
+    let places: Vec<&VoicePlace> = detail.meetings.iter().map(|m| &m.place).collect();
+    assert!(away.join("system.wav").exists());
+    assert!(
+        places.iter().any(|p| of_row(p)) && places.iter().all(|p| !of_row(p) || !p.has_sound),
+        "{places:?}"
+    );
+}
+
+/// Two persons never have the same name, also not as another name.
+#[tokio::test(flavor = "multi_thread")]
+async fn one_name_for_one_person() {
+    let case = Case::new(1);
+    sql(
+        &case.file,
+        "DELETE FROM speaker_voiceprints; DELETE FROM meeting_speakers; UPDATE meeting_speaker_embeddings SET speech_ms = 40000;",
+    );
+    let voices = sql(
+        &case.file,
+        "SELECT meeting_id, speaker_label FROM meeting_speaker_embeddings ORDER BY 1, 2",
+    );
+    let confirm = |at: usize, name: &str| {
+        let text = |key: &str| voices[at][key].as_str().unwrap().to_owned();
+        let learned =
+            case.core
+                .confirm_voice(text("meeting_id"), text("speaker_label"), name.into());
+        learned.unwrap()
+    };
+    let persons = || now(case.core.people()).unwrap().persons;
+    confirm(0, "Ana");
+    let ana = persons()[0].id.clone();
+    case.core
+        .rename_person(ana.clone(), "Ana Souza".into())
+        .unwrap();
+    // The same voice, so the app learns it.
+    sql(
+        &case.file,
+        "UPDATE meeting_speaker_embeddings SET embedding = (SELECT embedding FROM speaker_voiceprints);",
+    );
+    confirm(1, " ANA ");
+    let all = persons();
+    assert!(
+        all.len() == 1 && all[0].name == "Ana Souza" && all[0].aliases == ["Ana"],
+        "{all:?}"
+    );
+    assert_eq!(all[0].meetings, 2);
+    confirm(2, "Zoe");
+    let zoe = persons().into_iter().find(|p| p.name == "Zoe").unwrap().id;
+    let refused = |done: Result<(), CoreError>| done.unwrap_err().to_string();
+    let rename = |name: &str| case.core.rename_person(zoe.clone(), name.into());
+    let aliases = |id: &str, all: &[&str]| {
+        let all = all.iter().map(|a| (*a).to_owned()).collect();
+        case.core.set_person_aliases(id.into(), all)
+    };
+    assert!(refused(rename("ana")).contains("with this name already"));
+    assert!(refused(aliases(&zoe, &["Zoe L.", "ana souza"])).contains("has this name already"));
+    assert!(refused(aliases(&zoe, &["Ana"])).contains("has this name already"));
+    assert!(refused(aliases(&ana, &["Ana", "ZOE"])).contains("has this name already"));
+    aliases(&zoe, &["Zoe L."]).unwrap();
+    rename("Zoe Lima").unwrap();
+    // The own other names are no problem.
+    case.core.rename_person(ana.clone(), "Ana".into()).unwrap();
+    // An old database can have a name two times. The person can still take it away.
+    sql(
+        &case.file,
+        &format!(
+            "UPDATE speaker_voiceprints SET aliases_json = '[\"Zoe Lima\",\"A\"]' WHERE id = '{ana}';"
+        ),
+    );
+    aliases(&ana, &["Zoe Lima"]).unwrap();
+    aliases(&ana, &[]).unwrap();
+}
+
+/// The own notes stay, an item comes back, and a text about nobody is not saved.
+#[tokio::test(flavor = "multi_thread")]
+async fn what_a_profile_keeps() {
+    let fake = Fake::start();
+    let programs = Programs {
+        false_cloud: Some(format!("{}/v1", fake.url)),
+        ..Programs::default()
+    };
+    let case = Case::with(1, programs);
+    let server = case.core.add_server(fake.url.clone(), None).unwrap();
+    let model = |name: &str| {
+        let choice = ModelChoice {
+            provider: "server".into(),
+            id: format!("server/{server}/{name}"),
+            name: name.into(),
+        };
+        case.core.set_default_model(ModelKind::Llm, choice).unwrap();
+    };
+    model("notes");
+    let items = r#"[{"id":"a","text":"First","meetingIds":["m00"]},{"id":"b","text":"Second","meetingIds":["gone"]},{"id":"c","text":"Third","meetingIds":[]}]"#;
+    let mut add = String::from("DELETE FROM speaker_voiceprints; DELETE FROM meeting_speakers;");
+    for (id, notes) in [
+        ("one", "Likes tea."),
+        ("two", " Calls on Friday.\n"),
+        ("three", ""),
+    ] {
+        add += &format!(
+            "INSERT INTO speaker_voiceprints (id, display_name, name_norm, embedding, sample_count, total_speech_ms, updated_at, created_at) VALUES ('{id}', '{id}', '{id}', X'0000803f', 1, 40000, 1, 1);
+             INSERT INTO person_dossiers (voiceprint_id, input_hash, role_summary, theirs, user_notes, dismissed_keys_json, meeting_count_processed, generated_at, updated_at) VALUES ('{id}', 'old', 'Leads {id}.', '{items}', '{notes}', '[\"old\"]', 3, 1, 1);"
+        );
+    }
+    sql(
+        &case.file,
+        &add.replace(" theirs,", " open_loops_theirs_json,"),
+    );
+    let core = &case.core;
+    let profile = async |id: &str| core.person_profile(id.into()).await.unwrap();
+    let row = || {
+        sql(
+            &case.file,
+            "SELECT open_loops_theirs_json AS items, dismissed_keys_json AS gone FROM person_dossiers WHERE voiceprint_id = 'one'",
+        )
+    };
+
+    // Away and back: all is as before, also the order and a meeting that is gone.
+    let before = row();
+    for at in 0..3 {
+        let item = profile("one").await.theirs[at].id.clone();
+        let hidden = core
+            .hide_profile_item("one".into(), ProfileSection::Theirs, item.clone())
+            .unwrap();
+        assert_eq!(profile("one").await.theirs.len(), 2);
+        core.show_profile_item("one".into(), ProfileSection::Theirs, hidden.clone())
+            .unwrap();
+        assert_eq!(row(), before, "{item}");
+        // Two times is not two items.
+        core.show_profile_item("one".into(), ProfileSection::Theirs, hidden)
+            .unwrap();
+        assert_eq!(row(), before, "{item}");
+    }
+
+    // The notes of both, and the profile of the one that stays.
+    core.merge_persons("two".into(), "one".into()).unwrap();
+    let both = profile("one").await;
+    assert_eq!(both.notes, "Likes tea.\n\nCalls on Friday.");
+    assert_eq!((&*both.role, both.theirs.len()), ("Leads one.", 3));
+    core.merge_persons("three".into(), "one".into()).unwrap();
+    assert_eq!(profile("one").await.notes, both.notes);
+    sql(
+        &case.file,
+        "INSERT INTO speaker_voiceprints (id, display_name, name_norm, embedding, sample_count, total_speech_ms, updated_at, created_at) VALUES ('new', 'new', 'new', X'0000803f', 1, 40000, 1, 1);",
+    );
+    core.merge_persons("one".into(), "new".into()).unwrap();
+    let new = profile("new").await;
+    assert!(new.notes == both.notes && new.written_at.is_none() && new.role.is_empty());
+    // A small change does not cut long notes of two persons.
+    let long = "x".repeat(4_000);
+    core.set_person_notes("new".into(), format!("{long}y"))
+        .unwrap();
+    assert_eq!(profile("new").await.notes, long);
+    sql(
+        &case.file,
+        &format!("UPDATE person_dossiers SET user_notes = '{long}{long}';"),
+    );
+    core.set_person_notes("new".into(), format!("z{long}"))
+        .unwrap();
+    assert_eq!(profile("new").await.notes.len(), 4_001);
+
+    // No meeting says anything any more.
+    sql(
+        &case.file,
+        &format!(
+            "UPDATE person_dossiers SET role_summary = 'Old.', open_loops_theirs_json = '{items}', generated_at = 1, user_notes = 'Mine.';"
+        ),
+    );
+    let old = profile("new").await;
+    assert!(old.is_old && old.can_write, "{old:?}");
+    core.write_person_profile("new".into()).await.unwrap();
+    let empty = profile("new").await;
+    assert!(
+        empty.role.is_empty()
+            && empty.theirs.is_empty()
+            && empty.notes == "Mine."
+            && empty.written_at.is_none()
+            && !empty.is_old
+            && !empty.can_write,
+        "{empty:?}"
+    );
+    let rows = sql(
+        &case.file,
+        "SELECT meeting_count_processed AS n, dismissed_keys_json AS gone FROM person_dossiers",
+    );
+    assert!(rows.len() == 1 && rows[0]["n"] == 0, "{rows:?}");
+
+    // The person goes away while a model writes.
+    sql(
+        &case.file,
+        "INSERT INTO meeting_speakers (meeting_id, speaker_label, display_name, confirmed_at, updated_at) VALUES ('m00', '1', 'new', 1, 1); INSERT OR REPLACE INTO meeting_summaries (meeting_id, markdown, created_at) VALUES ('m00', 'A plan.', 1);",
+    );
+    let (mut ended, mut seen) = (None, vec![]);
+    // The false model does not always give a good answer. Then there is nothing to save.
+    model("notes-700");
+    for n in 1..20 {
+        let text = "The plan for the garden is ready. ".repeat(n);
+        sql(
+            &case.file,
+            &format!("UPDATE meeting_summaries SET markdown = '{text}' WHERE meeting_id = 'm00';"),
+        );
+        let other = core.clone();
+        let work = tokio::spawn(async move { other.write_person_profile("new".into()).await });
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        assert!(!work.is_finished());
+        sql(
+            &case.file,
+            "PRAGMA foreign_keys = ON; DELETE FROM speaker_voiceprints;",
+        );
+        let end = work.await.unwrap().unwrap_err().to_string();
+        let run = sql(
+            &case.file,
+            "SELECT status FROM llm_runs ORDER BY rowid DESC LIMIT 1",
+        );
+        assert_eq!(run[0]["status"], "failed", "{end}");
+        assert!(sql(&case.file, "SELECT * FROM person_dossiers").is_empty());
+        seen.push(end.clone());
+        if end.contains("not there any more") {
+            ended = Some(end);
+            break;
+        }
+        sql(
+            &case.file,
+            "INSERT INTO speaker_voiceprints (id, display_name, name_norm, embedding, sample_count, total_speech_ms, updated_at, created_at) VALUES ('new', 'new', 'new', X'0000803f', 1, 40000, 1, 1);",
+        );
+    }
+    assert!(ended.is_some(), "{seen:?}");
 }
 
 /// After a new summary, a model writes about the persons who were there. Only when something changed, and only when the

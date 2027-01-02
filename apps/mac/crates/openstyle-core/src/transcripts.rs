@@ -647,14 +647,15 @@ impl Core {
         Ok(found)
     }
 
-    /// Gives the texts of the Mac their voices. `parts`: the texts that have several.
+    /// Gives the texts of the Mac their voices. `parts`: the texts that have several. Also the speakers of the old
+    /// labels, as they were at this moment.
     fn label(
         &self,
         id: &str,
         heard: &Heard,
         mut parts: Parts,
         forget: bool,
-    ) -> Result<(), CoreError> {
+    ) -> Result<Vec<SpeakerRow>, CoreError> {
         let voices = &heard.turns[..];
         let mut db = self.db();
         let mut texts = db.segments(id).map_err(database)?;
@@ -711,10 +712,12 @@ impl Core {
             )
         });
         let turns: Vec<_> = turns.collect();
+        let before = db.speaker_rows(id).map_err(database)?;
         db.label_segments(id, &labels, &splits, &turns, forget)
             .map_err(database)?;
         drop(db);
-        self.keep_voices(id, heard, true).map(|_| ())
+        self.keep_voices(id, heard, true)?;
+        Ok(before)
     }
 
     /// How the voices of this meeting are told apart. The aligner also needs a known language.
@@ -951,17 +954,28 @@ impl Core {
         };
         // The texts count more than who says them. Without the names, the page shows which ones are lost.
         let who = || -> Result<(), CoreError> {
-            if let Some(voices) = &voices {
-                self.label(id, voices, parts, false)?;
-            }
-            if old.1.is_empty() {
+            let meantime = match &voices {
+                Some(voices) => self.label(id, voices, parts, false)?,
+                None => {
+                    let db = self.db();
+                    db.forget_old_voices(id).map_err(database)?;
+                    db.speaker_rows(id).map_err(database)?
+                }
+            };
+            // What the person said while this ran is about the old labels, and newer than the old names.
+            let mut known = old.1;
+            known.retain(|o| !meantime.iter().any(|m| m.label == o.label));
+            known.extend(meantime.iter().cloned());
+            if known.is_empty() {
                 return Ok(());
             }
             let new = said(&self.db().segments(id).map_err(database)?);
-            let rows: Vec<carry::Row> = old.1.iter().map(carried).collect();
+            let rows: Vec<carry::Row> = known.iter().map(carried).collect();
             let (rows, lost) = carry::carry(&rows, &carry::same(&old.0, &new));
             let rows: Vec<SpeakerRow> = rows.into_iter().map(kept).collect();
-            self.db().keep_speakers(id, &rows, lost).map_err(database)
+            self.db()
+                .keep_speakers(id, &rows, lost, &meantime)
+                .map_err(database)
         };
         if let Err(e) = who() {
             eprintln!("The speakers of a meeting were not saved: {e}");
