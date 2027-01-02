@@ -10,6 +10,7 @@ use openstyle_ask::{
     dates,
     profile::profile,
     prompt::prompt,
+    tools::tools,
 };
 use serde_json::{Value, json};
 
@@ -401,4 +402,32 @@ fn sources_of_a_text_that_grows() {
         orders.insert(before.iter().map(|c| c.label.clone()).collect::<String>());
     }
     assert!(orders.contains("S2S1") || orders.contains("S3S1S2"));
+}
+
+/// What a model writes into a change: nothing is forgotten, and nothing is without measure.
+#[test]
+fn the_input_of_a_change() {
+    let change = tools(true).last().unwrap();
+    let good = json!({"type": "move_meeting", "meetings": vec!["M1"; 50], "folder": null});
+    assert_eq!(change.input(&good), Ok(good));
+    for (bad, why) in [
+        (
+            json!({"type": "rename_meeting", "meeting_id": "m9", "title": "x"}),
+            "no field meeting_id",
+        ),
+        (
+            json!({"type": "move_meeting", "meetings": vec!["M1"; 51]}),
+            "at most 50 items",
+        ),
+        (
+            json!({"type": "rename_meeting", "title": "x".repeat(4_001)}),
+            "too long",
+        ),
+    ] {
+        let text = change.input(&bad).unwrap_err();
+        assert!(text.contains(why), "{text}");
+    }
+    // A tool that only reads takes what it knows.
+    let read = json!({"query": "plan", "other": 1});
+    assert_eq!(tools(false)[0].input(&read), Ok(json!({"query": "plan"})));
 }

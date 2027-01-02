@@ -48,6 +48,9 @@ const ANSWER: u32 = 2_048;
 /// The longest silence of a model, and the longest time for the whole answer.
 const QUIET: Duration = Duration::from_secs(120);
 const WHOLE: Duration = Duration::from_secs(300);
+/// The bytes of an answer, and the calls of tools in one step. A model with its limits is far below.
+const TEXT: usize = 256 << 10;
+const CALLS: usize = 8;
 /// Runs that stay in the record.
 const KEPT: i64 = 200;
 
@@ -302,13 +305,19 @@ impl Core {
             let core = slot.core.clone();
             let end = core.answer(&slot, &scope, &question, id, model).await;
             match end {
+                // First the answer, and then its changes: without the answer, the same question can come again, and it
+                // would make the changes a second time.
                 Ok(answer) => {
                     let saved = core.db().add_message(&answer, None);
-                    // The person can have deleted the conversation meanwhile: then nobody wants the answer.
-                    if let Err(e) = saved
-                        && core.db().thread(&slot.thread).is_ok()
-                    {
-                        eprintln!("An answer was not saved: {e}");
+                    match saved {
+                        Ok(_) => core.apply_by_itself(&slot.thread, &scope),
+                        // The person can have deleted the conversation meanwhile: then nobody wants the answer.
+                        Err(_) if core.db().thread(&slot.thread).is_err() => {}
+                        Err(e) => {
+                            eprintln!("An answer was not saved: {e}");
+                            let text = "Openstyle could not save the answer.";
+                            lock(&core.turns.failed).insert(slot.thread.clone(), text.into());
+                        }
                     }
                 }
                 Err(Some(text)) => _ = lock(&core.turns.failed).insert(slot.thread.clone(), text),
@@ -540,19 +549,12 @@ impl Core {
                 let db = self.db();
                 let all = asks
                     .iter()
+                    .take(CALLS)
                     .map(|raw| changes::proposal(&db, scope, targets, raw));
                 proposals.extend(all.filter_map(Result::ok));
             }
             proposals.append(&mut state.proposals);
             proposals = once(proposals);
-        }
-        // All checks come before the first change: that one can move a meeting away.
-        let good: Vec<_> = proposals
-            .iter()
-            .map(|p| self.still_in(scope, &p.action))
-            .collect();
-        for (p, good) in proposals.iter_mut().zip(good) {
-            self.apply_by_itself(p, good);
         }
         let clean = clean(&text, &mut state.sources);
         if clean.text.is_empty() && proposals.is_empty() {
@@ -695,8 +697,10 @@ impl Core {
         };
         for step in 1.. {
             let mut is_first = true;
+            let mut is_long = false;
             let hear = |text: &str| {
-                if text.is_empty() {
+                if text.is_empty() || raw.len() > TEXT {
+                    is_long |= !text.is_empty();
                     return;
                 }
                 // What it says before and after a tool are two paragraphs.
@@ -707,6 +711,10 @@ impl Core {
             };
             let end = self.gateway.talk(&setup.target, &mut talk, hear).await?;
             ended.add(&end);
+            if is_long {
+                ended.fault = true; // what is there stays, and the page says that it is cut
+                break;
+            }
             if let Some(fault) = end.fault {
                 if raw.is_empty() {
                     return Err(Failure("provider_unavailable", fault));
@@ -715,7 +723,9 @@ impl Core {
             }
             // One more request without the tools, when the model only used them.
             let most = setup.profile.max_steps;
-            if end.calls.is_empty() || step > most || step == most && !raw.is_empty() {
+            // A model that got no tools can still write a call. Nothing runs then.
+            if end.calls.is_empty() || !with_tools || step > most || step == most && !raw.is_empty()
+            {
                 break;
             }
             let mut tools = Tools {
@@ -728,7 +738,11 @@ impl Core {
             };
             let mut texts = vec![];
             let mut failed = None;
-            for one in &end.calls {
+            for (at, one) in end.calls.iter().enumerate() {
+                if at >= CALLS {
+                    texts.push(format!("Not done: at most {CALLS} calls at once."));
+                    continue;
+                }
                 let what = one.input.as_ref().ok();
                 let what = what.and_then(|i| i["query"].as_str().map(|q| js::first(q, 60).into()));
                 turn.show(|live| live.stage = AskStage::Searching { what });
@@ -764,20 +778,32 @@ impl Core {
         Ok(())
     }
 
-    /// Makes the change at once when the person always allows it in this folder.
-    fn apply_by_itself(self: &Arc<Self>, p: &mut Proposal, good: Result<(), CoreError>) {
-        let allowed = changes::is_allowed(&self.db(), p.project_folder_id.as_deref());
-        if !allowed.unwrap_or(false) {
+    /// Makes the changes of the last answer at once, when the person always allows them. The answer is saved before.
+    fn apply_by_itself(self: &Arc<Self>, thread: &str, scope: &In) {
+        let Ok(rows) = self.db().messages(thread) else {
             return;
-        }
-        match good.and_then(|()| self.apply(&p.action)) {
-            Ok(()) => {
-                p.status = State::Applied;
-                p.auto_applied = Some(true);
-            }
-            Err(e) => {
-                p.status = State::Failed;
-                p.error = Some(e.to_string());
+        };
+        let Some((message, blocks, _)) = read(rows).pop() else {
+            return;
+        };
+        let waits = blocks.into_iter().filter_map(|b| match b {
+            Block::ActionProposal(p) if p.status == State::Pending => Some(*p),
+            _ => None,
+        });
+        // All checks come before the first change: that one can move a meeting away.
+        let all: Vec<_> = waits
+            .filter(|p| changes::may_apply(&self.db(), p).unwrap_or(false))
+            .map(|p| (self.still_in(scope, &p.action), p))
+            .collect();
+        for (good, p) in all {
+            let done = good.and_then(|()| self.apply(&p.action));
+            let end = match &done {
+                Ok(()) => (State::Applied, None),
+                Err(e) => (State::Failed, Some(e.to_string())),
+            };
+            // Without this row, the proposal waits for the person.
+            if let Err(e) = self.set_proposal(&message, &p.id, end.0, end.1.as_deref(), true) {
+                eprintln!("The state of a change was not saved: {e}");
             }
         }
     }

@@ -1168,6 +1168,20 @@ impl Core {
         Ok(true)
     }
 
+    /// `None` keeps what is there. `Some(None)` takes the name away, or says that the voice is a person of its own.
+    pub(crate) fn change_speaker(
+        &self,
+        id: &str,
+        label: &str,
+        name: Option<Option<&str>>,
+        into: Option<Option<&str>>,
+    ) -> Result<(), CoreError> {
+        let changed = self.db().change_speaker(id, label, name, into);
+        changed.map_err(database)?;
+        self.learn_voice(id, label);
+        self.renamed(id)
+    }
+
     /// After a change of a name: the copy next to the sound.
     fn renamed(&self, id: &str) -> Result<(), CoreError> {
         let row = self.db().meeting(id).map_err(database)?;
@@ -1254,10 +1268,8 @@ impl OpenstyleCore {
         label: String,
         name: Option<String>,
     ) -> Result<(), CoreError> {
-        let named = self.0.db().name_speaker(&id, &label, name.as_deref());
-        named.map_err(database)?;
-        self.0.learn_voice(&id, &label);
-        self.0.renamed(&id)
+        self.0
+            .change_speaker(&id, &label, Some(name.as_deref()), None)
     }
 
     /// This voice is the same person as `into`. `None`: it is not.
@@ -1267,10 +1279,8 @@ impl OpenstyleCore {
         label: String,
         into: Option<String>,
     ) -> Result<(), CoreError> {
-        let merged = self.0.db().merge_speaker(&id, &label, into.as_deref());
-        merged.map_err(database)?;
-        self.0.learn_voice(&id, &label);
-        self.0.renamed(&id)
+        self.0
+            .change_speaker(&id, &label, None, Some(into.as_deref()))
     }
 
     /// For the next run. `None`: it finds the language.

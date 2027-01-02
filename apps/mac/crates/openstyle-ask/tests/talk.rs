@@ -448,6 +448,37 @@ fn the_same_conversation_as_the_ai_sdk() {
     assert!(kinds.len() > 1_500);
 }
 
+/// A server that never ends its line, or its answer.
+#[test]
+fn a_stream_without_measure() {
+    let sampling = Sampling {
+        temperature: json!(0),
+        top_p: None,
+        floor: None,
+        verbatim: Default::default(),
+    };
+    let setup = Setup {
+        provider: "server",
+        model: "m",
+        sampling: &sampling,
+        most: 9,
+        system: "",
+        turns: &[],
+        tools: &[],
+    };
+    let line = vec![b'x'; 1 << 20];
+    let event = format!("data: {{\"choices\":[]}}\n\n{}", ": ping\n".repeat(150_000));
+    for (part, most) in [(&line[..], 8), (event.as_bytes(), 80)] {
+        let mut talk = Talk::new(&setup);
+        let count = (0..200).take_while(|_| {
+            talk.push(part);
+            !talk.is_over()
+        });
+        assert!(count.count() < most);
+        assert_eq!(talk.end().fault.as_deref(), Some("The answer is too long."));
+    }
+}
+
 /// The connection ends in the middle of an event. That is no complete answer.
 #[test]
 fn a_stream_without_its_end() {

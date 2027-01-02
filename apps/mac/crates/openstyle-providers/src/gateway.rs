@@ -482,6 +482,9 @@ impl Gateway {
                 let mut answer = self.http.open(provider, target.limit, send).await?;
                 while let Some(part) = answer.next().await? {
                     hear(&talk.push(&part));
+                    if talk.is_over() {
+                        break;
+                    }
                 }
                 Ok(talk.end())
             };
@@ -503,6 +506,9 @@ impl Gateway {
                 Ok(mut answer) => {
                     while let Some(part) = answer.next().await? {
                         hear(&talk.push(&part));
+                        if talk.is_over() {
+                            break;
+                        }
                     }
                     Ok(talk.end())
                 }

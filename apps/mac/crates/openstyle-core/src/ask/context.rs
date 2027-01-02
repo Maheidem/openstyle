@@ -128,7 +128,23 @@ fn title(about: &About) -> &str {
     about.title.as_deref().unwrap_or("Untitled")
 }
 
-/// The blocks for this question, up to the budget. The first one always fits.
+/// As much of the text as these tokens have room for.
+fn fit(text: String, tokens: usize) -> String {
+    if estimate(&text) as usize <= tokens {
+        return text;
+    }
+    let (mut good, mut bad) = (0, js::len(&text));
+    while bad - good > 1 {
+        let half = (good + bad) / 2;
+        match estimate(js::first(&text, half)) as usize + 2 <= tokens {
+            true => good = half,
+            false => bad = half,
+        }
+    }
+    format!("{}…", js::first(&text, good))
+}
+
+/// The blocks for this question, up to the budget. Of the first one there is always a part.
 struct Found {
     parts: Vec<String>,
     used: usize,
@@ -137,6 +153,10 @@ struct Found {
 
 impl Found {
     fn push(&mut self, block: String) -> bool {
+        let block = match self.parts.is_empty() {
+            true => fit(block, self.most.saturating_sub(2)),
+            false => block,
+        };
         let cost = estimate(&block) as usize + 2;
         if !self.parts.is_empty() && self.used + cost > self.most {
             return false;
@@ -509,7 +529,7 @@ impl Core {
                 let names = Names::new(&db, &piece.meeting).map_err(database)?;
                 let ids: Vec<String> = serde_json::from_str(&piece.segments).unwrap_or_default();
                 for id in ids {
-                    let said = db.ask_segment(&id).map_err(database)?;
+                    let said = db.ask_segment(&piece.meeting, &id).map_err(database)?;
                     turns.extend(said.and_then(|s| Some((s.start_ms, names.line(&s)?))));
                 }
             }
@@ -570,6 +590,11 @@ impl Core {
             context.found = all.join("\n\n");
             context.targets = Some(targets);
         }
+        // Only with very long titles, descriptions or summaries.
+        let most = profile
+            .static_transcript_budget
+            .max(profile.static_folder_budget);
+        context.fixed = fit(context.fixed, most + most / 2);
         Ok(context)
     }
 
@@ -669,6 +694,11 @@ impl Core {
                 let (mut all, mut used) = (vec![], 0);
                 let most = work.profile.dynamic_budget;
                 let mut add = |block: String| {
+                    let block = if all.is_empty() {
+                        fit(block, most)
+                    } else {
+                        block
+                    };
                     let cost = estimate(&block) as usize;
                     let fits = all.is_empty() || used + cost <= most;
                     if fits {

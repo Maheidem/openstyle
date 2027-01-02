@@ -21,6 +21,8 @@ const MEETINGS: usize = 15;
 const TASKS: usize = 20;
 const FOLDERS: usize = 25;
 const VOICES: usize = 12;
+/// Tags or meetings in one change.
+const ITEMS: usize = 50;
 
 const ALWAYS: &str = "chat_auto_allow_folders";
 
@@ -219,15 +221,25 @@ impl Check<'_> {
         Ok(found.map(|m| (m.id.clone(), m.title.clone())))
     }
 
+    /// The meeting that the model names. A name that nobody knows is an error, and never the meeting of the scope.
+    fn named(&self, raw: &Value) -> Checked<Option<(String, Option<String>)>> {
+        match first(raw, &["meeting", "meeting_id"]) {
+            Value::Null => Ok(None),
+            name => self.known(name).map(Some),
+        }
+    }
+
+    fn known(&self, name: &Value) -> Checked<(String, Option<String>)> {
+        self.meeting(name)?.ok_or_else(|| NO_MEETING.into())
+    }
+
     /// The meeting that the model names, else the one of the scope.
     fn this_meeting(&self, raw: &Value) -> Checked<(String, Option<String>)> {
-        let own = match self.scope {
-            In::Meeting(id) => Value::from(id.as_str()),
-            _ => Value::Null,
-        };
-        let name = first(raw, &["meeting", "meeting_id"]);
-        let name = if name.is_null() { &own } else { name };
-        self.meeting(name)?.ok_or_else(|| NO_MEETING.into())
+        match (self.named(raw)?, self.scope) {
+            (Some(meeting), _) => Ok(meeting),
+            (None, In::Meeting(id)) => self.known(&Value::from(id.as_str())),
+            _ => Err(NO_MEETING.into()),
+        }
     }
 
     fn folder(&self, name: &Value) -> Checked<Option<(String, String)>> {
@@ -296,7 +308,7 @@ impl Check<'_> {
         }
         let tags = |name: &str| {
             let mut all: Vec<String> = vec![];
-            for tag in raw[name].as_array().into_iter().flatten() {
+            for tag in raw[name].as_array().into_iter().flatten().take(ITEMS) {
                 let tag = js::words(&tag.as_str().unwrap_or_default().to_lowercase()).join(" ");
                 if (1..=40).contains(&js::len(&tag)) && !all.contains(&tag) {
                     all.push(tag);
@@ -317,6 +329,9 @@ impl Check<'_> {
                     .ok_or_else(|| {
                         format!("Action item \"{name}\" not found or cannot be toggled here.")
                     })?;
+                if self.named(raw)?.is_some_and(|m| m.0 != task.meeting) {
+                    return Err(format!("Action item \"{name}\" is not in that meeting."));
+                }
                 other = Some((task.folder_id.clone(), None));
                 Action::SetActionItemDone {
                     folder_id: task.folder_id.clone(),
@@ -345,20 +360,32 @@ impl Check<'_> {
                     In::Meeting(id) => vec![Value::from(id.as_str())],
                     _ => vec![],
                 };
+                // Also a null: the model named something, and it is not the meeting of the scope.
                 let one = raw.get("meeting").or_else(|| raw.get("meeting_id"));
                 let names = raw["meetings"].as_array().cloned();
                 let names = names.or_else(|| one.map(|m| vec![m.clone()]));
+                let names = names.unwrap_or(own);
+                if names.len() > ITEMS {
+                    return Err(format!("At most {ITEMS} meetings at once."));
+                }
                 let (mut meeting_ids, mut meeting_titles) = (vec![], vec![]);
-                for name in names.unwrap_or(own) {
-                    if let Some((id, title)) = self.meeting(&name)?
-                        && !meeting_ids.contains(&id)
-                    {
+                let mut is_whole = true;
+                for name in names {
+                    let Some((id, title)) = self.meeting(&name)? else {
+                        is_whole = false;
+                        continue;
+                    };
+                    if !meeting_ids.contains(&id) {
                         meeting_ids.push(id);
                         meeting_titles.push(title.unwrap_or("Untitled".into()));
                     }
                 }
                 if meeting_ids.is_empty() {
                     return Err("No valid meetings in scope found to move.".into());
+                }
+                // A part of what the model means is another change.
+                if !is_whole {
+                    return Err(NO_MEETING.into());
                 }
                 let new = text(&raw["create_folder"]).or_else(|| text(&raw["create_folder_name"]));
                 let out = |name: &str| raw.get(name).is_some_and(Value::is_null);
@@ -409,14 +436,12 @@ impl Check<'_> {
                 }
             }
             "rename_speaker" => {
-                let meeting = match ["meeting", "meeting_id"].iter().any(|n| raw[n].is_string()) {
-                    true => self.meeting(first(raw, &["meeting", "meeting_id"]))?,
-                    false => None,
-                };
+                let meeting = self.named(raw)?;
                 let meeting = meeting.as_ref().map(|m| &*m.0);
                 let voice = self
                     .voice(first(raw, &["speaker", "speaker_label"]), meeting)
                     .filter(|v| self.allowed.contains(&v.meeting))
+                    .filter(|v| meeting.is_none_or(|m| v.meeting == m))
                     .ok_or("Speaker not found or outside the current scope.")?;
                 let name = text(first(raw, &["name", "display_name"]));
                 // As the app allows it for each other name.
@@ -500,13 +525,31 @@ pub(crate) fn is_allowed(db: &Db, folder: Option<&str>) -> Result<bool, Error> {
     let Some(folder) = folder.filter(|f| !f.is_empty()) else {
         return Ok(false);
     };
+    // A folder that is gone allows nothing, also when its id is still in the setting.
+    let Some(own) = db.ask_targets()?.into_iter().find(|f| f.0 == folder) else {
+        return Ok(false);
+    };
     let all = always(db)?;
-    if all.iter().any(|a| a == folder) {
-        return Ok(true);
+    Ok(all.contains(&own.0) || own.2.is_some_and(|around| all.contains(&around)))
+}
+
+/// Ask makes this change without a question: the person always allows changes where each of its meetings is now, and
+/// where they go.
+pub(crate) fn may_apply(db: &Db, p: &Proposal) -> Result<bool, Error> {
+    if !is_allowed(db, p.project_folder_id.as_deref())? {
+        return Ok(false);
     }
-    let folders = db.ask_targets()?;
-    let around = folders.into_iter().find(|f| f.0 == folder);
-    Ok(around.and_then(|f| f.2).is_some_and(|p| all.contains(&p)))
+    for id in p.action.meetings() {
+        let folder = db.ask_about(id)?.and_then(|m| m.folder);
+        if !is_allowed(db, folder.as_deref())? {
+            return Ok(false);
+        }
+    }
+    match &p.action {
+        // A new folder and "no folder" are in no folder that the person allowed.
+        Action::MoveMeeting { folder_id, .. } => is_allowed(db, folder_id.as_deref()),
+        _ => Ok(true),
+    }
 }
 
 pub(crate) fn allow(db: &Db, folder: &str) -> Result<(), CoreError> {
@@ -620,10 +663,9 @@ impl Core {
                 ..
             } => {
                 // A new name of a voice that was part of another one: from now on it is a person again.
-                app.merge_speaker(meeting_id.clone(), speaker_label.clone(), merged_into)?;
-                if let Some(name) = display_name {
-                    app.name_speaker(meeting_id.clone(), speaker_label, Some(name))?;
-                }
+                let name = display_name.as_deref().map(Some);
+                let into = Some(merged_into.as_deref());
+                self.change_speaker(&meeting_id, &speaker_label, name, into)?;
                 self.search.changed(&meeting_id);
                 Ok(())
             }

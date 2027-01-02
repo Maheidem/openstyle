@@ -1232,6 +1232,26 @@ async fn the_same_context_as_the_electron_app() {
                 )
                 .await
                 .unwrap();
+            // A part is longer than the whole budget of a very small model: the Electron app sends all of it.
+            let is_cut = |key: &str| {
+                let (shown, whole) = (own[key].as_str().unwrap(), theirs[key].as_str().unwrap());
+                let same = shown.chars().zip(whole.chars());
+                let same: String = same.take_while(|(a, b)| a == b).map(|(a, _)| a).collect();
+                shown != whole && shown[same.len()..].starts_with('…')
+            };
+            if is_cut("found") || is_cut("fixed") {
+                let window = q["model"]["contextWindow"].as_u64().unwrap_or(u64::MAX);
+                assert!(window <= 4_096, "{q}");
+                // The list of what can change is short, and it comes after the budget.
+                let size = |key: &str| {
+                    let text = own[key].as_str().unwrap();
+                    let text = text.split("AVAILABLE WRITE TARGETS").next().unwrap();
+                    openstyle_providers::budget::estimate(text) as u64
+                };
+                assert!(size("found") + size("fixed") < window, "{q}");
+                *ways.entry("cut".into()).or_default() += 1;
+                continue;
+            }
             for key in ["heading", "fixed", "found", "cites", "steps"] {
                 assert_eq!(own[key], theirs[key], "{when}: {key} of {q}");
             }
@@ -1273,7 +1293,8 @@ async fn the_same_context_as_the_electron_app() {
     case.until("the index", |s| s.ready == 24).await;
     compare("with").await;
     case.sql(LEDGER);
-    let (ways, kinds) = compare("with_items").await;
+    let (mut ways, kinds) = compare("with_items").await;
+    assert!(ways.remove("cut").is_some());
     assert!(ways.len() == 4 && kinds > 100, "{ways:?} {kinds}");
     let open = case
         .core
@@ -1404,7 +1425,11 @@ async fn the_same_changes_as_the_electron_app() {
             }
             "move_meeting" => {
                 let one_meeting = r.pick(&meetings).clone();
-                let some = json!([r.pick(&meetings), r.pick(&meetings), r.pick(&meetings)]);
+                let mut some = [&one_meeting, r.pick(&meetings), r.pick(&meetings)];
+                if safe {
+                    some = [&one_meeting; 3];
+                }
+                let some = json!(some);
                 put(
                     r,
                     &["meetings", "meeting", "meeting_id"],
@@ -1441,7 +1466,7 @@ async fn the_same_changes_as_the_electron_app() {
             }
             "rename_speaker" => {
                 put(r, &["speaker", "speaker_label"], &voices);
-                if r.below(4) == 0 {
+                if r.below(4) == 0 && !safe {
                     put(r, &["meeting", "meeting_id"], &meetings);
                 }
                 let named = safe || r.below(3) > 0;
@@ -1533,8 +1558,19 @@ async fn the_same_changes_as_the_electron_app() {
                     _ => v.clone(),
                 };
                 let (own, theirs) = (plain(&own), plain(theirs));
-                assert_eq!(own, theirs, "{} {} {raw}", q["scope"], q["question"]);
                 let kind = raw["type"].as_str().unwrap_or("none").to_owned();
+                // A meeting that nobody knows: the Electron app forgets it, and changes the others or the first voice
+                // with this name. Here it is an error.
+                let strict = own == "Meeting not found or outside the current scope."
+                    || own == "Speaker not found or outside the current scope.";
+                let names_one = raw["meetings"].is_array()
+                    || kind == "rename_speaker"
+                        && ["meeting", "meeting_id"].iter().any(|k| !raw[*k].is_null());
+                if !apply && own != theirs && strict && names_one {
+                    *bad.entry("a stranger".into()).or_default() += 1;
+                    continue;
+                }
+                assert_eq!(own, theirs, "{} {} {raw}", q["scope"], q["question"]);
                 let count = if theirs.is_object() || theirs == json!(true) {
                     &mut good
                 } else {
@@ -1715,6 +1751,7 @@ async fn the_same_tools_as_the_electron_app() {
         case.sql(&format!("VACUUM INTO '{}';", text(&copy)));
         let theirs = case.electron(&copy, "tools", &questions);
         let (mut kinds, mut dated) = (std::collections::HashSet::new(), 0);
+        let mut strangers = 0;
         for (q, theirs) in questions.iter().zip(theirs) {
             let calls: Vec<(&str, Value)> = q["calls"]
                 .as_array()
@@ -1740,6 +1777,21 @@ async fn the_same_tools_as_the_electron_app() {
                 .ask_tools(&q["scope"], "rename Talk 3", &calls)
                 .await
                 .unwrap();
+            // The Electron app forgets a meeting that does not fit to the task or to the voice.
+            let strict = |t: &Value| {
+                let text = t.as_str().unwrap();
+                text.ends_with("is not in that meeting.")
+                    || text == "Error: Meeting not found or outside the current scope."
+            };
+            let (own_texts, texts) = (own["texts"].as_array().unwrap(), &theirs["texts"]);
+            if own_texts
+                .iter()
+                .enumerate()
+                .any(|(i, t)| strict(t) && *t != texts[i])
+            {
+                strangers += 1;
+                continue;
+            }
             for key in ["texts", "steps", "cites", "proposed"] {
                 assert_eq!(own[key], theirs[key], "{when}: {key} of {q}");
             }
@@ -1748,11 +1800,11 @@ async fn the_same_tools_as_the_electron_app() {
             }
         }
         println!(
-            "{when}: {} questions, {dated} left out, {} different texts",
+            "{when}: {} questions, {dated} left out, {strangers} with a stranger, {} different texts",
             questions.len(),
             kinds.len()
         );
-        assert!(kinds.len() > 100 && dated < 60);
+        assert!(kinds.len() > 100 && dated < 60 && strangers < 60);
     };
     run("without").await;
     case.ready().await;
@@ -2731,6 +2783,23 @@ async fn a_place_with_the_segment_of_another_meeting() {
     for (hit, text) in places.iter().filter(|(h, _)| own(h, "m01")) {
         assert_eq!(text, "", "{hit:?}");
     }
+    // Ask reads the same places with the names of their speakers. Only these two meetings are left.
+    case.sql(
+        "DELETE FROM meetings WHERE id <> 'm01' AND id <> 'm02'; DELETE FROM meeting_summaries;",
+    );
+    let model = ("claude", false, None);
+    let read = case
+        .core
+        .ask_reads(&json!({"kind": "all"}), "the", &[], model, 1)
+        .await
+        .unwrap();
+    let cites = read["cites"].as_array().unwrap();
+    let secret = |c: &&Value| c["text"].as_str().unwrap().contains("secret");
+    assert!(
+        cites.iter().any(|c| c["meeting_id"] == "m02" && secret(&c)),
+        "{cites:?}"
+    );
+    assert!(!cites.iter().any(|c| c["meeting_id"] == "m01" && secret(&c)));
 }
 
 /// A scope that nobody knows is an error, and never all meetings.
@@ -2757,7 +2826,7 @@ async fn a_change_by_itself_looks_at_the_folder_again() {
     let case = Case::new();
     case.fill(8);
     with_server(&case);
-    case.sql("INSERT INTO settings (key, value) VALUES ('chat_auto_allow_folders', '[\"home\"]');");
+    case.sql("INSERT INTO settings (key, value) VALUES ('chat_auto_allow_folders', '[\"home\",\"work\"]');");
     let core = &case.core;
     let rename = json!({"type": "rename_meeting", "meeting": "M1", "title": "New"});
     let script = json!([{"calls": [["propose_action", rename]]}, {"content": ["Now ", "it ", "is ", "so."], "gap": 400}]);
@@ -2788,4 +2857,248 @@ async fn a_change_by_itself_looks_at_the_folder_again() {
             assert_eq!(state, AskChangeState::Done { by_itself: true });
         }
     }
+}
+
+/// Asks, waits for the end, and gives the last message.
+async fn whole(core: &OpenstyleCore, thread: &str, text: &str, script: &Value) -> AskConversation {
+    core.ask(thread.into(), format!("{text} <say>{script}</say>"))
+        .unwrap();
+    while core.ask_live(thread.into(), u64::MAX).await.is_some() {}
+    core.ask_conversation(thread.into()).unwrap()
+}
+
+fn fence(action: &Value) -> String {
+    format!("\n```openstyle-action\n{action}\n```\n")
+}
+
+fn titles(case: &Case) -> String {
+    case.sql("SELECT id, title, folder_id FROM meetings ORDER BY id;")
+}
+
+/// "Always" counts for the folder that a meeting leaves and for the one where it goes, and only while it is there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_move_by_itself_stays_in_the_allowed_folders() {
+    let case = Case::new();
+    case.fill(8);
+    with_server(&case);
+    case.sql("INSERT INTO meeting_folders (id, name, created_at, updated_at) VALUES ('soon', 'Soon gone', 1, 1);
+        INSERT INTO settings (key, value) VALUES ('chat_auto_allow_folders', '[\"home\",\"work\",\"soon\"]');
+        UPDATE meetings SET folder_id = 'soon' WHERE id = 'm00';");
+    let core = &case.core;
+    let to = |folder: Value| json!({"type": "move_meeting", "meeting": "m03", "folder": folder});
+    let waits = AskChangeState::Waits;
+    let done = AskChangeState::Done { by_itself: true };
+    case.sql("INSERT INTO meeting_folders (id, name, created_at, updated_at) VALUES ('other', 'Other', 1, 1);");
+    let new = json!({"type": "move_meeting", "meeting": "m03", "create_folder": "Brand new"});
+    let from = json!({"type": "move_meeting", "meeting": "m04", "folder": "work"});
+    for (n, (action, state)) in [
+        (to(json!("other")), &waits),
+        (to(json!(null)), &waits),
+        (new, &waits),
+        // `m04` is in no folder.
+        (from, &waits),
+        (to(json!("inner")), &done),
+    ]
+    .iter()
+    .enumerate()
+    {
+        let before = titles(&case);
+        let thread = core.new_ask_thread(AskScope::All).unwrap().id;
+        let script = json!([{"content": format!("Yes.{}", fence(action))}]);
+        let all = whole(core, &thread, &format!("move the meeting {n}"), &script).await;
+        let last = all.messages.last().unwrap();
+        assert_eq!(&last.proposals[0].state, *state, "{action}");
+        assert_eq!(titles(&case) == before, *state == &waits, "{action}");
+    }
+    assert!(
+        !case
+            .sql("SELECT name FROM meeting_folders;")
+            .contains("Brand new")
+    );
+
+    // The folder goes away between the proposal and the end. Its id is still in the setting.
+    let rename = json!({"type": "rename_meeting", "meeting": "m00", "title": "New"});
+    let script = json!([{"calls": [["propose_action", rename]]}, {"content": ["Now ", "it ", "is ", "so."], "gap": 400}]);
+    let thread = core.new_ask_thread(AskScope::All).unwrap().id;
+    core.ask(
+        thread.clone(),
+        format!("rename the meeting <say>{script}</say>"),
+    )
+    .unwrap();
+    first_word(core, &thread).await;
+    core.move_meetings(vec!["m00".into()], Some("work".into()))
+        .unwrap();
+    core.delete_meeting_folder("soon".into()).unwrap();
+    while core.ask_live(thread.clone(), u64::MAX).await.is_some() {}
+    let last = core.ask_conversation(thread).unwrap().messages.pop();
+    assert_eq!(last.unwrap().proposals[0].state, waits);
+    assert!(!titles(&case).contains("\"New\""));
+}
+
+/// The name and the join of a voice are one change.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_speaker_changes_whole_or_not_at_all() {
+    let case = Case::new();
+    case.fill(4);
+    case.sql("UPDATE meeting_segments SET source = 'system', speaker_label = 1 + idx % 2 WHERE meeting_id = 'm01';
+        INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, status, speaker_label) VALUES ('x1', 'm01', 'system', 90, 1, 2, 'One', 'ok', '1'), ('x2', 'm01', 'system', 91, 3, 4, 'Two', 'ok', '2');
+        CREATE TRIGGER no BEFORE INSERT ON meeting_speakers WHEN NEW.display_name = 'Boom' BEGIN SELECT RAISE(ABORT, 'no'); END;");
+    let scope = json!({"kind": "meeting", "id": "m01"});
+    let rows = || {
+        case.sql(
+            "SELECT speaker_label, display_name, merged_into FROM meeting_speakers ORDER BY 1;",
+        )
+    };
+    let change = |name: &str| {
+        let raw =
+            json!({"type": "rename_speaker", "speaker": "1", "merge_into": "2", "name": name});
+        let all = case.core.ask_changes(&scope, "", &[raw], true).unwrap();
+        all.1[0] == true
+    };
+    assert!(!change("Boom"));
+    assert_eq!(rows(), "");
+    assert!(change("Ana"));
+    let now: Value = serde_json::from_str(&rows()).unwrap();
+    let all = json!([{"speaker_label": "1", "display_name": "Ana", "merged_into": "2"}]);
+    assert_eq!(now, all);
+}
+
+/// A model that got no tools calls one. Nothing runs, and no second request goes out.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_call_without_tools() {
+    let case = Case::new();
+    case.fill(4);
+    with_server(&case);
+    case.sql("UPDATE model_configs SET model_id = 'server/s/gemma-4-e2b';");
+    let rename = json!({"type": "rename_meeting", "meeting": "M1", "title": "New"});
+    let thread = case.core.new_ask_thread(AskScope::All).unwrap().id;
+    for (text, script) in [
+        (
+            "rename it",
+            json!([{"content": "Yes.", "calls": [["propose_action", rename]]}, {"content": "Again."}]),
+        ),
+        (
+            "rename that",
+            json!([{"calls": [["propose_action", rename]]}, {"content": "Again."}]),
+        ),
+    ] {
+        let before = case.fake.seen().len();
+        let all = whole(&case.core, &thread, text, &script).await;
+        assert_eq!(case.fake.seen().len(), before + 1);
+        let last = all.messages.last().unwrap();
+        match &*last.text {
+            "Yes." => assert!(last.proposals.is_empty() && all.failure.is_none()),
+            _ => assert!(last.is_user && all.failure.is_some()),
+        }
+    }
+}
+
+/// The answer cannot be saved. Then its changes are not made, and the next try makes them once.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_answer_that_is_not_saved_changes_nothing() {
+    let case = Case::new();
+    case.fill(8);
+    with_server(&case);
+    case.sql("INSERT INTO settings (key, value) VALUES ('chat_auto_allow_folders', '[\"home\"]');
+        CREATE TRIGGER no BEFORE INSERT ON chat_messages WHEN NEW.role = 'assistant' BEGIN SELECT RAISE(ABORT, 'the disk is full'); END;");
+    let core = &case.core;
+    let folder = AskScope::Folder { id: "home".into() };
+    let thread = core.new_ask_thread(folder).unwrap().id;
+    let rename = json!({"type": "rename_meeting", "meeting": "M1", "title": "New"});
+    let script = json!([{"content": format!("Yes.{}", fence(&rename))}]);
+    let before = titles(&case);
+    let all = whole(core, &thread, "rename the meeting", &script).await;
+    assert_eq!(
+        all.failure.as_deref(),
+        Some("Openstyle could not save the answer.")
+    );
+    assert!(all.messages.len() == 1 && titles(&case) == before);
+    case.sql("DROP TRIGGER no;");
+    let all = whole(core, &thread, "rename the meeting", &script).await;
+    assert!(all.messages.len() == 2 && all.failure.is_none());
+    assert_eq!(
+        all.messages[1].proposals[0].state,
+        AskChangeState::Done { by_itself: true }
+    );
+    assert_eq!(titles(&case).matches("\"New\"").count(), 1);
+}
+
+/// A model that does not end: the app takes only a part of its text and of its calls.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_model_without_measure() {
+    let case = Case::new();
+    case.fill(4);
+    with_server(&case);
+    let core = &case.core;
+    let thread = core.new_ask_thread(AskScope::All).unwrap().id;
+    let calls: Vec<Value> = (0..30).map(|_| json!(["list_meetings", {}])).collect();
+    let script = json!([{"calls": calls}, {"content": "Done."}]);
+    let all = whole(core, &thread, "Look", &script).await;
+    assert_eq!(all.messages.last().unwrap().text, "Done.");
+    let seen = case.fake.seen();
+    let texts = seen.last().unwrap()["body"]["messages"].as_array().unwrap();
+    let texts: Vec<&str> = texts
+        .iter()
+        .filter(|m| m["role"] == "tool")
+        .map(|m| m["content"].as_str().unwrap())
+        .collect();
+    assert_eq!(texts.len(), 30);
+    let refused = texts.iter().filter(|t| t.contains("at most 8 calls"));
+    assert_eq!(refused.count(), 22);
+
+    let script = json!([{"content": "word ".repeat(100), "repeat": 700}]);
+    let all = whole(core, &thread, "Write", &script).await;
+    let last = all.messages.last().unwrap();
+    assert_eq!(last.end, AskEnd::Cut);
+    assert!(
+        (200_000..300_000).contains(&last.text.len()),
+        "{}",
+        last.text.len()
+    );
+}
+
+/// The model names a meeting that nobody knows, or one that does not fit. Nothing else takes its place.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_of_a_meeting_that_nobody_knows() {
+    let case = Case::new();
+    case.fill(8);
+    case.sql("UPDATE meeting_segments SET source = 'system', speaker_label = '1' WHERE idx = 0;
+        INSERT OR REPLACE INTO meeting_summaries (meeting_id, summary_json, markdown, created_at) VALUES ('m01', '{\"overview\":\"x\",\"keyPoints\":[],\"decisions\":[],\"openQuestions\":[],\"actionItems\":[{\"task\":\"Send it\",\"owner\":null,\"due\":null}]}', 'x', 1);");
+    let scope = json!({"kind": "meeting", "id": "m01"});
+    let all = json!({"kind": "all"});
+    let say = |scope: &Value, raw: Value| {
+        let all = case.core.ask_changes(scope, "", &[raw], false).unwrap();
+        all.1[0].clone()
+    };
+    for key in ["meeting", "meeting_id"] {
+        for (scope, mut raw) in [
+            (&scope, json!({"type": "rename_meeting", "title": "New"})),
+            (&scope, json!({"type": "set_meeting_tags", "add": ["x"]})),
+            (
+                &scope,
+                json!({"type": "rename_speaker", "speaker": "1", "name": "Ana"}),
+            ),
+            (
+                &scope,
+                json!({"type": "set_action_item_done", "item": "A1"}),
+            ),
+            (&scope, json!({"type": "move_meeting", "folder": "home"})),
+        ] {
+            assert!(say(scope, raw.clone()).is_object(), "{raw}");
+            raw[key] = json!("gone");
+            assert!(say(scope, raw.clone()).is_string(), "{raw}");
+        }
+    }
+    let task =
+        |meeting: &str| json!({"type": "set_action_item_done", "item": "A1", "meeting": meeting});
+    assert!(say(&all, task("m01")).is_object());
+    assert!(say(&all, task("m02")).is_string());
+    let voice = |meeting: &str| json!({"type": "rename_speaker", "speaker": "SP1", "name": "Ana", "meeting": meeting});
+    let own: Vec<bool> = (0..8)
+        .map(|m| say(&all, voice(&format!("m0{m}"))).is_object())
+        .collect();
+    assert_eq!(own.iter().filter(|o| **o).count(), 1, "{own:?}");
+    let many = |names: Value| json!({"type": "move_meeting", "folder": "home", "meetings": names});
+    assert!(say(&all, many(json!(["m01", "m02"]))).is_object());
+    assert!(say(&all, many(json!(["m01", "gone"]))).is_string());
 }

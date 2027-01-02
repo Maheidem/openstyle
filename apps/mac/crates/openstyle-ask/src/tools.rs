@@ -17,6 +17,11 @@ static ALL: LazyLock<Vec<Tool>> = LazyLock::new(|| {
     serde_json::from_str(include_str!("tools.json")).expect("the file is part of the app")
 });
 
+const CHANGE: &str = "propose_action";
+/// For a schema without its own limits. The schemas stay those of the Electron app, because the model reads them.
+const ITEMS: f64 = 50.0;
+const TEXT: f64 = 4_000.0;
+
 /// `can_change`: the question asks for a change.
 pub fn tools(can_change: bool) -> &'static [Tool] {
     let reads = ALL.len() - 1;
@@ -46,6 +51,12 @@ impl Tool {
             }
         }
         let known = |name: &str| fields.and_then(|f| f.get(name));
+        // A change must be the one that the model means. To forget a field could change another meeting.
+        if self.name == CHANGE
+            && let Some(name) = all.keys().find(|name| known(name).is_none())
+        {
+            return Err(fault(format!("there is no field {}", js::first(name, 40))));
+        }
         let mut own = all.clone();
         own.retain(|name, _| known(name).is_some());
         for (name, value) in &own {
@@ -94,10 +105,14 @@ fn check(schema: &Value, value: &Value) -> Result<(), String> {
     if limit("minLength").is_some_and(|m| text < m) {
         return Err("the text is too short".into());
     }
+    if text > limit("maxLength").unwrap_or(TEXT) {
+        return Err("the text is too long".into());
+    }
     let items = value.as_array();
     let count = items.map_or(0, Vec::len) as f64;
-    if limit("maxItems").is_some_and(|m| count > m) {
-        return Err(format!("at most {} items", schema["maxItems"]));
+    let most = limit("maxItems").unwrap_or(ITEMS);
+    if count > most {
+        return Err(format!("at most {most} items"));
     }
     let mut items = items.into_iter().flatten();
     items.try_for_each(|item| check(&schema["items"], item))

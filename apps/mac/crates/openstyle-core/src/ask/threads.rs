@@ -237,19 +237,26 @@ impl Core {
     }
 
     /// Writes only the fields of this proposal. All else in the row stays as it is.
-    fn set_proposal(
+    pub(crate) fn set_proposal(
         &self,
         message: &Message,
         id: &str,
         status: State,
         error: Option<&str>,
+        by_itself: bool,
     ) -> Result<(), CoreError> {
-        let text = message.blocks.as_deref().unwrap_or("[]");
-        let mut all: Value = serde_json::from_str(text).unwrap_or_default();
+        // As it is now: another proposal of the same answer can have changed it.
+        let rows = self.db().messages(&message.thread).map_err(database)?;
+        let now = rows.into_iter().find(|m| m.id == message.id);
+        let text = now.and_then(|m| m.blocks).unwrap_or("[]".into());
+        let mut all: Value = serde_json::from_str(&text).unwrap_or_default();
         for block in all.as_array_mut().into_iter().flatten() {
             if block["id"] == id {
                 block["status"] = json!(status);
                 block["error"] = json!(error);
+                if by_itself && status == State::Applied {
+                    block["auto_applied"] = json!(true);
+                }
             }
         }
         let db = self.db();
@@ -356,7 +363,7 @@ impl OpenstyleCore {
                 Ok(()) => (State::Applied, None),
                 Err(e) => (State::Failed, Some(e.to_string())),
             };
-            core.set_proposal(&message, &id, status, error.as_deref())?;
+            core.set_proposal(&message, &id, status, error.as_deref(), false)?;
         }
         core.message_of(&thread, message.id)
     }
@@ -368,7 +375,7 @@ impl OpenstyleCore {
         if p.status == State::Applied {
             return Err(invalid("This change is done already."));
         }
-        core.set_proposal(&message, &id, State::Dismissed, None)?;
+        core.set_proposal(&message, &id, State::Dismissed, None, false)?;
         core.message_of(&thread, message.id)
     }
 

@@ -351,54 +351,38 @@ impl Db {
         Ok(found.is_some())
     }
 
-    /// The person names a voice. `None` takes the name away.
-    pub fn name_speaker(
-        &mut self,
+    /// What the person says about a voice, all of it or nothing. `None` keeps what is there. `Some(None)` takes the name
+    /// away, or says that it is a person of its own.
+    pub fn change_speaker(
+        &self,
         meeting: &str,
         label: &str,
-        name: Option<&str>,
+        name: Option<Option<&str>>,
+        into: Option<Option<&str>>,
     ) -> Result<(), Error> {
-        let name = name.map(str::trim);
-        if name.is_some_and(|n| n.is_empty() || n.encode_utf16().count() > 80) {
+        let name = name.map(|n| n.map(str::trim));
+        let bad = |n: &str| n.is_empty() || n.encode_utf16().count() > 80;
+        if name.flatten().is_some_and(bad) {
             return Err(Error::Invalid("Write a name with at most 80 characters."));
         }
-        self.known_speaker(meeting, label)?;
-        let old = self.speaker(meeting, label)?;
-        self.set_speaker(
-            meeting,
-            label,
-            name,
-            old.and_then(|r| r.merged_into).as_deref(),
-            None,
-        )
-    }
-
-    /// The person says that two voices are the same person. `None`: they are not.
-    pub fn merge_speaker(
-        &mut self,
-        meeting: &str,
-        label: &str,
-        into: Option<&str>,
-    ) -> Result<(), Error> {
-        self.known_speaker(meeting, label)?;
-        let mut target = None;
-        if let Some(into) = into {
-            self.known_speaker(meeting, into)?;
-            // Never a chain: the voice at its end counts.
-            let end = self.speaker(meeting, into)?.and_then(|r| r.merged_into);
-            target = Some(end.unwrap_or(into.into()));
-            if target.as_deref() == Some(label) {
-                return Err(Error::Invalid("These are the same voice already."));
+        self.together(|db| {
+            db.known_speaker(meeting, label)?;
+            let old = db.speaker(meeting, label)?;
+            let (old_name, old_into) = old.map_or((None, None), |r| (r.name, r.merged_into));
+            let mut target = None;
+            if let Some(into) = into.flatten() {
+                db.known_speaker(meeting, into)?;
+                // Never a chain: the voice at its end counts.
+                let end = db.speaker(meeting, into)?.and_then(|r| r.merged_into);
+                target = Some(end.unwrap_or(into.into()));
+                if target.as_deref() == Some(label) {
+                    return Err(Error::Invalid("These are the same voice already."));
+                }
             }
-        }
-        let name = self.speaker(meeting, label)?.and_then(|r| r.name);
-        self.set_speaker(
-            meeting,
-            label,
-            name.as_deref(),
-            target.as_deref(),
-            target.as_deref(),
-        )
+            let merged = if into.is_some() { &target } else { &old_into };
+            let name = name.unwrap_or(old_name.as_deref());
+            db.set_speaker(meeting, label, name, merged.as_deref(), target.as_deref())
+        })
     }
 
     fn known_speaker(&self, meeting: &str, label: &str) -> Result<(), Error> {
@@ -416,14 +400,14 @@ impl Db {
 
     /// `follow`: the voices that pointed to this one point there now.
     fn set_speaker(
-        &mut self,
+        &self,
         meeting: &str,
         label: &str,
         name: Option<&str>,
         merged: Option<&str>,
         follow: Option<&str>,
     ) -> Result<(), Error> {
-        let tx = self.conn.transaction()?;
+        let tx = &self.conn;
         let now: i64 = tx.query_row(
             "SELECT CAST(unixepoch('subsec') * 1000 AS INTEGER)",
             [],
@@ -447,7 +431,6 @@ impl Db {
         )?;
         let sql = "UPDATE meetings SET speaker_names_lost = NULL WHERE id = ?1";
         tx.execute(sql, [meeting])?;
-        tx.commit()?;
         Ok(())
     }
 

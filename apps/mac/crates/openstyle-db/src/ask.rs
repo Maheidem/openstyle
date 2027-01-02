@@ -169,12 +169,12 @@ impl Db {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    pub fn ask_segment(&self, id: &str) -> Result<Option<Said>, Error> {
-        let sql = format!("SELECT {SAID} FROM meeting_segments WHERE id = ?1");
+    pub fn ask_segment(&self, meeting: &str, id: &str) -> Result<Option<Said>, Error> {
+        let sql = format!("SELECT {SAID} FROM meeting_segments WHERE id = ?1 AND meeting_id = ?2");
         Ok(self
             .conn
             .prepare_cached(&sql)?
-            .query_row([id], said)
+            .query_row([id, meeting], said)
             .optional()?)
     }
 

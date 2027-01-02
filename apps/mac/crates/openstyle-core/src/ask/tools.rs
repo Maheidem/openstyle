@@ -21,6 +21,8 @@ use std::time::Instant;
 
 /// UTF-16 units of one answer, and of one place that the search found.
 const ANSWER: usize = 18_000;
+/// Of each answer, also of a list and of a summary.
+const LONGEST: usize = 40_000;
 const PLACE: usize = 1_200;
 const WINDOW: i64 = 15 * 60_000;
 
@@ -60,12 +62,21 @@ fn time(input: &Value) -> Result<Option<(i64, i64)>, ()> {
     dates::range(from, to).map(Some).ok_or(())
 }
 
-/// Adds entries until the answer is long enough. The first one always fits.
+/// At most `most` UTF-16 units.
+fn cut(text: String, most: usize) -> String {
+    match js::len(&text) <= most {
+        true => text,
+        false => format!("{}…", js::first(&text, most - 1)),
+    }
+}
+
+/// Adds entries until the answer is long enough. Of the first one there is always a part.
 #[derive(Default)]
 struct Entries(Vec<String>, usize);
 
 impl Entries {
     fn push(&mut self, entry: String) -> bool {
+        let entry = cut(entry, ANSWER);
         let long = js::len(&entry);
         if !self.0.is_empty() && self.1 + long > ANSWER {
             return false;
@@ -109,7 +120,7 @@ impl Tools<'_> {
                     ms: began.elapsed().as_millis() as u64,
                     note,
                 });
-                text
+                cut(text, LONGEST)
             }
         })
     }

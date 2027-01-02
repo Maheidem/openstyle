@@ -11,6 +11,10 @@ use crate::{
 };
 use serde_json::{Map, Value, json};
 
+/// The bytes of one answer with all its thoughts, and of one line of it.
+const LONGEST: usize = 64 << 20;
+const LONGEST_LINE: usize = 4 << 20;
+
 /// What the model can call.
 #[derive(Clone, Debug)]
 pub struct Tool<'a> {
@@ -74,6 +78,9 @@ impl Ended {
 #[derive(Default)]
 struct Now {
     bytes: Vec<u8>,
+    /// Of the whole answer.
+    size: usize,
+    is_over: bool,
     data: Option<String>,
     parts: Vec<Part>,
     /// The place of a call on the wire, and its place in `parts`.
@@ -233,22 +240,29 @@ impl Talk {
 
     /// Some bytes of the answer. Gives the text in them.
     pub fn push(&mut self, bytes: &[u8]) -> String {
+        self.now.size += bytes.len();
+        if self.now.size > LONGEST || self.now.bytes.len() + bytes.len() > LONGEST_LINE {
+            self.now.bytes.clear();
+            self.now.data = None;
+            self.now.is_over = true;
+            self.fail("The answer is too long.");
+            return String::new();
+        }
         self.now.bytes.extend_from_slice(bytes);
         let mut out = String::new();
+        let bytes = std::mem::take(&mut self.now.bytes);
+        let mut rest = &bytes[..];
         // A line ends with one of the two signs or with both. Only the next byte can say that.
-        while let Some(at) = self
-            .now
-            .bytes
-            .iter()
-            .position(|b| matches!(b, b'\n' | b'\r'))
-        {
-            let both = self.now.bytes[at] == b'\r' && self.now.bytes.get(at + 1) == Some(&b'\n');
-            if self.now.bytes[at] == b'\r' && self.now.bytes.len() == at + 1 {
+        while let Some(at) = rest.iter().position(|b| matches!(b, b'\n' | b'\r')) {
+            let next = rest.get(at + 1);
+            if rest[at] == b'\r' && next.is_none() {
                 break;
             }
-            let line: Vec<u8> = self.now.bytes.drain(..at + 1 + usize::from(both)).collect();
-            self.line(&String::from_utf8_lossy(&line[..at]), &mut out);
+            let both = rest[at] == b'\r' && next == Some(&b'\n');
+            self.line(&String::from_utf8_lossy(&rest[..at]), &mut out);
+            rest = &rest[at + 1 + usize::from(both)..];
         }
+        self.now.bytes = rest.to_vec();
         out
     }
 
@@ -500,6 +514,11 @@ impl Talk {
         if first["finishReason"].is_string() {
             self.now.whole["finish"] = first["finishReason"].clone();
         }
+    }
+
+    /// The answer is longer than any good one. The rest of its bytes counts for nothing.
+    pub fn is_over(&self) -> bool {
+        self.now.is_over
     }
 
     /// The answer has no more bytes. When it has calls, `results` is next.
