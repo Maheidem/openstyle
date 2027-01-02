@@ -1238,3 +1238,67 @@ fn the_door_is_open_until_the_app_ends() {
     own.open_to_agents(heard.clone()).unwrap();
     assert!(!data.join("agents.sock").exists(), "the app ends");
 }
+
+/// By hand, because it needs Claude Code on this Mac. Its settings are in an empty folder, never those of the person, and
+/// it asks no model:   cargo nextest run -p fake-providers --test mcp --run-ignored only real_clients --no-capture
+#[test]
+#[ignore = "needs Claude Code"]
+fn real_clients_reach_the_app() {
+    let folder = tempfile::tempdir_in("/tmp").unwrap();
+    let data = folder.path().join("data");
+    let text = data.to_string_lossy().into_owned();
+    let core =
+        OpenstyleCore::new(text, VEC0.into(), Programs::default(), Arc::new(NoSecrets)).unwrap();
+    let heard = Arc::new(Heard::default());
+    core.open_to_agents(heard.clone()).unwrap();
+    let program = format!("{MAC}/target/debug/openstyle-mcp");
+
+    let output = Command::new("node")
+        .arg(format!("{MAC}/tools/electron-db/client.mjs"))
+        .args([program.as_ref(), data.as_os_str()])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&output.stdout).into_owned();
+    let said: Value = serde_json::from_str(&text)
+        .unwrap_or_else(|_| panic!("{text}{}", String::from_utf8_lossy(&output.stderr)));
+    println!("{said}");
+    assert_eq!(
+        [&said["server"], &said["tools"]],
+        [&json!("openstyle"), &json!(50)]
+    );
+    assert_ne!(said["made"]["isError"], true);
+    let list = said["list"]["content"][0]["text"].as_str().unwrap();
+    assert!(list.contains("From a client"), "{list}");
+    assert_eq!(said["wrong"]["isError"], true);
+    assert_eq!(heard.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+
+    let (own, here) = (
+        folder.path().join("claude"),
+        folder.path().canonicalize().unwrap(),
+    );
+    std::fs::create_dir(&own).unwrap();
+    let settings = json!({
+        "hasCompletedOnboarding": true,
+        "projects": { here.to_string_lossy(): { "hasTrustDialogAccepted": true } },
+        "mcpServers": { "openstyle": { "type": "stdio", "command": program, "args": ["--user-data", data] } },
+    });
+    std::fs::write(own.join(".claude.json"), settings.to_string()).unwrap();
+    let claude = || {
+        let output = Command::new("claude")
+            .args(["mcp", "list"])
+            .current_dir(&here)
+            .env("CLAUDE_CONFIG_DIR", &own)
+            .env("DISABLE_AUTOUPDATER", "1")
+            .env("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&output.stdout).into_owned()
+    };
+    let open = claude();
+    println!("{open}");
+    assert!(
+        open.contains("openstyle") && open.contains("Connected"),
+        "{open}"
+    );
+    core.stop();
+}
