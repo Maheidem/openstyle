@@ -259,8 +259,8 @@ async fn say(seen: &Seen, question: &str) -> Option<(Value, Response)> {
 /// `repeat` for one piece many times, `gap` in
 /// milliseconds between them, `calls` as `[name, input]`, and `fault` in the middle. Without a script it says "Fine."
 async fn stream(seen: &Seen, body: &Value) -> Response {
-    let messages = body["messages"].as_array().into_iter().flatten();
-    let asked = messages.filter(|m| m["role"] == "user").next_back();
+    let mut messages = body["messages"].as_array().into_iter().flatten();
+    let asked = messages.rfind(|m| m["role"] == "user");
     let asked = asked
         .and_then(|m| m["content"].as_str())
         .unwrap_or_default();
