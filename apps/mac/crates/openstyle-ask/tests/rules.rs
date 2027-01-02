@@ -1,0 +1,197 @@
+//! The rules of Ask against the TypeScript of the Electron app, on made input.
+
+#[path = "../../openstyle-meetings/tests/common/mod.rs"]
+mod common;
+
+use common::Random;
+use openstyle_ask::{
+    cites::{Source, Sources, clean, simple},
+    dates,
+    profile::profile,
+    prompt::prompt,
+};
+use serde_json::{Value, json};
+
+fn compare(rule: &str, cases: Vec<(Vec<Value>, Value)>) {
+    common::compare_with("ask.mjs", rule, cases);
+}
+
+#[test]
+fn marks() {
+    let mut random = Random(7);
+    let words = [
+        "the", "offer", "Café", "naïve", "90", "euros", "goes", "to", "Ana.", "Lisboa!", "em",
+        "março?", "\n", "-", "**bold**", "你好", "é",
+    ];
+    let marks = [
+        "[S1]",
+        "[S2]",
+        " [S1, S3]",
+        "[s2; S9]",
+        "[S1 and S2]",
+        "[S4 e S1]",
+        "[S77]",
+        "[1]",
+        "[ ]",
+        "[x]",
+        "[S1](http://x)",
+        "[S3 , S2]",
+        "\t[S2]",
+        "[ S1 ]",
+        "[S]",
+        "[S1,]",
+        "[S2] .",
+        "  ,",
+    ];
+    let mut cases = vec![];
+    for _ in 0..1_500 {
+        let text = |random: &mut Random, n: usize| {
+            (0..random.below(n))
+                .map(|_| *random.pick(&words))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        let (mut own, mut theirs) = (Sources::default(), vec![]);
+        for _ in 0..random.below(5) {
+            let kind = ["transcript", "summary", "item"][random.below(3)];
+            let source = Source {
+                label: String::new(),
+                kind,
+                meeting: format!("m{}", random.below(2)),
+                title: [None, Some("Plan".into())][random.below(2)].clone(),
+                started_at: Some(5),
+                start_ms: [None, Some(7)][random.below(2)],
+                end_ms: None,
+                item: None,
+                text: text(&mut random, 4).repeat(1 + random.below(30)),
+                shown: [None, Some("shown".into())][random.below(2)].clone(),
+            };
+            let turns: Option<Vec<(i64, String)>> = (random.below(2) == 0).then(|| {
+                (0..random.below(4))
+                    .map(|i| (i as i64 * 100, text(&mut random, 8)))
+                    .collect()
+            });
+            theirs.push(json!({"kind": kind, "meetingId": source.meeting, "title": source.title, "startedAt": 5, "startMs": source.start_ms, "endMs": null, "itemId": null, "text": source.text, "citeText": source.shown, "turns": turns}));
+            let label = own.add(source);
+            if let Some(turns) = turns {
+                own.turns.insert(label, turns);
+            }
+        }
+        let answer: String = (0..random.below(14))
+            .map(|_| {
+                if random.below(3) == 0 {
+                    (*random.pick(&marks)).to_owned()
+                } else {
+                    format!(" {}", text(&mut random, 9))
+                }
+            })
+            .collect();
+        let done = clean(&answer, &mut own);
+        cases.push((
+            vec![json!(answer), json!(theirs)],
+            json!([done.text, done.cites]),
+        ));
+    }
+    compare("cites", cases);
+}
+
+#[test]
+fn names() {
+    let mut random = Random(3);
+    compare(
+        "simple",
+        (0..800)
+            .map(|_| random.text(12))
+            .map(|t| (vec![json!(t)], json!(simple(&t))))
+            .collect(),
+    );
+}
+
+#[test]
+fn days() {
+    let mut random = Random(11);
+    let words = "what did we decide in on the of de em since between and may May march March marco março April june september Setembro sept. Sep oct 12 3rd 15. 31 30 1 2025 2026, 1999 2026-10-04 2026-02-30 12:30 last week this semana passada mês passado esta hoje yesterday ontem gestern heute aujourd’hui last 7 days últimos 30 dias letzten 3 tage 先週 今日 3月 4月12日 13月 août février mai juin März luglio dernier mois cette semaine ce mois-ci dia 15 de setembro de 2024 sept 12th, 2025 Ana's the 4th of july".split(' ').collect::<Vec<_>>();
+    let mut cases = vec![];
+    for _ in 0..6_000 {
+        let text = (0..1 + random.below(7))
+            .map(|_| *random.pick(&words))
+            .collect::<Vec<_>>()
+            .join(" ");
+        let now = 1_700_000_000_000
+            + random.below(1_200) as i64 * 86_400_000
+            + random.below(86_400_000) as i64;
+        cases.push((
+            vec![json!(text), json!(now)],
+            json!(dates::of_text(&text, now)),
+        ));
+    }
+    compare("dates", cases);
+    let all = [
+        None,
+        Some(""),
+        Some("2026-10-04"),
+        Some("2024-02-29"),
+        Some("2026-02-29"),
+        Some("2026-13-01"),
+        Some("nonsense"),
+        Some("2026-10-31"),
+    ];
+    let pairs = all.iter().flat_map(|a| all.iter().map(move |b| (*a, *b)));
+    compare(
+        "range",
+        pairs
+            .map(|(a, b)| (vec![json!(a), json!(b)], json!(dates::range(a, b))))
+            .collect(),
+    );
+}
+
+#[test]
+fn models() {
+    let mut cases = vec![];
+    for model in [
+        "gemma-4-e2b",
+        "gemma-4-26B-A4B",
+        "qwen-127b",
+        "Qwen3-32b",
+        "claude-opus-5-6",
+        "70B",
+        "x35b",
+        "e4b",
+    ] {
+        for local in [true, false] {
+            for window in [
+                None,
+                Some(0),
+                Some(2_048),
+                Some(4_096),
+                Some(8_192),
+                Some(16_384),
+                Some(21_000),
+                Some(32_768),
+                Some(200_000),
+            ] {
+                cases.push((
+                    vec![json!(model), json!(local), json!(window)],
+                    json!(profile(model, local, window)),
+                ));
+            }
+        }
+    }
+    compare("profile", cases);
+    let mut cases = vec![];
+    for context in ["", "  ", " [S1] A {plan}\n"] {
+        for (tools, actions) in [(false, false), (true, false), (true, true), (false, true)] {
+            cases.push((
+                vec![
+                    json!("2026-12-31"),
+                    json!("All"),
+                    json!(context),
+                    json!(tools),
+                    json!(actions),
+                ],
+                json!(prompt("2026-12-31", "All", context, tools, actions)),
+            ));
+        }
+    }
+    compare("prompt", cases);
+}

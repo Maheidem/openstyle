@@ -1,0 +1,12 @@
+[package]
+name = "openstyle-ask"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+openstyle-providers.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+unicode-normalization.workspace = true

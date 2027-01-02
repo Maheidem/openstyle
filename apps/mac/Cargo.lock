@@ -1258,6 +1258,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
+name = "openstyle-ask"
+version = "0.1.0"
+dependencies = [
+ "openstyle-providers",
+ "serde",
+ "serde_json",
+ "unicode-normalization",
+]
+
+[[package]]
 name = "openstyle-core"
 version = "0.1.0"
 dependencies = [

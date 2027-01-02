@@ -48,9 +48,14 @@ impl Random {
 
 /// The answers of the TypeScript.
 pub fn ask(rule: &str, cases: &[(Vec<Value>, Value)]) -> Vec<Value> {
-    let tool = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../tools/electron-db/meetings.mjs"
+    ask_with("meetings.mjs", rule, cases)
+}
+
+/// `tool`: a file of `tools/electron-db`.
+pub fn ask_with(tool: &str, rule: &str, cases: &[(Vec<Value>, Value)]) -> Vec<Value> {
+    let tool = format!(
+        "{}/../../tools/electron-db/{tool}",
+        env!("CARGO_MANIFEST_DIR")
     );
     let mut child = Command::new("node")
         .arg(tool)
@@ -99,8 +104,12 @@ pub fn whole(value: &mut Value) {
     }
 }
 
-pub fn compare(rule: &str, mut cases: Vec<(Vec<Value>, Value)>) {
-    let theirs = ask(rule, &cases);
+pub fn compare(rule: &str, cases: Vec<(Vec<Value>, Value)>) {
+    compare_with("meetings.mjs", rule, cases);
+}
+
+pub fn compare_with(tool: &str, rule: &str, mut cases: Vec<(Vec<Value>, Value)>) {
+    let theirs = ask_with(tool, rule, &cases);
     cases.iter_mut().for_each(|(_, own)| whole(own));
     let differ = cases.iter().zip(&theirs).filter(|((_, own), e)| own != *e);
     let wrong: Vec<String> = differ
