@@ -5,12 +5,13 @@ use crate::{
     data::LlmModel,
     format::Format,
     http::{self, Endpoint, Error, Http},
-    lanes::Lanes,
+    lanes::{Lanes, Place as Taken},
     local::{Keep, Programs},
     pool::{self, Shared},
     profile::{Mode, Profile},
     sampling::Resolved,
     structured::{self, Ask, Change, Fault, Heard, Turn, Usage},
+    talk::{Ended, Talk},
 };
 use openstyle_model::secrets::hide;
 use reqwest::{StatusCode, header::HeaderMap};
@@ -437,6 +438,85 @@ impl Gateway {
                 fault.finish_raw = finish_raw;
                 Err(fault)
             }
+        }
+    }
+
+    /// The next free place of this model, before all work on meetings: the person waits for the answer.
+    pub async fn place_for_person(&self, target: &Target) -> Taken {
+        let profile = &target.profile;
+        let endpoint = target.endpoint.as_ref();
+        let (lane, most) = http::lane(&profile.provider, &profile.model, endpoint);
+        self.lanes.urgent(&lane, most).await
+    }
+
+    /// The name of the model on the wire.
+    pub fn wire_name(&self, profile: &Profile) -> Result<String, Error> {
+        if profile.provider != "local-mlx-llm" {
+            return Ok(http::wire_model(&profile.provider, &profile.model));
+        }
+        let model = pool::find(&profile.model);
+        model
+            .map(|m| m.hf_id.clone())
+            .ok_or_else(|| Error::Missing(profile.model.clone()))
+    }
+
+    /// One answer of a conversation. `hear` gets each new part of its text. A provider that is busy gets two more
+    /// tries, but never after the first part. `target.limit`: the longest silence.
+    pub async fn talk(
+        &self,
+        target: &Target,
+        talk: &mut Talk,
+        mut hear: impl FnMut(&str) + Send,
+    ) -> Result<Ended, Error> {
+        let provider = &*target.profile.provider;
+        let body = talk.body();
+        if provider == "local-mlx-llm" {
+            let name = &target.profile.model;
+            let model = pool::find(name).ok_or_else(|| Error::Missing(name.clone()))?;
+            let work = async |port| {
+                let url = format!("http://127.0.0.1:{port}/v1{}", talk.path());
+                let send = |c: &reqwest::Client| {
+                    let request = c.post(&url).bearer_auth("local").json(&body);
+                    request.header("X-Openstyle-Prefix-Cache", "on")
+                };
+                let mut answer = self.http.open(provider, target.limit, send).await?;
+                while let Some(part) = answer.next().await? {
+                    hear(&talk.push(&part));
+                }
+                Ok(talk.end())
+            };
+            return self.pool.with(model, target.keep, work).await;
+        }
+        let Some(end) = &target.endpoint else {
+            return Err(Error::Setup(format!("There is no API key for {provider}.")));
+        };
+        let none = (provider == "server").then_some("local");
+        let key = end.key.as_deref().filter(|k| !k.is_empty()).or(none);
+        let url = format!("{}{}", end.base, talk.path());
+        let send =
+            |c: &reqwest::Client| http::with_chat_key(provider, c.post(&url), key).json(&body);
+        let mut tries = 0;
+        loop {
+            let again = match self.http.open(provider, target.limit, send).await {
+                Err(e) if e.passes() => Err(e),
+                Err(e) => return Err(e),
+                Ok(mut answer) => {
+                    while let Some(part) = answer.next().await? {
+                        hear(&talk.push(&part));
+                    }
+                    Ok(talk.end())
+                }
+            };
+            let is_last = tries == 2;
+            match again {
+                // Some say only in the answer that they are busy.
+                Ok(end) if is_last || end.fault.is_none() || end.is_some() => return Ok(end),
+                Err(e) if is_last => return Err(e),
+                _ => {}
+            }
+            tries += 1;
+            talk.forget();
+            self.http.wait(tries).await;
         }
     }
 

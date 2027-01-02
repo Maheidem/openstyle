@@ -182,6 +182,11 @@ impl Pool {
         Some(Reserved { all, id })
     }
 
+    /// It is on this Mac.
+    pub fn has(&self, model: &LlmModel) -> bool {
+        self.programs.has_model(&model.hf_id)
+    }
+
     /// The dictation needs this model.
     pub fn stays(&self, id: &str) -> bool {
         lock(&self.reserved).contains_key(id) || lock(&self.pinned).as_deref() == Some(id)

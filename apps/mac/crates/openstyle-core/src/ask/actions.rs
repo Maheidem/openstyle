@@ -9,7 +9,7 @@ use openstyle_ask::{
 };
 use openstyle_db::{Db, Error};
 use openstyle_meetings::overview::{self, Raw};
-use openstyle_model::CoreError;
+use openstyle_model::{AskFolder, CoreError};
 use openstyle_providers::{js, re};
 use serde_json::Value;
 use std::{
@@ -521,6 +521,23 @@ pub(crate) fn allow(db: &Db, folder: &str) -> Result<(), CoreError> {
         db.set_setting(ALWAYS, Some(&all)).map_err(database)?;
     }
     Ok(())
+}
+
+/// Without those that are gone.
+pub(crate) fn allowed(db: &Db) -> Result<Vec<AskFolder>, Error> {
+    let all = always(db)?;
+    let folders = db.ask_targets()?.into_iter();
+    let folders = folders.filter(|f| all.contains(&f.0));
+    Ok(folders
+        .map(|(id, name, _)| AskFolder { id, name })
+        .collect())
+}
+
+pub(crate) fn disallow(db: &Db, folder: &str) -> Result<(), Error> {
+    let mut all = always(db)?;
+    all.retain(|a| a != folder);
+    let all = serde_json::to_string(&all).unwrap_or_default();
+    db.set_setting(ALWAYS, Some(&all))
 }
 
 impl Core {

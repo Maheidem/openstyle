@@ -80,6 +80,7 @@ struct Core {
     search: search::Search,
     folders: enhance::folder::Folders,
     scans: people::voice::Scans,
+    turns: ask::engine::Turns,
 }
 
 impl Core {
@@ -228,6 +229,7 @@ impl OpenstyleCore {
             search: search::Search::new(quick),
             folders: enhance::folder::Folders::new(quick),
             scans: Default::default(),
+            turns: Default::default(),
             models: Arc::new(Models::new(programs)),
             cleanup: Cleanup::new(http.clone(), pool.clone(), lanes.clone()),
             gateway,

@@ -11,7 +11,7 @@ use openstyle_db::{
 };
 use openstyle_meetings::overview::{self, Summary};
 use openstyle_providers::{js, re};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
 /// UTF-16 units of a block, and the longest silence in it.
@@ -34,6 +34,14 @@ impl In {
             Some("meeting") => Self::Meeting(id()),
             Some("folder") => Self::Folder(id()),
             _ => Self::All,
+        }
+    }
+
+    pub fn json(&self) -> Value {
+        match self {
+            Self::Meeting(id) => json!({ "kind": "meeting", "id": id }),
+            Self::Folder(id) => json!({ "kind": "folder", "id": id }),
+            Self::All => json!({ "kind": "all" }),
         }
     }
 }

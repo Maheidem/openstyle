@@ -1219,3 +1219,166 @@ pub enum ScanEnd {
     Cancelled,
     Failed,
 }
+
+/// What a conversation of Ask is about.
+#[derive(Clone, Debug, PartialEq, Eq, Hash, uniffi::Enum)]
+pub enum AskScope {
+    Meeting {
+        id: String,
+    },
+    /// With the folders in it.
+    Folder {
+        id: String,
+    },
+    All,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AskThread {
+    pub id: String,
+    pub scope: AskScope,
+    /// `None`: nobody asked anything yet.
+    pub title: Option<String>,
+    pub created_at: i64,
+    pub updated_at: i64,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum AskSourceKind {
+    Transcript,
+    Summary,
+    Item,
+}
+
+/// The place behind a mark such as `[S1]`.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AskSource {
+    /// `S1`
+    pub label: String,
+    pub kind: AskSourceKind,
+    pub meeting: String,
+    pub title: Option<String>,
+    pub started_at: Option<i64>,
+    /// Only in a transcript.
+    pub start_ms: Option<i64>,
+    /// The first words of the place.
+    pub text: String,
+    /// False: the person deleted the meeting.
+    pub is_there: bool,
+}
+
+/// What Ask wants to change.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum AskChange {
+    FinishTask {
+        task: String,
+        done: bool,
+    },
+    Tags {
+        meeting: Option<String>,
+        add: Vec<String>,
+        remove: Vec<String>,
+    },
+    Move {
+        meetings: Vec<String>,
+        /// `None`: out of their folders.
+        folder: Option<String>,
+        is_new: bool,
+    },
+    RenameMeeting {
+        from: Option<String>,
+        to: String,
+    },
+    NameSpeaker {
+        from: String,
+        to: String,
+    },
+    /// Two voices are one person.
+    JoinSpeakers {
+        from: String,
+        into: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum AskChangeState {
+    Waits,
+    /// `by_itself`: the person always allows it in this folder.
+    Done {
+        by_itself: bool,
+    },
+    Refused,
+    Failed {
+        text: String,
+    },
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AskProposal {
+    pub id: String,
+    pub change: AskChange,
+    pub state: AskChangeState,
+    /// The folder that "always allow" means. `None`: there is none.
+    pub folder: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum AskEnd {
+    Complete,
+    /// The person stopped it.
+    Stopped,
+    /// The model did not come to its end.
+    Cut,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AskMessage {
+    pub id: i64,
+    pub is_user: bool,
+    /// Markdown, with the marks of its sources.
+    pub text: String,
+    pub sources: Vec<AskSource>,
+    pub proposals: Vec<AskProposal>,
+    pub end: AskEnd,
+    pub model: Option<String>,
+    pub ms: Option<i64>,
+    pub created_at: i64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AskConversation {
+    pub thread: AskThread,
+    pub messages: Vec<AskMessage>,
+    /// An answer comes now: see `ask_live`.
+    pub is_answering: bool,
+    /// Why the last question has no answer.
+    pub failure: Option<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Enum)]
+pub enum AskStage {
+    /// It reads the meetings.
+    #[default]
+    Reading,
+    /// The model starts, or it thinks.
+    Thinking,
+    /// The model looks for more. `what`: the words that it looks for.
+    Searching { what: Option<String> },
+}
+
+/// An answer that still comes.
+#[derive(Clone, Debug, Default, PartialEq, Eq, uniffi::Record)]
+pub struct AskLive {
+    /// Goes up with each change.
+    pub number: u64,
+    pub stage: AskStage,
+    pub text: String,
+    pub sources: Vec<AskSource>,
+}
+
+/// A folder where Ask changes things without a question.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AskFolder {
+    pub id: String,
+    pub name: String,
+}

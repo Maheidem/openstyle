@@ -12,6 +12,7 @@ pub mod people;
 mod record;
 pub mod runs;
 mod store;
+pub mod threads;
 mod transcript;
 
 pub use meetings::{Event, Meeting, NewMeeting, Source, State};

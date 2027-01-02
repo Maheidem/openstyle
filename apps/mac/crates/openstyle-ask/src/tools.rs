@@ -1,6 +1,6 @@
 //! What a larger model can call (`chat-tools.ts`): four ways to read, and one to propose a change.
 
-use openstyle_providers::js;
+use openstyle_providers::{js, talk};
 use serde::Deserialize;
 use serde_json::Value;
 use std::sync::LazyLock;
@@ -24,6 +24,14 @@ pub fn tools(can_change: bool) -> &'static [Tool] {
 }
 
 impl Tool {
+    pub fn spec(&self) -> talk::Tool<'_> {
+        talk::Tool {
+            name: &self.name,
+            description: &self.description,
+            schema: &self.schema,
+        }
+    }
+
     /// The input with only the fields that the tool has. An error is for the model.
     pub fn input(&self, raw: &Value) -> Result<Value, String> {
         let fault = |why: String| format!("Invalid input for tool {}: {why}", self.name);

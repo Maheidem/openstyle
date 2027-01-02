@@ -1792,3 +1792,204 @@ async fn the_same_tools_as_the_electron_app() {
         ])
     );
 }
+
+/// Whole conversations with a false server: the same requests, and the same messages in the database.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_answers_as_the_electron_app() {
+    let case = Case::new();
+    case.fill(24);
+    case.fill_ask();
+    let servers = |url: &str| {
+        format!("DELETE FROM own_servers; INSERT INTO own_servers (id, base_url, api_key, server_key) VALUES ('s', '{url}', NULL, 'k'); DELETE FROM model_configs WHERE type = 'llm';
+        INSERT INTO model_configs (type, provider, model_id, model_name, is_default) VALUES ('llm', 'server', 'server/s/MODEL', 'x', 1);")
+    };
+    let say = |question: &str, script: Value| format!("{question} <say>{script}</say>");
+    let fence = |action: Value| format!("```openstyle-action\n{action}\n```\n");
+    let small = [
+        (
+            json!({"kind": "meeting", "id": "m03"}),
+            vec![
+                say(
+                    "What did we decide?",
+                    json!([{"content": ["We ship", " on Friday [S1", "]. And [S99] more [S1, S2].", "\n\n- one [s2]"]}]),
+                ),
+                say("and Ana?", json!([{"content": "Ana said  nothing ."}])),
+                say(
+                    "third",
+                    json!([{"content": "x ", "repeat": 3000, "finish": "length"}]),
+                ),
+                say("Who pays?", json!([{"content": "Nobody [S3]"}])),
+            ],
+        ),
+        (
+            json!({"kind": "folder", "id": "work"}),
+            vec![
+                say(
+                    "rename the meeting M1 please",
+                    json!([{"content": ["Sure.\n\n``", "`openstyle-action\n{\"type\":\"rename_meeting\",", "\"meeting\":\"M1\",\"title\":\"New plan\"}\n`", "``\nDone?"]}]),
+                ),
+                say(
+                    "yes, do it",
+                    json!([{"content": fence(json!({"type": "set_meeting_tags", "meeting": "M2", "add": ["plan"]})) + &fence(json!({"type": "rename_speaker", "speaker": "SP1", "name": "Maria"})) + &fence(json!({"type": "nothing"}))}]),
+                ),
+                say("What is open?", json!([{"content": "One [S1] task."}])),
+            ],
+        ),
+        (
+            json!({"kind": "all"}),
+            vec![
+                say(
+                    "move Talk 7 to the folder Home",
+                    json!([{"content": fence(json!({"type": "move_meeting", "meetings": ["M1"], "folder": "F1"}))}]),
+                ),
+                say(
+                    "What about the price?",
+                    json!([{"content": "Half of it", "fault": "it broke"}]),
+                ),
+                say("breaks at once", json!([{"fault": "no memory"}])),
+                say("after that", json!([{"content": "Fine [S1]"}])),
+                say(
+                    "refused",
+                    json!([{"status": 400, "content": "no such model"}]),
+                ),
+            ],
+        ),
+    ];
+    let large = [
+        (
+            json!({"kind": "folder", "id": "work"}),
+            vec![
+                say(
+                    "What about the lamp?",
+                    json!([{"calls": [["search", {"query": "price of the lamp"}]]}, {"calls": [["list_items", {"status": "all"}]]}, {"calls": [["read_meeting", {"meeting_id": "m01", "part": "transcript"}]]}, {"content": "It costs 90 [S1][S4]."}]),
+                ),
+                say("and who said it?", json!([{"content": "Ana [S2]."}])),
+            ],
+        ),
+        (
+            json!({"kind": "all"}),
+            vec![
+                say(
+                    "mark the tasks of Ana as done",
+                    json!([{"calls": [["propose_action", {"type": "set_action_item_done", "item": "A1", "done": true}], ["propose_action", {"type": "set_action_item_done", "item": "A99"}]]}, {"content": "Two. ".to_owned() + "\n" + &fence(json!({"type": "set_action_item_done", "item": "A1", "done": true})) + &fence(json!({"type": "rename_meeting", "meeting": "M1", "title": "T"}))}]),
+                ),
+                say(
+                    "list them",
+                    json!([{"calls": [["list_meetings", {"limit": 3}]]}, {"content": "Three."}]),
+                ),
+            ],
+        ),
+    ];
+    for (model, talks, always) in [
+        ("gemma-4-e2b", &small[..], false),
+        ("gemma-4-26b", &large[..], false),
+        ("gemma-4-e2b", &small[1..2], true),
+    ] {
+        let other = Fake::start();
+        let when = format!("{model}{always}");
+        let allow = if always {
+            "INSERT OR REPLACE INTO settings (key, value) VALUES ('chat_auto_allow_folders', '[\"work\"]');"
+        } else {
+            ""
+        };
+        let copy = case.dir.path().join(format!("answers-{when}.db"));
+        let sql = |url: &str| servers(url).replace("MODEL", model) + allow;
+        case.sql(&format!("VACUUM INTO '{}';", text(&copy)));
+        case.sql_in(&copy, &sql(&other.url));
+        case.sql(&sql(&case.fake.url));
+        let before = case.fake.seen().len();
+        let asked: Vec<Value> = talks
+            .iter()
+            .map(|(scope, questions)| json!({"scope": scope, "questions": questions}))
+            .collect();
+        let theirs = case.electron(&copy, "answers", &asked);
+        for ((scope, questions), theirs) in talks.iter().zip(&theirs) {
+            let id = scope["id"].as_str().unwrap_or_default().to_owned();
+            let scope = match scope["kind"].as_str().unwrap() {
+                "meeting" => AskScope::Meeting { id },
+                "folder" => AskScope::Folder { id },
+                _ => AskScope::All,
+            };
+            let thread = case.core.new_ask_thread(scope).unwrap().id;
+            for (question, theirs) in questions.iter().zip(theirs["live"].as_array().unwrap()) {
+                case.core.ask(thread.clone(), question.clone()).unwrap();
+                let mut live = AskLive::default();
+                while let Some(next) = case.core.ask_live(thread.clone(), live.number).await {
+                    assert!(next.number > live.number && next.text.starts_with(&live.text));
+                    live = next;
+                }
+                let failure = case.core.ask_conversation(thread.clone()).unwrap().failure;
+                assert_eq!(
+                    failure.is_some(),
+                    theirs["error"].is_string(),
+                    "{question} {failure:?} {theirs}"
+                );
+            }
+            let found = case.core.ask_conversation(thread.clone()).unwrap();
+            assert_eq!(found.thread.title.as_deref(), theirs["title"].as_str());
+            let rows = case.sql(&format!("SELECT role, content, blocks_json AS blocks, cites_json AS cites, trace_json AS trace, model_id, provider FROM chat_messages WHERE thread_id = '{thread}' ORDER BY id;"));
+            let rows: Vec<Value> = serde_json::from_str(&rows).unwrap();
+            let all = theirs["messages"].as_array().unwrap();
+            assert_eq!(rows.len(), all.len());
+            for (own, theirs) in rows.iter().zip(all) {
+                for key in ["role", "content", "model_id", "provider"] {
+                    assert_eq!(own[key], theirs[key], "{when} {key}");
+                }
+                for key in ["blocks", "cites", "trace"] {
+                    let plain = |mut v: Value| {
+                        // New ids, other times, and the note that an answer is not complete.
+                        for block in v
+                            .as_array_mut()
+                            .into_iter()
+                            .flatten()
+                            .filter(|b| b["kind"] == "action_proposal")
+                        {
+                            let block = block.as_object_mut().unwrap();
+                            block.remove("id");
+                            block.retain(|_, v| !v.is_null());
+                        }
+                        if let Some(steps) = v.get_mut("steps").and_then(Value::as_array_mut) {
+                            for step in steps {
+                                step["ms"] = json!(0);
+                                let note = step["note"]
+                                    .as_str()
+                                    .unwrap_or_default()
+                                    .replace("hybrid:error", "hybrid:unavailable")
+                                    .replace("cut", "");
+                                step["note"] = json!(note);
+                            }
+                        }
+                        v
+                    };
+                    let own: Value = own[key]
+                        .as_str()
+                        .map_or(Value::Null, |t| serde_json::from_str(t).unwrap());
+                    assert_eq!(plain(own), plain(theirs[key].clone()), "{when} {key}");
+                }
+            }
+        }
+        let own: Vec<Value> = case.fake.seen().split_off(before);
+        let theirs = other.seen();
+        assert!(
+            own.len() == theirs.len() && !own.is_empty(),
+            "{} {}",
+            own.len(),
+            theirs.len()
+        );
+        for (own, theirs) in own.iter().zip(&theirs) {
+            let mut body = own["body"].clone();
+            if body.get("tools").is_none() {
+                assert_eq!(
+                    body.as_object_mut().unwrap().remove("tool_choice"),
+                    Some(json!("none"))
+                );
+            }
+            for (name, value) in theirs["body"].as_object().unwrap() {
+                assert_eq!(body[name], *value, "{when} {name}");
+            }
+        }
+        println!("{when}: {} requests", own.len());
+    }
+    let runs = case.sql("SELECT status, count(*) AS n FROM llm_runs WHERE scope = 'chat' GROUP BY 1 ORDER BY 1; SELECT count(*) AS calls FROM llm_calls WHERE scope = 'chat';");
+    println!("{runs}");
+}

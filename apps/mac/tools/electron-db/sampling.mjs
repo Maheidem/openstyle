@@ -95,7 +95,7 @@ const preset = (id) => ({
 const text = (value) =>
   random(25) ? JSON.stringify(value) : pick(["", "{", "[]", "null", "5"]);
 
-const TASKS = ["cleanup", "meetingEnhance", "meetingSummarize"];
+const TASKS = ["cleanup", "meetingEnhance", "meetingSummarize", "meetingChat"];
 const tasks = (make) => ({
   ...Object.fromEntries(TASKS.map((task) => [task, make()])),
   other: 1,

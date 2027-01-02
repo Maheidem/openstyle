@@ -63,6 +63,13 @@ pub struct Ended {
     pub fault: Option<String>,
 }
 
+impl Ended {
+    /// It has a text or a call.
+    pub(crate) fn is_some(&self) -> bool {
+        !self.calls.is_empty() || !self.heard.text.is_empty()
+    }
+}
+
 /// An answer that still comes.
 #[derive(Default)]
 struct Now {
@@ -209,6 +216,11 @@ impl Talk {
             "anthropic" => self.body["tool_choice"] = json!({ "type": "none" }),
             _ => self.body["tool_choice"] = json!("none"),
         }
+    }
+
+    /// The same request goes out again.
+    pub(crate) fn forget(&mut self) {
+        self.now = Now::default();
     }
 
     /// The path after the address of the provider.

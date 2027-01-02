@@ -6,6 +6,7 @@
 //   node search.mjs <file> context < questions  what Ask reads before it answers
 //   node search.mjs <file> changes < questions  what Ask does with some proposals of a model
 //   node search.mjs <file> tools < questions    what the tools of Ask give a model
+//   node search.mjs <file> answers < questions  whole conversations with the false server of the questions
 //
 // The environment gives the false programs and the folder of the models.
 import { readFileSync, realpathSync } from "node:fs";
@@ -104,6 +105,44 @@ if (mode === "index") {
       steps: steps.map(({ name, rows, note }) => [name, rows, note]),
       cites: sources.allCites(),
       proposed: proposals.map((p) => p.summary),
+    });
+  }
+} else if (mode === "answers") {
+  const { runAskTurn } = await server("chat/engine.ts");
+  const store = await server("chat/store.ts");
+  for (const line of readFileSync(0, "utf8").split("\n").filter(Boolean)) {
+    const { scope, questions, now } = JSON.parse(line);
+    const thread = store.createThread(db, scope);
+    const events = [];
+    for (const question of questions) {
+      const user = store.appendMessage(db, thread.id, {
+        role: "user",
+        content: question,
+      });
+      const live = { text: "", stages: [] };
+      try {
+        const done = await runAskTurn({
+          db,
+          threadId: thread.id,
+          scope,
+          question,
+          history: store.loadHistoryForPrompt(db, thread.id, user.id),
+          signal: new AbortController().signal,
+          ...(now ? { now } : {}),
+          onEvent: (e) => {
+            if (e.type === "delta") live.text += e.text;
+          },
+        });
+        store.appendMessage(db, thread.id, { role: "assistant", ...done });
+      } catch (error) {
+        live.error = error.message;
+      }
+      events.push(live);
+    }
+    say({
+      title: store.getThread(db, thread.id).title,
+      live: events,
+      messages: store.listMessages(db, thread.id),
     });
   }
 } else if (mode === "memory") {

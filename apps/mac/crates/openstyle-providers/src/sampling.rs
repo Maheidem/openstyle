@@ -29,6 +29,8 @@ pub enum Task {
     Cleanup,
     Enhance,
     Summarize,
+    /// A question of the person about the meetings.
+    Ask,
 }
 
 impl Task {
@@ -37,6 +39,15 @@ impl Task {
             Self::Cleanup => "cleanup",
             Self::Enhance => "meetingEnhance",
             Self::Summarize => "meetingSummarize",
+            Self::Ask => "meetingChat",
+        }
+    }
+
+    /// An answer to the person sounds more natural with a little chance in it. All other work has none.
+    fn temperature(self) -> Value {
+        match self {
+            Self::Ask => json!(0.35),
+            _ => json!(0),
         }
     }
 }
@@ -244,7 +255,9 @@ impl Stored {
         if let Some((key, profile)) = native.or_else(family) {
             let source =
                 json!({ "mode": "preset", "presetId": format!("builtin:model:{key}:instruct") });
-            return (profile.clone(), source, false);
+            let mut profile = profile.clone();
+            profile.insert("temperature".into(), task.temperature());
+            return (profile, source, false);
         }
         if task == Task::Cleanup && self.assignment(task).is_none() {
             let values = legacy(self.legacy.as_ref());
@@ -278,7 +291,8 @@ impl Stored {
         let drop = |key: &str, value: &Value, reason: &str| json!({ "name": key, "value": value, "reason": reason });
         for (key, value) in raw {
             let never = NEVER.contains(&&*key)
-                || task != Task::Cleanup && NOT_FOR_MEETINGS.contains(&&*key);
+                || matches!(task, Task::Enhance | Task::Summarize)
+                    && NOT_FOR_MEETINGS.contains(&&*key);
             if never {
                 dropped.push(drop(&key, &value, "denylist"));
             } else {
@@ -320,7 +334,7 @@ impl Stored {
             verbatim.insert("chat_template_kwargs".into(), template.into());
         }
         let sampling = Sampling {
-            temperature: temperature.unwrap_or(json!(0)),
+            temperature: temperature.unwrap_or_else(|| task.temperature()),
             top_p,
             floor,
             verbatim,

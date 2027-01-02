@@ -74,7 +74,7 @@ impl Error {
     }
 
     /// Another try can help: the server is busy or was not there.
-    fn passes(&self) -> bool {
+    pub(crate) fn passes(&self) -> bool {
         match self {
             Self::Unreachable(..) => true,
             Self::Refused(_, status, _) => matches!(status, 408 | 409 | 429 | 500..),
@@ -616,6 +616,43 @@ impl Http {
         Ok((status, headers, String::from_utf8_lossy(&bytes).into()))
     }
 
+    /// Sends once and gives a good answer as soon as it begins. `quiet`: the longest time without a byte.
+    pub async fn open(
+        &self,
+        name: &str,
+        quiet: Duration,
+        request: impl FnOnce(&Client) -> RequestBuilder,
+    ) -> Result<Open, Error> {
+        let mut open = Open {
+            name: name.into(),
+            quiet,
+            response: None,
+            bytes: 0,
+        };
+        let sent = request(&self.client).send();
+        let sent = tokio::time::timeout(quiet, sent).await;
+        let response = sent.map_err(|_| open.late())?.map_err(|e| open.fault(e))?;
+        let status = response.status();
+        open.response = Some(response);
+        if status == StatusCode::OK {
+            return Ok(open);
+        }
+        let mut bytes = vec![];
+        while let Some(part) = open.next().await? {
+            bytes.extend_from_slice(&part);
+            if bytes.len() > REFUSAL {
+                break;
+            }
+        }
+        let text = refusal(&String::from_utf8_lossy(&bytes));
+        Err(Error::Refused(name.into(), status.as_u16(), text))
+    }
+
+    /// Before try number `n + 1`.
+    pub(crate) async fn wait(&self, n: u32) {
+        tokio::time::sleep(self.retry_wait * n).await;
+    }
+
     /// Sends once and gives the body of a good answer.
     pub async fn once(
         &self,
@@ -650,6 +687,41 @@ impl Http {
         tokio::time::timeout(limit, tries)
             .await
             .unwrap_or_else(|_| Err(Error::Timeout(name.into(), limit)))
+    }
+}
+
+/// An answer that comes piece by piece.
+pub struct Open {
+    name: String,
+    quiet: Duration,
+    response: Option<reqwest::Response>,
+    bytes: usize,
+}
+
+impl Open {
+    fn late(&self) -> Error {
+        Error::Timeout(self.name.clone(), self.quiet)
+    }
+
+    fn fault(&self, e: reqwest::Error) -> Error {
+        Error::Unreachable(self.name.clone(), hide(&e.without_url().to_string()))
+    }
+
+    /// `None`: that was all.
+    pub async fn next(&mut self) -> Result<Option<Vec<u8>>, Error> {
+        let Some(response) = &mut self.response else {
+            return Ok(None);
+        };
+        let part = tokio::time::timeout(self.quiet, response.chunk()).await;
+        let part = part.map_err(|_| self.late())?.map_err(|e| self.fault(e))?;
+        self.bytes += part.as_ref().map_or(0, |p| p.len());
+        if self.bytes > ANSWER {
+            return Err(Error::Answer(format!(
+                "the answer of {} is too long",
+                self.name
+            )));
+        }
+        Ok(part.map(|p| p.to_vec()))
     }
 }
 
