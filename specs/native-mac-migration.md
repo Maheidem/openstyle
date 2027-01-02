@@ -1018,3 +1018,38 @@ With `OpenstyleDesignSystem` 1.5.9.
 - **Different from the Electron app, on purpose:** an entry of another program is not "Not added" but has its own words, and "Remove" leaves it alone. A build for the work on the app adds itself as `openstyle-native-dev`, so it never takes the place of the real one.
 
 **Not proven:** the real commands of Claude Code, pi and Codex through these buttons. The tests never touch the settings of a person.
+
+## 31. Phase 3-6ab Evidence: The Local Models and the Data of the Electron App (2027-01-02)
+
+| What | File |
+|---|---|
+| The program for the MLX models | `crates/openstyle-providers/src/worker.rs`, `models.rs`, `scripts/worker` |
+| The programs in the app, and the folders of the models | `scripts/programs`, `app/project.yml`, `app/Sources/System/Programs.swift` |
+| The first start with the data of the Electron app | `crates/openstyle-db/src/takeover.rs` |
+
+**The local models**
+
+- `whisper-server` and `coreml-asr` are in `Contents/Helpers`, with the signature of the app. `scripts/signature` also refuses a program that needs a newer macOS than the app.
+- The MLX program has 157 MB as an archive. The app has a signed file that names it, with its version, size and SHA-256. The archive is in the app, or the app downloads it. Only the content that the app knows is unpacked, in a folder of its own, and then it takes its place in one step.
+- It is in the folder of the Electron app (`~/.cache/freestyle/mlx-asr/runtime/darwin-arm64`) with the same `metadata.json`. The two apps take it from each other when the version is the right one.
+- An MLX model is "ready" only with the right program. Its download brings both. After an update of the app, the program renews itself when the person uses such a model and its files are there. An old program never runs.
+- The app that people have uses the models that are on the Mac already. Each other build keeps its own in its data folder.
+- The recommended language model depends on the memory of the Mac, as in the Electron app: SenseNova-Loop 9B from 16 GB on, else Gemma 4 E2B.
+
+**The data**
+
+- Only the app with the id `com.openstyle.app` in its usual folder (`~/Library/Application Support/Openstyle`) takes the data. Each other build refuses a folder with `freestyle.db`.
+- The app copies `freestyle.db` and its WAL as files, and looks that they did not change in the meantime. SQLite opens only the copy. It checks the schema, all pages and all keys, writes `openstyle-native.sqlite` under another name, checks that too, and gives it its name in one step. After a fault or a crash there is no half file, and the next start tries again.
+- **No byte of the files of the Electron app changes.** So the way back is to install the Electron app again.
+- From `settings.json` come the automatic updates, the channel and the place of the pill. The token of a server does not.
+- The API keys stay in the rows where they are. Nothing moves to the Keychain.
+- The sound of the meetings stays in its folder, and both apps use the same one.
+
+**Limits**
+
+1. What the person makes in this app is not in the Electron app after the way back.
+2. A sound that this app deletes, also after its time, is gone for both.
+3. Only data of schema 68 (Openstyle 3.3.0) comes over. With older data the app says: install 3.3.0, open it once, then install this one again. It changes nothing.
+4. When the person works in the Electron app after the way back and then comes to this app again, the data of the Electron app counts. What this app had stays in `openstyle-native-<seconds>.sqlite`. No screen shows it.
+
+**Proven** with the server code of the Electron app on fictional data: all rows of all tables, also those that are only in the WAL; each byte of the old files; the reads of the Electron app after the way back; older, newer and damaged data; a crash in the middle.

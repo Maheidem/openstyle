@@ -394,3 +394,105 @@ fn only_the_real_app_takes_the_data() {
         "{fault}"
     );
 }
+
+/// By hand, with the GPU lock: the programs of a built app and real models, on a sentence of the voice of macOS.
+///   OPENSTYLE_APP=<Openstyle.app> OPENSTYLE_COREML=<folder with the Core ML models> cargo nextest run -p fake-providers
+///   --test worker --run-ignored only the_programs_of_the_app --no-capture
+#[test]
+#[ignore = "needs a built app, real models and the GPU"]
+fn the_programs_of_the_app_hear_a_sentence() {
+    let app = PathBuf::from(std::env::var("OPENSTYLE_APP").unwrap()).join("Contents");
+    let dir = tempfile::tempdir().unwrap();
+    let text = |path: PathBuf| path.to_string_lossy().into_owned();
+    let (speech, sound) = (dir.path().join("say.aiff"), dir.path().join("say.wav"));
+    let said = Command::new("/usr/bin/say")
+        .args(["-v", "Samantha", "-o"])
+        .arg(&speech)
+        .arg("The quick brown fox jumps over the lazy dog.")
+        .status();
+    assert!(said.unwrap().success());
+    let made = Command::new("/usr/bin/afconvert")
+        .args(["-f", "WAVE", "-d", "LEI16@16000", "-c", "1"])
+        .args([&speech, &sound])
+        .status();
+    assert!(made.unwrap().success());
+    let cache = |name: &str| Some(text(dir.path().join("cache").join(name)));
+    let programs = Programs {
+        mlx_release: Some(text(app.join("Resources/mlx-worker/mlx-worker.json"))),
+        mlx_cache: cache("mlx-asr"),
+        whisper_server: Some(text(app.join("Helpers/whisper-server"))),
+        whisper_models: cache("whisper-models"),
+        coreml_worker: Some(text(app.join("Helpers/coreml-asr"))),
+        coreml_models: std::env::var("OPENSTYLE_COREML").ok(),
+        ffmpeg: Some(text(app.join("Helpers/ffmpeg"))),
+        hf_home: cache("huggingface"),
+        ..Programs::default()
+    };
+    let vec0 = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
+    );
+    let data = text(dir.path().join("data"));
+    let core = OpenstyleCore::new(data, vec0.into(), programs, Arc::new(NoSecrets)).unwrap();
+    let rt = tokio::runtime::Runtime::new().unwrap();
+    for id in std::env::var("OPENSTYLE_MODELS").unwrap().split(',') {
+        let provider = id.split('/').next().unwrap();
+        let began = Instant::now();
+        let state = || {
+            let all = core.models().unwrap();
+            all.into_iter()
+                .find(|m| m.choice.id == id)
+                .unwrap_or_else(|| panic!("no model {id}"))
+                .state
+        };
+        if state() != ModelState::Ready {
+            core.download_model(provider.into(), id.into()).unwrap();
+        }
+        while let ModelState::Downloading { .. } = state() {
+            assert!(
+                began.elapsed() < Duration::from_secs(400),
+                "{id}: {:?}",
+                state()
+            );
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        assert_eq!(state(), ModelState::Ready, "{id}");
+        let there = began.elapsed();
+        let model = ModelChoice {
+            provider: provider.into(),
+            id: id.into(),
+            name: id.into(),
+        };
+        core.set_default_model(ModelKind::Voice, model).unwrap();
+        let heard = rt
+            .block_on(core.dictate(
+                fs::read(&sound).unwrap(),
+                DictationOptions::default(),
+                Cancel::new(),
+                None,
+            ))
+            .unwrap();
+        println!(
+            "{id}: {:?} (ready {there:?}, all {:?})",
+            heard.raw,
+            began.elapsed()
+        );
+        assert!(
+            heard.raw.to_lowercase().contains("brown fox"),
+            "{id}: {}",
+            heard.raw
+        );
+        // The same from a file that needs the converter of the app.
+        let small = speech.with_extension("m4a");
+        let made = Command::new("/usr/bin/afconvert")
+            .args(["-f", "m4af", "-d", "aac"])
+            .args([&speech, &small])
+            .status();
+        assert!(made.unwrap().success());
+        let file = rt
+            .block_on(core.dictate_file(text(small), Cancel::new()))
+            .unwrap();
+        assert!(file.raw.to_lowercase().contains("fox"), "{}", file.raw);
+    }
+    core.stop();
+}

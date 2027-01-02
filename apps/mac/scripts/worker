@@ -9,7 +9,7 @@ set -euo pipefail; ARCHIVE=$(realpath "$1"); URL=${2:-}; cd "$(dirname "$0")/.."
 SPEC=$(sed -n '/^export const MLX_WORKER_BUILD_SPEC =/{n;s/^ *"\(.*\)";$/\1/p;}' ../server/src/lib/mlx-asr/runtime.ts)
 [ -n "$SPEC" ] || { echo "MLX_WORKER_BUILD_SPEC is not in runtime.ts"; exit 1; }
 VERSION=$( (printf '%s\0' "$SPEC"; cat ../../scripts/mlx_asr_server.py) | shasum -a 256 | cut -c1-16)
-# The script in the archive must be the one of this source.
+# Nobody can see in the archive which script it has: build it from this source first.
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 tar -tzf "$ARCHIVE" > "$T/list"; grep -qx 'mlx_asr_worker/mlx_asr_worker' "$T/list" || { echo "This is no archive of the worker."; exit 1; }
 rm -rf build/mlx-worker; mkdir -p build/mlx-worker
