@@ -97,6 +97,11 @@ impl Sources {
             .collect()
     }
 
+    /// The sources that this text names, in the order of `clean`: a number that the person sees stays the same.
+    pub fn named(&self, text: &str) -> Vec<Cite> {
+        clean(text, &mut self.clone()).cites
+    }
+
     /// The turn that says the most words of this clause is the place that the mark opens.
     fn refine(&mut self, label: &str, clause: &str) {
         let Some(turns) = self.turns.get(label).filter(|t| t.len() > 1) else {

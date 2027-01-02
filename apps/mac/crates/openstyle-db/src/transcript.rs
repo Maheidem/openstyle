@@ -232,7 +232,8 @@ impl Db {
 
     pub fn segments(&self, meeting: &str) -> Result<Vec<Segment>, Error> {
         let mut query = self.conn.prepare_cached(
-            "SELECT id, source, start_ms, end_ms, text, status, speaker_label, enhanced_text
+            "SELECT id, source, COALESCE(start_ms, 0), COALESCE(end_ms, start_ms, 0), text, status, speaker_label,
+               enhanced_text
              FROM meeting_segments WHERE meeting_id = ?1 ORDER BY idx, start_ms, id",
         )?;
         let rows = query.query_map([meeting], |r| {

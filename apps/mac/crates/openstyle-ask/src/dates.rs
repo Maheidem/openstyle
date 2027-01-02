@@ -459,6 +459,8 @@ fn day(text: &str) -> Option<i64> {
     let m = re!(r"^(\d{4})-(\d{2})-(\d{2})$", "").find(text)?;
     let part = |n: usize| text[m.group(n)?].parse::<u32>().ok();
     let (y, mo, d) = (i64::from(part(1)?), part(2)?, part(3)?);
+    // As `Date.UTC`: 0026 is 1926.
+    let y = if y < 100 { y + 1900 } else { y };
     ((1..=12).contains(&mo) && (1..=last_day(y, mo)).contains(&d)).then(|| days(y, mo, d))
 }
 

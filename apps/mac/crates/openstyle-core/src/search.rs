@@ -706,7 +706,7 @@ impl Core {
                 let ids: Vec<String> = serde_json::from_str(&piece.segments).unwrap_or_default();
                 let texts = ids
                     .iter()
-                    .map(|id| Ok(db.segment_text(id)?.unwrap_or_default()));
+                    .map(|id| Ok(db.segment_text(&piece.meeting, id)?.unwrap_or_default()));
                 texts.collect::<Result<_, _>>().map_err(database)?
             }
         };

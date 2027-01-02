@@ -397,6 +397,24 @@ pub fn split(answer: &str) -> (String, Vec<Value>) {
     (js::trim(&text).into(), all)
 }
 
+/// The same for an answer that can have a block without its end: nobody reads that part. `is_short`: the answer stopped
+/// in the middle, perhaps in the first line of a block.
+pub fn without_rest(text: &str, is_short: bool) -> String {
+    let open = re!(r"(?:^|(?<=\n))[ \t]{0,3}```openstyle-action\b[\s\S]*$", "i");
+    let text = open.remove_all(text);
+    let start = text.rfind('\n').map_or(0, |at| at + 1);
+    let line = text[start..].trim_start_matches([' ', '\t']).to_lowercase();
+    // The same three signs also end a block of code of the model.
+    let signs = re!(r"^[ \t]{0,3}```", "m");
+    let in_code = signs.matches(&text[..start]).len() % 2 == 1;
+    let can_be = !line.is_empty() && "```openstyle-action".starts_with(&line);
+    let text = match is_short && can_be && !in_code {
+        true => &text[..start],
+        false => &text,
+    };
+    js::trim(text).into()
+}
+
 /// Keeps the blocks for the app out of the text that the person sees grow. All other text goes through at once.
 #[derive(Default)]
 pub struct Curtain {

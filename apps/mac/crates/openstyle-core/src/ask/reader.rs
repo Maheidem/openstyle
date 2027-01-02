@@ -1,6 +1,7 @@
 //! How Ask reads a meeting (`tools.ts`, `items.ts`): its facts, its summary, its transcript in blocks with the names of
 //! the speakers, and the items of many meetings.
 
+use crate::transcripts::invalid;
 use openstyle_ask::{
     cites::{simple, small_name},
     dates,
@@ -8,8 +9,10 @@ use openstyle_ask::{
 use openstyle_db::{
     Db, Error,
     ask::{About, Said},
+    threads::Thread,
 };
 use openstyle_meetings::overview::{self, Summary};
+use openstyle_model::CoreError;
 use openstyle_providers::{js, re};
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
@@ -27,12 +30,21 @@ pub enum In {
 }
 
 impl In {
-    /// As the Electron app writes it.
-    pub fn of(scope: &Value) -> Self {
-        let id = || scope["id"].as_str().unwrap_or_default().to_owned();
-        match scope["kind"].as_str() {
-            Some("meeting") => Self::Meeting(id()),
-            Some("folder") => Self::Folder(id()),
+    /// As the Electron app writes it. Another text is no scope, and never all meetings.
+    pub fn of(scope: &Value) -> Result<Self, CoreError> {
+        let id = scope["id"].as_str().filter(|id| !id.is_empty());
+        match (scope["kind"].as_str(), id) {
+            (Some("meeting"), Some(id)) => Ok(Self::Meeting(id.into())),
+            (Some("folder"), Some(id)) => Ok(Self::Folder(id.into())),
+            (Some("all"), _) => Ok(Self::All),
+            _ => Err(invalid("This is no scope of Ask.")),
+        }
+    }
+
+    pub fn of_thread(thread: &Thread) -> Self {
+        match (&thread.meeting, &thread.folder) {
+            (Some(id), _) => Self::Meeting(id.clone()),
+            (_, Some(id)) => Self::Folder(id.clone()),
             _ => Self::All,
         }
     }

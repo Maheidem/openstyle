@@ -447,3 +447,59 @@ fn the_same_conversation_as_the_ai_sdk() {
     );
     assert!(kinds.len() > 1_500);
 }
+
+/// The connection ends in the middle of an event. That is no complete answer.
+#[test]
+fn a_stream_without_its_end() {
+    let part = r#"data: {"choices":[{"delta":{"content":"Hi"}}]}"#;
+    let last = r#"data: {"choices":[{"delta":{},"finish_reason":"stop"}]}"#;
+    let talk = |bytes: &str| {
+        let sampling = Sampling {
+            temperature: json!(0),
+            top_p: None,
+            floor: None,
+            verbatim: Default::default(),
+        };
+        let mut talk = Talk::new(&Setup {
+            provider: "server",
+            model: "m",
+            sampling: &sampling,
+            most: 9,
+            system: "",
+            turns: &[],
+            tools: &[],
+        });
+        let text = talk.push(bytes.as_bytes());
+        (text, talk.end().fault.is_some())
+    };
+    let hi = |is_bad| ("Hi".to_string(), is_bad);
+    let good = format!("{part}\n\n{last}\n\n");
+    for end in [
+        "",
+        "data: [DONE]\n\n",
+        "data: [DONE]\n",
+        "data: [DONE]",
+        "data:[DONE]\r",
+        ": ping",
+        "\n",
+    ] {
+        assert_eq!(talk(&format!("{good}{end}")), hi(false), "{end:?}");
+    }
+    for end in [
+        "data",
+        "data: ",
+        "data: {\"choi",
+        "event: x",
+        &format!("{last}\n"),
+        last,
+        &format!("{last}\ndata"),
+        "data: [DONE]\ndata: x\n",
+    ] {
+        assert_eq!(talk(&format!("{good}{end}")), hi(true), "{end:?}");
+    }
+    // Each cut in the last event.
+    for at in 1..last.len() + 1 {
+        let (_, is_bad) = talk(&format!("{part}\n\n{}", &last[..at]));
+        assert!(is_bad, "{}", &last[..at]);
+    }
+}

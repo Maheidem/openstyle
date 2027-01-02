@@ -64,8 +64,7 @@ fn said(r: &Row) -> rusqlite::Result<Said> {
     })
 }
 
-const SAID: &str =
-    "source, start_ms, end_ms, speaker_label, COALESCE(NULLIF(enhanced_text, ''), text)";
+const SAID: &str = "source, COALESCE(start_ms, 0), end_ms, speaker_label, COALESCE(NULLIF(enhanced_text, ''), text)";
 
 impl Db {
     /// All meetings, or those of these folders, the oldest first.

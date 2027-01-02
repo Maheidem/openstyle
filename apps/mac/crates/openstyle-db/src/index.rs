@@ -441,13 +441,13 @@ impl Db {
             .query_row([meeting], |r| r.get(0))?)
     }
 
-    /// The text that counts now: the corrected one when there is one.
-    pub fn segment_text(&self, id: &str) -> Result<Option<String>, Error> {
-        let sql = "SELECT COALESCE(NULLIF(enhanced_text, ''), text, '') FROM meeting_segments WHERE id = ?1";
+    /// The text that counts now: the corrected one when there is one. `None`: this meeting has no such segment.
+    pub fn segment_text(&self, meeting: &str, id: &str) -> Result<Option<String>, Error> {
+        let sql = "SELECT COALESCE(NULLIF(enhanced_text, ''), text, '') FROM meeting_segments WHERE id = ?1 AND meeting_id = ?2";
         Ok(self
             .conn
             .prepare_cached(sql)?
-            .query_row([id], |r| r.get(0))
+            .query_row([id, meeting], |r| r.get(0))
             .optional()?)
     }
 

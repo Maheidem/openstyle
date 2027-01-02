@@ -14,7 +14,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Arc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 const MODEL: &str = "embeddinggemma-2-bf16-text";
@@ -289,7 +289,7 @@ impl Case {
             "ana  souza",
         ];
         let mut sql = String::from(
-            "INSERT INTO settings (key, value) VALUES ('owner_name', ' Dora '); UPDATE meeting_folders SET description = 'All about  the offers. ' || hex(zeroblob(90)) WHERE id = 'work'; UPDATE meetings SET started_at = 1790000000000 + rowid * 86400000 * 3, duration_ms = CASE rowid % 3 WHEN 0 THEN NULL ELSE rowid * 100000 END WHERE rowid % 7 <> 2; UPDATE meeting_segments SET speaker_label = '1' WHERE source = 'system' AND idx % 3 = 0; UPDATE meeting_segments SET speaker_label = '2' WHERE source = 'system' AND idx % 3 = 1; UPDATE meeting_segments SET status = 'empty' WHERE idx % 11 = 5; UPDATE meeting_segments SET end_ms = end_ms + 60000, start_ms = start_ms + 60000 WHERE idx > 9;",
+            "INSERT INTO settings (key, value) VALUES ('owner_name', ' Dora '); UPDATE meeting_folders SET description = 'All about  the offers. ' || hex(zeroblob(90)) WHERE id = 'work'; UPDATE meetings SET started_at = 1790000000000 + rowid * 86400000 * 3, duration_ms = CASE rowid % 3 WHEN 0 THEN NULL ELSE rowid * 100000 END WHERE rowid % 7 <> 2; UPDATE meeting_segments SET speaker_label = '1' WHERE source = 'system' AND idx % 3 = 0; UPDATE meeting_segments SET speaker_label = '2' WHERE source = 'system' AND idx % 3 = 1; UPDATE meeting_segments SET status = 'empty' WHERE idx % 11 = 5; UPDATE meeting_segments SET end_ms = end_ms + 60000, start_ms = start_ms + 60000 WHERE idx > 9; UPDATE meeting_segments SET start_ms = NULL, end_ms = NULL WHERE rowid % 37 = 5; UPDATE meeting_segments SET start_ms = NULL WHERE rowid % 41 = 7;",
         );
         for m in 0..24 {
             for (label, into) in [
@@ -1237,6 +1237,11 @@ async fn the_same_context_as_the_electron_app() {
             }
             let sorted = |v: &Value| {
                 let mut all = v["turns"].as_array().unwrap().clone();
+                // A turn without its time: the Electron app keeps the null, and then counts it as 0.
+                let turns = all.iter_mut().flat_map(|t| t[1].as_array_mut().unwrap());
+                for turn in turns.filter(|t| t[0].is_null()) {
+                    turn[0] = json!(0);
+                }
                 all.sort_by_key(Value::to_string);
                 all
             };
@@ -1932,7 +1937,12 @@ async fn the_same_answers_as_the_electron_app() {
                     assert!(next.number > live.number && next.text.starts_with(&live.text));
                     live = next;
                 }
-                let failure = case.core.ask_conversation(thread.clone()).unwrap().failure;
+                let now = case.core.ask_conversation(thread.clone()).unwrap();
+                let last = now.messages.last().unwrap();
+                if !last.is_user {
+                    assert_eq!(live.sources, last.sources, "the numbers stay: {question}");
+                }
+                let failure = now.failure;
                 assert_eq!(
                     failure.is_some(),
                     theirs["error"].is_string(),
@@ -2063,7 +2073,6 @@ async fn the_person_and_an_answer() {
     let long = json!([{"content": ["One [S1].\n", "```openstyle-action\n{\"type\":\"rename_meeting\",\"meeting\":\"M1\",\"title\":\"T\"}\n```\n", "a", "b", "c", "d", "e", "f"], "gap": 250}]);
     ask("rename it", long.clone()).unwrap();
     assert!(refused("Hi").contains("has no answer yet"));
-    assert!(core.delete_ask_thread(thread.clone()).is_err());
     let live = until(&|l| l.text.contains('a')).await.unwrap();
     assert!(
         !live.text.contains("openstyle")
@@ -2318,8 +2327,30 @@ async fn old_answers_stay_readable() {
     );
     row("assistant", "Only text", "'[]'", "'[]'");
     row("assistant", "broken", "'{'", "'[]'");
-    let found = case.core.ask_conversation(thread).unwrap().messages;
+    // As in the Electron app, a row with a damaged record is no answer.
+    let trace = |trace: &str| {
+        case.sql(&format!("INSERT INTO chat_messages (thread_id, role, content, blocks_json, cites_json, trace_json, created_at) VALUES ('{thread}', 'assistant', 'traced', '[]', '[]', '{trace}', 1);"))
+    };
+    let good = json!({"intent": null, "router": "skipped", "calls": 1, "sources_dropped": [], "history_turns_dropped": 0, "source_tokens": 5,
+        "steps": [{"stage": "answer", "name": "direct", "rows": 1, "ms": 5, "note": "stopped"}]});
+    for bad in ["{", "null", "[]", "{}"] {
+        trace(bad);
+    }
+    for (key, value) in [
+        ("router", json!("x")),
+        ("calls", json!(1.5)),
+        ("steps", json!([{"stage": "answer"}])),
+        ("scope", json!({"kind": "x"})),
+    ] {
+        let mut bad = good.clone();
+        bad[key] = value;
+        trace(&bad.to_string());
+    }
+    let found = case.core.ask_conversation(thread.clone()).unwrap().messages;
     assert_eq!(found.len(), 3);
+    trace(&good.to_string());
+    let last = case.core.ask_conversation(thread).unwrap().messages.pop();
+    assert_eq!(last.unwrap().end, AskEnd::Stopped);
     assert_eq!(
         found[1].text,
         "Two things.\n\n- one [S1]\n- two\n\n1 task:\n\n- Send it (Ana, Plan, done) [S1]\n\n3 decisions.\n\n- It goes on\n\n1 task, 0 open questions.\n\nOpenstyle did not change anything.\n\nWhat do you mean?\n\n- Summary\n- Steps\n\nOpenstyle found no answer in these meetings. The nearest places: [S1]"
@@ -2496,4 +2527,265 @@ async fn real_answers() {
         "{all} questions: {same_words} with the same words, {same_answers} with the same answer, {with_sources} with sources"
     );
     assert_eq!(same_words, all);
+}
+
+/// With a server that gives the answers of a script.
+fn with_server(case: &Case) {
+    case.sql(&format!("INSERT INTO own_servers (id, base_url, api_key, server_key) VALUES ('s', '{}', NULL, 'k'); INSERT INTO model_configs (type, provider, model_id, model_name, is_default) VALUES ('llm', 'server', 'server/s/gemma-4-26b', 'x', 1);", case.fake.url));
+}
+
+async fn first_word(core: &OpenstyleCore, thread: &str) -> AskLive {
+    let mut live = AskLive::default();
+    while live.text.is_empty() {
+        let next = core.ask_live(thread.into(), live.number).await;
+        let why = || format!("{:?}", core.ask_conversation(thread.into()));
+        live = next.unwrap_or_else(|| panic!("no answer comes: {}", why()));
+    }
+    live
+}
+
+/// The person deletes the conversation, its meeting or its folder while an answer comes.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_conversation_that_goes_away_in_the_middle() {
+    let case = Case::new();
+    case.fill(8);
+    with_server(&case);
+    case.sql("INSERT INTO meeting_folders (id, name, created_at, updated_at) VALUES ('empty', 'Empty', 1, 1);");
+    let core = &case.core;
+    let meeting = AskScope::Meeting { id: "m01".into() };
+    let folder = AskScope::Folder { id: "empty".into() };
+    // It would need 20 seconds.
+    let script = json!([{"content": "word ", "repeat": 200, "gap": 100}]);
+    for (at, scope) in [AskScope::All, meeting, folder].into_iter().enumerate() {
+        let thread = core.new_ask_thread(scope).unwrap().id;
+        let other = core.new_ask_thread(AskScope::All).unwrap().id;
+        let ask = |id: &String| core.ask(id.clone(), format!("Hi <say>{script}</say>"));
+        ask(&thread).unwrap();
+        first_word(core, &thread).await;
+        // The other one waits: this server answers one question after the other.
+        ask(&other).unwrap();
+        let began = Instant::now();
+        match at {
+            0 => core.delete_ask_thread(thread.clone()).unwrap(),
+            1 => core.delete_meeting("m01".into()).await.unwrap(),
+            _ => core.delete_meeting_folder("empty".into()).unwrap(),
+        }
+        while core.ask_live(thread.clone(), u64::MAX).await.is_some() {}
+        assert!(began.elapsed() < Duration::from_secs(5), "{at}");
+        assert!(core.ask_conversation(thread.clone()).is_err());
+        let rows = format!("SELECT 1 FROM chat_messages WHERE thread_id = '{thread}';");
+        assert_eq!(case.sql(&rows), "");
+        let run = format!("SELECT status FROM llm_runs WHERE scope_id = '{thread}';");
+        assert!(case.sql(&run).contains("cancelled"));
+        // The other answer comes now.
+        first_word(core, &other).await;
+        core.stop_ask(other.clone());
+        while core.ask_live(other.clone(), u64::MAX).await.is_some() {}
+    }
+}
+
+/// A model on this Mac does not write on when nobody waits for its answer.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_also_stops_the_model_of_this_mac() {
+    let case = Case::new();
+    case.fill(4);
+    let id = "gemma-4-e2b-qat-4bit";
+    let model = openstyle_providers::pool::find(id).unwrap();
+    common::add_model(&case.dir.path().join("hf"), &model.hf_id);
+    case.sql(&format!("INSERT INTO model_configs (type, provider, model_id, model_name, is_default) VALUES ('llm', 'local-mlx-llm', 'local-mlx-llm/{id}', 'x', 1);"));
+    let thread = case.core.new_ask_thread(AskScope::All).unwrap().id;
+    let long = json!([{"content": "word ", "repeat": 300, "gap": 100}]);
+    case.core
+        .ask(thread.clone(), format!("Hi <say>{long}</say>"))
+        .unwrap();
+    first_word(&case.core, &thread).await;
+    assert_eq!(common::models(&case.worker), 1);
+    case.core.stop_ask(thread.clone());
+    while case.core.ask_live(thread.clone(), u64::MAX).await.is_some() {}
+    for _ in 0..300 {
+        if common::models(&case.worker) == 0 {
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    assert_eq!(common::models(&case.worker), 0);
+    // After a complete answer the model stays for the next question.
+    let short = json!([{"content": "Done."}]);
+    case.core
+        .ask(thread.clone(), format!("Again <say>{short}</say>"))
+        .unwrap();
+    while case.core.ask_live(thread.clone(), u64::MAX).await.is_some() {}
+    let last = case.core.ask_conversation(thread).unwrap();
+    assert_eq!(last.messages.last().unwrap().text, "Done.");
+    assert_eq!(common::models(&case.worker), 1);
+}
+
+/// A stop in the middle of a proposal: the saved answer has nothing of it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_stop_in_a_block_for_the_app() {
+    let case = Case::new();
+    case.fill(4);
+    with_server(&case);
+    let parts = [
+        "Yes.\n",
+        "```openstyle-action\n",
+        "{\"type\":",
+        "\"x\"",
+        ",\"y\":1",
+        "}",
+    ];
+    let script = json!([{"content": parts, "gap": 300}]);
+    for wait in [450, 750, 1_050] {
+        let thread = case.core.new_ask_thread(AskScope::All).unwrap().id;
+        case.core
+            .ask(thread.clone(), format!("Hi <say>{script}</say>"))
+            .unwrap();
+        first_word(&case.core, &thread).await;
+        tokio::time::sleep(Duration::from_millis(wait)).await;
+        case.core.stop_ask(thread.clone());
+        while case.core.ask_live(thread.clone(), u64::MAX).await.is_some() {}
+        let last = case.core.ask_conversation(thread).unwrap();
+        let last = last.messages.last().unwrap();
+        assert_eq!((&*last.text, last.end), ("Yes.", AskEnd::Stopped));
+    }
+}
+
+/// A folder is what it is now: for each new question, and for a proposal that waited. Old answers stay as they are.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_meeting_that_leaves_the_folder() {
+    let case = Case::new();
+    case.fill(8);
+    with_server(&case);
+    let core = &case.core;
+    let folder = AskScope::Folder { id: "home".into() };
+    let thread = core.new_ask_thread(folder.clone()).unwrap().id;
+    let rename = "Yes [S1].\n```openstyle-action\n{\"type\":\"rename_meeting\",\"meeting\":\"M1\",\"title\":\"New\"}\n```";
+    let script = json!([{"content": rename}]);
+    core.ask(
+        thread.clone(),
+        format!("rename the meeting <say>{script}</say>"),
+    )
+    .unwrap();
+    while core.ask_live(thread.clone(), u64::MAX).await.is_some() {}
+    let conversation = || core.ask_conversation(thread.clone()).unwrap();
+    let last = conversation().messages.pop().unwrap();
+    let proposal = last.proposals[0].id.clone();
+    assert_eq!(core.ask_scope_size(folder.clone()).unwrap(), 2);
+    core.move_meetings(vec!["m03".into(), "m07".into()], Some("work".into()))
+        .unwrap();
+    let failed = core
+        .apply_ask_change(thread.clone(), proposal.clone(), false)
+        .unwrap();
+    assert!(
+        matches!(&failed.proposals[0].state, AskChangeState::Failed { text } if text.contains("not in the folder")),
+        "{failed:?}"
+    );
+    assert!(!case.sql("SELECT title FROM meetings;").contains("\"New\""));
+    // The place of an old answer still opens.
+    assert!(!failed.sources.is_empty() && failed.sources[0].is_there);
+    // A new question reads only what is there now.
+    assert_eq!(core.ask_scope_size(folder).unwrap(), 0);
+    let before = case.fake.seen().len();
+    core.ask(thread.clone(), "What about it?".into()).unwrap();
+    while core.ask_live(thread.clone(), u64::MAX).await.is_some() {}
+    let asked = case.fake.seen()[before..].to_vec();
+    let system = asked[0]["body"]["messages"][0].to_string();
+    assert!(
+        !system.contains("Talk 3") && !system.contains("Talk 7"),
+        "{system}"
+    );
+    // Back in the folder, the same proposal works.
+    core.move_meetings(vec!["m03".into(), "m07".into()], Some("home".into()))
+        .unwrap();
+    let done = core.apply_ask_change(thread.clone(), proposal, false);
+    assert!(matches!(
+        done.unwrap().proposals[0].state,
+        AskChangeState::Done { .. }
+    ));
+}
+
+/// A damaged index names a segment of another meeting. Its text stays there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_place_with_the_segment_of_another_meeting() {
+    let case = Case::new();
+    case.fill(8);
+    case.ready().await;
+    case.until("all", |s| s.meetings > 0 && s.ready == s.meetings)
+        .await;
+    case.sql("UPDATE meeting_segments SET text = 'the secret of the other one', enhanced_text = NULL WHERE meeting_id = 'm02';");
+    case.sql("UPDATE meeting_chunks SET segment_ids = (SELECT json_group_array(id) FROM meeting_segments WHERE meeting_id = 'm02') WHERE meeting_id = 'm01' AND kind = 'transcript';");
+    let places = case
+        .core
+        .find_places(Ask::Text("the"), &Scope::default(), Way::Near, 500)
+        .await
+        .unwrap();
+    let own = |h: &openstyle_core::search::Hit, meeting: &str| {
+        h.piece.meeting == meeting && h.piece.kind == "transcript"
+    };
+    assert!(
+        places
+            .iter()
+            .any(|(h, t)| own(h, "m02") && t.contains("secret"))
+    );
+    assert!(places.iter().any(|(h, _)| own(h, "m01")));
+    for (hit, text) in places.iter().filter(|(h, _)| own(h, "m01")) {
+        assert_eq!(text, "", "{hit:?}");
+    }
+}
+
+/// A scope that nobody knows is an error, and never all meetings.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_scope_without_sense() {
+    let case = Case::new();
+    for scope in [
+        json!(null),
+        json!({}),
+        json!({"kind": "folders", "id": "work"}),
+        json!({"kind": "folder"}),
+        json!({"kind": "meeting", "id": ""}),
+    ] {
+        assert!(case.core.ask_tools(&scope, "Hi", &[]).await.is_err());
+        assert!(case.core.ask_changes(&scope, "Hi", &[], false).is_err());
+    }
+    let all = json!({"kind": "all"});
+    assert!(case.core.ask_tools(&all, "Hi", &[]).await.is_ok());
+}
+
+/// The meeting leaves the folder between the proposal and the end of the answer. Also "always" stops there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_change_by_itself_looks_at_the_folder_again() {
+    let case = Case::new();
+    case.fill(8);
+    with_server(&case);
+    case.sql("INSERT INTO settings (key, value) VALUES ('chat_auto_allow_folders', '[\"home\"]');");
+    let core = &case.core;
+    let rename = json!({"type": "rename_meeting", "meeting": "M1", "title": "New"});
+    let script = json!([{"calls": [["propose_action", rename]]}, {"content": ["Now ", "it ", "is ", "so."], "gap": 400}]);
+    for moves in [true, false] {
+        let folder = AskScope::Folder { id: "home".into() };
+        let thread = core.new_ask_thread(folder).unwrap().id;
+        core.ask(
+            thread.clone(),
+            format!("rename the meeting {moves} <say>{script}</say>"),
+        )
+        .unwrap();
+        first_word(core, &thread).await;
+        let all = vec!["m03".to_owned(), "m07".to_owned()];
+        if moves {
+            core.move_meetings(all.clone(), Some("work".into()))
+                .unwrap();
+        }
+        while core.ask_live(thread.clone(), u64::MAX).await.is_some() {}
+        let mut last = core.ask_conversation(thread).unwrap().messages;
+        let state = last.pop().unwrap().proposals.remove(0).state;
+        if moves {
+            assert!(
+                matches!(&state, AskChangeState::Failed { text } if text.contains("not in the folder")),
+                "{state:?}"
+            );
+            core.move_meetings(all, Some("home".into())).unwrap();
+        } else {
+            assert_eq!(state, AskChangeState::Done { by_itself: true });
+        }
+    }
 }

@@ -1,7 +1,9 @@
 //! Folders, tags, and what the person does with one meeting, for Swift.
 
 use crate::{
-    Core, OpenstyleCore, database,
+    Core, OpenstyleCore,
+    ask::reader::In,
+    database,
     meetings::{row_event, run},
     transcripts::invalid,
 };
@@ -48,7 +50,9 @@ impl Core {
                 invalid(&text)
             })?;
         }
+        let asked = self.threads_about(&In::Meeting(id.clone()))?;
         self.db().delete_meeting(&id).map_err(database)?;
+        self.turns.drop_all(&asked);
         Ok(())
     }
 
@@ -125,7 +129,10 @@ impl OpenstyleCore {
 
     /// Only an empty one.
     pub fn delete_meeting_folder(&self, id: String) -> Result<(), CoreError> {
-        self.0.db().delete_folder(&id).map_err(database)
+        let asked = self.0.threads_about(&In::Folder(id.clone()))?;
+        self.0.db().delete_folder(&id).map_err(database)?;
+        self.0.turns.drop_all(&asked);
+        Ok(())
     }
 
     /// All of them or none. `None`: out of their folders.

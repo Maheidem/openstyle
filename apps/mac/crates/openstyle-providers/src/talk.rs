@@ -504,11 +504,24 @@ impl Talk {
 
     /// The answer has no more bytes. When it has calls, `results` is next.
     pub fn end(&mut self) -> Ended {
-        // A line without its end does not count, but a lone `\r` is one.
+        // A lone `\r` ends a line.
         let mut more = String::new();
         if self.now.bytes.last() == Some(&b'\r') {
             let line = std::mem::take(&mut self.now.bytes);
             self.line(&String::from_utf8_lossy(&line[..line.len() - 1]), &mut more);
+        }
+        // An event without its end: the connection broke. Only the last word of the provider can lack it.
+        let rest = std::mem::take(&mut self.now.bytes);
+        let rest = String::from_utf8_lossy(&rest);
+        let data = self.now.data.take();
+        let is_end = |t: &str| t.trim() == "[DONE]";
+        let good = match (data.as_deref(), rest.strip_prefix("data:")) {
+            (None, None) => rest.trim().is_empty() || rest.starts_with(':'),
+            (None, Some(data)) => is_end(data),
+            (Some(data), _) => is_end(data) && rest.trim().is_empty(),
+        };
+        if !good {
+            self.fail("The answer is not complete.");
         }
         for part in &mut self.now.parts {
             if let Part::Call(call, _) = part {

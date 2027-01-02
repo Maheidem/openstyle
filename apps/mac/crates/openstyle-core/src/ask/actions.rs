@@ -541,6 +541,20 @@ pub(crate) fn disallow(db: &Db, folder: &str) -> Result<(), Error> {
 }
 
 impl Core {
+    /// A proposal can wait for days. Its meetings must still be in the scope of the conversation.
+    pub(crate) fn still_in(&self, scope: &In, action: &Action) -> Result<(), CoreError> {
+        let there = reader::meetings(&self.db(), scope).map_err(database)?;
+        for id in action.meetings() {
+            self.row(id)?;
+            if !there.contains(id) {
+                return Err(invalid(
+                    "This meeting is not in the folder of this conversation any more.",
+                ));
+            }
+        }
+        Ok(())
+    }
+
     /// Makes the change, by the same way as the pages of the app.
     pub(crate) fn apply(self: &Arc<Self>, action: &Action) -> Result<(), CoreError> {
         for id in action.meetings() {
@@ -627,7 +641,7 @@ impl OpenstyleCore {
         raw: &[Value],
         apply: bool,
     ) -> Result<(String, Vec<Value>), CoreError> {
-        let scope = In::of(scope);
+        let scope = In::of(scope)?;
         let targets = targets(&self.0.db(), &scope, question).map_err(database)?;
         let mut all = vec![];
         for raw in raw {

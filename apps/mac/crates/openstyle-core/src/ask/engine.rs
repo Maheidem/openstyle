@@ -10,8 +10,8 @@ use super::{
 };
 use crate::{Core, RT, database, dictation::stored, transcripts::invalid};
 use openstyle_ask::{
-    actions::{Curtain, Past, Proposal, State, once, split},
-    blocks::Block,
+    actions::{Curtain, Past, Proposal, State, once, split, without_rest},
+    blocks::{Block, is_trace},
     cites::{Cite, Sources, clean},
     dates, profile, prompt,
     tools::{self},
@@ -102,6 +102,14 @@ impl Turns {
         }
     }
 
+    /// These conversations are gone. The model stops, and nobody gets the answers.
+    pub fn drop_all(&self, threads: &[String]) {
+        for thread in threads {
+            self.stop(thread);
+            self.forget(thread);
+        }
+    }
+
     /// Waits for a change after `number`. `None`: no answer comes any more.
     pub async fn next(&self, thread: &str, number: u64) -> Option<AskLive> {
         let mut live = lock(&self.running).get(thread)?.live.subscribe();
@@ -185,6 +193,10 @@ pub(crate) fn read(rows: Vec<Message>) -> Vec<(Message, Vec<Block>, Vec<Cite>)> 
         let cites = row.cites.as_deref().unwrap_or("[]");
         let blocks = serde_json::from_str(blocks).ok()?;
         let cites = serde_json::from_str(cites).ok()?;
+        if let Some(trace) = &row.trace {
+            let trace = serde_json::from_str(trace).ok();
+            trace.filter(is_trace)?;
+        }
         Some((row, blocks, cites))
     });
     rows.collect()
@@ -283,11 +295,7 @@ impl Core {
             }
         };
         self.turns.forget(thread);
-        let scope = match (row.meeting, row.folder) {
-            (Some(id), _) => In::Meeting(id),
-            (_, Some(id)) => In::Folder(id),
-            _ => In::All,
-        };
+        let scope = In::of_thread(&row);
         let question = question.to_owned();
         let work = move || async move {
             let _hold = hold;
@@ -295,8 +303,11 @@ impl Core {
             let end = core.answer(&slot, &scope, &question, id, model).await;
             match end {
                 Ok(answer) => {
-                    // The person can have deleted the meeting meanwhile, and the conversation with it.
-                    if let Err(e) = core.db().add_message(&answer, None) {
+                    let saved = core.db().add_message(&answer, None);
+                    // The person can have deleted the conversation meanwhile: then nobody wants the answer.
+                    if let Err(e) = saved
+                        && core.db().thread(&slot.thread).is_ok()
+                    {
                         eprintln!("An answer was not saved: {e}");
                     }
                 }
@@ -509,12 +520,15 @@ impl Core {
         call.finish_raw = ended.finish_raw;
         let stopped = matches!(end, End0::Stopped);
         let (text, asks) = split(&raw);
+        let is_cut = ended.fault || ended.finish == Some("length");
+        let is_short = is_cut || !matches!(end, End0::Done);
+        let text = without_rest(&text, is_short);
         let note = match end {
             End0::Stopped if text.is_empty() => return Err(None),
             End0::Failed(failure) if text.is_empty() => return Err(Some(failure)),
             End0::Stopped => Some("stopped"),
             End0::Failed(_) => Some("cut"),
-            End0::Done => (ended.fault || ended.finish == Some("length")).then_some("cut"),
+            End0::Done => is_cut.then_some("cut"),
         };
         // Without this, nothing was written.
         let Some(mut state) = state else {
@@ -532,8 +546,13 @@ impl Core {
             proposals.append(&mut state.proposals);
             proposals = once(proposals);
         }
-        for p in &mut proposals {
-            self.apply_by_itself(p);
+        // All checks come before the first change: that one can move a meeting away.
+        let good: Vec<_> = proposals
+            .iter()
+            .map(|p| self.still_in(scope, &p.action))
+            .collect();
+        for (p, good) in proposals.iter_mut().zip(good) {
+            self.apply_by_itself(p, good);
         }
         let clean = clean(&text, &mut state.sources);
         if clean.text.is_empty() && proposals.is_empty() {
@@ -605,11 +624,7 @@ impl Core {
         let at = now();
         let context = self.ask_context(scope, question, before, &setup.profile, at);
         let context = context.await?;
-        let sources = self.ask_sources(&context.sources.cites());
-        turn.show(|live| {
-            live.stage = AskStage::Thinking;
-            live.sources = sources;
-        });
+        turn.show(|live| live.stage = AskStage::Thinking);
         let with_tools = setup.profile.uses_tools();
         let system = prompt::prompt(
             &dates::iso(at.div_euclid(86_400_000)),
@@ -664,6 +679,20 @@ impl Core {
         let _stays = self.pool.reserve(&profile.model);
         let _ = self.db().start_attempt(&call.run, "ask");
         let mut curtain = Curtain::default();
+        let mut written = String::new();
+        let mut show = |text: &str, sources: &Sources| {
+            if text.is_empty() {
+                return;
+            }
+            written += text;
+            // A mark can be complete now. The sources have the order that the saved answer gets.
+            let named = text.contains(']').then(|| sources.named(&written));
+            let named = named.map(|n| self.ask_sources(&n));
+            turn.show(|live| {
+                live.text += text;
+                live.sources = named.unwrap_or(std::mem::take(&mut live.sources));
+            });
+        };
         for step in 1.. {
             let mut is_first = true;
             let hear = |text: &str| {
@@ -674,10 +703,7 @@ impl Core {
                 let gap = std::mem::take(&mut is_first) && !raw.is_empty() && !raw.ends_with('\n');
                 let text = if gap { &*format!("\n\n{text}") } else { text };
                 raw.push_str(text);
-                let shown = curtain.push(text);
-                if !shown.is_empty() {
-                    turn.show(|live| live.text += &shown);
-                }
+                show(&curtain.push(text), &ready.sources);
             };
             let end = self.gateway.talk(&setup.target, &mut talk, hear).await?;
             ended.add(&end);
@@ -728,30 +754,23 @@ impl Core {
             if let Some(e) = failed {
                 return Err(e.into());
             }
-            let sources = self.ask_sources(&ready.sources.cites());
-            turn.show(|live| {
-                live.stage = AskStage::Thinking;
-                live.sources = sources;
-            });
+            turn.show(|live| live.stage = AskStage::Thinking);
             talk.results(&texts);
             if step == most {
                 talk.no_more_tools();
             }
         }
-        let rest = curtain.end();
-        if !rest.is_empty() {
-            turn.show(|live| live.text += &rest);
-        }
+        show(&curtain.end(), &ready.sources);
         Ok(())
     }
 
     /// Makes the change at once when the person always allows it in this folder.
-    fn apply_by_itself(self: &Arc<Self>, p: &mut Proposal) {
+    fn apply_by_itself(self: &Arc<Self>, p: &mut Proposal, good: Result<(), CoreError>) {
         let allowed = changes::is_allowed(&self.db(), p.project_folder_id.as_deref());
         if !allowed.unwrap_or(false) {
             return;
         }
-        match self.apply(&p.action) {
+        match good.and_then(|()| self.apply(&p.action)) {
             Ok(()) => {
                 p.status = State::Applied;
                 p.auto_applied = Some(true);

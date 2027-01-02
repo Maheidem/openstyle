@@ -485,7 +485,7 @@ impl Gateway {
                 }
                 Ok(talk.end())
             };
-            return self.pool.with(model, target.keep, work).await;
+            return self.pool.long(model, target.keep, work).await;
         }
         let Some(end) = &target.endpoint else {
             return Err(Error::Setup(format!("There is no API key for {provider}.")));

@@ -153,6 +153,17 @@ fn item(c: &Cite) -> (AskSourceKind, &str) {
 }
 
 impl Core {
+    /// The conversations about this meeting or this folder. They go away with it.
+    pub(crate) fn threads_about(&self, scope: &In) -> Result<Vec<String>, CoreError> {
+        let (meeting, folder) = match scope {
+            In::Meeting(id) => (Some(&**id), None),
+            In::Folder(id) => (None, Some(&**id)),
+            In::All => return Ok(vec![]),
+        };
+        let all = self.db().threads(meeting, folder).map_err(database)?;
+        Ok(all.into_iter().map(|t| t.id).collect())
+    }
+
     pub(crate) fn ask_sources(&self, cites: &[Cite]) -> Vec<AskSource> {
         let db = self.db();
         let one = |c: &Cite| {
@@ -292,13 +303,10 @@ impl OpenstyleCore {
         self.0.db().rename_thread(&thread, title).map_err(database)
     }
 
-    /// With all its messages.
+    /// With all its messages, and with an answer that still comes.
     pub fn delete_ask_thread(&self, thread: String) -> Result<(), CoreError> {
-        if self.0.turns.runs(&thread) {
-            return Err(invalid("An answer still comes. Stop it first."));
-        }
         self.0.db().delete_thread(&thread).map_err(database)?;
-        self.0.turns.forget(&thread);
+        self.0.turns.drop_all(&[thread]);
         Ok(())
     }
 
@@ -342,7 +350,9 @@ impl OpenstyleCore {
             actions::allow(&core.db(), folder)?;
         }
         if p.status != State::Applied {
-            let (status, error) = match core.apply(&p.action) {
+            let row = core.db().thread(&thread).map_err(database)?;
+            let good = core.still_in(&In::of_thread(&row), &p.action);
+            let (status, error) = match good.and_then(|()| core.apply(&p.action)) {
                 Ok(()) => (State::Applied, None),
                 Err(e) => (State::Failed, Some(e.to_string())),
             };

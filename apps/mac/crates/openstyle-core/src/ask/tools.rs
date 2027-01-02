@@ -424,7 +424,7 @@ impl OpenstyleCore {
         question: &str,
         calls: &[(&str, Value)],
     ) -> Result<Value, CoreError> {
-        let scope = In::of(scope);
+        let scope = In::of(scope)?;
         let targets = actions::targets(&self.0.db(), &scope, question).map_err(database)?;
         let mut tools = Tools {
             core: &self.0,

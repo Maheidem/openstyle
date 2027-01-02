@@ -958,7 +958,7 @@ impl crate::OpenstyleCore {
             proposes: false,
         };
         let before: Vec<Past> = before.iter().map(past).collect();
-        let within = In::of(scope);
+        let within = In::of(scope)?;
         let profile = openstyle_ask::profile::profile(model.0, model.1, model.2);
         let c = self
             .0

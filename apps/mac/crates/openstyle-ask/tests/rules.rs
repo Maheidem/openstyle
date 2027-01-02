@@ -5,7 +5,7 @@ mod common;
 
 use common::Random;
 use openstyle_ask::{
-    actions::{Curtain, Past, asks, split},
+    actions::{Curtain, Past, asks, split, without_rest},
     cites::{Source, Sources, clean, simple},
     dates,
     profile::profile,
@@ -136,6 +136,14 @@ fn days() {
         Some("2026-13-01"),
         Some("nonsense"),
         Some("2026-10-31"),
+        // `Date.UTC` reads the years before 100 as 1900 and more.
+        Some("0000-01-01"),
+        Some("0000-02-29"),
+        Some("0004-02-29"),
+        Some("0026-10-04"),
+        Some("0099-12-31"),
+        Some("0100-01-01"),
+        Some("9999-12-31"),
     ];
     let pairs = all.iter().flat_map(|a| all.iter().map(move |b| (*a, *b)));
     compare(
@@ -326,4 +334,71 @@ fn blocks_for_the_app() {
         (&*text, json!(all)),
         ("Ok\nDone", json!([{"a": 1}, 2, {"b": 1}]))
     );
+}
+
+/// An answer that stops in a block for the app: no part of the block is in the text that the app saves.
+#[test]
+fn a_block_without_its_end() {
+    let block = "```openstyle-action\n{\"type\":\"rename_meeting\",\n";
+    for before in ["Ok", "Ok\n```js\nlet a;\n```", ""] {
+        for (at, _) in block.char_indices().skip(1) {
+            for space in ["", "  "] {
+                let text = format!("{before}\n{space}{}", &block[..at]);
+                let saved = without_rest(&split(&text).0, true);
+                assert_eq!(saved, before, "{text:?}");
+                let mut curtain = Curtain::default();
+                assert_eq!(curtain.push(&text).trim_end(), before, "{text:?}");
+            }
+        }
+    }
+    // A model can also forget the end of the block.
+    assert_eq!(without_rest(&format!("Ok\n{block}"), false), "Ok");
+    // All else stays: a complete answer, the end of a block of code, and signs in a line.
+    for (text, is_short) in [
+        ("Ok\n```", false),
+        ("Ok\n```js\nlet a;\n```", true),
+        ("Ok\n```js\nlet a;", true),
+        ("Use `x` or ```", true),
+        ("Ok\n```openstyle-actions\nx", true),
+        ("Ok\n```o\nx", true),
+    ] {
+        assert_eq!(without_rest(text, is_short), text);
+    }
+}
+
+/// The numbers of the sources stay the same from the first word of an answer to the saved one.
+#[test]
+fn sources_of_a_text_that_grows() {
+    let mut random = Random(41);
+    let parts = [
+        "One ", "two. ", "[S3]", "[S1, S2]", " [S9]", "\n", "[S2]", "[", "S1]", "é ", "[S4](x)",
+    ];
+    let mut sources = Sources::default();
+    for n in 0..4 {
+        sources.add(Source {
+            label: String::new(),
+            kind: "summary",
+            meeting: format!("m{n}"),
+            title: None,
+            started_at: None,
+            start_ms: None,
+            end_ms: None,
+            item: None,
+            text: format!("text {n}"),
+            shown: None,
+        });
+    }
+    let mut orders = std::collections::HashSet::new();
+    for _ in 0..500 {
+        let (mut text, mut before) = (String::new(), vec![]);
+        for _ in 0..random.below(12) {
+            text += random.pick(&parts);
+            let now = sources.named(&text);
+            assert!(now.starts_with(&before), "{text:?}");
+            before = now;
+        }
+        assert_eq!(before, clean(&text, &mut sources.clone()).cites);
+        orders.insert(before.iter().map(|c| c.label.clone()).collect::<String>());
+    }
+    assert!(orders.contains("S2S1") || orders.contains("S3S1S2"));
 }

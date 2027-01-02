@@ -3,6 +3,7 @@
 
 use crate::{actions::Proposal, cites::Cite};
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
@@ -166,4 +167,59 @@ pub fn text(blocks: &[Block]) -> String {
         was_line = is_line;
     }
     out
+}
+
+/// The record of an answer has the form of the Electron app (`chatTraceSchema`).
+pub fn is_trace(trace: &Value) -> bool {
+    let whole = |v: &Value| v.as_f64().is_some_and(|n| n.fract() == 0.0);
+    let text_or_null = |v: Option<&Value>| v.is_some_and(|v| v.is_null() || v.is_string());
+    let one_of = |v: &Value, all: &[&str]| v.as_str().is_some_and(|t| all.contains(&t));
+    let list = |v: &Value, good: &dyn Fn(&Value) -> bool| {
+        let all = v.as_array();
+        all.is_some_and(|all| all.iter().all(good))
+    };
+    let stages = [
+        "gate",
+        "route",
+        "plan",
+        "slots",
+        "tool",
+        "rerank",
+        "answer",
+        "cite_check",
+        "research",
+    ];
+    let step = |s: &Value| {
+        let rows = s.get("rows");
+        one_of(&s["stage"], &stages)
+            && s["name"].is_string()
+            && rows.is_some_and(|r| r.is_null() || whole(r))
+            && whole(&s["ms"])
+            && text_or_null(s.get("note"))
+    };
+    let scope = |s: &Value| match s["kind"].as_str() {
+        Some("meeting" | "folder") => s["id"].as_str().is_some_and(|id| !id.is_empty()),
+        kind => kind == Some("all"),
+    };
+    let ends = [
+        "enough", "max_iter", "stalled", "call_cap", "deadline", "no_leads", "error",
+    ];
+    let research = |r: &Value| {
+        let counts = ["iterations", "max_iter", "meetings", "searches"];
+        counts.iter().all(|c| whole(&r[c]))
+            && one_of(&r["done"], &ends)
+            && list(&r["open_leads"], &Value::is_string)
+    };
+    trace.get("scope").is_none_or(scope)
+        && trace.get("research").is_none_or(research)
+        && text_or_null(trace.get("intent"))
+        && one_of(
+            &trace["router"],
+            &["native", "structured", "default", "skipped"],
+        )
+        && list(&trace["steps"], &step)
+        && list(&trace["sources_dropped"], &Value::is_string)
+        && ["calls", "history_turns_dropped", "source_tokens"]
+            .iter()
+            .all(|c| whole(&trace[c]))
 }
