@@ -421,7 +421,7 @@ import XCTest
 
     /// Each page has its own key, and the menu and the sidebar show the same one.
     func testTheKeysOfThePages() throws {
-        XCTAssertEqual(Page.allCases.map { "\($0.title) \($0.key)" }, ["Home 1", "Dictations 2", "Meetings 3", "Ask 4", "People 5", "Vocabulary 7", "Cleanup 8", "Models 9", "Settings ,"])
+        XCTAssertEqual(Page.allCases.map { "\($0.title) \($0.key ?? "-")" }, ["Home 1", "Dictations 2", "Meetings 3", "Ask 4", "People 5", "Import 6", "Vocabulary 7", "Cleanup 8", "Models 9", "Settings ,", "Help -"])
         let go = try XCTUnwrap(Menus.make(screen.app).items.first { $0.submenu?.title == "Go" }?.submenu)
         for item in go.items {
             XCTAssertEqual(item.keyEquivalentModifierMask, .command)
