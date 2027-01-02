@@ -58,4 +58,44 @@ import XCTest
         await Task.detached { core.stop() }.value
         do { _ = try await call("list_folders", [:]); XCTFail("the door is open") } catch {}
     }
+
+    /// An agent starts the program in the app and speaks MCP with it. The answer comes from this open app.
+    func testTheProgramInTheApp() async throws {
+        let program = try XCTUnwrap(Bundle.main.resourceURL).appending(path: "mcp/openstyle-mcp"), folder = screen.dir.path
+        let lines: [[String: Any]] = [
+            ["jsonrpc": "2.0", "id": 1, "method": "initialize", "params": ["protocolVersion": "2025-06-18", "capabilities": [:], "clientInfo": ["name": "test", "version": "1"]]],
+            ["jsonrpc": "2.0", "method": "notifications/initialized"],
+            ["jsonrpc": "2.0", "id": 2, "method": "tools/list"],
+            ["jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": ["name": "create_folder", "arguments": ["name": "From an agent"]]],
+        ]
+        let asked = try lines.map { try JSONSerialization.data(withJSONObject: $0) + Data("\n".utf8) }
+        let heard = try await Task.detached {
+            let process = Process(), to = Pipe(), from = Pipe()
+            (process.executableURL, process.arguments) = (program, ["--user-data", folder])
+            (process.standardInput, process.standardOutput, process.standardError) = (to, from, FileHandle.nullDevice)
+            try process.run()
+            defer { process.terminate() }
+            var heard: [Int: String] = [:], rest = Data()
+            for line in asked {
+                try to.fileHandleForWriting.write(contentsOf: line)
+                // One after the other, as an agent does.
+                guard let id = (try JSONSerialization.jsonObject(with: line) as? [String: Any])?["id"] as? Int else { continue }
+                while heard[id] == nil {
+                    let more = from.fileHandleForReading.availableData
+                    if more.isEmpty { return heard }
+                    rest += more
+                    while let end = rest.firstIndex(of: 10) {
+                        let one = Data(rest[..<end])
+                        rest = Data(rest[rest.index(after: end)...])
+                        if let id = (try JSONSerialization.jsonObject(with: one) as? [String: Any])?["id"] as? Int { heard[id] = String(decoding: one, as: UTF8.self) }
+                    }
+                }
+            }
+            return heard
+        }.value
+        XCTAssertTrue(heard[1]?.contains("\"openstyle\"") == true, "\(heard)")
+        XCTAssertTrue(heard[2]?.contains("start_meeting_job") == true)
+        XCTAssertTrue(heard[3]?.contains("From an agent") == true, "\(heard)")
+        await screen.until("the folder of the agent") { self.app.meetings.folders.map(\.name) == ["From an agent"] }
+    }
 }

@@ -62,6 +62,15 @@ targets:
             esac
             codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" $RUNTIME $RIGHTS --timestamp=none "${!OUT}"
           done
+      # The MCP server. The settings of the agents have this place since the Electron app. scripts/core builds it.
+      - name: Agents
+        basedOnDependencyAnalysis: false
+        script: |
+          set -euo pipefail
+          TO="$TARGET_BUILD_DIR/$UNLOCALIZED_RESOURCES_FOLDER_PATH/mcp"; mkdir -p "$TO"
+          [ "$ENABLE_HARDENED_RUNTIME" = YES ] && RUNTIME="--options runtime" || RUNTIME=""
+          rm -f "$TO/openstyle-mcp"; cp "$SRCROOT/../build/lib/openstyle-mcp" "$TO/"
+          codesign --force --sign "${EXPANDED_CODE_SIGN_IDENTITY:--}" $RUNTIME --timestamp=none "$TO/openstyle-mcp"
       # Too large to build here: the program that finds the voices with its models, and ffmpeg for the import. The Electron app builds and caches them: scripts/programs.
       - name: Programs
         basedOnDependencyAnalysis: false
