@@ -54,7 +54,8 @@ private struct Said: View {
     var body: some View {
         if let answer = model.answer, answer.spot.part == part, key == nil ? answer.spot.key.map({ !besides.contains($0) }) ?? true : key == answer.spot.key {
             // In the list, the notice keeps away from its lines.
-            OSNotice(answer.words, tone: answer.isFault ? .destructive : .neutral).padding(key == nil ? 0 : OSSpace.space3)
+            let notice = OSNotice(answer.words, tone: answer.isFault ? .destructive : .neutral)
+            if key == nil { notice } else { notice.padding(OSSpace.space3) }
         }
     }
 }
