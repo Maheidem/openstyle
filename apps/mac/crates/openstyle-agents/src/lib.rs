@@ -20,5 +20,17 @@ pub fn tool(name: &str) -> Option<&'static Value> {
     tools().iter().find(|t| t["name"] == name)
 }
 
+/// The settings that an agent can change: those of the Electron app that do something in this app. Permissions,
+/// secrets and the access of the agents are not here.
+static SETTINGS: LazyLock<Vec<Value>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("settings.json"))
+        .expect("settings.json is part of the program")
+});
+
+/// Key, type, allowed values and description of each setting.
+pub fn settings() -> &'static [Value] {
+    &SETTINGS
+}
+
 pub const ACCESS_OFF: &str = "Agent access is off. Turn on Settings > Agents (MCP) in Openstyle.";
 pub const NOT_RUNNING: &str = "Openstyle is not running. Start the app, then try again.";

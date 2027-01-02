@@ -294,9 +294,15 @@ impl Both {
     fn new(rows: &str) -> Self {
         let folder = tempfile::tempdir().unwrap();
         let data = folder.path().join("data");
+        // Never the models of the person at this Mac.
+        let models = folder.path().join("models").display().to_string();
         let core = || {
             let data = data.to_string_lossy().into_owned();
-            OpenstyleCore::new(data, VEC0.into(), Programs::default(), Arc::new(NoSecrets)).unwrap()
+            let programs = Programs {
+                hf_home: Some(models.clone()),
+                ..Programs::default()
+            };
+            OpenstyleCore::new(data, VEC0.into(), programs, Arc::new(NoSecrets)).unwrap()
         };
         drop(core());
         let file = data.join("openstyle-native.sqlite");
@@ -1040,4 +1046,129 @@ async fn the_conversations_are_the_ones_of_the_electron_app() {
         ),
         ("chat_messages", "thread_id, content, blocks_json"),
     ]);
+}
+
+/// These do nothing in this app, so an agent does not see them.
+const NOT_HERE: [&str; 7] = [
+    "live_captions_pill",
+    "live_chat_enabled",
+    "llm_task_assignments",
+    "meeting_asr_context",
+    "meeting_folder_show_action_items",
+    "mlx_llm_keep_ready",
+    "pill_cancel_button",
+];
+
+impl Both {
+    /// Both answers, when they are not equal on purpose.
+    async fn two(&mut self, tool: &str, args: Value) -> [Value; 2] {
+        let (real, _) = self.real.call(tool, &args);
+        let asked = Question {
+            agent: "parity/1".into(),
+            tool: Some(tool.into()),
+            args,
+        };
+        let own = match self.core.answer_agent(asked).await {
+            Answer::Done(text) | Answer::Wrong(text) | Answer::Off(text) => text,
+        };
+        [real, own].map(|t| serde_json::from_str(&t).unwrap_or(Value::String(t)))
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_settings_and_models_are_the_ones_of_the_electron_app() {
+    let rows = "INSERT INTO model_configs (provider, model_id, model_name, type, is_default, created_at) VALUES
+            ('openai', 'gpt', 'GPT', 'llm', 0, '2026-05-01 10:00:00'), ('local-mlx-llm', 'local-mlx-llm/gemma-4-e2b-qat-4bit', 'Gemma', 'llm', 1, '2026-04-01 10:00:00'),
+            ('local-mlx', 'local-mlx/qwen3-0.6b-8bit', 'Qwen', 'voice', 1, '2026-05-02 10:00:00');
+        INSERT INTO settings (key, value) VALUES ('theme', 'dark'), ('owner_name', 'Zoe'), ('mcp_enabled', 'true'), ('llm_task_assignments', '{\"cleanup\":{\"mode\":\"auto\"}}');\n";
+    let mut both = Both::new(rows);
+
+    let [real, own] = both.two("list_settings", json!({})).await;
+    let mut real = real.as_array().unwrap().clone();
+    let all = real.len();
+    real.retain(|e| !NOT_HERE.iter().any(|k| e["key"] == *k));
+    assert_eq!(real.len() + NOT_HERE.len(), all);
+    for (real, own) in real.iter_mut().zip(own.as_array().unwrap()) {
+        if real["key"] == "meeting_chat_enabled" {
+            real["description"] = own["description"].clone(); // here it is the small window
+        }
+        assert_eq!(real.to_string(), own.to_string());
+    }
+    assert_eq!(real.len(), own.as_array().unwrap().len());
+
+    for entry in &real {
+        let key = &entry["key"];
+        for value in [
+            "", "true", "false", "7", "-1", " 30 ", "-", "1.5", "{}", "[1", "off", "dark", "low",
+            "x",
+        ] {
+            let args = json!({ "key": key, "value": value });
+            both.call("set_setting", args).await;
+        }
+    }
+    for key in [
+        "mcp_enabled",
+        "chat_auto_allow_folders",
+        "network_proxy_url",
+        "nope",
+        "toString",
+    ] {
+        both.call("set_setting", json!({ "key": key, "value": "true" }))
+            .await;
+    }
+    for key in NOT_HERE {
+        let [_, own] = both
+            .two("set_setting", json!({ "key": key, "value": "" }))
+            .await;
+        let text = own.as_str().unwrap();
+        assert!(text.starts_with("Unknown or protected setting: "), "{text}");
+    }
+    both.call("set_app_settings", json!({})).await;
+    for (tool, args) in [
+        ("get_app_settings", json!({})),
+        ("set_app_settings", json!({ "auto_update": true })),
+    ] {
+        let [_, own] = both.two(tool, args).await;
+        let text = own.as_str().unwrap();
+        assert!(
+            text.starts_with("This version of Openstyle does not have"),
+            "{text}"
+        );
+    }
+
+    let plain = |model: &mut Value| {
+        let model = model.as_object_mut().unwrap();
+        // The old app also tells how much memory it would give to the model.
+        assert!(model.shift_remove("fit").is_some() && model.shift_remove("family").is_some());
+        // It recommends one by the memory of the Mac. The page Models of this app always has the same one.
+        model["recommended"] = (model["model"] == "gemma-4-e2b-qat-4bit").into();
+    };
+    let [mut real, own] = both.two("list_models", json!({})).await;
+    for model in real["builtin"]["models"].as_array_mut().unwrap() {
+        plain(model);
+    }
+    assert_eq!(
+        real["configured"].to_string(),
+        own["configured"].to_string()
+    );
+    let lists = [&real, &own].map(|l| l["builtin"]["models"].as_array().unwrap());
+    for (real, own) in lists[0].iter().zip(lists[1]) {
+        assert_eq!(real.to_string(), own.to_string());
+    }
+    assert_eq!(lists[0].len(), lists[1].len());
+    let ids = own["builtin"]["models"].as_array().unwrap().clone();
+    assert!(!ids.is_empty());
+    for model in ids {
+        let args = json!({ "model_id": model["model"] });
+        let [mut real, own] = both.two("get_download_status", args).await;
+        plain(&mut real);
+        assert_eq!(real, own);
+    }
+    for tool in ["get_download_status", "download_model"] {
+        both.call(tool, json!({ "model_id": "nope" })).await;
+    }
+    both.call("list_jobs", json!({})).await;
+    let keys = NOT_HERE.map(|k| format!("'{k}'")).join(", ");
+    let table = format!("settings WHERE key NOT IN ({keys}) AND key NOT LIKE 'llm_profile_links%'");
+    both.end(&[(&table, "key, value")]);
 }

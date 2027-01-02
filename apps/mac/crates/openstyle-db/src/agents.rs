@@ -362,4 +362,11 @@ impl Db {
             Ok(None)
         })
     }
+
+    /// The models that the person set up, the default of each kind first.
+    pub fn agent_models(&self) -> Result<Vec<Value>, Error> {
+        let sql = "SELECT id, provider, model_id, model_name, type, is_default, created_at FROM model_configs
+            WHERE ?1 ORDER BY type, is_default DESC, created_at DESC";
+        self.rows(sql, [1])
+    }
 }

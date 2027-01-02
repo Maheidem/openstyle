@@ -411,7 +411,9 @@ impl OpenstyleCore {
             .as_deref()
             .and_then(|v| servers::setting_fault(&key, v));
         if let Some(text) = fault {
-            return Err(CoreError::Invalid { text: text.into() });
+            return Err(CoreError::Invalid {
+                text: text.into_owned(),
+            });
         }
         let db = self.0.db();
         db.set_setting(&key, value.as_deref()).map_err(database)?;

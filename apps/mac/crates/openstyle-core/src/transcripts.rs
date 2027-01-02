@@ -215,6 +215,15 @@ impl Jobs {
         self.running().is_empty()
     }
 
+    /// All jobs, by the id of their meeting.
+    pub(crate) fn shown(&self) -> Vec<(String, MeetingJob)> {
+        let running = self.running();
+        let all = running.iter().map(|(id, job)| (id.clone(), job.shown()));
+        let mut all: Vec<_> = all.collect();
+        all.sort_by(|a, b| a.0.cmp(&b.0));
+        all
+    }
+
     pub fn is_free(&self, meeting: &str) -> bool {
         !self.running().contains_key(meeting)
     }

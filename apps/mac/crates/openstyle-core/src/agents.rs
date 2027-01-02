@@ -5,6 +5,7 @@ mod folders;
 mod history;
 mod items;
 mod meetings;
+mod settings;
 mod vocabulary;
 
 use crate::{Core, CoreError, OpenstyleCore, database};
@@ -157,6 +158,14 @@ impl Core {
             "get_ask_thread" => self.get_ask_thread(args),
             "rename_ask_thread" => self.rename_thread(args),
             "delete_ask_thread" => self.delete_thread(args),
+            "list_jobs" => self.list_jobs(),
+            "list_settings" => self.list_settings(),
+            "set_setting" => self.change_setting(args),
+            "get_app_settings" => self.app_settings(args, false),
+            "set_app_settings" => self.app_settings(args, true),
+            "list_models" => self.list_models(),
+            "download_model" => self.start_download(args),
+            "get_download_status" => self.get_download_status(args),
             "list_folders" => self.list_folders(args),
             "create_folder" => self.create_folder(args),
             "update_folder" => self.update_folder(args),

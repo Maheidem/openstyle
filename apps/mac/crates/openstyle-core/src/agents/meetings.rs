@@ -35,7 +35,7 @@ fn no_meeting() -> No {
     No::found("Not found")
 }
 
-fn kind(kind: MeetingJobKind) -> &'static str {
+pub(super) fn kind(kind: MeetingJobKind) -> &'static str {
     match kind {
         MeetingJobKind::Transcribe => "transcribe",
         MeetingJobKind::Retry => "retry-failed",
