@@ -77,6 +77,13 @@ import XCTest
         try picture("ask-start")
         try press("What did we decide?")
         XCTAssertEqual(model.text, "What did we decide?")
+        let typed = try question("And what now?", [["content": "Fine."]])
+        model.text = typed
+        model.send(typed)
+        XCTAssertEqual(model.text, "", "it is a question now")
+        await answered()
+        model.delete(try XCTUnwrap(model.threads.first))
+        XCTAssertTrue(model.threads.isEmpty)
 
         let parts = ["## The launch\n\nWe ship **on Friday** [S1]. The lamp costs 90 euros ", "[S2].\n\n", "| What | Who |\n|---|---|\n| The offer | Ana |\n\n", "1. Send the offer [S3]\n2. Ask for a quote"]
         model.send(try question("What did we decide about the launch, and who sends the offer to the printer?", [["content": parts, "gap": 400]]))
@@ -126,6 +133,18 @@ import XCTest
         screen.model.page = .ask
         view.settle()
         XCTAssertEqual(model.messages.count, 2)
+
+        // A meeting that is gone is no way any more, and its conversation goes with it.
+        try await core.deleteMeeting(id: "m1")
+        model.load()
+        XCTAssertEqual(model.scope, .all)
+        let gone = try XCTUnwrap(model.messages.last?.sources.first { $0.meeting == "m1" })
+        XCTAssertFalse(gone.isThere)
+        screen.model.show(gone)
+        XCTAssertEqual(screen.model.page, .ask)
+        model.toggleSources(of: try XCTUnwrap(model.messages.last))
+        view.settle()
+        try picture("ask-source-gone")
     }
 
     func testAStopAndAFault() async throws {
@@ -165,7 +184,7 @@ import XCTest
         model.send(model.text)
         view.settle()
         XCTAssertEqual(model.text, "What did we decide?")
-        XCTAssertTrue(model.threads.isEmpty)
+        XCTAssertTrue(try core.askThreads(scope: .all).isEmpty, "no empty conversation")
         says("No AI model is set up yet")
         try picture("ask-no-model")
         try press("Open Models")
