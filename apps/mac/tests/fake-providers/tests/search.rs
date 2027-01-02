@@ -369,6 +369,11 @@ impl Case {
     }
 }
 
+/// Open items that an agent wrote.
+const LEDGER: &str = "INSERT INTO ledger_meetings (meeting_id, writer_model, marks, written_at) VALUES ('m01', 'x', 2, 1);
+        INSERT INTO ledger_items (id, folder_id, kind, text, first_meeting_id, created_at) VALUES ('i1', 'work', 'action', 'Send the offer', 'm01', 1), ('i2', 'work', 'question', 'Who pays?', 'm01', 2), ('i3', 'work', 'decision', 'We ship', 'm05', 3);
+        INSERT INTO ledger_marks (id, item_id, meeting_id, meeting_date, status, owner, reason, blocked_by, quote, quote_ok, writer_model, written_at) VALUES ('k1', 'i1', 'm01', 5, 'open', 'Ana Souza', 'late', NULL, 'q', 1, 'x', 1), ('k2', 'i1', 'm05', 9, 'changed', NULL, 'new', 'Bo', 'q', 0, 'x', 1), ('k3', 'i2', 'm01', 9, 'raised', NULL, NULL, NULL, 'q', 1, 'x', 1), ('k4', 'i3', 'm05', 2, 'done', NULL, NULL, NULL, 'q', 1, 'x', 1);";
+
 /// All but the time.
 const INDEX: &str = "SELECT c.meeting_id, ordinal, kind, segment_ids, char_start, char_end, start_ms, end_ms, token_estimate, text_hash, model_id
     FROM meeting_chunks c ORDER BY 1, 2;
@@ -1262,9 +1267,7 @@ async fn the_same_context_as_the_electron_app() {
     case.ready().await;
     case.until("the index", |s| s.ready == 24).await;
     compare("with").await;
-    case.sql("INSERT INTO ledger_meetings (meeting_id, writer_model, marks, written_at) VALUES ('m01', 'x', 2, 1);
-        INSERT INTO ledger_items (id, folder_id, kind, text, first_meeting_id, created_at) VALUES ('i1', 'work', 'action', 'Send the offer', 'm01', 1), ('i2', 'work', 'question', 'Who pays?', 'm01', 2), ('i3', 'work', 'decision', 'We ship', 'm05', 3);
-        INSERT INTO ledger_marks (id, item_id, meeting_id, meeting_date, status, owner, reason, blocked_by, quote, quote_ok, writer_model, written_at) VALUES ('k1', 'i1', 'm01', 5, 'open', 'Ana Souza', 'late', NULL, 'q', 1, 'x', 1), ('k2', 'i1', 'm05', 9, 'changed', NULL, 'new', 'Bo', 'q', 0, 'x', 1), ('k3', 'i2', 'm01', 9, 'raised', NULL, NULL, NULL, 'q', 1, 'x', 1), ('k4', 'i3', 'm05', 2, 'done', NULL, NULL, NULL, 'q', 1, 'x', 1);");
+    case.sql(LEDGER);
     let (ways, kinds) = compare("with_items").await;
     assert!(ways.len() == 4 && kinds > 100, "{ways:?} {kinds}");
     let open = case
@@ -1553,4 +1556,239 @@ async fn the_same_changes_as_the_electron_app() {
             assert!(own == theirs, "{own}\n\n{theirs}");
         }
     }
+}
+
+/// The tools that a larger model calls: each text, each mark and each line of the record.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_tools_as_the_electron_app() {
+    let case = Case::new();
+    case.fill(24);
+    case.fill_ask();
+    case.sql("UPDATE meeting_segments SET speaker_label = NULL WHERE source = 'system' AND idx % 13 = 3; UPDATE meeting_segments SET start_ms = start_ms * 9, end_ms = end_ms * 9 WHERE meeting_id IN ('m03', 'm05');");
+    let mut random = Random(97);
+    let mut call = || {
+        let r = &mut random;
+        let mut all = serde_json::Map::new();
+        let some = |r: &mut Random,
+                    name: &str,
+                    from: &[Value],
+                    all: &mut serde_json::Map<String, Value>| {
+            if r.below(3) == 0 {
+                all.insert(name.into(), r.pick(from).clone());
+            }
+        };
+        let days = [
+            json!("2026-09-25"),
+            json!("2026-10-20"),
+            json!("2026-12-01"),
+            json!("1970-01-01"),
+            json!("soon"),
+            json!(""),
+        ];
+        let meetings = [
+            json!(["m03"]),
+            json!(["m01", "m02", "m07"]),
+            json!([]),
+            json!(["gone"]),
+            json!(["m04", "gone"]),
+        ];
+        let name = [
+            "search",
+            "search",
+            "read_meeting",
+            "read_meeting",
+            "list_meetings",
+            "list_items",
+            "propose_action",
+        ][r.below(7)];
+        match name {
+            "search" => {
+                let words = [
+                    "the price of the lamp",
+                    "contrato",
+                    "Friday",
+                    "nothing like this xyz",
+                    "a b",
+                    "Søren offer",
+                    "会議",
+                ];
+                all.insert("query".into(), json!(r.pick(&words)));
+                some(r, "meeting_ids", &meetings, &mut all);
+                some(
+                    r,
+                    "kind",
+                    &[json!("transcript"), json!("summary")],
+                    &mut all,
+                );
+                some(r, "k", &[json!(1), json!(3), json!(20)], &mut all);
+                if r.below(4) == 0 {
+                    some(r, "date_from", &days, &mut all);
+                    some(r, "date_to", &days, &mut all);
+                }
+            }
+            "read_meeting" => {
+                let ids = [
+                    json!("m03"),
+                    json!("m05"),
+                    json!("m07"),
+                    json!("m01"),
+                    json!("gone"),
+                ];
+                all.insert("meeting_id".into(), r.pick(&ids).clone());
+                some(
+                    r,
+                    "part",
+                    &[json!("transcript"), json!("transcript"), json!("summary")],
+                    &mut all,
+                );
+                some(
+                    r,
+                    "from_minute",
+                    &[json!(0), json!(1.5), json!(15), json!(40), json!(900)],
+                    &mut all,
+                );
+            }
+            "list_meetings" => {
+                some(r, "date_from", &days, &mut all);
+                some(r, "date_to", &days, &mut all);
+                some(
+                    r,
+                    "participant",
+                    &[json!("ana"), json!("ELODIE"), json!("nobody"), json!("")],
+                    &mut all,
+                );
+                some(r, "limit", &[json!(1), json!(5), json!(60)], &mut all);
+            }
+            "list_items" => {
+                some(
+                    r,
+                    "kind",
+                    &[json!("action"), json!("decision"), json!("question")],
+                    &mut all,
+                );
+                some(
+                    r,
+                    "status",
+                    &[json!("open"), json!("done"), json!("all")],
+                    &mut all,
+                );
+                some(
+                    r,
+                    "owner",
+                    &[json!("ana"), json!("Søren"), json!("nobody")],
+                    &mut all,
+                );
+                some(r, "meeting_ids", &meetings, &mut all);
+                some(r, "limit", &[json!(1), json!(50)], &mut all);
+            }
+            _ => {
+                let kinds = [
+                    json!("rename_meeting"),
+                    json!("set_action_item_done"),
+                    json!("move_meeting"),
+                ];
+                all.insert("type".into(), r.pick(&kinds).clone());
+                some(r, "meeting", &[json!("M1"), json!("M99")], &mut all);
+                some(r, "item", &[json!("A1"), json!("A99")], &mut all);
+                some(r, "title", &[json!("New")], &mut all);
+                some(r, "folder", &[json!("F1"), Value::Null], &mut all);
+            }
+        }
+        json!([name, all])
+    };
+    let scopes = [
+        json!({"kind": "all", "id": null}),
+        json!({"kind": "folder", "id": "work"}),
+        json!({"kind": "meeting", "id": "m03"}),
+        json!({"kind": "meeting", "id": "m07"}),
+    ];
+    let questions: Vec<Value> = (0..240)
+        .map(|n| json!({"scope": scopes[n % 4], "question": "rename Talk 3", "calls": (0..6).map(|_| call()).collect::<Value>()}))
+        .collect();
+    let run = async |when: &str| {
+        let copy = case.dir.path().join(format!("tools-{when}.db"));
+        case.sql(&format!("VACUUM INTO '{}';", text(&copy)));
+        let theirs = case.electron(&copy, "tools", &questions);
+        let (mut kinds, mut dated) = (std::collections::HashSet::new(), 0);
+        for (q, theirs) in questions.iter().zip(theirs) {
+            let calls: Vec<(&str, Value)> = q["calls"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|c| (c[0].as_str().unwrap(), c[1].clone()))
+                .collect();
+            // Without the search by meaning, the Electron app forgets the dates of the question.
+            let forgets = |c: &(&str, Value)| {
+                c.0 == "search"
+                    && ["date_from", "date_to"].iter().any(|d| {
+                        c.1[*d]
+                            .as_str()
+                            .is_some_and(|t| t.starts_with("20") || t.starts_with("19"))
+                    })
+            };
+            if calls.iter().any(forgets) {
+                dated += 1;
+                continue;
+            }
+            let own = case
+                .core
+                .ask_tools(&q["scope"], "rename Talk 3", &calls)
+                .await
+                .unwrap();
+            for key in ["texts", "steps", "cites", "proposed"] {
+                assert_eq!(own[key], theirs[key], "{when}: {key} of {q}");
+            }
+            for (call, text) in calls.iter().zip(own["texts"].as_array().unwrap()) {
+                kinds.insert(format!("{} {text}", call.0));
+            }
+        }
+        println!(
+            "{when}: {} questions, {dated} left out, {} different texts",
+            questions.len(),
+            kinds.len()
+        );
+        assert!(kinds.len() > 100 && dated < 60);
+    };
+    run("without").await;
+    case.ready().await;
+    case.until("the index", |s| s.ready == 24).await;
+    run("with").await;
+    case.sql(LEDGER);
+    run("with_items").await;
+    let dated = json!({"query": "Friday", "date_from": "2026-10-20", "date_to": "2026-10-30"});
+    let found = case
+        .core
+        .ask_tools(&scopes[0], "", &[("search", dated)])
+        .await
+        .unwrap();
+    assert!(
+        found["cites"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|c| (1_792_400_000_000..1_793_500_000_000)
+                .contains(&c["started_at"].as_i64().unwrap())),
+        "{found}"
+    );
+    // What the schemas refuse is a text for the model.
+    let wrong = [
+        ("search", json!({"k": 3})),
+        ("search", json!({"query": "x"})),
+        ("search", json!({"query": "xx", "k": 99})),
+        ("read_meeting", json!({"meeting_id": "m03", "part": "all"})),
+        ("list_items", json!([])),
+        ("rm", json!({})),
+    ];
+    let found = case.core.ask_tools(&scopes[0], "", &wrong).await.unwrap();
+    assert_eq!(
+        found["texts"],
+        json!([
+            "Invalid input for tool search: query is missing",
+            "Invalid input for tool search: query: the text is too short",
+            "Invalid input for tool search: k: expected a number from 1 to 20",
+            "Invalid input for tool read_meeting: part: expected one of [\"summary\",\"transcript\"]",
+            "Invalid input for tool list_items: expected an object",
+            "There is no tool 'rm'. Available tools: search, read_meeting, list_meetings, list_items, propose_action.",
+        ])
+    );
 }

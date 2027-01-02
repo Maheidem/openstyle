@@ -228,6 +228,25 @@ impl Db {
         Ok(text.flatten())
     }
 
+    /// Who speaks in this time, without the texts.
+    pub fn ask_voices(&self, meeting: &str, from: i64, to: i64) -> Result<Vec<Said>, Error> {
+        let sql = "SELECT DISTINCT speaker_label, source FROM meeting_segments
+            WHERE meeting_id = ?1 AND status = 'ok' AND start_ms >= ?2 AND start_ms <= ?3";
+        let row = |r: &Row| {
+            Ok(Said {
+                is_mic: r.get::<_, String>(1)? == "mic",
+                start_ms: from,
+                end_ms: None,
+                label: r.get(0)?,
+                text: String::new(),
+            })
+        };
+        let mut rows = self.conn.prepare_cached(sql)?;
+        Ok(rows
+            .query_map(params![meeting, from, to], row)?
+            .collect::<Result<_, _>>()?)
+    }
+
     /// The open items of these meetings, and only what these meetings say about them. `None`: nobody wrote any for
     /// them, so the summaries count.
     pub fn ask_ledger(&self, meetings: &[String]) -> Result<Option<Vec<Entry>>, Error> {

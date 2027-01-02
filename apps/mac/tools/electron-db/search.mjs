@@ -5,6 +5,7 @@
 //   node search.mjs <file> memory < meetings  what a summary reads of earlier meetings
 //   node search.mjs <file> context < questions  what Ask reads before it answers
 //   node search.mjs <file> changes < questions  what Ask does with some proposals of a model
+//   node search.mjs <file> tools < questions    what the tools of Ask give a model
 //
 // The environment gives the false programs and the folder of the models.
 import { readFileSync, realpathSync } from "node:fs";
@@ -74,6 +75,36 @@ if (mode === "index") {
       }
     });
     say([text, all]);
+  }
+} else if (mode === "tools") {
+  const { createAskTools } = await server("chat/chat-tools.ts");
+  const { SourceMap } = await server("chat/types.ts");
+  const { buildActionRegistry } = await server("chat/actions.ts");
+  for (const line of readFileSync(0, "utf8").split("\n").filter(Boolean)) {
+    const { scope, question, calls } = JSON.parse(line);
+    const sources = new SourceMap();
+    const steps = [];
+    const proposals = [];
+    const tools = createAskTools({
+      db,
+      scope,
+      sources,
+      signal: new AbortController().signal,
+      steps,
+      actionRegistry: buildActionRegistry(db, scope, question),
+      collectedProposals: proposals,
+    });
+    const texts = [];
+    for (const [name, input] of calls) {
+      const valid = tools[name].inputSchema.parse(input);
+      texts.push(await tools[name].execute(valid));
+    }
+    say({
+      texts,
+      steps: steps.map(({ name, rows, note }) => [name, rows, note]),
+      cites: sources.allCites(),
+      proposed: proposals.map((p) => p.summary),
+    });
   }
 } else if (mode === "memory") {
   const { loadFolderMemory } = await server(

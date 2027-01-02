@@ -417,57 +417,82 @@ impl Core {
         within: Within,
         most: usize,
     ) -> Result<(Vec<Place>, String), CoreError> {
-        let scope = Scope {
-            within: within.clone(),
-            ..Scope::default()
-        };
-        let way = Way::NearAndWords { answers: ANSWERS };
-        match self.find(Question::Text(text), &scope, way, most).await {
-            Ok(hits) => {
-                let sorted = hits.iter().any(|h| h.answers.is_some());
-                let pieces: Vec<Piece> = hits.into_iter().map(|h| h.piece).collect();
-                let places = self.read_places(pieces)?;
-                if !places.is_empty() {
-                    let how = if sorted { "ok" } else { "unavailable" };
-                    return Ok((places, format!("hybrid:{how}")));
-                }
+        if let Some((pieces, sorted)) = self.near(text, &within, None, most).await? {
+            let places = self.read_places(pieces)?;
+            if !places.is_empty() {
+                let how = if sorted { "ok" } else { "unavailable" };
+                return Ok((places, format!("hybrid:{how}")));
             }
-            Err(CoreError::Cancelled) => return Err(CoreError::Cancelled),
-            Err(_) => {}
         }
-        let pieces = {
-            let db = self.db();
-            let (only, folders) = match within {
-                Within::Meeting(id) => (Some(vec![id]), None),
-                Within::Folder(id) => (
-                    None,
-                    Some(
-                        db.folder_with_inner(&id)
-                            .map_err(database)?
-                            .unwrap_or_else(|| vec![id]),
-                    ),
-                ),
-                Within::OnlyFolder(id) => (None, Some(vec![id])),
-                Within::NoFolder => (None, Some(vec![String::new()])),
-                Within::All => (None, None),
-            };
-            let find = Find {
-                model: "",
-                count: most,
-                only: only.as_deref(),
-                not: &[],
-            };
-            let query = openstyle_search::query::fts(text);
-            db.with_words(&query, folders.as_deref(), &find)
-                .map_err(database)?
-        };
-        let places = self.read_places(pieces)?;
+        let places = self.read_places(self.worded(text, &within, None, None, most)?)?;
         let how = if places.is_empty() {
             "none"
         } else {
             "fts_fallback"
         };
         Ok((places, how.into()))
+    }
+
+    /// The places that are near in their meaning, or have the words, and whether the second model sorted them.
+    /// `None`: this search does not work now.
+    pub(crate) async fn near(
+        &self,
+        text: &str,
+        within: &Within,
+        time: Option<(i64, i64)>,
+        most: usize,
+    ) -> Result<Option<(Vec<Piece>, bool)>, CoreError> {
+        let scope = Scope {
+            within: within.clone(),
+            time,
+            ..Scope::default()
+        };
+        let way = Way::NearAndWords { answers: ANSWERS };
+        match self.find(Question::Text(text), &scope, way, most).await {
+            Ok(hits) => {
+                let sorted = hits.iter().any(|h| h.answers.is_some());
+                Ok(Some((hits.into_iter().map(|h| h.piece).collect(), sorted)))
+            }
+            Err(CoreError::Cancelled) => Err(CoreError::Cancelled),
+            Err(_) => Ok(None),
+        }
+    }
+
+    /// The places with the words of the text. It needs no model.
+    pub(crate) fn worded(
+        &self,
+        text: &str,
+        within: &Within,
+        only: Option<&[String]>,
+        time: Option<(i64, i64)>,
+        most: usize,
+    ) -> Result<Vec<Piece>, CoreError> {
+        let db = self.db();
+        let (mut only, mut folders) = (only.map(<[String]>::to_vec), None);
+        match within {
+            Within::Meeting(id) => only = Some(vec![id.clone()]),
+            Within::Folder(id) => {
+                let all = db.folder_with_inner(id).map_err(database)?;
+                folders = Some(all.unwrap_or_else(|| vec![id.clone()]));
+            }
+            Within::OnlyFolder(id) => folders = Some(vec![id.clone()]),
+            Within::NoFolder => folders = Some(vec![String::new()]),
+            Within::All => {}
+        }
+        if time.is_some() {
+            let mut some = db.meetings_with(&[], time).map_err(database)?;
+            some.retain(|id| only.as_ref().is_none_or(|o| o.contains(id)));
+            only = Some(some);
+        }
+        let find = Find {
+            model: "",
+            count: most,
+            only: only.as_deref(),
+            not: &[],
+        };
+        let query = openstyle_search::query::fts(text);
+        db.with_words(&query, folders.as_deref(), &find)
+            .map_err(database)
     }
 
     fn read_places(&self, pieces: Vec<Piece>) -> Result<Vec<Place>, CoreError> {
