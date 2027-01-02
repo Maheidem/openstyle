@@ -92,6 +92,7 @@ import XCTest
         await screen.until("the first words") { self.model.live?.text.isEmpty == false }
         view.settle()
         says("Writes")
+        try clean()
         try view.picture("ask-live")
         XCTAssertNotNil(view.voices.first { $0.label == "Stop" && $0.isControl })
         await answered()
@@ -142,9 +143,9 @@ import XCTest
         XCTAssertFalse(gone.isThere)
         screen.model.show(gone)
         XCTAssertEqual(screen.model.page, .ask)
-        model.toggleSources(of: try XCTUnwrap(model.messages.last))
         view.settle()
-        try picture("ask-source-gone")
+        says("This meeting was deleted")
+        try picture("ask-source-gone", height: 1_400)
     }
 
     func testAStopAndAFault() async throws {
@@ -253,6 +254,7 @@ import XCTest
         screen.model.page = .settings
         view.settle()
         says("Changes without a question")
+        screen.app.window!.setContentSize(NSSize(width: 1_080, height: 2_400)); view.settle()
         try view.picture("ask-settings")
         try press("Ask me again in Shop")
         view.settle()
