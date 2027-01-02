@@ -417,7 +417,7 @@ import XCTest
         try await begin()
         let window = screen.app.window!
         window.setContentSize(NSSize(width: 760, height: 480))
-        func hasList(_ when: String) { view.settle(); 
+        func hasList(_ when: String) { view.settle();
             let button = view.voices.first { $0.label == "All conversations" && $0.isControl && $0.enabled }
             XCTAssertTrue(button.map { window.frame.contains($0.frame) } == true, "\(when): \(button?.frame ?? .zero) in \(window.frame)")
         }
