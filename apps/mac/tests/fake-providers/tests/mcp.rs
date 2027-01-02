@@ -982,3 +982,62 @@ async fn the_meetings_are_the_ones_of_the_electron_app() {
         ("meeting_summary_versions", "meeting_id, markdown, summary_json, llm_provider, replaced_at"),
     ]);
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_conversations_are_the_ones_of_the_electron_app() {
+    let trace = json!({"scope": {"kind": "all"}, "intent": null, "router": "skipped", "steps": [{"stage": "answer", "name": "direct", "rows": 1, "ms": 5, "note": null}],
+        "calls": 1, "sources_dropped": [], "history_turns_dropped": 0, "source_tokens": 5});
+    let cite = json!([{"label": "S1", "kind": "summary", "meeting_id": "m02", "title": "Review é", "started_at": 5, "start_ms": null, "item_id": null, "text": "x"}]);
+    let blocks = json!([{"kind": "markdown", "text": "On Friday [S1].", "cites": ["S1"]}]);
+    let rows = library()
+        + &format!(
+            "INSERT INTO chat_threads (id, meeting_id, folder_id, title, created_at, updated_at) VALUES ('t1', NULL, NULL, 'When?', 1, 5), ('t2', NULL, NULL, NULL, 2, 9), ('t3', 'm02', NULL, 'Of a meeting', 3, 3), ('t4', NULL, 'plan', 'Of a folder', 4, 4);
+             INSERT INTO chat_messages (thread_id, role, content, blocks_json, cites_json, trace_json, run_id, model_id, provider, ms, created_at) VALUES
+               ('t1', 'user', 'When do we ship?', '[]', '[]', NULL, NULL, NULL, NULL, NULL, 1), ('t1', 'assistant', 'On Friday [S1].', '{blocks}', '{cite}', '{trace}', 'r', 'gemma', 'server', 1400, 2),
+               ('t1', 'user', 'And?', NULL, NULL, NULL, NULL, NULL, NULL, NULL, 3), ('t1', 'assistant', 'broken', '{{', '[]', NULL, NULL, NULL, NULL, NULL, 4);\n"
+        );
+    let mut both = Both::new(&rows);
+    for args in [
+        json!({}),
+        json!({ "limit": 1 }),
+        json!({ "meeting_id": "m02" }),
+        json!({ "meeting_id": "nope" }),
+        json!({ "path": "work/plan" }),
+        json!({ "folder_id": "work" }),
+        json!({ "folder_id": "work", "path": "work" }),
+    ] {
+        both.call("list_ask_threads", args).await;
+    }
+    for id in ["t1", "t2", "t3", "t4", "nope"] {
+        both.call("get_ask_thread", json!({ "thread_id": id }))
+            .await;
+    }
+    for (id, title) in [("t1", " Ship "), ("t2", "  "), ("nope", "x")] {
+        both.call(
+            "rename_ask_thread",
+            json!({ "thread_id": id, "title": title }),
+        )
+        .await;
+    }
+    for args in [
+        json!({ "thread_id": "t3" }),
+        json!({ "thread_id": "t3", "confirm": true }),
+        json!({ "thread_id": "t3", "confirm": true }),
+    ] {
+        both.call("delete_ask_thread", args).await;
+    }
+    both.call("search_meetings", json!({ "query": "budget" }))
+        .await;
+    both.call(
+        "search_meetings",
+        json!({ "query": "budget", "path": "nope" }),
+    )
+    .await;
+    both.end(&[
+        (
+            "chat_threads",
+            "id, title, meeting_id, folder_id, updated_at",
+        ),
+        ("chat_messages", "thread_id, content, blocks_json"),
+    ]);
+}

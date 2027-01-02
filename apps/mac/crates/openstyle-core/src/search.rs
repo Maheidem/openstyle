@@ -33,7 +33,7 @@ const PIECES: usize = 46;
 const EACH: usize = 50;
 /// UTF-16 units of a text for the second model, and of a text for the person.
 const ANSWER: usize = 3_000;
-const SHOWN: usize = 400;
+pub(crate) const SHOWN: usize = 400;
 const MOST: usize = 50;
 
 pub struct Search {

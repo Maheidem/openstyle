@@ -1,5 +1,6 @@
 //! The tools that the agents call through the door (`openstyle-agents`). The names, the answers and the sentences are
 //! those of the Electron app.
+mod ask;
 mod folders;
 mod history;
 mod items;
@@ -151,6 +152,11 @@ impl Core {
             "set_summary" => self.set_summary(args, agent),
             "start_meeting_job" => self.start_meeting_job(args).await,
             "cancel_meeting_job" => self.cancel_job(args),
+            "search_meetings" => self.search_tool(args).await,
+            "list_ask_threads" => self.list_ask_threads(args),
+            "get_ask_thread" => self.get_ask_thread(args),
+            "rename_ask_thread" => self.rename_thread(args),
+            "delete_ask_thread" => self.delete_thread(args),
             "list_folders" => self.list_folders(args),
             "create_folder" => self.create_folder(args),
             "update_folder" => self.update_folder(args),
