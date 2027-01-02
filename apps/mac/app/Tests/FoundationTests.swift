@@ -75,7 +75,8 @@ import XCTest
             all.append("fluidaudio-diarize")
             XCTAssertTrue(models.hasPrefix(Bundle.main.bundlePath))
             let probe = try run("fluidaudio-diarize", ["--probe", "--models-dir", models])
-            XCTAssertEqual(probe.text.trimmingCharacters(in: .whitespacesAndNewlines), "READY")
+            // Core ML can print a warning of its own before the answer.
+            XCTAssertEqual(probe.text.split(whereSeparator: \.isNewline).last, "READY", probe.text)
             let none = try run("fluidaudio-diarize", ["--probe", "--models-dir", screen.dir.path])
             XCTAssertTrue(none.text.contains("NOT_READY"), "it looks only in this folder: \(none.text)")
         }

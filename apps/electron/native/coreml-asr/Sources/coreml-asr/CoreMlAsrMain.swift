@@ -7,6 +7,7 @@ import Foundation
 /// - L039: Duplicates fd 1 into `protocolFd` and redirects fd 1 -> stderr
 ///   before loading CoreML/FluidAudio, so framework logs never corrupt JSONL.
 /// - L044: Exits immediately on stdin EOF (broken pipe from parent crash).
+/// - Not in a file with the name `main.swift`: an older Swift (Xcode 26.3, as on GitHub) refuses `@main` there.
 @main struct CoreMlAsrMain {
     static func main() async {
         // L039: Isolate JSONL protocol stream from stdout.
