@@ -1,6 +1,10 @@
 // Lets node run the TypeScript source of the Electron app without a build step.
 import { readFileSync } from "node:fs";
-import { registerHooks, stripTypeScriptTypes } from "node:module";
+import {
+  createRequire,
+  registerHooks,
+  stripTypeScriptTypes,
+} from "node:module";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -9,16 +13,20 @@ export const repo = resolve(
   "../../../..",
 );
 
-// Node removes types, but it cannot read a field in the list of a constructor. The MCP tools have one such class.
-const plain = (source) =>
-  stripTypeScriptTypes(
-    source
-      .replace(/\breadonly (\w+\??:)/g, "$1")
-      .replace(
-        /private constructor\(private (\w+): ([^)]*)\) \{\}/,
-        "private $1: $2; private constructor($1: $2) { this.$1 = $1; }",
-      ),
-  );
+// Node removes types, but it cannot read a field in the list of a constructor. TypeScript can, and it is slower.
+const plain = (source) => {
+  try {
+    return stripTypeScriptTypes(source);
+  } catch (error) {
+    if (error.code !== "ERR_UNSUPPORTED_TYPESCRIPT_SYNTAX") throw error;
+    const ts = createRequire(`${repo}/apps/server/package.json`)("typescript");
+    const { ESNext: module } = ts.ModuleKind;
+    const { ESNext: target } = ts.ScriptTarget;
+    return ts.transpileModule(source, {
+      compilerOptions: { module, target, verbatimModuleSyntax: true },
+    }).outputText;
+  }
+};
 
 registerHooks({
   load(url, context, next) {
@@ -41,6 +49,8 @@ registerHooks({
     try {
       return next(specifier, context);
     } catch (error) {
+      if (error.code === "ERR_UNSUPPORTED_DIR_IMPORT")
+        return next(`${specifier}/index.ts`, context);
       if (!/^\.\.?\/.*\.js$/.test(specifier)) throw error;
       return next(`${specifier.slice(0, -3)}.ts`, context);
     }
