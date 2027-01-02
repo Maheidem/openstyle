@@ -1992,6 +1992,11 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func addVocabulary(term: String, notes: String?) throws  -> Int64
     
     /**
+     * Off until the person turns it on, as in the Electron app.
+     */
+    func askHotkey() throws  -> AskHotkey
+    
+    /**
      * Cancels each running dictation.
      */
     func cancelDictations() 
@@ -2040,6 +2045,11 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
      * The number of entries that are gone.
      */
     func removeVocabulary(ids: [Int64]) throws  -> UInt32
+    
+    /**
+     * `None`: the usual one.
+     */
+    func setAskHotkey(accelerator: String?) throws 
     
     func setDefaultModel(kind: ModelKind, model: ModelChoice) throws 
     
@@ -2703,6 +2713,18 @@ open func addVocabulary(term: String, notes: String?)throws  -> Int64  {
 }
     
     /**
+     * Off until the person turns it on, as in the Electron app.
+     */
+open func askHotkey()throws  -> AskHotkey  {
+    return try  FfiConverterTypeAskHotkey_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_ask_hotkey(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
      * Cancels each running dictation.
      */
 open func cancelDictations()  {try! rustCall() {
@@ -2844,6 +2866,18 @@ open func removeVocabulary(ids: [Int64])throws  -> UInt32  {
         FfiConverterSequenceInt64.lower(ids),uniffiCallStatus
     )
 })
+}
+    
+    /**
+     * `None`: the usual one.
+     */
+open func setAskHotkey(accelerator: String?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_set_ask_hotkey(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(accelerator),uniffiCallStatus
+    )
+}
 }
     
 open func setDefaultModel(kind: ModelKind, model: ModelChoice)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
@@ -5764,6 +5798,9 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_add_vocabulary() != 55965) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_ask_hotkey() != 17135) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_dictations() != 10259) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5795,6 +5832,9 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_remove_vocabulary() != 50242) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_set_ask_hotkey() != 35259) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_set_default_model() != 3884) {

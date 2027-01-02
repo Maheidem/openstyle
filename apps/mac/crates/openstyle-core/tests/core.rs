@@ -1,6 +1,6 @@
 use openstyle_core::{
-    Cancel, CoreError, DictationOptions, ModelChoice, ModelKind, OpenstyleCore, Programs,
-    SecretStore,
+    AskHotkey, Cancel, CoreError, DictationOptions, ModelChoice, ModelKind, OpenstyleCore,
+    Programs, SecretStore,
 };
 use std::{
     collections::HashMap,
@@ -201,4 +201,48 @@ fn hotkeys_of_the_settings() {
     );
     set("language_hotkeys", "broken");
     assert_eq!(all().len(), 1);
+}
+
+#[test]
+fn the_hotkey_of_ask() {
+    let dir = tempfile::tempdir().unwrap();
+    let core = core(&dir);
+    let set = |key: &str, value: &str| core.set_setting(key.into(), Some(value.into())).unwrap();
+    let ask = || core.ask_hotkey().unwrap();
+    let first = ask();
+    assert_eq!(first.accelerator, "Control+Alt+K");
+    assert!(!first.is_on && !first.is_taken);
+    assert_eq!(first.after, ["Control+Alt"]);
+    set("meeting_chat_enabled", "true");
+    assert!(ask().is_on);
+
+    core.set_ask_hotkey(Some("cmd+shift+j".into())).unwrap();
+    assert_eq!(
+        (&*ask().accelerator, ask().after),
+        ("Command+Shift+J", vec![])
+    );
+    for bad in ["Control+Alt", "K", "", "Fn", "alt+control"] {
+        assert!(core.set_ask_hotkey(Some(bad.into())).is_err(), "{bad}");
+    }
+    assert_eq!(ask().accelerator, "Command+Shift+J");
+
+    // A dictation can get the same keys later. It goes first.
+    set(
+        "language_hotkeys",
+        r#"{"pt":"Shift+Command+J","de":"Shift+Command"}"#,
+    );
+    assert!(ask().is_taken);
+    assert_eq!(ask().after, ["Shift+Command"]);
+    assert!(core.set_ask_hotkey(Some("Command+Shift+J".into())).is_err());
+    core.set_ask_hotkey(None).unwrap();
+    assert!(
+        ask()
+            == AskHotkey {
+                is_on: true,
+                ..first
+            }
+    );
+    // What the Electron app saved and cannot use.
+    set("chat_hotkey", "Control+Alt");
+    assert_eq!(ask().accelerator, "Control+Alt+K");
 }

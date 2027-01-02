@@ -120,6 +120,19 @@ pub struct DictationHotkey {
     pub language: Option<String>,
 }
 
+/// The hotkey that opens the small window for a question.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct AskHotkey {
+    pub accelerator: String,
+    /// The person wants it.
+    pub is_on: bool,
+    /// A dictation has the same keys, and it goes first.
+    pub is_taken: bool,
+    /// The hotkeys of a dictation that go down before this one: Control and Option before Control, Option and K. Such
+    /// a dictation must wait a moment for the last key.
+    pub after: Vec<String>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
 pub enum ModelKind {
     Voice,

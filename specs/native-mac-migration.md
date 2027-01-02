@@ -915,7 +915,7 @@ In the 2 other questions, Gemma gives an empty answer. The Electron app saves it
 - **In a narrow window** the way to the list of conversations stays above the answer. An example, or a question from another page, never takes the place of what the person wrote.
 - **Limits:** an answer has 256 KB at the most, a step 8 calls of tools, a change 50 meetings or tags, and a stream 64 MB. What the model reads fits its budget, also when the first part alone is longer. The schemas that the model reads stay those of the Electron app: the app checks the limits itself.
 - **Different from the Electron app, on purpose:**
-  - The page always shows. Nothing runs before a question, so the switch `meeting_chat_enabled` has no use here. The row stays as it is.
+  - The page always shows, because nothing runs before a question. The switch `meeting_chat_enabled` is only for the small window of phase 3-4b.
   - The word search also looks at the dates.
   - An empty answer is a fault. An answer that the model or the time cuts stays, and the page says so.
   - The same question again after a fault is not a second question.
@@ -930,3 +930,21 @@ In the 2 other questions, Gemma gives an empty answer. The Electron app saves it
 - **Not here:** the window over other apps (3-4b), and the open items of the MCP server (3-5).
 
 **Not proven:** a conversation with a real cloud.
+
+## 28. Phase 3-4b Evidence: Ask from Any App (2027-01-02)
+
+With `OpenstyleDesignSystem` 1.5.9.
+
+| What | File |
+|---|---|
+| The rules of the shortcut | `crates/openstyle-core/src/keys.rs`, `lib.rs` (`ask_hotkey`) |
+| The small window, and the wait of a dictation | `app/Sources/Ask/AskBubble.swift` |
+| The keys of both, and what is in sight | `app/Sources/App/AppModel.swift` |
+
+- **The shortcut:** Control, Option and K, or another one with a modifier and a key. It is off until the person turns on "Ask from any app" in Settings. The switch is the one of the Electron app (`meeting_chat_enabled`), so who had it on has it on. Here it is only for this window, and the page always shows. A dictation with the same keys goes first, and Settings says so. Settings also says when the shortcut needs the permission Accessibility, with the way to it.
+- **The wait:** the shortcut of a dictation can be the start of this one: Control and Option come before K. Only then, and only while the window is on and its shortcut works, a dictation waits 150 ms for the last key. The end of a dictation never waits. A short tap is what it was. A dictation that runs keeps its keys.
+- **The window:** it looks at the open meeting or folder, else at all meetings. It starts a new conversation, but an answer that still comes, or that ended while the window was closed, is there first, with its own scope. The next time after the person saw it, or after the page took it, there is a new one. It shows the last question with its answer, the sources and the changes. One button asks the same question one step wider: the folder, the folder around it, all meetings. A change has only "Do it" and "No" there, because "Always in <folder>" asks first and needs the page. "Open in Ask" goes on with the same conversation on the page. What the person wrote on the page stays, and then the words of the small window stay there too. Without a meeting, the window says that Ask needs one. The other app stays in front. An answer goes on when the window closes.
+- **Compared with the Electron code:** which accelerators are good, which ones have a key, and which one comes before which: equal for all pairs of 28 names (`keys.mjs`).
+- **Different from the Electron app, on purpose:** the same keys close the window again. Words that did not go are still there the next time. In the mode "Toggle", the end of a dictation does not wait. "Ask in <folder>" is a new conversation there.
+
+**Not proven:** real keys, and the window over a real app in full screen. Both need the person at the Mac.

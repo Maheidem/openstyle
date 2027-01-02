@@ -784,6 +784,8 @@ import XCTest
         override func searchWords(question: String) -> [String] { calls.append("search words"); return [] }
         override func searchMeetings(question: String, within: MeetingsIn, tags: [String], most: UInt32) async throws -> [SearchHit] { calls.append("search"); return [] }
         static let hit = SearchHit(id: 1, meeting: "a", title: nil, startedAt: 1, folder: nil, place: .transcript(startMs: 0, endMs: 1), segments: ["l"], text: "Hi.", score: 1)
+        override func askHotkey() throws -> AskHotkey { calls.append("ask hotkey"); return AskHotkey(accelerator: "Control+Alt+K", isOn: false, isTaken: false, after: []) }
+        override func setAskHotkey(accelerator: String?) throws { calls.append("set ask hotkey") }
         override func askAllowedFolders() throws -> [AskFolder] { calls.append("ask folders"); return [] }
         override func disallowAskFolder(id: String) throws { calls.append("disallow") }
         override func askThreads(scope: AskScope) throws -> [AskThread] { calls.append("ask threads"); return [Self.thread] }
@@ -1066,6 +1068,8 @@ import XCTest
             settings.set(cues: false)
             settings.set(retention: 7)
             settings.set(hotkey: nil, for: "pt")
+            settings.set(askHotkey: nil)
+            settings.askAgain(in: AskFolder(id: "f", name: "F"))
             settings.choose("pt")
             settings.clearHistory()
             await settings.set(usesCalendar: true)
@@ -1090,7 +1094,7 @@ import XCTest
             try? await Task.sleep(for: .milliseconds(30))
         }
         await all()
-        let ways: Set = ["hotkeys", "own languages", "set languages", "language hotkey", "set owner_name", "older", "clear", "access", "vocabulary", "add Nguyen", "remove", "rules", "set rules", "preset", "set cleanup_custom_prompt", "history", "events"]
+        let ways: Set = ["hotkeys", "own languages", "set languages", "language hotkey", "ask hotkey", "set ask hotkey", "disallow", "set owner_name", "older", "clear", "access", "vocabulary", "add Nguyen", "remove", "rules", "set rules", "preset", "set cleanup_custom_prompt", "history", "events"]
         XCTAssertEqual(ways.subtracting(core.calls), [], "each way leads to the core")
 
         settings.owner = "Ana"

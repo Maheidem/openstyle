@@ -14,15 +14,7 @@ struct SettingsView: View {
             OSSection("Dictation") { OSList(framed: false) { dictation } }
             OSSection("Languages") { OSList(framed: false) { languages } }
             OSSection("Meetings") { OSList(framed: false) { meetings } }
-            if !model.askFolders.isEmpty {
-                OSSection("Ask") {
-                    OSList(framed: false) {
-                        OSSettingRow("Changes without a question", note: "In these folders and the folders in them, Ask changes titles, tags, folders, speakers and tasks at once.", stacked: true) {
-                            OSFlow { ForEach(model.askFolders, id: \.id) { folder in OSToken(folder.name, removeLabel: "Ask me again in \(folder.name)") { model.askAgain(in: folder) } } }
-                        }
-                    }
-                }
-            }
+            OSSection("Ask") { OSList(framed: false) { ask } }
             OSSection("Permissions") { OSList(framed: false) { permissions } }
             OSSection("History") { OSList(framed: false) { history } }
             OSSection("General") {
@@ -137,6 +129,26 @@ struct SettingsView: View {
     }
 
     /// The words of the recorder. An empty one says "Set".
+    @ViewBuilder private var ask: some View {
+        OSSettingRow("Ask from any app", note: "A shortcut opens a small window for a question about your meetings.") { OSToggle("Ask from any app", isOn: Binding { model.askHotkey?.isOn == true } set: { model.set(asksAnywhere: $0) }, labelHidden: true) }
+        if let hotkey = model.askHotkey, hotkey.isOn {
+            let keys = OSHotkey(accelerator: hotkey.accelerator), works = !hotkey.isTaken && !app.askHotkeyFault && app.accessibilityAllowed
+            OSSettingRow("Shortcut for Ask", note: !works ? nil : hotkey.after.isEmpty ? "Press it again to close the window." : "A dictation starts a moment later, because its shortcut begins with the same keys.") {
+                VStack(alignment: .leading, spacing: OSSpace.space2) {
+                    OSHotkeyRecorder("Shortcut for Ask", hotkey: Binding { keys } set: { model.set(askHotkey: $0) }, texts: .init(change: "Change", clear: "Use ⌃⌥K", cancel: "Cancel", press: "Press the keys. Esc cancels", release: "Let go to save", needsModifier: "Add a modifier", taken: "Use a modifier and a key that no dictation has"), canClear: keys?.caps != ["⌃", "⌥", "K"], isTaken: { model.isNotForAsk($0) }, onRecording: { app.records($0, for: "ask") })
+                    if hotkey.isTaken { OSNotice("A dictation has this shortcut now, so it does not open Ask.", tone: .warning) } else if !app.accessibilityAllowed {
+                        OSNotice("Turn on Accessibility. This shortcut needs it.", tone: .warning) { OSButton("Open Accessibility settings", size: .sm) { app.devices.openSettings(.accessibility) } }
+                    } else if app.askHotkeyFault { OSNotice("This shortcut does not work now. Openstyle tries it again.", tone: .warning) }
+                }
+            }
+        }
+        if !model.askFolders.isEmpty {
+            OSSettingRow("Changes without a question", note: "In these folders and the folders in them, Ask changes titles, tags, folders, speakers and tasks at once.", stacked: true) {
+                OSFlow { ForEach(model.askFolders, id: \.id) { folder in OSToken(folder.name, removeLabel: "Ask me again in \(folder.name)") { model.askAgain(in: folder) } } }
+            }
+        }
+    }
+
     private func texts(_ shortcut: OSHotkey?) -> OSHotkeyRecorder.Texts {
         .init(change: shortcut == nil ? "Set" : "Change", clear: "Clear", cancel: "Cancel", press: "Press the keys. Esc cancels", release: "Let go to save", needsModifier: "Add a modifier", taken: "Another dictation shortcut uses these keys")
     }
