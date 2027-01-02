@@ -1053,3 +1053,7 @@ With `OpenstyleDesignSystem` 1.5.9.
 4. When the person works in the Electron app after the way back and then comes to this app again, the data of the Electron app counts. What this app had stays in `openstyle-native-<seconds>.sqlite`. No screen shows it.
 
 **Proven** with the server code of the Electron app on fictional data: all rows of all tables, also those that are only in the WAL; each byte of the old files; the reads of the Electron app after the way back; older, newer and damaged data; a crash in the middle.
+
+**Proven with real models,** by hand with the GPU lock (`the_programs_of_the_app_hear_a_sentence`): the programs in the built app hear a sentence of the voice of macOS word for word, also from an M4A file. Whisper base, Cohere Transcribe 2 Nano on Core ML, and Qwen3 0.6B with the MLX program of this source. The sound of a person was not used.
+
+**Not proven:** the data of a real person, and the program for the MLX models from a published release.
