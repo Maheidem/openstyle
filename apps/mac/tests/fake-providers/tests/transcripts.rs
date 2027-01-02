@@ -202,10 +202,16 @@ impl Case {
 }
 
 fn sql(data: &Path, sql: &str) -> String {
+    sqlite("-json", data, sql)
+}
+
+/// `form`: `-json`, or `-quote` for rows with a voice. The JSON of an older macOS has the bytes of a voice as they are,
+/// and that is no text.
+fn sqlite(form: &str, data: &Path, sql: &str) -> String {
     let file = data.join("openstyle-native.sqlite");
     let sql = format!("PRAGMA trusted_schema = ON; PRAGMA foreign_keys = ON; {sql}");
     let out = Command::new("/usr/bin/sqlite3")
-        .args(["-json", "-cmd", ".timeout 5000"])
+        .args([form, "-cmd", ".timeout 5000"])
         .arg(file)
         .arg(&sql)
         .output()
@@ -297,7 +303,15 @@ fn state(data: &Path) -> HashMap<String, Value> {
         ),
         (
             "speakers",
-            "SELECT meeting_id, speaker_label, display_name, merged_into, confirmed_at IS NULL AS open, auto_assigned FROM meeting_speakers ORDER BY 1, 2",
+            "SELECT meeting_id, speaker_label, display_name, merged_into, confirmed_at IS NULL AS open, auto_assigned, auto_source, auto_confidence, suggested_name, suggested_evidence FROM meeting_speakers ORDER BY 1, 2",
+        ),
+        (
+            "voices",
+            "SELECT meeting_id, speaker_label, hex(embedding) AS vector, speech_ms, enrolled_at IS NULL AS new FROM meeting_speaker_embeddings ORDER BY 1, 2",
+        ),
+        (
+            "persons",
+            "SELECT display_name, hex(embedding) AS vector, sample_count, total_speech_ms FROM speaker_voiceprints ORDER BY name_norm",
         ),
         (
             "meetings",
@@ -333,9 +347,32 @@ fn same(own: &HashMap<String, Value>, theirs: &HashMap<String, Value>) {
     }
 }
 
+/// The numbers of a voice come from its name: "S1" and "A" are the same person, and so on.
 fn turns(all: &[(&str, f64, f64)]) -> String {
     let turn = |(who, start, end): &(&str, f64, f64)| json!({ "speakerId": who, "startTimeSeconds": start, "endTimeSeconds": end, "qualityScore": 0.8 });
-    json!({ "segments": all.iter().map(turn).collect::<Vec<_>>(), "embeddings": {} }).to_string()
+    let number = |who: &str| match who {
+        "S1" | "A" => 0,
+        "S2" | "B" => 1,
+        "S3" | "C" => 2,
+        _ => 3,
+    };
+    let vector = |who: &str| -> Vec<f64> {
+        (0..16)
+            .map(|i| {
+                if i % 4 == number(who) {
+                    1.0
+                } else {
+                    0.07 * (i % 5) as f64
+                }
+            })
+            .collect()
+    };
+    let vectors: serde_json::Map<String, Value> = all
+        .iter()
+        .map(|(who, ..)| (who.to_string(), json!(vector(who))))
+        .collect();
+    json!({ "segments": all.iter().map(turn).collect::<Vec<_>>(), "embeddings": vectors })
+        .to_string()
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -451,7 +488,49 @@ async fn the_same_rows_as_the_electron_app() {
     set(&mut requests, Some(&second), Some(&vad));
     job(&mut requests, "a");
     case.run("a").await;
-    routes(&theirs, &requests);
+    // The persons of the first meeting speak here too.
+    job(&mut requests, "d");
+    case.run("d").await;
+    // Meetings from before the app looked at voices. A name of the person is not learned yet.
+    set(&mut requests, Some(&first), Some(&vad));
+    let old = "DELETE FROM meeting_speaker_embeddings WHERE meeting_id IN ('b', 'd', 'f'); DELETE FROM speaker_voiceprints WHERE name_norm = 'tom'; UPDATE meeting_speaker_embeddings SET enrolled_at = NULL; UPDATE meeting_speakers SET display_name = NULL, suggested_name = NULL, auto_source = NULL, auto_confidence = NULL, auto_assigned = 0 WHERE meeting_id = 'd';";
+    sql(&case.data(), old);
+    requests.push(json!(["", "sql", old]));
+    requests.push(json!(["", "scan", null]));
+    assert!(case.core.scan_voices().unwrap().runs);
+    assert!(case.core.scan_voices().unwrap().runs, "the same one");
+    let scan = loop {
+        let now = case.core.voice_scan();
+        if !now.runs {
+            break now;
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    };
+    let answers = routes(&theirs, &requests);
+    let their = &answers.last().unwrap()[1];
+    assert_eq!(scan.ended, Some(ScanEnd::Done));
+    let own = json!([
+        scan.total,
+        scan.done,
+        scan.learned,
+        scan.found.named,
+        scan.found.asked
+    ]);
+    // The Electron app also counts a meeting as heard when none of its texts has a voice. It stores nothing for it.
+    let names = [
+        "totalMeetings",
+        "processedMeetings",
+        "enrolledVoiceprints",
+        "autoMatchedSpeakers",
+        "suggestedSpeakers",
+    ];
+    assert_eq!(own, json!(names.map(|n| &their[n])), "{their}");
+    assert!(json!(scan.heard).as_u64() < their["indexedMeetings"].as_u64());
+    println!("the scan: {own}");
+    assert!(
+        scan.heard > 1 && scan.learned > 0 && scan.found.named > 0,
+        "{scan:?}"
+    );
 
     let (own, mut theirs) = (state(&case.data()), state(&theirs));
     // The one difference: when the model does not answer the question for the language, the Electron app
@@ -469,10 +548,19 @@ async fn the_same_rows_as_the_electron_app() {
         }
     }
     assert_eq!(asks_again, 1);
-    for name in ["segments", "turns", "speakers", "meetings"] {
+    for name in [
+        "segments", "turns", "speakers", "meetings", "voices", "persons",
+    ] {
         assert!(!own[name].as_array().unwrap().is_empty(), "{name}");
     }
     same(&own, &theirs);
+    let found = own["speakers"].as_array().unwrap().iter();
+    let found = found.filter(|s| {
+        s["meeting_id"] == "d" && s["auto_source"] == "voiceprint"
+            || s["suggested_name"].is_string()
+    });
+    println!("{} persons found in another meeting", found.clone().count());
+    assert!(found.count() > 0, "{}", own["speakers"]);
     // The meetings must show each kind of row, or this test proves less than it says.
     let rows = own["segments"].as_array().unwrap();
     let count = |key: &str, value: &str| rows.iter().filter(|r| r[key] == value).count();
@@ -1795,4 +1883,251 @@ async fn a_cancel_between_transcription_and_enhance() {
             "{id} {run:?}"
         );
     }
+}
+
+/// After a new transcript, the numbers of the voices are other ones. And the look through older meetings waits for the
+/// person who dictates, and ends when the person wants it.
+#[tokio::test(flavor = "multi_thread")]
+async fn old_marks_go_and_the_look_ends() {
+    let case = Case::new();
+    case.model("sizes");
+    case.meeting("a", &[], &talk(&[(900, 900); 9], 7));
+    case.put(
+        "voices",
+        Some(&turns(&[("S1", 0.0, 7.0), ("S2", 7.2, 60.0)])),
+    );
+    case.run("a").await;
+    let count = |table: &str| -> usize {
+        let rows = sql(&case.data(), &format!("SELECT 1 FROM {table}"));
+        serde_json::from_str::<Vec<Value>>(&rows)
+            .unwrap_or_default()
+            .len()
+    };
+    assert_eq!(count("meeting_speaker_embeddings"), 2);
+    let place = |label: &str| VoicePlace {
+        meeting: "a".into(),
+        title: None,
+        started_at: None,
+        folder: None,
+        label: label.into(),
+        speech_ms: 0,
+        has_sound: true,
+    };
+    sql(
+        &case.data(),
+        "UPDATE meeting_speaker_embeddings SET speech_ms = 40000;",
+    );
+    assert_eq!(
+        case.core
+            .confirm_voice("a".into(), "1".into(), "Ana".into())
+            .unwrap(),
+        VoiceLearned::Learned
+    );
+    case.core.refuse_voice("a".into(), "1".into()).unwrap();
+    case.core.voices_are_noise(vec![place("2")]).unwrap();
+    assert_eq!(
+        (
+            count("speaker_voiceprint_rejections"),
+            count("meeting_speaker_noise")
+        ),
+        (1, 1)
+    );
+    case.run("a").await;
+    assert_eq!(
+        (
+            count("speaker_voiceprint_rejections"),
+            count("meeting_speaker_noise")
+        ),
+        (0, 0)
+    );
+    assert_eq!(
+        count("meeting_speaker_embeddings"),
+        2,
+        "also the one that was a noise"
+    );
+
+    sql(&case.data(), "DELETE FROM meeting_speaker_embeddings;");
+    case.model("sizes-2000");
+    let core = case.core.clone();
+    let dictation = tokio::spawn(async move {
+        let options = DictationOptions {
+            skip_cleanup: true,
+            ..DictationOptions::default()
+        };
+        core.dictate(wav(&[900; 16_003]), options, Cancel::new(), None)
+            .await
+    });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    case.put("diarize.calls", None);
+    case.core.scan_voices().unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let scan = case.core.voice_scan();
+    assert!(
+        scan.runs && scan.done == 0 && scan.title.is_some(),
+        "{scan:?}"
+    );
+    assert!(
+        case.calls().is_empty(),
+        "the diarizer waits for the dictation"
+    );
+    case.core.cancel_voice_scan();
+    let began = Instant::now();
+    while case.core.voice_scan().runs {
+        assert!(began.elapsed() < Duration::from_secs(1), "it does not end");
+        tokio::time::sleep(Duration::from_millis(5)).await;
+    }
+    assert!(
+        !dictation.is_finished(),
+        "the cancel came before the end of the dictation"
+    );
+    assert_eq!(case.core.voice_scan().ended, Some(ScanEnd::Cancelled));
+    assert!(case.core.meeting_job("a".into()).is_none());
+    assert_eq!(count("meeting_speaker_embeddings"), 0);
+    let _ = dictation.await;
+}
+
+/// What the person says about a voice while a new transcript comes is newer than the old name.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_name_in_the_meantime() {
+    let case = Case::new();
+    case.put("voices", Some(&turns(&VOICES)));
+    case.meeting("a", &[], &sound(7));
+    case.run("a").await;
+    let names = || -> Vec<(String, Option<String>)> {
+        let all = case.transcript("a").speakers.into_iter();
+        all.map(|s| (s.label, s.name)).collect()
+    };
+    let confirm = |label: &str, name: &str| {
+        let done = case
+            .core
+            .confirm_voice("a".into(), label.into(), name.into());
+        done.unwrap()
+    };
+    confirm("1", "Old");
+    confirm("2", "Zoe");
+    case.model("sizes-400");
+    case.core.transcribe_meeting("a".into()).unwrap();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    assert!(case.core.meeting_job("a".into()).is_some());
+    confirm("1", "New");
+    case.wait("a").await;
+    let named = |label: &str, name: &str| (label.to_owned(), Some(name.to_owned()));
+    assert_eq!(names(), [named("1", "New"), named("2", "Zoe")]);
+    assert!(case.transcript("a").lost_names.is_empty());
+
+    // Also when there was no name before.
+    sql(&case.data(), "DELETE FROM meeting_speakers;");
+    case.core.transcribe_meeting("a".into()).unwrap();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    confirm("2", "New");
+    case.wait("a").await;
+    assert_eq!(names(), [("1".into(), None), named("2", "New")]);
+}
+
+/// The diarizer hears nobody the next time: no voice of before stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn voices_that_are_not_there_any_more() {
+    let case = Case::new();
+    let count = |table: &str| -> usize {
+        let rows = sql(&case.data(), &format!("SELECT 1 FROM {table}"));
+        let rows = serde_json::from_str::<Vec<Value>>(&rows);
+        rows.unwrap_or_default().len()
+    };
+    let all = || {
+        [
+            "meeting_speaker_embeddings",
+            "meeting_speaker_noise",
+            "speaker_voiceprint_rejections",
+        ]
+        .map(count)
+    };
+    for (id, again) in [("a", true), ("b", false), ("c", true)] {
+        case.put("voices", Some(&turns(&VOICES)));
+        case.meeting(id, &[], &sound(7));
+        case.run(id).await;
+        sql(
+            &case.data(),
+            &format!(
+                "INSERT OR IGNORE INTO speaker_voiceprints (id, display_name, name_norm, embedding, updated_at, created_at) VALUES ('p', 'P', 'p', X'0000803f', 1, 1);
+                 INSERT INTO meeting_speaker_noise VALUES ('{id}', '2', 1); INSERT INTO speaker_voiceprint_rejections VALUES ('{id}', '1', 'p', 1);
+                 UPDATE meeting_speakers SET suggested_name = 'P' WHERE meeting_id = '{id}';"
+            ),
+        );
+        assert_eq!(all(), [2, 1, 1], "{id}");
+        // No voice at all, a voice without its numbers, or a diarizer that does not work.
+        let mut mute: Value = serde_json::from_str(&turns(&VOICES)).unwrap();
+        mute["embeddings"] = json!({});
+        let now = match id {
+            "a" => Some(turns(&[])),
+            "b" => Some(mute.to_string()),
+            _ => None,
+        };
+        case.put("voices", now.as_deref());
+        match again {
+            true => _ = case.run(id).await,
+            false => assert!(case.core.identify_speakers(id.into()).await.unwrap()),
+        }
+        assert_eq!(all(), [0, 0, 0], "{id}");
+    }
+}
+
+/// A cancel in the last part of the look takes all of that part back.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_cancel_at_the_end_of_the_look() {
+    let case = Case::new();
+    case.put("voices", Some(&turns(&VOICES)));
+    for id in ["a", "b"] {
+        case.meeting(id, &[], &sound(7));
+        case.run(id).await;
+    }
+    let data = case.data();
+    // `a` has a name to learn, and the same voice has no name in `b`.
+    sql(
+        &data,
+        "UPDATE meeting_speaker_embeddings SET speech_ms = 40000; INSERT OR REPLACE INTO meeting_speakers (meeting_id, speaker_label, display_name, confirmed_at, updated_at) VALUES ('a', '1', 'Ana', 1, 1);",
+    );
+    let rows = || {
+        [
+            "speaker_voiceprints",
+            "meeting_speakers",
+            "meeting_speaker_embeddings",
+        ]
+        .map(|t| sqlite("-quote", &data, &format!("SELECT * FROM {t} ORDER BY 1, 2")))
+    };
+    let before = rows();
+    // Another program writes, so the first change of the look waits.
+    let mut other = Command::new("/usr/bin/sqlite3");
+    let other = other.arg(data.join("openstyle-native.sqlite"));
+    let mut other = other
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut say = other.stdin.take().unwrap();
+    std::io::Write::write_all(&mut say, b"BEGIN IMMEDIATE; SELECT 'on';\n").unwrap();
+    std::io::Read::read_exact(other.stdout.as_mut().unwrap(), &mut [0; 3]).unwrap();
+    case.core.scan_voices().unwrap();
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let now = case.core.voice_scan();
+    case.core.cancel_voice_scan();
+    std::io::Write::write_all(&mut say, b"COMMIT;\n").unwrap();
+    drop(say);
+    other.wait().unwrap();
+    assert!(now.runs && now.title.is_none(), "{now:?}");
+    let end = async || {
+        while case.core.voice_scan().runs {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        case.core.voice_scan()
+    };
+    let cancelled = end().await;
+    assert_eq!(cancelled.ended, Some(ScanEnd::Cancelled), "{cancelled:?}");
+    assert_eq!(rows(), before);
+    // Without a cancel it learns, and it finds the voice in the other meeting.
+    case.core.scan_voices().unwrap();
+    let done = end().await;
+    assert!(
+        done.ended == Some(ScanEnd::Done) && done.learned == 1 && done.found.named == 1,
+        "{done:?}"
+    );
 }

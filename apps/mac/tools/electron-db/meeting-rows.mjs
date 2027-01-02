@@ -2,6 +2,7 @@
 // openstyle-db. One JSON line `[method, path, body]` for each request, and one answer for each:
 // the status and the JSON. A path "import" sends the form fields of the body and a sound of a second.
 // "fakes" sets the output of the diarizer for the next jobs, and "wait" waits for the end of a job.
+// "sql" changes the rows, and "scan" looks for the voices in older meetings.
 //
 //   node meeting-rows.mjs <database> < requests
 import { readFileSync } from "node:fs";
@@ -35,6 +36,9 @@ const { __setMeetingsTestOverrides } = await import(
 );
 const imports = await route("meetings-import");
 const records = await route("meetings-runs");
+const lib = (name) => import(`${repo}/apps/server/src/lib/${name}.ts`);
+const { getDb } = await lib("db");
+const scan = await lib("meetings/library-scan");
 
 function sound() {
   const wav = Buffer.alloc(44 + 32_000);
@@ -96,6 +100,7 @@ async function alignChunk(audio, text, language) {
   return n % 13 === 0 ? [] : wordsOf(text, n);
 }
 
+let diarizer;
 /** `voices` and `vad`: what the helper prints. Null: it fails. */
 function fakes({ voices, vad, model, language, provider, aligner }) {
   const helper = {
@@ -108,6 +113,7 @@ function fakes({ voices, vad, model, language, provider, aligner }) {
       return { stdout, stderr: "" };
     },
   };
+  diarizer = helper;
   __setMeetingsTestOverrides({
     alignerReady: aligner === true,
     appleSilicon: true,
@@ -141,6 +147,14 @@ for await (const line of createInterface({ input: process.stdin })) {
   if (path === "fakes") {
     fakes(body);
     answer = new Response("{}");
+  } else if (path === "sql") {
+    getDb().exec(body);
+    answer = new Response("{}");
+  } else if (path === "scan") {
+    scan.startLibraryScan(diarizer);
+    while (scan.getLibraryScanStatus().status === "running")
+      await new Promise((done) => setTimeout(done, 10));
+    answer = new Response(JSON.stringify(scan.getLibraryScanStatus()));
   } else if (path.startsWith("wait/")) {
     for (;;) {
       answer = await meetings.request(path.slice(4));

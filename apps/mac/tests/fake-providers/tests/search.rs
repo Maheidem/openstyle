@@ -931,9 +931,10 @@ async fn resume_after_folder_move_does_not_leak_old_memory() {
         case.sql(between);
         case.again();
         for n in 0.. {
+            // Before it goes on, the app asks the server if it is there.
             let open = rows(
                 &case,
-                "SELECT 1 AS x FROM llm_runs WHERE status = 'running'",
+                "SELECT 1 AS x FROM llm_runs WHERE status = 'running' OR status = 'interrupted' AND error_kind IS NULL",
             );
             if open.is_empty() && case.core.meeting_job("m21".into()).is_none() {
                 break;

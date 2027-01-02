@@ -11,7 +11,7 @@ use serde_json::{Map, Value, json};
 use std::{
     fs::{self, File},
     io::{self, Read, Seek, SeekFrom, Write},
-    os::unix::fs::{FileExt, OpenOptionsExt},
+    os::unix::fs::{FileExt, MetadataExt, OpenOptionsExt},
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
 };
@@ -26,6 +26,13 @@ pub const ORIGINAL: &str = "system.original.wav";
 /// Not `.wav`, so that `repair_headers` never touches it.
 pub const REPAIR: &str = "system.wav.repair-tmp";
 const HEADER: usize = 44;
+/// What a microphone, a Mac or a file can have. Another rate is a damaged header.
+const RATES: std::ops::RangeInclusive<u32> = 8_000..=192_000;
+/// The most bytes of one cut: half an hour of a track. No piece and no sample is near to it.
+const LONGEST_CUT: u64 = 64 << 20;
+/// The most bytes of a whole track: 25 hours. A recording stops after 24 hours at the latest
+/// (`longest_meeting_hours`), and an import is shorter.
+pub const LONGEST_TRACK: u64 = 25 * 3600 * 2 * RATE as u64;
 
 fn header(rate: u32, bytes: u32) -> [u8; HEADER] {
     let mut out = [0; HEADER];
@@ -103,15 +110,18 @@ impl Track {
     }
 }
 
-/// Never through a link.
+/// Never through a link, and only a file that has no other name: a second name can be at a place of another app.
 fn existing(path: &Path, write: bool) -> io::Result<File> {
-    let flags = OFlags::NOFOLLOW.bits() as i32;
+    // Without the second flag, a pipe would wait here for ever.
+    let flags = (OFlags::NOFOLLOW | OFlags::NONBLOCK).bits() as i32;
     let mut options = File::options();
-    options
-        .read(true)
-        .write(write)
-        .custom_flags(flags)
-        .open(path)
+    let options = options.read(true).write(write).custom_flags(flags);
+    let file = options.open(path)?;
+    let about = file.metadata()?;
+    match about.is_file() && about.nlink() == 1 {
+        true => Ok(file),
+        false => Err(io::Error::other("not a file of its own")),
+    }
 }
 
 /// A recorder writes into this folder now, perhaps in another copy of the app.
@@ -167,7 +177,7 @@ pub struct Open {
 /// Opens a WAV file with one channel and 16 bits, also with other parts before the sound.
 pub fn open(path: &Path) -> io::Result<Open> {
     let bad = |text: &str| io::Error::new(io::ErrorKind::InvalidData, text);
-    let mut file = File::open(path)?;
+    let mut file = existing(path, false)?;
     let mut start = [0; 12];
     file.read_exact(&mut start)?;
     if &start[..4] != b"RIFF" || &start[8..] != b"WAVE" {
@@ -180,6 +190,7 @@ pub fn open(path: &Path) -> io::Result<Open> {
             .map_err(|_| bad("a WAV file without sound"))?;
         let size = u32::from_le_bytes([part[4], part[5], part[6], part[7]]);
         match &part[..4] {
+            b"fmt " if size < 16 => return Err(bad("a WAV file with a short format")),
             b"fmt " => {
                 let mut body = [0; 16];
                 file.read_exact(&mut body)?;
@@ -194,6 +205,9 @@ pub fn open(path: &Path) -> io::Result<Open> {
                 let Some(((1, 1, 16), rate)) = format else {
                     return Err(bad("not one channel with 16 bits"));
                 };
+                if !RATES.contains(&rate) {
+                    return Err(bad("a WAV file with a strange rate"));
+                }
                 // The size can be larger than the file, for example after a crash.
                 let at = file.stream_position()?;
                 let there = file.metadata()?.len().saturating_sub(at);
@@ -214,10 +228,14 @@ impl Open {
     /// A WAV file with the sound between two times, as far as the track has it (`sliceWav`).
     pub fn cut(&mut self, start_ms: i64, end_ms: i64) -> io::Result<Vec<u8>> {
         let at = |ms: i64| {
-            ((ms.max(0) as f64 / 1000.0 * f64::from(self.rate)) as u64 * 2).min(self.bytes / 2 * 2)
+            let sample = (ms.max(0) as f64 / 1000.0 * f64::from(self.rate)) as u64;
+            sample.saturating_mul(2).min(self.bytes / 2 * 2)
         };
         let (from, to) = (at(start_ms), at(end_ms));
         let size = to.saturating_sub(from);
+        if size > LONGEST_CUT {
+            return Err(io::Error::other("this part of the sound is too long"));
+        }
         let mut out = header(self.rate, size as u32).to_vec();
         out.resize(HEADER + size as usize, 0);
         self.file
@@ -230,16 +248,26 @@ impl Open {
     }
 }
 
-/// All samples of a file.
+/// All samples of a file. A file that is too long is an error before it takes memory.
 pub fn read(path: &Path) -> io::Result<Sound> {
     let open = open(path)?;
-    let mut bytes = vec![];
-    open.file.take(open.bytes).read_to_end(&mut bytes)?;
-    let pcm = bytes.as_chunks().0.iter().map(|b| i16::from_le_bytes(*b));
-    Ok(Sound {
-        rate: open.rate,
-        pcm: pcm.collect(),
-    })
+    if open.bytes > LONGEST_TRACK {
+        return Err(io::Error::other("this sound is longer than 25 hours"));
+    }
+    let samples = (open.bytes / 2) as usize;
+    let mut pcm: Vec<i16> = vec![];
+    // The place for all of it, once. Without the memory it is an error, and the app goes on.
+    pcm.try_reserve_exact(samples).map_err(io::Error::other)?;
+    let (mut part, mut at) = (vec![0; 64 << 10], open.start);
+    while pcm.len() < samples {
+        let size = part.len().min((samples - pcm.len()) * 2);
+        let part = &mut part[..size];
+        open.file.read_exact_at(part, at)?;
+        pcm.extend(part.as_chunks().0.iter().map(|b| i16::from_le_bytes(*b)));
+        at += size as u64;
+    }
+    let rate = open.rate;
+    Ok(Sound { rate, pcm })
 }
 
 /// `from * up / down` samples for each `from` samples (`resample.ts`): a sinc filter with a Blackman

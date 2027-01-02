@@ -445,3 +445,44 @@ fn times() {
         db.restore(&case.path("b.db")).unwrap()
     });
 }
+
+/// A row that belongs to a meeting that is gone: nothing works with such a file.
+#[test]
+fn a_file_with_a_damaged_key() {
+    let case = Case::new(3);
+    let dir = case.file().parent().unwrap().to_owned();
+    std::fs::copy(case.file(), dir.join(openstyle_db::FILE)).unwrap();
+    let file = dir.join(openstyle_db::FILE);
+    drop(Db::open_or_create(&dir, &vec0()).unwrap());
+    let db = Db::open(&file, &vec0()).unwrap();
+    db.conn.pragma_update(None, "foreign_keys", "OFF").unwrap();
+    db.conn
+        .execute("DELETE FROM meetings WHERE id = 'm1'", [])
+        .unwrap();
+    drop(db);
+    for opened in [Db::open(&file, &vec0()), Db::open_or_create(&dir, &vec0())] {
+        assert!(matches!(opened.err(), Some(Error::Damaged(_))));
+    }
+}
+
+/// A name that came after the new labels is about one of them.
+#[test]
+fn a_name_after_the_new_labels() {
+    let case = Case::new(3);
+    let mut db = case.open();
+    db.conn.execute("DELETE FROM meeting_speakers", []).unwrap();
+    db.confirm_voice("m1", "1", "Before", 5).unwrap();
+    let seen = db.speaker_rows("m1").unwrap();
+    db.confirm_voice("m1", "2", "After", 6).unwrap();
+    let mut carried = seen[0].clone();
+    carried.label = "2".into();
+    let lost = vec!["After".to_owned(), "Tom".to_owned()];
+    db.keep_speakers("m1", &[carried], lost, &seen).unwrap();
+    let left = db.speaker_rows("m1").unwrap();
+    let left: Vec<_> = left
+        .iter()
+        .map(|r| (&*r.label, r.name.as_deref()))
+        .collect();
+    assert_eq!(left, [("2", Some("After"))]);
+    assert_eq!(db.lost_names("m1").unwrap(), ["Tom"]);
+}

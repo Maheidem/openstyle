@@ -8,6 +8,7 @@ mod keys;
 mod library;
 mod meetings;
 mod overview;
+mod people;
 pub mod search;
 mod setup;
 mod transcripts;
@@ -77,6 +78,7 @@ struct Core {
     finder: Finder,
     search: search::Search,
     folders: enhance::folder::Folders,
+    scans: people::voice::Scans,
 }
 
 impl Core {
@@ -224,6 +226,7 @@ impl OpenstyleCore {
             finder: Finder::new(http.clone(), programs.clone(), pool.clone()),
             search: search::Search::new(quick),
             folders: enhance::folder::Folders::new(quick),
+            scans: Default::default(),
             models: Arc::new(Models::new(programs)),
             cleanup: Cleanup::new(http.clone(), pool.clone(), lanes.clone()),
             gateway,

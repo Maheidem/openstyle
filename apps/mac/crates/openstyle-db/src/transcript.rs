@@ -130,16 +130,34 @@ impl Db {
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    /// The voices of the new run get the old names, and the page shows the names that have no place.
+    /// The voices of the new run get the old names, and the page shows the names that have no place. `seen`: the rows
+    /// that were there before the texts got their new labels. What the person confirmed after that is about a new
+    /// label, and it stays.
     pub fn keep_speakers(
         &mut self,
         id: &str,
         rows: &[SpeakerRow],
-        lost: Vec<String>,
+        mut lost: Vec<String>,
+        seen: &[SpeakerRow],
     ) -> Result<(), Error> {
+        let now = self.speaker_rows(id)?;
+        let fresh = |r: &&SpeakerRow| {
+            let old = |s: &SpeakerRow| s.label == r.label && s.confirmed_at == r.confirmed_at;
+            r.confirmed_at.is_some() && !seen.iter().any(old)
+        };
+        let fresh: Vec<&SpeakerRow> = now.iter().filter(fresh).collect();
+        lost.retain(|name| !fresh.iter().any(|r| r.name.as_ref() == Some(name)));
         let tx = self.conn.transaction()?;
-        tx.execute("DELETE FROM meeting_speakers WHERE meeting_id = ?1", [id])?;
-        for r in rows {
+        let labels: Vec<&str> = fresh.iter().map(|r| &*r.label).collect();
+        let labels = serde_json::to_string(&labels).unwrap_or_default();
+        tx.execute(
+            "DELETE FROM meeting_speakers WHERE meeting_id = ?1 AND speaker_label NOT IN (SELECT value FROM json_each(?2))",
+            [id, &labels],
+        )?;
+        for r in rows
+            .iter()
+            .filter(|r| !fresh.iter().any(|f| f.label == r.label))
+        {
             tx.execute(
                 "INSERT INTO meeting_speakers (meeting_id, speaker_label, display_name, suggested_name,
                    suggested_evidence, suggested_kind, merged_into, updated_at, confirmed_at)

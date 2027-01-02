@@ -2106,6 +2106,38 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func writeFolderStanding(id: String) async throws  -> FolderStanding
     
     /**
+     * Also when it started by itself. What was written before stays.
+     */
+    func cancelPersonProfile(id: String) 
+    
+    func changeProfileItem(id: String, section: ProfileSection, item: String, text: String) throws 
+    
+    /**
+     * It does not come back, also when a model writes again. The answer is the way back for `show_profile_item`.
+     */
+    func hideProfileItem(id: String, section: ProfileSection, item: String) throws  -> HiddenItem
+    
+    /**
+     * What the app knows about a person.
+     */
+    func personProfile(id: String) async throws  -> PersonProfile
+    
+    /**
+     * The own notes. No model changes them or reads them.
+     */
+    func setPersonNotes(id: String, text: String) throws 
+    
+    /**
+     * The person wants it back, at the place where it was.
+     */
+    func showProfileItem(id: String, section: ProfileSection, hidden: HiddenItem) throws 
+    
+    /**
+     * A model writes it again. The notes stay, and an item that went away does not come back.
+     */
+    func writePersonProfile(id: String) async throws 
+    
+    /**
      * Gives its id. `color`: a name that the database knows.
      */
     func addMeetingFolder(name: String, description: String?, color: String?, parent: String?) throws  -> String
@@ -2247,6 +2279,98 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
      * The person takes a decision or a question away, or brings it back.
      */
     func hideFolderItem(folder: String, kind: FolderItemKind, key: String, hidden: Bool) throws 
+    
+    /**
+     * Who this voice is. The app learns it, and finds the person in other meetings.
+     */
+    func confirmVoice(meeting: String, label: String, name: String) throws  -> VoiceLearned
+    
+    /**
+     * The same person in some meetings.
+     */
+    func confirmVoices(places: [VoicePlace], name: String) throws  -> UInt32
+    
+    /**
+     * Looks for the known persons in all meetings with a voice that has no name.
+     */
+    func findKnownVoices() async throws  -> VoicesFound
+    
+    /**
+     * The app forgets all voices of persons.
+     */
+    func forgetAllPersons() throws 
+    
+    /**
+     * The app forgets the voice. The names in the meetings stay. There is no way back.
+     */
+    func forgetPerson(id: String) throws 
+    
+    /**
+     * Two persons are one. `from` goes away, and its names and voices go to `into`. There is no way back.
+     */
+    func mergePersons(from: String, into: String) throws 
+    
+    /**
+     * All persons, and what waits for an answer.
+     */
+    func people() async throws  -> People
+    
+    func person(id: String) async throws  -> PersonDetail
+    
+    /**
+     * They only sound alike.
+     */
+    func personsAreDifferent(a: String, b: String) throws 
+    
+    /**
+     * The name that the app found is wrong.
+     */
+    func refuseQuestion(meeting: String, label: String) throws 
+    
+    /**
+     * The voice is not this person. The app does not ask it again.
+     */
+    func refuseVoice(meeting: String, label: String) throws 
+    
+    func renamePerson(id: String, name: String) throws 
+    
+    /**
+     * Who is the person at this Mac. `None`: nobody of them.
+     */
+    func setOwner(id: String?) throws 
+    
+    /**
+     * Other names of the same person, for example from the calendar.
+     */
+    func setPersonAliases(id: String, aliases: [String]) throws 
+    
+    /**
+     * These are no voices, but a noise. The app never looks at them again.
+     */
+    func voicesAreNoise(places: [VoicePlace]) throws 
+    
+    /**
+     * What it heard until now stays.
+     */
+    func cancelVoiceScan() 
+    
+    /**
+     * How this person sounds, from the newest meeting where a person can hear it.
+     */
+    func personSample(id: String) async throws  -> Data?
+    
+    /**
+     * Looks for the voices in meetings that are older than this function, learns the names that the person gave, and
+     * finds these persons in all meetings. A second one does not start.
+     */
+    func scanVoices() throws  -> VoiceScan
+    
+    /**
+     * Some seconds of this voice as a WAV file. `None`: its sound is not there any more.
+     */
+    func voiceSample(meeting: String, label: String) async throws  -> Data?
+    
+    func voiceScan()  -> VoiceScan
     
     /**
      * The best places first, by their meaning and not only by their words. Only inside `within`, and with
@@ -2888,6 +3012,110 @@ open func writeFolderStanding(id: String)async throws  -> FolderStanding  {
 }
     
     /**
+     * Also when it started by itself. What was written before stays.
+     */
+open func cancelPersonProfile(id: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_cancel_person_profile(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+}
+}
+    
+open func changeProfileItem(id: String, section: ProfileSection, item: String, text: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_change_profile_item(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterTypeProfileSection_lower(section),
+        FfiConverterString.lower(item),
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * It does not come back, also when a model writes again. The answer is the way back for `show_profile_item`.
+     */
+open func hideProfileItem(id: String, section: ProfileSection, item: String)throws  -> HiddenItem  {
+    return try  FfiConverterTypeHiddenItem_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_hide_profile_item(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterTypeProfileSection_lower(section),
+        FfiConverterString.lower(item),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * What the app knows about a person.
+     */
+open func personProfile(id: String)async throws  -> PersonProfile  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_person_profile(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(id)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypePersonProfile_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
+     * The own notes. No model changes them or reads them.
+     */
+open func setPersonNotes(id: String, text: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_set_person_notes(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterString.lower(text),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The person wants it back, at the place where it was.
+     */
+open func showProfileItem(id: String, section: ProfileSection, hidden: HiddenItem)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_show_profile_item(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterTypeProfileSection_lower(section),
+        FfiConverterTypeHiddenItem_lower(hidden),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * A model writes it again. The notes stay, and an item that went away does not come back.
+     */
+open func writePersonProfile(id: String)async throws   {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_write_person_profile(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(id)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_void,
+            completeFunc: ffi_openstyle_core_rust_future_complete_void,
+            freeFunc: ffi_openstyle_core_rust_future_free_void,
+            liftFunc: { $0 },
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
      * Gives its id. `color`: a name that the database knows.
      */
 open func addMeetingFolder(name: String, description: String?, color: String?, parent: String?)throws  -> String  {
@@ -3314,6 +3542,282 @@ open func hideFolderItem(folder: String, kind: FolderItemKind, key: String, hidd
         FfiConverterBool.lower(hidden),uniffiCallStatus
     )
 }
+}
+    
+    /**
+     * Who this voice is. The app learns it, and finds the person in other meetings.
+     */
+open func confirmVoice(meeting: String, label: String, name: String)throws  -> VoiceLearned  {
+    return try  FfiConverterTypeVoiceLearned_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_confirm_voice(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(meeting),
+        FfiConverterString.lower(label),
+        FfiConverterString.lower(name),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * The same person in some meetings.
+     */
+open func confirmVoices(places: [VoicePlace], name: String)throws  -> UInt32  {
+    return try  FfiConverterUInt32.lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_confirm_voices(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceTypeVoicePlace.lower(places),
+        FfiConverterString.lower(name),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Looks for the known persons in all meetings with a voice that has no name.
+     */
+open func findKnownVoices()async throws  -> VoicesFound  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_find_known_voices(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeVoicesFound_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
+     * The app forgets all voices of persons.
+     */
+open func forgetAllPersons()throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_forget_all_persons(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The app forgets the voice. The names in the meetings stay. There is no way back.
+     */
+open func forgetPerson(id: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_forget_person(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Two persons are one. `from` goes away, and its names and voices go to `into`. There is no way back.
+     */
+open func mergePersons(from: String, into: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_merge_persons(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(from),
+        FfiConverterString.lower(into),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * All persons, and what waits for an answer.
+     */
+open func people()async throws  -> People  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_people(
+                        self.uniffiCloneHandle()
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypePeople_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+open func person(id: String)async throws  -> PersonDetail  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_person(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(id)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypePersonDetail_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
+     * They only sound alike.
+     */
+open func personsAreDifferent(a: String, b: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_persons_are_different(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(a),
+        FfiConverterString.lower(b),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The name that the app found is wrong.
+     */
+open func refuseQuestion(meeting: String, label: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_refuse_question(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(meeting),
+        FfiConverterString.lower(label),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * The voice is not this person. The app does not ask it again.
+     */
+open func refuseVoice(meeting: String, label: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_refuse_voice(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(meeting),
+        FfiConverterString.lower(label),uniffiCallStatus
+    )
+}
+}
+    
+open func renamePerson(id: String, name: String)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_rename_person(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterString.lower(name),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Who is the person at this Mac. `None`: nobody of them.
+     */
+open func setOwner(id: String?)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_set_owner(
+            self.uniffiCloneHandle(),
+        FfiConverterOptionString.lower(id),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Other names of the same person, for example from the calendar.
+     */
+open func setPersonAliases(id: String, aliases: [String])throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_set_person_aliases(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),
+        FfiConverterSequenceString.lower(aliases),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * These are no voices, but a noise. The app never looks at them again.
+     */
+open func voicesAreNoise(places: [VoicePlace])throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_voices_are_noise(
+            self.uniffiCloneHandle(),
+        FfiConverterSequenceTypeVoicePlace.lower(places),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * What it heard until now stays.
+     */
+open func cancelVoiceScan()  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_cancel_voice_scan(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * How this person sounds, from the newest meeting where a person can hear it.
+     */
+open func personSample(id: String)async throws  -> Data?  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_person_sample(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(id)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionData.lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
+     * Looks for the voices in meetings that are older than this function, learns the names that the person gave, and
+     * finds these persons in all meetings. A second one does not start.
+     */
+open func scanVoices()throws  -> VoiceScan  {
+    return try  FfiConverterTypeVoiceScan_lift(try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_scan_voices(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
+}
+    
+    /**
+     * Some seconds of this voice as a WAV file. `None`: its sound is not there any more.
+     */
+open func voiceSample(meeting: String, label: String)async throws  -> Data?  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_voice_sample(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(meeting),FfiConverterString.lower(label)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterOptionData.lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+open func voiceScan() -> VoiceScan  {
+    return try!  FfiConverterTypeVoiceScan_lift(try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_voice_scan(
+            self.uniffiCloneHandle(),uniffiCallStatus
+    )
+})
 }
     
     /**
@@ -4217,6 +4721,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionData: FfiConverterRustBuffer {
+    typealias SwiftType = Data?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterData.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterData.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeLiveSound: FfiConverterRustBuffer {
     typealias SwiftType = LiveSound?
 
@@ -4830,6 +5358,31 @@ fileprivate struct FfiConverterSequenceTypeToneRule: FfiConverterRustBuffer {
         return seq
     }
 }
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeVoicePlace: FfiConverterRustBuffer {
+    typealias SwiftType = [VoicePlace]
+
+    public static func write(_ value: [VoicePlace], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeVoicePlace.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [VoicePlace] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [VoicePlace]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeVoicePlace.read(from: &buf))
+        }
+        return seq
+    }
+}
 private let UNIFFI_RUST_FUTURE_POLL_READY: Int8 = 0
 private let UNIFFI_RUST_FUTURE_POLL_WAKE: Int8 = 1
 
@@ -4987,6 +5540,27 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_write_folder_standing() != 31425) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_person_profile() != 51429) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_change_profile_item() != 54961) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_hide_profile_item() != 58825) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_person_profile() != 47562) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_set_person_notes() != 9797) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_show_profile_item() != 47866) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_write_person_profile() != 40120) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_openstyle_core_checksum_method_openstylecore_add_meeting_folder() != 16429) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -5072,6 +5646,66 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_hide_folder_item() != 37368) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_confirm_voice() != 11682) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_confirm_voices() != 27058) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_find_known_voices() != 2655) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_forget_all_persons() != 56978) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_forget_person() != 32353) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_merge_persons() != 48595) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_people() != 46817) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_person() != 13058) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_persons_are_different() != 59216) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_refuse_question() != 61390) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_refuse_voice() != 5230) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_rename_person() != 49249) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_set_owner() != 62192) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_set_person_aliases() != 59019) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_voices_are_noise() != 3943) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_voice_scan() != 49035) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_person_sample() != 37167) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_scan_voices() != 33979) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_voice_sample() != 54722) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_voice_scan() != 38771) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_search_meetings() != 41696) {

@@ -48,11 +48,15 @@ fn plain(path: &Path) -> PathBuf {
     plain
 }
 
-/// The folder is a link, or one of its files is.
+/// The folder is a link, or one of its files is. A file with a second name is one too: that name can be anywhere.
 pub fn is_linked(folder: &Path) -> bool {
     let real = fs::symlink_metadata(folder).is_ok_and(|m| m.is_dir());
     let entries = fs::read_dir(folder).and_then(Iterator::collect::<io::Result<Vec<_>>>);
-    let linked = |e: &fs::DirEntry| e.file_type().map_or(true, |t| t.is_symlink());
+    // This does not follow a link.
+    let linked = |e: &fs::DirEntry| {
+        e.metadata()
+            .map_or(true, |m| m.is_symlink() || m.is_file() && m.nlink() > 1)
+    };
     !real || entries.map_or(true, |all| all.iter().any(linked))
 }
 

@@ -10,20 +10,24 @@ use openstyle_meetings::standing::{self, Part};
 /// Runs of folders that stay in the record.
 const KEPT: i64 = 50;
 
-#[derive(Clone, Copy, PartialEq)]
-enum Work {
-    Standing,
-    Description,
+/// What a run writes about, for the record.
+pub(super) struct About {
+    /// `folder` or `person`.
+    pub scope: &'static str,
+    pub id: String,
+    pub kind: &'static str,
+    pub version: i64,
+    /// The kind of its fault.
+    pub failed: &'static str,
+    /// `button` or `auto`.
+    pub by: &'static str,
 }
+
+/// Nothing keeps it, so a new one takes the place of one that still comes.
+const DESCRIPTION: &str = "folderDescription";
 
 fn shown(points: &[String]) -> Vec<String> {
     points.iter().map(|p| standing::shown(p)).collect()
-}
-
-/// What a run of a folder gives back.
-enum Wrote {
-    Standing(FolderStanding),
-    Description(String),
 }
 
 pub struct Folders {
@@ -31,10 +35,11 @@ pub struct Folders {
     waits: Mutex<HashMap<String, u64>>,
     /// One text at a time for each folder.
     turns: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
-    /// All that a model writes now, by the folder. Two different texts of one folder can come at the same time.
-    writes: Mutex<Vec<(String, Work, Arc<Job>)>>,
+    /// All that a model writes now: the folder or the person, the kind of the text, and its job. Two different texts
+    /// of one folder can come at the same time.
+    writes: Mutex<Vec<(String, &'static str, Arc<Job>)>>,
     /// Some summaries often come one after the other.
-    wait: Duration,
+    pub(super) wait: Duration,
 }
 
 impl Folders {
@@ -52,16 +57,28 @@ impl Folders {
         lock(&self.writes).iter().any(|(f, ..)| f == folder)
     }
 
-    /// `work`: only these texts. `None`: all about the folder.
-    fn cancel(&self, folder: &str, work: Option<Work>) {
+    /// The number of a change. Only the last one leads to a text.
+    pub(super) fn next(&self, id: &str) -> u64 {
+        let mut waits = lock(&self.waits);
+        let number = waits.entry(id.into()).or_default();
+        *number += 1;
+        *number
+    }
+
+    pub(super) fn is_last(&self, id: &str, number: u64) -> bool {
+        lock(&self.waits).get(id) == Some(&number)
+    }
+
+    /// `kind`: only these texts. `None`: all about the folder or the person.
+    pub(super) fn cancel(&self, id: &str, kind: Option<&str>) {
         let all = lock(&self.writes);
         let own = all
             .iter()
-            .filter(|(f, w, _)| f == folder && work.is_none_or(|o| o == *w));
+            .filter(|(i, k, _)| i == id && kind.is_none_or(|o| o == *k));
         own.for_each(|(.., job)| job.cancel());
     }
 
-    fn turn(&self, folder: &str) -> Arc<tokio::sync::Mutex<()>> {
+    pub(super) fn turn(&self, folder: &str) -> Arc<tokio::sync::Mutex<()>> {
         lock(&self.turns).entry(folder.into()).or_default().clone()
     }
 }
@@ -71,11 +88,11 @@ struct Writes(Arc<Core>, Arc<Job>);
 
 impl Writes {
     /// A new description takes the place of one that still comes.
-    fn new(core: &Arc<Core>, folder: &str, work: Work, job: &Arc<Job>) -> Self {
-        if work == Work::Description {
-            core.folders.cancel(folder, Some(work));
+    fn new(core: &Arc<Core>, id: &str, kind: &'static str, job: &Arc<Job>) -> Self {
+        if kind == DESCRIPTION {
+            core.folders.cancel(id, Some(kind));
         }
-        let own = (folder.to_owned(), work, job.clone());
+        let own = (id.to_owned(), kind, job.clone());
         lock(&core.folders.writes).push(own);
         Self(core.clone(), job.clone())
     }
@@ -89,7 +106,7 @@ impl Drop for Writes {
 
 impl Flow {
     /// One question about the folder.
-    async fn about(
+    pub(super) async fn about(
         &self,
         target: &Target,
         (node, key): (&'static str, &str),
@@ -253,29 +270,24 @@ impl Flow {
 }
 
 impl Core {
-    /// Starts a run of the folder. When nobody waits for it any more, it ends.
-    async fn write_about(
+    /// Starts a run of one text. When nobody waits for it any more, it ends.
+    pub(super) async fn write_about<T: Send + 'static>(
         self: Arc<Self>,
-        folder: Folder,
-        work: Work,
-        by: &'static str,
-    ) -> Result<Wrote, CoreError> {
+        about: About,
+        write: impl AsyncFnOnce(&Flow, &Target) -> Result<(T, Value), Stop> + Send + 'static,
+    ) -> Result<T, CoreError> {
         if self.db().default_model("llm").map_err(database)?.is_none() {
             let text = "No AI model is set up yet. Choose one under Models.".into();
             return Err(CoreError::Setup { text });
         }
         let hold = self.meetings.hold()?;
-        let (kind, version, failed) = match work {
-            Work::Standing => ("folderStanding", 2, "folder_standing_failed"),
-            Work::Description => ("folderDescription", 1, "folder_description_failed"),
-        };
         let run = NewRun {
             id: self.db().new_meeting_id().map_err(database)?,
-            scope: "folder".into(),
-            scope_id: folder.id.clone(),
-            kind: kind.into(),
-            started_by: by.into(),
-            graph_version: version,
+            scope: about.scope.into(),
+            scope_id: about.id.clone(),
+            kind: about.kind.into(),
+            started_by: about.by.into(),
+            graph_version: about.version,
             started_at: now(),
         };
         self.db().start_run(&run).map_err(database)?;
@@ -289,7 +301,7 @@ impl Core {
             lost: Mutex::default(),
         };
         // From here a cancel finds it.
-        let writes = Writes::new(&self, &folder.id, work, &flow.job);
+        let writes = Writes::new(&self, &about.id, about.kind, &flow.job);
         let (mut tell, done) = tokio::sync::oneshot::channel();
         let work = move || async move {
             let _hold = hold;
@@ -297,16 +309,7 @@ impl Core {
                 let settings = flow.core.db().settings().unwrap_or_default();
                 let models = flow.models(&settings).await?;
                 let target = flow.target(&models.summarize)?;
-                match work {
-                    Work::Standing => {
-                        let (s, counts) = flow.write_standing(&folder, &target).await?;
-                        Ok((Wrote::Standing(s), counts))
-                    }
-                    Work::Description => {
-                        let (d, counts) = flow.write_description(&folder, &target).await?;
-                        Ok((Wrote::Description(d), counts))
-                    }
-                }
+                write(&flow, &target).await
             };
             let cancel = async {
                 tokio::select! {
@@ -318,13 +321,13 @@ impl Core {
                 flow.halt.send_replace(Halt::Cancelled);
                 std::future::pending::<()>().await;
             };
-            let end: Result<(Wrote, Value), Stop> = tokio::select! {
+            let end: Result<(T, Value), Stop> = tokio::select! {
                 end = write => end,
                 () = cancel => unreachable!("it waits for ever"),
             };
             let cancelled = end.is_err() && flow.cancelled();
             let error = end.as_ref().err().filter(|_| !cancelled).map(|s| Error {
-                kind: failed.into(),
+                kind: about.failed.into(),
                 detail: route::one_line(&s.text),
             });
             let status = match &end {
@@ -343,7 +346,7 @@ impl Core {
             {
                 let db = flow.core.db();
                 let closed = db.close_run(&flow.id, &row, &open, None);
-                if let Err(e) = closed.and_then(|()| db.prune_folder_runs(KEPT)) {
+                if let Err(e) = closed.and_then(|()| db.prune_runs(about.scope, KEPT)) {
                     eprintln!("The end of a run was not saved: {e}");
                 }
             }
@@ -388,10 +391,17 @@ impl Core {
                 is_old: false,
             }));
         }
-        match self.write_about(folder, Work::Standing, by).await? {
-            Wrote::Standing(s) => Ok(Some(s)),
-            Wrote::Description(_) => unreachable!("it asked for the standing"),
-        }
+        let about = About {
+            scope: "folder",
+            id,
+            kind: "folderStanding",
+            version: 2,
+            failed: "folder_standing_failed",
+            by,
+        };
+        let write =
+            async move |flow: &Flow, target: &Target| flow.write_standing(&folder, target).await;
+        self.write_about(about, write).await.map(Some)
     }
 
     /// A summary of this folder is new. After a short time a model writes about it, and about the folder around it.
@@ -401,12 +411,7 @@ impl Core {
             own.parent
         });
         for id in std::iter::once(folder.to_owned()).chain(parent) {
-            let number = {
-                let mut waits = lock(&self.folders.waits);
-                let number = waits.entry(id.clone()).or_default();
-                *number += 1;
-                *number
-            };
+            let number = self.folders.next(&id);
             let core = Arc::downgrade(self);
             let wait = self.folders.wait;
             RT.spawn(async move {
@@ -414,7 +419,7 @@ impl Core {
                 let Some(core) = core.upgrade() else {
                     return;
                 };
-                if lock(&core.folders.waits).get(&id) != Some(&number) {
+                if !core.folders.is_last(&id, number) {
                     return; // another change came, or the person asked
                 }
                 match core.write_standing(id, "auto").await {
@@ -442,7 +447,7 @@ impl OpenstyleCore {
 
     /// Nobody waits for the description any more.
     pub fn cancel_folder_description(&self, id: String) {
-        self.0.folders.cancel(&id, Some(Work::Description));
+        self.0.folders.cancel(&id, Some(DESCRIPTION));
     }
 
     /// A description of the folder from its summaries. Nothing is saved: the person can change it first.
@@ -451,14 +456,16 @@ impl OpenstyleCore {
         if folder.notes().0.is_empty() {
             return Err(invalid("No meeting in this folder has a summary yet."));
         }
-        match self
-            .0
-            .clone()
-            .write_about(folder, Work::Description, "button")
-            .await?
-        {
-            Wrote::Description(text) => Ok(text),
-            Wrote::Standing(_) => unreachable!("it asked for a description"),
-        }
+        let about = About {
+            scope: "folder",
+            id,
+            kind: DESCRIPTION,
+            version: 1,
+            failed: "folder_description_failed",
+            by: "button",
+        };
+        let write =
+            async move |flow: &Flow, target: &Target| flow.write_description(&folder, target).await;
+        self.0.clone().write_about(about, write).await
     }
 }

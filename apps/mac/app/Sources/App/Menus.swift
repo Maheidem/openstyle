@@ -26,7 +26,7 @@ import AppKit
                 item("Cut", #selector(NSText.cut), "x"), item("Copy", #selector(NSText.copy(_:)), "c"),
                 item("Paste", #selector(NSText.paste), "v"), item("Select All", #selector(NSText.selectAll), "a"),
             ]),
-            menu("Go", Page.allCases.map { item($0.title, #selector(AppDelegate.go), "\($0.rawValue + 1)", tag: $0.rawValue, target) }),
+            menu("Go", Page.allCases.map { item($0.title, #selector(AppDelegate.go), $0.key, tag: $0.rawValue, target) }),
             menu("Window", [item("Close", #selector(NSWindow.performClose), "w"), item("Minimize", #selector(NSWindow.performMiniaturize), "m")]),
         ]
         return main

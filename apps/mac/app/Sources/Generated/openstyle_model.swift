@@ -1692,6 +1692,79 @@ public func FfiConverterTypeFoundationStatus_lift(_ buf: RustBuffer) throws -> F
 }
 
 
+/**
+ * An item of a profile that went away, for the way back.
+ */
+public struct HiddenItem: Equatable, Hashable {
+    /**
+     * As it was in the database.
+     */
+    public var item: String
+    public var at: UInt32
+    /**
+     * It was not away before.
+     */
+    public var isNew: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * As it was in the database.
+         */item: String, at: UInt32, 
+        /**
+         * It was not away before.
+         */isNew: Bool) {
+        self.item = item
+        self.at = at
+        self.isNew = isNew
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension HiddenItem: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeHiddenItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> HiddenItem {
+        return
+            try HiddenItem(
+                item: FfiConverterString.read(from: &buf), 
+                at: FfiConverterUInt32.read(from: &buf), 
+                isNew: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: HiddenItem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.item, into: &buf)
+        FfiConverterUInt32.write(value.at, into: &buf)
+        FfiConverterBool.write(value.isNew, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeHiddenItem_lift(_ buf: RustBuffer) throws -> HiddenItem {
+    return try FfiConverterTypeHiddenItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeHiddenItem_lower(_ value: HiddenItem) -> RustBuffer {
+    return FfiConverterTypeHiddenItem.lower(value)
+}
+
+
 public struct HistoryEntry: Equatable, Hashable {
     public var id: Int64
     public var raw: String
@@ -4368,6 +4441,590 @@ public func FfiConverterTypeOwnServer_lift(_ buf: RustBuffer) throws -> OwnServe
 }
 
 
+public struct People: Equatable, Hashable {
+    public var persons: [Person]
+    public var pairs: [PersonPair]
+    public var questions: [VoiceQuestion]
+    public var unknown: [UnknownVoice]
+    /**
+     * Meetings with a sound whose voices the app never looked at.
+     */
+    public var notLookedAt: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(persons: [Person], pairs: [PersonPair], questions: [VoiceQuestion], unknown: [UnknownVoice], 
+        /**
+         * Meetings with a sound whose voices the app never looked at.
+         */notLookedAt: UInt32) {
+        self.persons = persons
+        self.pairs = pairs
+        self.questions = questions
+        self.unknown = unknown
+        self.notLookedAt = notLookedAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension People: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePeople: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> People {
+        return
+            try People(
+                persons: FfiConverterSequenceTypePerson.read(from: &buf), 
+                pairs: FfiConverterSequenceTypePersonPair.read(from: &buf), 
+                questions: FfiConverterSequenceTypeVoiceQuestion.read(from: &buf), 
+                unknown: FfiConverterSequenceTypeUnknownVoice.read(from: &buf), 
+                notLookedAt: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: People, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypePerson.write(value.persons, into: &buf)
+        FfiConverterSequenceTypePersonPair.write(value.pairs, into: &buf)
+        FfiConverterSequenceTypeVoiceQuestion.write(value.questions, into: &buf)
+        FfiConverterSequenceTypeUnknownVoice.write(value.unknown, into: &buf)
+        FfiConverterUInt32.write(value.notLookedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePeople_lift(_ buf: RustBuffer) throws -> People {
+    return try FfiConverterTypePeople.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePeople_lower(_ value: People) -> RustBuffer {
+    return FfiConverterTypePeople.lower(value)
+}
+
+
+/**
+ * A person whose voice the app knows. The voice never leaves this Mac.
+ */
+public struct Person: Equatable, Hashable {
+    public var id: String
+    public var name: String
+    /**
+     * Other names of the same person.
+     */
+    public var aliases: [String]
+    /**
+     * The person at this Mac.
+     */
+    public var isOwner: Bool
+    public var strength: VoiceStrength
+    /**
+     * The speech that the app learned from, and from how many meetings.
+     */
+    public var speechMs: Int64
+    public var samples: UInt32
+    public var meetings: UInt32
+    public var folders: [String]
+    public var hasSound: Bool
+    public var lastSeenAt: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, name: String, 
+        /**
+         * Other names of the same person.
+         */aliases: [String], 
+        /**
+         * The person at this Mac.
+         */isOwner: Bool, strength: VoiceStrength, 
+        /**
+         * The speech that the app learned from, and from how many meetings.
+         */speechMs: Int64, samples: UInt32, meetings: UInt32, folders: [String], hasSound: Bool, lastSeenAt: Int64?) {
+        self.id = id
+        self.name = name
+        self.aliases = aliases
+        self.isOwner = isOwner
+        self.strength = strength
+        self.speechMs = speechMs
+        self.samples = samples
+        self.meetings = meetings
+        self.folders = folders
+        self.hasSound = hasSound
+        self.lastSeenAt = lastSeenAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension Person: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePerson: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> Person {
+        return
+            try Person(
+                id: FfiConverterString.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                aliases: FfiConverterSequenceString.read(from: &buf), 
+                isOwner: FfiConverterBool.read(from: &buf), 
+                strength: FfiConverterTypeVoiceStrength.read(from: &buf), 
+                speechMs: FfiConverterInt64.read(from: &buf), 
+                samples: FfiConverterUInt32.read(from: &buf), 
+                meetings: FfiConverterUInt32.read(from: &buf), 
+                folders: FfiConverterSequenceString.read(from: &buf), 
+                hasSound: FfiConverterBool.read(from: &buf), 
+                lastSeenAt: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: Person, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterSequenceString.write(value.aliases, into: &buf)
+        FfiConverterBool.write(value.isOwner, into: &buf)
+        FfiConverterTypeVoiceStrength.write(value.strength, into: &buf)
+        FfiConverterInt64.write(value.speechMs, into: &buf)
+        FfiConverterUInt32.write(value.samples, into: &buf)
+        FfiConverterUInt32.write(value.meetings, into: &buf)
+        FfiConverterSequenceString.write(value.folders, into: &buf)
+        FfiConverterBool.write(value.hasSound, into: &buf)
+        FfiConverterOptionInt64.write(value.lastSeenAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePerson_lift(_ buf: RustBuffer) throws -> Person {
+    return try FfiConverterTypePerson.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePerson_lower(_ value: Person) -> RustBuffer {
+    return FfiConverterTypePerson.lower(value)
+}
+
+
+/**
+ * All about one person.
+ */
+public struct PersonDetail: Equatable, Hashable {
+    public var person: Person
+    public var firstSeenAt: Int64?
+    public var averageShare: UInt32?
+    public var folders: [FolderCount]
+    /**
+     * The newest first.
+     */
+    public var meetings: [PersonMeeting]
+    public var similar: [PersonPair]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(person: Person, firstSeenAt: Int64?, averageShare: UInt32?, folders: [FolderCount], 
+        /**
+         * The newest first.
+         */meetings: [PersonMeeting], similar: [PersonPair]) {
+        self.person = person
+        self.firstSeenAt = firstSeenAt
+        self.averageShare = averageShare
+        self.folders = folders
+        self.meetings = meetings
+        self.similar = similar
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PersonDetail: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePersonDetail: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PersonDetail {
+        return
+            try PersonDetail(
+                person: FfiConverterTypePerson.read(from: &buf), 
+                firstSeenAt: FfiConverterOptionInt64.read(from: &buf), 
+                averageShare: FfiConverterOptionUInt32.read(from: &buf), 
+                folders: FfiConverterSequenceTypeFolderCount.read(from: &buf), 
+                meetings: FfiConverterSequenceTypePersonMeeting.read(from: &buf), 
+                similar: FfiConverterSequenceTypePersonPair.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PersonDetail, into buf: inout [UInt8]) {
+        FfiConverterTypePerson.write(value.person, into: &buf)
+        FfiConverterOptionInt64.write(value.firstSeenAt, into: &buf)
+        FfiConverterOptionUInt32.write(value.averageShare, into: &buf)
+        FfiConverterSequenceTypeFolderCount.write(value.folders, into: &buf)
+        FfiConverterSequenceTypePersonMeeting.write(value.meetings, into: &buf)
+        FfiConverterSequenceTypePersonPair.write(value.similar, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePersonDetail_lift(_ buf: RustBuffer) throws -> PersonDetail {
+    return try FfiConverterTypePersonDetail.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePersonDetail_lower(_ value: PersonDetail) -> RustBuffer {
+    return FfiConverterTypePersonDetail.lower(value)
+}
+
+
+public struct PersonMeeting: Equatable, Hashable {
+    public var place: VoicePlace
+    public var durationMs: Int64
+    public var state: NameState
+    public var likeness: Double?
+    /**
+     * How much of the speech, in percent.
+     */
+    public var share: UInt32?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(place: VoicePlace, durationMs: Int64, state: NameState, likeness: Double?, 
+        /**
+         * How much of the speech, in percent.
+         */share: UInt32?) {
+        self.place = place
+        self.durationMs = durationMs
+        self.state = state
+        self.likeness = likeness
+        self.share = share
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PersonMeeting: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePersonMeeting: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PersonMeeting {
+        return
+            try PersonMeeting(
+                place: FfiConverterTypeVoicePlace.read(from: &buf), 
+                durationMs: FfiConverterInt64.read(from: &buf), 
+                state: FfiConverterTypeNameState.read(from: &buf), 
+                likeness: FfiConverterOptionDouble.read(from: &buf), 
+                share: FfiConverterOptionUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PersonMeeting, into buf: inout [UInt8]) {
+        FfiConverterTypeVoicePlace.write(value.place, into: &buf)
+        FfiConverterInt64.write(value.durationMs, into: &buf)
+        FfiConverterTypeNameState.write(value.state, into: &buf)
+        FfiConverterOptionDouble.write(value.likeness, into: &buf)
+        FfiConverterOptionUInt32.write(value.share, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePersonMeeting_lift(_ buf: RustBuffer) throws -> PersonMeeting {
+    return try FfiConverterTypePersonMeeting.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePersonMeeting_lower(_ value: PersonMeeting) -> RustBuffer {
+    return FfiConverterTypePersonMeeting.lower(value)
+}
+
+
+/**
+ * Two persons with almost the same voice.
+ */
+public struct PersonPair: Equatable, Hashable {
+    public var first: String
+    public var firstName: String
+    public var second: String
+    public var secondName: String
+    /**
+     * From 0 to 1.
+     */
+    public var likeness: Double
+    /**
+     * Probably one person with two names.
+     */
+    public var isSame: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(first: String, firstName: String, second: String, secondName: String, 
+        /**
+         * From 0 to 1.
+         */likeness: Double, 
+        /**
+         * Probably one person with two names.
+         */isSame: Bool) {
+        self.first = first
+        self.firstName = firstName
+        self.second = second
+        self.secondName = secondName
+        self.likeness = likeness
+        self.isSame = isSame
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PersonPair: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePersonPair: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PersonPair {
+        return
+            try PersonPair(
+                first: FfiConverterString.read(from: &buf), 
+                firstName: FfiConverterString.read(from: &buf), 
+                second: FfiConverterString.read(from: &buf), 
+                secondName: FfiConverterString.read(from: &buf), 
+                likeness: FfiConverterDouble.read(from: &buf), 
+                isSame: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PersonPair, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.first, into: &buf)
+        FfiConverterString.write(value.firstName, into: &buf)
+        FfiConverterString.write(value.second, into: &buf)
+        FfiConverterString.write(value.secondName, into: &buf)
+        FfiConverterDouble.write(value.likeness, into: &buf)
+        FfiConverterBool.write(value.isSame, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePersonPair_lift(_ buf: RustBuffer) throws -> PersonPair {
+    return try FfiConverterTypePersonPair.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePersonPair_lower(_ value: PersonPair) -> RustBuffer {
+    return FfiConverterTypePersonPair.lower(value)
+}
+
+
+/**
+ * What a model wrote about a person from the meetings, and the own notes.
+ */
+public struct PersonProfile: Equatable, Hashable {
+    public var role: String
+    public var expertise: [ProfileItem]
+    public var style: [ProfileItem]
+    public var theirs: [ProfileItem]
+    public var yours: [ProfileItem]
+    public var notes: String
+    public var writtenAt: Int64?
+    /**
+     * Something in the meetings changed after that.
+     */
+    public var isOld: Bool
+    /**
+     * There is a meeting to write about.
+     */
+    public var canWrite: Bool
+    public var isWriting: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(role: String, expertise: [ProfileItem], style: [ProfileItem], theirs: [ProfileItem], yours: [ProfileItem], notes: String, writtenAt: Int64?, 
+        /**
+         * Something in the meetings changed after that.
+         */isOld: Bool, 
+        /**
+         * There is a meeting to write about.
+         */canWrite: Bool, isWriting: Bool) {
+        self.role = role
+        self.expertise = expertise
+        self.style = style
+        self.theirs = theirs
+        self.yours = yours
+        self.notes = notes
+        self.writtenAt = writtenAt
+        self.isOld = isOld
+        self.canWrite = canWrite
+        self.isWriting = isWriting
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension PersonProfile: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypePersonProfile: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> PersonProfile {
+        return
+            try PersonProfile(
+                role: FfiConverterString.read(from: &buf), 
+                expertise: FfiConverterSequenceTypeProfileItem.read(from: &buf), 
+                style: FfiConverterSequenceTypeProfileItem.read(from: &buf), 
+                theirs: FfiConverterSequenceTypeProfileItem.read(from: &buf), 
+                yours: FfiConverterSequenceTypeProfileItem.read(from: &buf), 
+                notes: FfiConverterString.read(from: &buf), 
+                writtenAt: FfiConverterOptionInt64.read(from: &buf), 
+                isOld: FfiConverterBool.read(from: &buf), 
+                canWrite: FfiConverterBool.read(from: &buf), 
+                isWriting: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: PersonProfile, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.role, into: &buf)
+        FfiConverterSequenceTypeProfileItem.write(value.expertise, into: &buf)
+        FfiConverterSequenceTypeProfileItem.write(value.style, into: &buf)
+        FfiConverterSequenceTypeProfileItem.write(value.theirs, into: &buf)
+        FfiConverterSequenceTypeProfileItem.write(value.yours, into: &buf)
+        FfiConverterString.write(value.notes, into: &buf)
+        FfiConverterOptionInt64.write(value.writtenAt, into: &buf)
+        FfiConverterBool.write(value.isOld, into: &buf)
+        FfiConverterBool.write(value.canWrite, into: &buf)
+        FfiConverterBool.write(value.isWriting, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypePersonProfile_lift(_ buf: RustBuffer) throws -> PersonProfile {
+    return try FfiConverterTypePersonProfile.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypePersonProfile_lower(_ value: PersonProfile) -> RustBuffer {
+    return FfiConverterTypePersonProfile.lower(value)
+}
+
+
+public struct ProfileItem: Equatable, Hashable {
+    public var id: String
+    public var text: String
+    /**
+     * Where it comes from.
+     */
+    public var meetings: [ItemMeeting]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, text: String, 
+        /**
+         * Where it comes from.
+         */meetings: [ItemMeeting]) {
+        self.id = id
+        self.text = text
+        self.meetings = meetings
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ProfileItem: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeProfileItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ProfileItem {
+        return
+            try ProfileItem(
+                id: FfiConverterString.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf), 
+                meetings: FfiConverterSequenceTypeItemMeeting.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ProfileItem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterSequenceTypeItemMeeting.write(value.meetings, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeProfileItem_lift(_ buf: RustBuffer) throws -> ProfileItem {
+    return try FfiConverterTypeProfileItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeProfileItem_lower(_ value: ProfileItem) -> RustBuffer {
+    return FfiConverterTypeProfileItem.lower(value)
+}
+
+
 /**
  * The programs and folders of the app that the core uses. `None`: this build does not have it.
  */
@@ -5296,6 +5953,73 @@ public func FfiConverterTypeTranscriptLine_lift(_ buf: RustBuffer) throws -> Tra
 }
 
 
+/**
+ * A voice without a name that comes in some meetings.
+ */
+public struct UnknownVoice: Equatable, Hashable {
+    /**
+     * The newest first.
+     */
+    public var places: [VoicePlace]
+    public var speechMs: Int64
+    public var folders: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The newest first.
+         */places: [VoicePlace], speechMs: Int64, folders: [String]) {
+        self.places = places
+        self.speechMs = speechMs
+        self.folders = folders
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension UnknownVoice: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeUnknownVoice: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> UnknownVoice {
+        return
+            try UnknownVoice(
+                places: FfiConverterSequenceTypeVoicePlace.read(from: &buf), 
+                speechMs: FfiConverterInt64.read(from: &buf), 
+                folders: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: UnknownVoice, into buf: inout [UInt8]) {
+        FfiConverterSequenceTypeVoicePlace.write(value.places, into: &buf)
+        FfiConverterInt64.write(value.speechMs, into: &buf)
+        FfiConverterSequenceString.write(value.folders, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeUnknownVoice_lift(_ buf: RustBuffer) throws -> UnknownVoice {
+    return try FfiConverterTypeUnknownVoice.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeUnknownVoice_lower(_ value: UnknownVoice) -> RustBuffer {
+    return FfiConverterTypeUnknownVoice.lower(value)
+}
+
+
 public struct VocabularyEntry: Equatable, Hashable {
     public var id: Int64
     public var term: String
@@ -5419,6 +6143,322 @@ public func FfiConverterTypeVocabularyPage_lift(_ buf: RustBuffer) throws -> Voc
 #endif
 @Sendable public func FfiConverterTypeVocabularyPage_lower(_ value: VocabularyPage) -> RustBuffer {
     return FfiConverterTypeVocabularyPage.lower(value)
+}
+
+
+/**
+ * A voice in a meeting.
+ */
+public struct VoicePlace: Equatable, Hashable {
+    public var meeting: String
+    public var title: String?
+    public var startedAt: Int64?
+    public var folder: String?
+    public var label: String
+    public var speechMs: Int64
+    public var hasSound: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(meeting: String, title: String?, startedAt: Int64?, folder: String?, label: String, speechMs: Int64, hasSound: Bool) {
+        self.meeting = meeting
+        self.title = title
+        self.startedAt = startedAt
+        self.folder = folder
+        self.label = label
+        self.speechMs = speechMs
+        self.hasSound = hasSound
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension VoicePlace: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVoicePlace: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VoicePlace {
+        return
+            try VoicePlace(
+                meeting: FfiConverterString.read(from: &buf), 
+                title: FfiConverterOptionString.read(from: &buf), 
+                startedAt: FfiConverterOptionInt64.read(from: &buf), 
+                folder: FfiConverterOptionString.read(from: &buf), 
+                label: FfiConverterString.read(from: &buf), 
+                speechMs: FfiConverterInt64.read(from: &buf), 
+                hasSound: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: VoicePlace, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.meeting, into: &buf)
+        FfiConverterOptionString.write(value.title, into: &buf)
+        FfiConverterOptionInt64.write(value.startedAt, into: &buf)
+        FfiConverterOptionString.write(value.folder, into: &buf)
+        FfiConverterString.write(value.label, into: &buf)
+        FfiConverterInt64.write(value.speechMs, into: &buf)
+        FfiConverterBool.write(value.hasSound, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVoicePlace_lift(_ buf: RustBuffer) throws -> VoicePlace {
+    return try FfiConverterTypeVoicePlace.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeVoicePlace_lower(_ value: VoicePlace) -> RustBuffer {
+    return FfiConverterTypeVoicePlace.lower(value)
+}
+
+
+/**
+ * A name that the app found for a voice. The person says if it is right.
+ */
+public struct VoiceQuestion: Equatable, Hashable {
+    public var place: VoicePlace
+    public var name: String
+    public var likeness: Double?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(place: VoicePlace, name: String, likeness: Double?) {
+        self.place = place
+        self.name = name
+        self.likeness = likeness
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension VoiceQuestion: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVoiceQuestion: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VoiceQuestion {
+        return
+            try VoiceQuestion(
+                place: FfiConverterTypeVoicePlace.read(from: &buf), 
+                name: FfiConverterString.read(from: &buf), 
+                likeness: FfiConverterOptionDouble.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: VoiceQuestion, into buf: inout [UInt8]) {
+        FfiConverterTypeVoicePlace.write(value.place, into: &buf)
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterOptionDouble.write(value.likeness, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVoiceQuestion_lift(_ buf: RustBuffer) throws -> VoiceQuestion {
+    return try FfiConverterTypeVoiceQuestion.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeVoiceQuestion_lower(_ value: VoiceQuestion) -> RustBuffer {
+    return FfiConverterTypeVoiceQuestion.lower(value)
+}
+
+
+/**
+ * The look through older meetings for voices.
+ */
+public struct VoiceScan: Equatable, Hashable {
+    public var runs: Bool
+    /**
+     * Meetings.
+     */
+    public var done: UInt32
+    public var total: UInt32
+    /**
+     * The meeting that it looks at now.
+     */
+    public var title: String?
+    /**
+     * Meetings with a voice.
+     */
+    public var heard: UInt32
+    /**
+     * Voices that the app learned from names of the person.
+     */
+    public var learned: UInt32
+    public var found: VoicesFound
+    /**
+     * `None` before the first one, and while it runs.
+     */
+    public var ended: ScanEnd?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(runs: Bool, 
+        /**
+         * Meetings.
+         */done: UInt32, total: UInt32, 
+        /**
+         * The meeting that it looks at now.
+         */title: String?, 
+        /**
+         * Meetings with a voice.
+         */heard: UInt32, 
+        /**
+         * Voices that the app learned from names of the person.
+         */learned: UInt32, found: VoicesFound, 
+        /**
+         * `None` before the first one, and while it runs.
+         */ended: ScanEnd?) {
+        self.runs = runs
+        self.done = done
+        self.total = total
+        self.title = title
+        self.heard = heard
+        self.learned = learned
+        self.found = found
+        self.ended = ended
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension VoiceScan: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVoiceScan: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VoiceScan {
+        return
+            try VoiceScan(
+                runs: FfiConverterBool.read(from: &buf), 
+                done: FfiConverterUInt32.read(from: &buf), 
+                total: FfiConverterUInt32.read(from: &buf), 
+                title: FfiConverterOptionString.read(from: &buf), 
+                heard: FfiConverterUInt32.read(from: &buf), 
+                learned: FfiConverterUInt32.read(from: &buf), 
+                found: FfiConverterTypeVoicesFound.read(from: &buf), 
+                ended: FfiConverterOptionTypeScanEnd.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: VoiceScan, into buf: inout [UInt8]) {
+        FfiConverterBool.write(value.runs, into: &buf)
+        FfiConverterUInt32.write(value.done, into: &buf)
+        FfiConverterUInt32.write(value.total, into: &buf)
+        FfiConverterOptionString.write(value.title, into: &buf)
+        FfiConverterUInt32.write(value.heard, into: &buf)
+        FfiConverterUInt32.write(value.learned, into: &buf)
+        FfiConverterTypeVoicesFound.write(value.found, into: &buf)
+        FfiConverterOptionTypeScanEnd.write(value.ended, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVoiceScan_lift(_ buf: RustBuffer) throws -> VoiceScan {
+    return try FfiConverterTypeVoiceScan.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeVoiceScan_lower(_ value: VoiceScan) -> RustBuffer {
+    return FfiConverterTypeVoiceScan.lower(value)
+}
+
+
+/**
+ * What a look for the known persons found.
+ */
+public struct VoicesFound: Equatable, Hashable {
+    public var meetings: UInt32
+    /**
+     * Voices with a name now, and voices with a question for the person.
+     */
+    public var named: UInt32
+    public var asked: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(meetings: UInt32, 
+        /**
+         * Voices with a name now, and voices with a question for the person.
+         */named: UInt32, asked: UInt32) {
+        self.meetings = meetings
+        self.named = named
+        self.asked = asked
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension VoicesFound: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVoicesFound: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VoicesFound {
+        return
+            try VoicesFound(
+                meetings: FfiConverterUInt32.read(from: &buf), 
+                named: FfiConverterUInt32.read(from: &buf), 
+                asked: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: VoicesFound, into buf: inout [UInt8]) {
+        FfiConverterUInt32.write(value.meetings, into: &buf)
+        FfiConverterUInt32.write(value.named, into: &buf)
+        FfiConverterUInt32.write(value.asked, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVoicesFound_lift(_ buf: RustBuffer) throws -> VoicesFound {
+    return try FfiConverterTypeVoicesFound.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeVoicesFound_lower(_ value: VoicesFound) -> RustBuffer {
+    return FfiConverterTypeVoicesFound.lower(value)
 }
 
 
@@ -6984,6 +8024,250 @@ public func FfiConverterTypeModelState_lift(_ buf: RustBuffer) throws -> ModelSt
 
 
 
+/**
+ * Who said the name.
+ */
+
+public enum NameState: Equatable, Hashable {
+    
+    /**
+     * The person at this Mac.
+     */
+    case confirmed
+    /**
+     * The app, by itself.
+     */
+    case found
+    /**
+     * The app, and it waits for the person.
+     */
+    case asked
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension NameState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeNameState: FfiConverterRustBuffer {
+    typealias SwiftType = NameState
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> NameState {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .confirmed
+        
+        case 2: return .found
+        
+        case 3: return .asked
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: NameState, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .confirmed:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .found:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .asked:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeNameState_lift(_ buf: RustBuffer) throws -> NameState {
+    return try FfiConverterTypeNameState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeNameState_lower(_ value: NameState) -> RustBuffer {
+    return FfiConverterTypeNameState.lower(value)
+}
+
+
+
+
+public enum ProfileSection: Equatable, Hashable {
+    
+    case expertise
+    case style
+    /**
+     * What this person has to do.
+     */
+    case theirs
+    /**
+     * What the person at this Mac has to do for this person.
+     */
+    case yours
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ProfileSection: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeProfileSection: FfiConverterRustBuffer {
+    typealias SwiftType = ProfileSection
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ProfileSection {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .expertise
+        
+        case 2: return .style
+        
+        case 3: return .theirs
+        
+        case 4: return .yours
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ProfileSection, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .expertise:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .style:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .theirs:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .yours:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeProfileSection_lift(_ buf: RustBuffer) throws -> ProfileSection {
+    return try FfiConverterTypeProfileSection.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeProfileSection_lower(_ value: ProfileSection) -> RustBuffer {
+    return FfiConverterTypeProfileSection.lower(value)
+}
+
+
+
+
+public enum ScanEnd: Equatable, Hashable {
+    
+    case done
+    case cancelled
+    case failed
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension ScanEnd: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeScanEnd: FfiConverterRustBuffer {
+    typealias SwiftType = ScanEnd
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ScanEnd {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .done
+        
+        case 2: return .cancelled
+        
+        case 3: return .failed
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: ScanEnd, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .done:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .cancelled:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .failed:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeScanEnd_lift(_ buf: RustBuffer) throws -> ScanEnd {
+    return try FfiConverterTypeScanEnd.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeScanEnd_lower(_ value: ScanEnd) -> RustBuffer {
+    return FfiConverterTypeScanEnd.lower(value)
+}
+
+
+
 
 public enum SearchPlace: Equatable, Hashable {
     
@@ -7340,6 +8624,205 @@ public func FfiConverterTypeToneTarget_lift(_ buf: RustBuffer) throws -> ToneTar
 }
 
 
+
+/**
+ * What came of a name that the person confirmed.
+ */
+
+public enum VoiceLearned: Equatable, Hashable {
+    
+    case learned
+    /**
+     * "Candidate" is no person.
+     */
+    case role
+    case tooShort
+    /**
+     * The app never looked at the voices of this meeting.
+     */
+    case noVoice
+    /**
+     * It does not sound like this person. The name stays, but the voice is not learned.
+     */
+    case otherVoice
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension VoiceLearned: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVoiceLearned: FfiConverterRustBuffer {
+    typealias SwiftType = VoiceLearned
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VoiceLearned {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .learned
+        
+        case 2: return .role
+        
+        case 3: return .tooShort
+        
+        case 4: return .noVoice
+        
+        case 5: return .otherVoice
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: VoiceLearned, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .learned:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .role:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .tooShort:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .noVoice:
+            writeInt(&buf, Int32(4))
+        
+        
+        case .otherVoice:
+            writeInt(&buf, Int32(5))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVoiceLearned_lift(_ buf: RustBuffer) throws -> VoiceLearned {
+    return try FfiConverterTypeVoiceLearned.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeVoiceLearned_lower(_ value: VoiceLearned) -> RustBuffer {
+    return FfiConverterTypeVoiceLearned.lower(value)
+}
+
+
+
+/**
+ * How well the app knows a voice.
+ */
+
+public enum VoiceStrength: Equatable, Hashable {
+    
+    case weak
+    case good
+    case strong
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension VoiceStrength: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeVoiceStrength: FfiConverterRustBuffer {
+    typealias SwiftType = VoiceStrength
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> VoiceStrength {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .weak
+        
+        case 2: return .good
+        
+        case 3: return .strong
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: VoiceStrength, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .weak:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .good:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .strong:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeVoiceStrength_lift(_ buf: RustBuffer) throws -> VoiceStrength {
+    return try FfiConverterTypeVoiceStrength.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeVoiceStrength_lower(_ value: VoiceStrength) -> RustBuffer {
+    return FfiConverterTypeVoiceStrength.lower(value)
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionUInt32: FfiConverterRustBuffer {
+    typealias SwiftType = UInt32?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterUInt32.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterUInt32.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
@@ -7383,6 +8866,30 @@ fileprivate struct FfiConverterOptionInt64: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterInt64.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionDouble: FfiConverterRustBuffer {
+    typealias SwiftType = Double?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterDouble.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterDouble.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -7599,6 +9106,30 @@ fileprivate struct FfiConverterOptionTypeMeetingWork: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterTypeMeetingWork.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeScanEnd: FfiConverterRustBuffer {
+    typealias SwiftType = ScanEnd?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeScanEnd.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeScanEnd.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }
@@ -8007,6 +9538,106 @@ fileprivate struct FfiConverterSequenceTypeMeetingTask: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypePerson: FfiConverterRustBuffer {
+    typealias SwiftType = [Person]
+
+    public static func write(_ value: [Person], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePerson.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [Person] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [Person]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePerson.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePersonMeeting: FfiConverterRustBuffer {
+    typealias SwiftType = [PersonMeeting]
+
+    public static func write(_ value: [PersonMeeting], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePersonMeeting.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PersonMeeting] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PersonMeeting]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePersonMeeting.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypePersonPair: FfiConverterRustBuffer {
+    typealias SwiftType = [PersonPair]
+
+    public static func write(_ value: [PersonPair], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypePersonPair.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [PersonPair] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [PersonPair]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypePersonPair.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeProfileItem: FfiConverterRustBuffer {
+    typealias SwiftType = [ProfileItem]
+
+    public static func write(_ value: [ProfileItem], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeProfileItem.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ProfileItem] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ProfileItem]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeProfileItem.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeServerModel: FfiConverterRustBuffer {
     typealias SwiftType = [ServerModel]
 
@@ -8057,6 +9688,31 @@ fileprivate struct FfiConverterSequenceTypeTranscriptLine: FfiConverterRustBuffe
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeUnknownVoice: FfiConverterRustBuffer {
+    typealias SwiftType = [UnknownVoice]
+
+    public static func write(_ value: [UnknownVoice], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeUnknownVoice.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [UnknownVoice] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [UnknownVoice]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeUnknownVoice.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeVocabularyEntry: FfiConverterRustBuffer {
     typealias SwiftType = [VocabularyEntry]
 
@@ -8074,6 +9730,56 @@ fileprivate struct FfiConverterSequenceTypeVocabularyEntry: FfiConverterRustBuff
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeVocabularyEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeVoicePlace: FfiConverterRustBuffer {
+    typealias SwiftType = [VoicePlace]
+
+    public static func write(_ value: [VoicePlace], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeVoicePlace.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [VoicePlace] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [VoicePlace]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeVoicePlace.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeVoiceQuestion: FfiConverterRustBuffer {
+    typealias SwiftType = [VoiceQuestion]
+
+    public static func write(_ value: [VoiceQuestion], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeVoiceQuestion.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [VoiceQuestion] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [VoiceQuestion]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeVoiceQuestion.read(from: &buf))
         }
         return seq
     }

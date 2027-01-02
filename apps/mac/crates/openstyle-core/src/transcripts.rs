@@ -5,7 +5,7 @@ use openstyle_db::{Label, Model, Part, Segment, SpeakerRow, Split};
 use openstyle_meetings::{
     align,
     carry::{self, Said},
-    diarize::{self, Heard, Winner},
+    diarize::{self, Voices as Heard, Winner},
     language,
     merge::{self, Channel, Merged, Speaker},
     names::{self, Known},
@@ -647,14 +647,16 @@ impl Core {
         Ok(found)
     }
 
-    /// Gives the texts of the Mac their voices. `parts`: the texts that have several.
+    /// Gives the texts of the Mac their voices. `parts`: the texts that have several. Also the speakers of the old
+    /// labels, as they were at this moment.
     fn label(
         &self,
         id: &str,
-        voices: &[Heard],
+        heard: &Heard,
         mut parts: Parts,
         forget: bool,
-    ) -> Result<(), CoreError> {
+    ) -> Result<Vec<SpeakerRow>, CoreError> {
+        let voices = &heard.turns[..];
         let mut db = self.db();
         let mut texts = db.segments(id).map_err(database)?;
         texts.retain(|s| s.source == "system");
@@ -710,8 +712,12 @@ impl Core {
             )
         });
         let turns: Vec<_> = turns.collect();
+        let before = db.speaker_rows(id).map_err(database)?;
         db.label_segments(id, &labels, &splits, &turns, forget)
-            .map_err(database)
+            .map_err(database)?;
+        drop(db);
+        self.keep_voices(id, heard, true)?;
+        Ok(before)
     }
 
     /// How the voices of this meeting are told apart. The aligner also needs a known language.
@@ -888,7 +894,10 @@ impl Core {
         if voices.is_some() && !native && programs.mlx.is_some() && !self.speech.can_align() {
             self.want_aligner(id);
         }
-        let turns = voices.as_deref().map(diarize::long).unwrap_or_default();
+        let turns = voices
+            .as_ref()
+            .map(|v| diarize::long(&v.turns))
+            .unwrap_or_default();
         let mic = pieces(mic_file.clone(), vec![]).await?;
         let system = pieces(system_file.clone(), vec![]).await?;
         if mic.is_none() && system.is_none() {
@@ -945,20 +954,35 @@ impl Core {
         };
         // The texts count more than who says them. Without the names, the page shows which ones are lost.
         let who = || -> Result<(), CoreError> {
-            if let Some(voices) = &voices {
-                self.label(id, voices, parts, false)?;
-            }
-            if old.1.is_empty() {
+            let meantime = match &voices {
+                Some(voices) => self.label(id, voices, parts, false)?,
+                None => {
+                    let db = self.db();
+                    db.forget_old_voices(id).map_err(database)?;
+                    db.speaker_rows(id).map_err(database)?
+                }
+            };
+            // What the person said while this ran is about the old labels, and newer than the old names.
+            let mut known = old.1;
+            known.retain(|o| !meantime.iter().any(|m| m.label == o.label));
+            known.extend(meantime.iter().cloned());
+            if known.is_empty() {
                 return Ok(());
             }
             let new = said(&self.db().segments(id).map_err(database)?);
-            let rows: Vec<carry::Row> = old.1.iter().map(carried).collect();
+            let rows: Vec<carry::Row> = known.iter().map(carried).collect();
             let (rows, lost) = carry::carry(&rows, &carry::same(&old.0, &new));
             let rows: Vec<SpeakerRow> = rows.into_iter().map(kept).collect();
-            self.db().keep_speakers(id, &rows, lost).map_err(database)
+            self.db()
+                .keep_speakers(id, &rows, lost, &meantime)
+                .map_err(database)
         };
         if let Err(e) = who() {
             eprintln!("The speakers of a meeting were not saved: {e}");
+        }
+        // After the names that the person gave: they never change here.
+        if voices.is_some() {
+            self.look_for_persons(id);
         }
         let failed = job.now().failed;
         let error = (failed > 0).then(|| format!("{failed} of {total} chunks failed"));
@@ -1139,6 +1163,7 @@ impl Core {
             eprintln!("The speakers of a meeting were not saved: {e}");
             return Ok(false);
         }
+        self.look_for_persons(&id);
         self.write_markdown(&id, &folder);
         Ok(true)
     }
@@ -1231,6 +1256,7 @@ impl OpenstyleCore {
     ) -> Result<(), CoreError> {
         let named = self.0.db().name_speaker(&id, &label, name.as_deref());
         named.map_err(database)?;
+        self.0.learn_voice(&id, &label);
         self.0.renamed(&id)
     }
 
@@ -1243,6 +1269,7 @@ impl OpenstyleCore {
     ) -> Result<(), CoreError> {
         let merged = self.0.db().merge_speaker(&id, &label, into.as_deref());
         merged.map_err(database)?;
+        self.0.learn_voice(&id, &label);
         self.0.renamed(&id)
     }
 

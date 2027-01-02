@@ -64,6 +64,31 @@ pub fn parse(output: &str) -> Option<Vec<Heard>> {
     (!turns.is_empty()).then_some(turns)
 }
 
+/// What the diarizer heard.
+#[derive(Clone, Debug, Default)]
+pub struct Voices {
+    pub turns: Vec<Heard>,
+    /// The numbers of each voice, by its `speaker_id`. They never leave this Mac.
+    pub vectors: Vec<(String, Vec<f64>)>,
+}
+
+/// The numbers of the voices in the output. An older helper gives none.
+pub fn vectors(output: &str) -> Vec<(String, Vec<f64>)> {
+    let all: Value = serde_json::from_str(output).unwrap_or_default();
+    let all = all["embeddings"].as_object().cloned().unwrap_or_default();
+    let all = all.into_iter().filter_map(|(id, numbers)| {
+        let numbers: Option<Vec<f64>> = numbers.as_array()?.iter().map(Value::as_f64).collect();
+        Some((id, numbers.filter(|n| !n.is_empty())?))
+    });
+    let mut all: Vec<_> = all.collect();
+    // JavaScript gives the keys that are numbers first. Of two voices with one label, the first counts.
+    all.sort_by_key(|(id, _)| {
+        let number = id.parse::<u32>().ok().filter(|n| n.to_string() == *id);
+        number.map_or(u64::MAX, u64::from)
+    });
+    all
+}
+
 impl Heard {
     fn is_short(&self) -> bool {
         (self.turn.end_time_seconds - self.turn.start_time_seconds) * 1000.0 < SHORT
@@ -177,12 +202,17 @@ impl Diarizer {
     }
 
     /// Who speaks when in the track of the Mac.
-    pub async fn voices(&self, track: &Path, ms: i64) -> Option<Vec<Heard>> {
+    pub async fn voices(&self, track: &Path, ms: i64) -> Option<Voices> {
         if !self.is_ready().await {
             return None;
         }
         let limit = Duration::from_millis(ms.max(120_000) as u64);
-        parse(&self.run(&[track.as_ref()], limit).await?)
+        let args = [track.as_ref(), "--with-embeddings".as_ref()];
+        let output = self.run(&args, limit).await?;
+        Some(Voices {
+            turns: parse(&output)?,
+            vectors: vectors(&output),
+        })
     }
 
     /// Where somebody speaks in a track (`vad.ts`). `None`: nobody knows.

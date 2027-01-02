@@ -7,6 +7,7 @@ pub mod index;
 pub mod library;
 mod meetings;
 pub mod overview;
+pub mod people;
 mod record;
 pub mod runs;
 mod store;
@@ -83,6 +84,7 @@ impl Db {
         conn.pragma_update(None, "foreign_keys", "ON")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
         load_vec(&conn, vec0)?;
+        check_keys(&conn)?;
         Ok(Self { conn })
     }
 
@@ -146,6 +148,11 @@ pub fn check(conn: &Connection) -> Result<(), Error> {
     if text != "ok" {
         return Err(Error::Damaged(text));
     }
+    check_keys(conn)
+}
+
+/// A row that belongs to a row that is gone.
+fn check_keys(conn: &Connection) -> Result<(), Error> {
     if conn.prepare("PRAGMA foreign_key_check")?.exists([])? {
         return Err(Error::Damaged("a foreign key has no row".into()));
     }

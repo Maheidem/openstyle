@@ -18,4 +18,6 @@ unicode-normalization.workspace = true
 whatlang.workspace = true
 
 [dev-dependencies]
+# The answers of node have long numbers.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
 tempfile.workspace = true
