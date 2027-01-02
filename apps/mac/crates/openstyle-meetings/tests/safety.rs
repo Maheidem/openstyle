@@ -168,3 +168,43 @@ fn numbers_that_are_no_voice() {
     assert_eq!(from_bytes(&f32::INFINITY.to_le_bytes()), None);
     assert_eq!(from_bytes(&[0; 5]), None);
 }
+
+#[test]
+fn a_clock_that_no_recording_wrote() {
+    let dir = tempfile::tempdir().unwrap();
+    let (folder, file) = (dir.path(), dir.path().join(tracks::SYNC));
+    let clock = r#"{"sampleRate":16000,"micT0":{"wallclockMs":5}}"#;
+    let all = || {
+        LARGEST.set(0);
+        let none = tracks::journal(folder).is_none() && tracks::sync(folder).is_none();
+        let none = none && tracks::repair_system(folder).unwrap().is_none();
+        (none, LARGEST.get())
+    };
+    // Good JSON, but far too long. And one that takes no place on the disk.
+    for size in [tracks::LONGEST_SYNC + 1, 8 << 30] {
+        fs::write(&file, clock).unwrap();
+        let long = fs::OpenOptions::new().write(true).open(&file).unwrap();
+        long.set_len(size).unwrap();
+        let (none, largest) = all();
+        assert!(none && largest < 64 << 10, "{size}: {largest} bytes");
+    }
+    let mut spaces = clock.as_bytes().to_vec();
+    spaces.resize(tracks::LONGEST_SYNC as usize, b' ');
+    fs::write(&file, &spaces).unwrap();
+    assert!(tracks::journal(folder).is_some(), "the longest good one");
+    spaces.push(b' ');
+    fs::write(&file, &spaces).unwrap();
+    assert!(all().0);
+    // A link and a pipe. The pipe would wait for ever.
+    let away = tempfile::NamedTempFile::new().unwrap();
+    fs::write(away.path(), clock).unwrap();
+    fs::remove_file(&file).unwrap();
+    symlink(away.path(), &file).unwrap();
+    assert!(all().0);
+    fs::remove_file(&file).unwrap();
+    let made = std::process::Command::new("/usr/bin/mkfifo")
+        .arg(&file)
+        .status();
+    assert!(made.unwrap().success());
+    assert!(all().0);
+}
