@@ -27,7 +27,7 @@ const STEP_STATES: [&str; 8] = [
     "cancelled",
     "interrupted",
 ];
-const ERRORS: [&str; 24] = [
+const ERRORS: [&str; 25] = [
     "length",
     "content_filter",
     "unexpected_tool_calls",
@@ -52,6 +52,7 @@ const ERRORS: [&str; 24] = [
     "interrupted_before_checkpoint",
     "graph_changed",
     "transcript_changed",
+    "folder_changed",
 ];
 const SKIPS: [&str; 12] = [
     "no_labels",

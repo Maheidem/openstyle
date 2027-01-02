@@ -45,6 +45,10 @@ const types = await server("meetings/workflow/types.ts");
 const { inputHash } = await server("meetings/input-hash.ts");
 const chunker = await server("search/chunker.ts");
 const fts = await server("search/fts.ts");
+const overview = await server("meetings/folder-overview-pure.ts");
+const notes = await server("meetings/folder-description.ts");
+const standing = await server("meetings/folder-standing.ts");
+const memory = await server("meetings/workflow/folder-memory.ts");
 const retrieve = await server("search/retrieve.ts");
 const embedder = await server("search/embedder.ts");
 
@@ -381,6 +385,58 @@ const rules = {
   chunks: (segments, language) => chunker.buildChunks(segments, language),
   chunk_hash: chunker.chunkTextHash,
   fts_query: fts.ftsQuery,
+  overview_keys: (meeting, text) => [
+    overview.actionItemKey(meeting, text),
+    overview.curatedItemKey("decision", text),
+    overview.curatedItemKey("question", text),
+  ],
+  overview_cut: notes.cutText,
+  folder_prompts: (folderName, description, language, lines) => [
+    notes.buildFolderDescriptionSystemPrompt({ folderName, language }),
+    notes.buildFolderDescriptionUserPrompt(lines),
+    standing.buildStandingSystemPrompt({ folderName, description, language }),
+    standing.buildStandingUserPrompt(lines),
+  ],
+  folder_formats: () =>
+    [
+      notes.FOLDER_DESCRIPTION_STEP_SCHEMA,
+      standing.FOLDER_STANDING_STEP_SCHEMA,
+    ].map((s) => [s.name, s.version]),
+  folder_groups: (lines, contextWindow, system) =>
+    [300, 900].map((most) => {
+      const room = notes.noteBudget({ contextWindow }, system, most);
+      const input = most === 900 ? standing.STANDING_MAX_INPUT_TOKENS : room;
+      return notes.groupLines(lines, Math.min(input, room));
+    }),
+  folder_description: notes.cleanDescription,
+  folder_points: standing.cleanBullets,
+  memory_terms: (texts, own) => {
+    const terms = memory.extractFolderTerms(texts);
+    return [terms, memory.mergeTerms(own, terms)];
+  },
+  memory_text: (places) => {
+    const built = memory.buildFolderMemoryBlock(places);
+    return built && [built.block, built.used.map((u) => u.chunkId)];
+  },
+  folder_items: (raw, names, most) =>
+    standing
+      .cleanCuratedItems(raw, new Map(names), most)
+      .map((i) => [i.text, i.aliases]),
+  overview_gist: (json, markdown) =>
+    overview.gistOf(overview.parseSummary(json), markdown),
+  overview_note: (row) => notes.noteOfSummary(row)?.line,
+  overview_language: (rows) =>
+    notes.dominantLanguage(rows.flatMap((r) => notes.noteOfSummary(r) ?? [])),
+  overview_groups: (meetings) => {
+    const all = overview.collectSummaryItems(meetings);
+    const place = new Map(meetings.map((m, i) => [m.id, i]));
+    return [all.decisions, all.actions, all.questions].map((list, i) =>
+      overview.groupItems(list, i === 1).map((g) => ({
+        ...g,
+        sources: g.sources.map((s) => place.get(s.meeting_id)),
+      })),
+    );
+  },
   fuse: (lists) => retrieve.rrf(lists),
   small: (v) => {
     try {

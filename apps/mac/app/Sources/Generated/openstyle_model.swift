@@ -1136,6 +1136,405 @@ public func FfiConverterTypeDictationStatus_lift(_ buf: RustBuffer) throws -> Di
 
 
 /**
+ * A person or a tag, and in how many meetings.
+ */
+public struct FolderCount: Equatable, Hashable {
+    public var name: String
+    public var meetings: UInt32
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(name: String, meetings: UInt32) {
+        self.name = name
+        self.meetings = meetings
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension FolderCount: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFolderCount: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FolderCount {
+        return
+            try FolderCount(
+                name: FfiConverterString.read(from: &buf), 
+                meetings: FfiConverterUInt32.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FolderCount, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterUInt32.write(value.meetings, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFolderCount_lift(_ buf: RustBuffer) throws -> FolderCount {
+    return try FfiConverterTypeFolderCount.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeFolderCount_lower(_ value: FolderCount) -> RustBuffer {
+    return FfiConverterTypeFolderCount.lower(value)
+}
+
+
+/**
+ * A decision, a question or a task of a folder. One or more meetings say it.
+ */
+public struct FolderItem: Equatable, Hashable {
+    /**
+     * For `finish_folder_task` and `hide_folder_item`.
+     */
+    public var key: String
+    public var text: String
+    /**
+     * Only of a task.
+     */
+    public var owner: String?
+    public var due: String?
+    public var done: Bool
+    /**
+     * The newest first.
+     */
+    public var meetings: [ItemMeeting]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * For `finish_folder_task` and `hide_folder_item`.
+         */key: String, text: String, 
+        /**
+         * Only of a task.
+         */owner: String?, due: String?, done: Bool, 
+        /**
+         * The newest first.
+         */meetings: [ItemMeeting]) {
+        self.key = key
+        self.text = text
+        self.owner = owner
+        self.due = due
+        self.done = done
+        self.meetings = meetings
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension FolderItem: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFolderItem: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FolderItem {
+        return
+            try FolderItem(
+                key: FfiConverterString.read(from: &buf), 
+                text: FfiConverterString.read(from: &buf), 
+                owner: FfiConverterOptionString.read(from: &buf), 
+                due: FfiConverterOptionString.read(from: &buf), 
+                done: FfiConverterBool.read(from: &buf), 
+                meetings: FfiConverterSequenceTypeItemMeeting.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FolderItem, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.key, into: &buf)
+        FfiConverterString.write(value.text, into: &buf)
+        FfiConverterOptionString.write(value.owner, into: &buf)
+        FfiConverterOptionString.write(value.due, into: &buf)
+        FfiConverterBool.write(value.done, into: &buf)
+        FfiConverterSequenceTypeItemMeeting.write(value.meetings, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFolderItem_lift(_ buf: RustBuffer) throws -> FolderItem {
+    return try FfiConverterTypeFolderItem.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeFolderItem_lower(_ value: FolderItem) -> RustBuffer {
+    return FfiConverterTypeFolderItem.lower(value)
+}
+
+
+/**
+ * One line about a meeting of the folder.
+ */
+public struct FolderMoment: Equatable, Hashable {
+    public var meeting: ItemMeeting
+    public var durationMs: Int64?
+    public var text: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(meeting: ItemMeeting, durationMs: Int64?, text: String?) {
+        self.meeting = meeting
+        self.durationMs = durationMs
+        self.text = text
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension FolderMoment: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFolderMoment: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FolderMoment {
+        return
+            try FolderMoment(
+                meeting: FfiConverterTypeItemMeeting.read(from: &buf), 
+                durationMs: FfiConverterOptionInt64.read(from: &buf), 
+                text: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FolderMoment, into buf: inout [UInt8]) {
+        FfiConverterTypeItemMeeting.write(value.meeting, into: &buf)
+        FfiConverterOptionInt64.write(value.durationMs, into: &buf)
+        FfiConverterOptionString.write(value.text, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFolderMoment_lift(_ buf: RustBuffer) throws -> FolderMoment {
+    return try FfiConverterTypeFolderMoment.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeFolderMoment_lower(_ value: FolderMoment) -> RustBuffer {
+    return FfiConverterTypeFolderMoment.lower(value)
+}
+
+
+/**
+ * What the meetings of a folder say together. A folder has the meetings of the folders in it too.
+ */
+public struct FolderOverview: Equatable, Hashable {
+    public var standing: FolderStanding?
+    /**
+     * There is something that a model can write about.
+     */
+    public var canWrite: Bool
+    /**
+     * A model writes about it now.
+     */
+    public var isWriting: Bool
+    /**
+     * How many meetings have a summary.
+     */
+    public var summarized: UInt32
+    public var tasks: [FolderItem]
+    public var decisions: [FolderItem]
+    public var questions: [FolderItem]
+    /**
+     * A model put the decisions and the questions together. Else they are those of each summary.
+     */
+    public var curated: Bool
+    /**
+     * The newest first.
+     */
+    public var moments: [FolderMoment]
+    public var people: [FolderCount]
+    public var tags: [FolderCount]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(standing: FolderStanding?, 
+        /**
+         * There is something that a model can write about.
+         */canWrite: Bool, 
+        /**
+         * A model writes about it now.
+         */isWriting: Bool, 
+        /**
+         * How many meetings have a summary.
+         */summarized: UInt32, tasks: [FolderItem], decisions: [FolderItem], questions: [FolderItem], 
+        /**
+         * A model put the decisions and the questions together. Else they are those of each summary.
+         */curated: Bool, 
+        /**
+         * The newest first.
+         */moments: [FolderMoment], people: [FolderCount], tags: [FolderCount]) {
+        self.standing = standing
+        self.canWrite = canWrite
+        self.isWriting = isWriting
+        self.summarized = summarized
+        self.tasks = tasks
+        self.decisions = decisions
+        self.questions = questions
+        self.curated = curated
+        self.moments = moments
+        self.people = people
+        self.tags = tags
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension FolderOverview: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFolderOverview: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FolderOverview {
+        return
+            try FolderOverview(
+                standing: FfiConverterOptionTypeFolderStanding.read(from: &buf), 
+                canWrite: FfiConverterBool.read(from: &buf), 
+                isWriting: FfiConverterBool.read(from: &buf), 
+                summarized: FfiConverterUInt32.read(from: &buf), 
+                tasks: FfiConverterSequenceTypeFolderItem.read(from: &buf), 
+                decisions: FfiConverterSequenceTypeFolderItem.read(from: &buf), 
+                questions: FfiConverterSequenceTypeFolderItem.read(from: &buf), 
+                curated: FfiConverterBool.read(from: &buf), 
+                moments: FfiConverterSequenceTypeFolderMoment.read(from: &buf), 
+                people: FfiConverterSequenceTypeFolderCount.read(from: &buf), 
+                tags: FfiConverterSequenceTypeFolderCount.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FolderOverview, into buf: inout [UInt8]) {
+        FfiConverterOptionTypeFolderStanding.write(value.standing, into: &buf)
+        FfiConverterBool.write(value.canWrite, into: &buf)
+        FfiConverterBool.write(value.isWriting, into: &buf)
+        FfiConverterUInt32.write(value.summarized, into: &buf)
+        FfiConverterSequenceTypeFolderItem.write(value.tasks, into: &buf)
+        FfiConverterSequenceTypeFolderItem.write(value.decisions, into: &buf)
+        FfiConverterSequenceTypeFolderItem.write(value.questions, into: &buf)
+        FfiConverterBool.write(value.curated, into: &buf)
+        FfiConverterSequenceTypeFolderMoment.write(value.moments, into: &buf)
+        FfiConverterSequenceTypeFolderCount.write(value.people, into: &buf)
+        FfiConverterSequenceTypeFolderCount.write(value.tags, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFolderOverview_lift(_ buf: RustBuffer) throws -> FolderOverview {
+    return try FfiConverterTypeFolderOverview.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeFolderOverview_lower(_ value: FolderOverview) -> RustBuffer {
+    return FfiConverterTypeFolderOverview.lower(value)
+}
+
+
+/**
+ * Where the folder stands, in the words of a model.
+ */
+public struct FolderStanding: Equatable, Hashable {
+    public var points: [String]
+    public var writtenAt: Int64
+    /**
+     * Something of the folder changed after that.
+     */
+    public var isOld: Bool
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(points: [String], writtenAt: Int64, 
+        /**
+         * Something of the folder changed after that.
+         */isOld: Bool) {
+        self.points = points
+        self.writtenAt = writtenAt
+        self.isOld = isOld
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension FolderStanding: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFolderStanding: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FolderStanding {
+        return
+            try FolderStanding(
+                points: FfiConverterSequenceString.read(from: &buf), 
+                writtenAt: FfiConverterInt64.read(from: &buf), 
+                isOld: FfiConverterBool.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: FolderStanding, into buf: inout [UInt8]) {
+        FfiConverterSequenceString.write(value.points, into: &buf)
+        FfiConverterInt64.write(value.writtenAt, into: &buf)
+        FfiConverterBool.write(value.isOld, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFolderStanding_lift(_ buf: RustBuffer) throws -> FolderStanding {
+    return try FfiConverterTypeFolderStanding.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeFolderStanding_lower(_ value: FolderStanding) -> RustBuffer {
+    return FfiConverterTypeFolderStanding.lower(value)
+}
+
+
+/**
  * The meetings of a folder that still need this work.
  */
 public struct FolderWork: Equatable, Hashable {
@@ -1466,6 +1865,67 @@ public func FfiConverterTypeHistoryPage_lift(_ buf: RustBuffer) throws -> Histor
 #endif
 @Sendable public func FfiConverterTypeHistoryPage_lower(_ value: HistoryPage) -> RustBuffer {
     return FfiConverterTypeHistoryPage.lower(value)
+}
+
+
+/**
+ * A meeting that an item of a folder comes from.
+ */
+public struct ItemMeeting: Equatable, Hashable {
+    public var id: String
+    public var title: String?
+    public var startedAt: Int64?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(id: String, title: String?, startedAt: Int64?) {
+        self.id = id
+        self.title = title
+        self.startedAt = startedAt
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension ItemMeeting: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeItemMeeting: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> ItemMeeting {
+        return
+            try ItemMeeting(
+                id: FfiConverterString.read(from: &buf), 
+                title: FfiConverterOptionString.read(from: &buf), 
+                startedAt: FfiConverterOptionInt64.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: ItemMeeting, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.id, into: &buf)
+        FfiConverterOptionString.write(value.title, into: &buf)
+        FfiConverterOptionInt64.write(value.startedAt, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeItemMeeting_lift(_ buf: RustBuffer) throws -> ItemMeeting {
+    return try FfiConverterTypeItemMeeting.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeItemMeeting_lower(_ value: ItemMeeting) -> RustBuffer {
+    return FfiConverterTypeItemMeeting.lower(value)
 }
 
 
@@ -5464,6 +5924,72 @@ public func FfiConverterTypeDictationPhase_lift(_ buf: RustBuffer) throws -> Dic
 
 
 
+
+public enum FolderItemKind: Equatable, Hashable {
+    
+    case decision
+    case question
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension FolderItemKind: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeFolderItemKind: FfiConverterRustBuffer {
+    typealias SwiftType = FolderItemKind
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> FolderItemKind {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .decision
+        
+        case 2: return .question
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: FolderItemKind, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .decision:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .question:
+            writeInt(&buf, Int32(2))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeFolderItemKind_lift(_ buf: RustBuffer) throws -> FolderItemKind {
+    return try FfiConverterTypeFolderItemKind.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeFolderItemKind_lower(_ value: FolderItemKind) -> RustBuffer {
+    return FfiConverterTypeFolderItemKind.lower(value)
+}
+
+
+
 /**
  * What happens to the sound of the other apps while a person dictates.
  */
@@ -6913,6 +7439,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterOptionTypeFolderStanding: FfiConverterRustBuffer {
+    typealias SwiftType = FolderStanding?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeFolderStanding.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeFolderStanding.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterOptionTypeLlmCallText: FfiConverterRustBuffer {
     typealias SwiftType = LlmCallText?
 
@@ -7132,6 +7682,81 @@ fileprivate struct FfiConverterSequenceTypeBatchSkipped: FfiConverterRustBuffer 
 #if swift(>=5.8)
 @_documentation(visibility: private)
 #endif
+fileprivate struct FfiConverterSequenceTypeFolderCount: FfiConverterRustBuffer {
+    typealias SwiftType = [FolderCount]
+
+    public static func write(_ value: [FolderCount], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFolderCount.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FolderCount] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FolderCount]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFolderCount.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFolderItem: FfiConverterRustBuffer {
+    typealias SwiftType = [FolderItem]
+
+    public static func write(_ value: [FolderItem], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFolderItem.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FolderItem] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FolderItem]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFolderItem.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeFolderMoment: FfiConverterRustBuffer {
+    typealias SwiftType = [FolderMoment]
+
+    public static func write(_ value: [FolderMoment], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeFolderMoment.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [FolderMoment] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [FolderMoment]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeFolderMoment.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
 fileprivate struct FfiConverterSequenceTypeHistoryEntry: FfiConverterRustBuffer {
     typealias SwiftType = [HistoryEntry]
 
@@ -7149,6 +7774,31 @@ fileprivate struct FfiConverterSequenceTypeHistoryEntry: FfiConverterRustBuffer 
         seq.reserveCapacity(Int(len))
         for _ in 0 ..< len {
             seq.append(try FfiConverterTypeHistoryEntry.read(from: &buf))
+        }
+        return seq
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterSequenceTypeItemMeeting: FfiConverterRustBuffer {
+    typealias SwiftType = [ItemMeeting]
+
+    public static func write(_ value: [ItemMeeting], into buf: inout [UInt8]) {
+        let len = Int32(value.count)
+        writeInt(&buf, len)
+        for item in value {
+            FfiConverterTypeItemMeeting.write(item, into: &buf)
+        }
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> [ItemMeeting] {
+        let len: Int32 = try readInt(&buf)
+        var seq = [ItemMeeting]()
+        seq.reserveCapacity(Int(len))
+        for _ in 0 ..< len {
+            seq.append(try FfiConverterTypeItemMeeting.read(from: &buf))
         }
         return seq
     }

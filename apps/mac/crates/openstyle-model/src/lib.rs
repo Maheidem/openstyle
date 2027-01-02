@@ -942,3 +942,76 @@ pub struct SearchModel {
     pub chosen: bool,
     pub state: ModelState,
 }
+
+/// A meeting that an item of a folder comes from.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct ItemMeeting {
+    pub id: String,
+    pub title: Option<String>,
+    pub started_at: Option<i64>,
+}
+
+/// A decision, a question or a task of a folder. One or more meetings say it.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct FolderItem {
+    /// For `finish_folder_task` and `hide_folder_item`.
+    pub key: String,
+    pub text: String,
+    /// Only of a task.
+    pub owner: Option<String>,
+    pub due: Option<String>,
+    pub done: bool,
+    /// The newest first.
+    pub meetings: Vec<ItemMeeting>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, uniffi::Enum)]
+pub enum FolderItemKind {
+    Decision,
+    Question,
+}
+
+/// One line about a meeting of the folder.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct FolderMoment {
+    pub meeting: ItemMeeting,
+    pub duration_ms: Option<i64>,
+    pub text: Option<String>,
+}
+
+/// A person or a tag, and in how many meetings.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct FolderCount {
+    pub name: String,
+    pub meetings: u32,
+}
+
+/// Where the folder stands, in the words of a model.
+#[derive(Clone, Debug, PartialEq, Eq, uniffi::Record)]
+pub struct FolderStanding {
+    pub points: Vec<String>,
+    pub written_at: i64,
+    /// Something of the folder changed after that.
+    pub is_old: bool,
+}
+
+/// What the meetings of a folder say together. A folder has the meetings of the folders in it too.
+#[derive(Clone, Debug, PartialEq, uniffi::Record)]
+pub struct FolderOverview {
+    pub standing: Option<FolderStanding>,
+    /// There is something that a model can write about.
+    pub can_write: bool,
+    /// A model writes about it now.
+    pub is_writing: bool,
+    /// How many meetings have a summary.
+    pub summarized: u32,
+    pub tasks: Vec<FolderItem>,
+    pub decisions: Vec<FolderItem>,
+    pub questions: Vec<FolderItem>,
+    /// A model put the decisions and the questions together. Else they are those of each summary.
+    pub curated: bool,
+    /// The newest first.
+    pub moments: Vec<FolderMoment>,
+    pub people: Vec<FolderCount>,
+    pub tags: Vec<FolderCount>,
+}

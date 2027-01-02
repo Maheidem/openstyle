@@ -2086,6 +2086,26 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
     func summarizeMeeting(id: String) throws 
     
     /**
+     * Nobody waits for the description any more.
+     */
+    func cancelFolderDescription(id: String) 
+    
+    /**
+     * Also when it started by itself. What was written before stays.
+     */
+    func cancelFolderText(id: String) 
+    
+    /**
+     * A description of the folder from its summaries. Nothing is saved: the person can change it first.
+     */
+    func suggestFolderDescription(id: String) async throws  -> String
+    
+    /**
+     * A model writes where the folder stands, and puts its decisions and questions together.
+     */
+    func writeFolderStanding(id: String) async throws  -> FolderStanding
+    
+    /**
      * Gives its id. `color`: a name that the database knows.
      */
     func addMeetingFolder(name: String, description: String?, color: String?, parent: String?) throws  -> String
@@ -2212,6 +2232,21 @@ public protocol OpenstyleCoreProtocol: AnyObject, Sendable {
      * Records the microphone and the sound of the Mac. macOS can ask the person for both.
      */
     func startMeeting(options: MeetingOptions, listener: MeetingListener) async throws  -> MeetingStart
+    
+    /**
+     * The person marks a task as done, or as open again.
+     */
+    func finishFolderTask(folder: String, key: String, done: Bool) throws 
+    
+    /**
+     * What the meetings of a folder say together. A big folder needs a moment.
+     */
+    func folderOverview(id: String) async throws  -> FolderOverview
+    
+    /**
+     * The person takes a decision or a question away, or brings it back.
+     */
+    func hideFolderItem(folder: String, kind: FolderItemKind, key: String, hidden: Bool) throws 
     
     /**
      * The best places first, by their meaning and not only by their words. Only inside `within`, and with
@@ -2791,6 +2826,68 @@ open func summarizeMeeting(id: String)throws   {try rustCallWithError(FfiConvert
 }
     
     /**
+     * Nobody waits for the description any more.
+     */
+open func cancelFolderDescription(id: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_cancel_folder_description(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * Also when it started by itself. What was written before stays.
+     */
+open func cancelFolderText(id: String)  {try! rustCall() {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_cancel_folder_text(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(id),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * A description of the folder from its summaries. Nothing is saved: the person can change it first.
+     */
+open func suggestFolderDescription(id: String)async throws  -> String  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_suggest_folder_description(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(id)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterString.lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
+     * A model writes where the folder stands, and puts its decisions and questions together.
+     */
+open func writeFolderStanding(id: String)async throws  -> FolderStanding  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_write_folder_standing(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(id)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeFolderStanding_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
      * Gives its id. `color`: a name that the database knows.
      */
 open func addMeetingFolder(name: String, description: String?, color: String?, parent: String?)throws  -> String  {
@@ -3169,6 +3266,54 @@ open func startMeeting(options: MeetingOptions, listener: MeetingListener)async 
             liftFunc: FfiConverterTypeMeetingStart_lift,
             errorHandler: FfiConverterTypeCoreError_lift
         )
+}
+    
+    /**
+     * The person marks a task as done, or as open again.
+     */
+open func finishFolderTask(folder: String, key: String, done: Bool)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_finish_folder_task(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(folder),
+        FfiConverterString.lower(key),
+        FfiConverterBool.lower(done),uniffiCallStatus
+    )
+}
+}
+    
+    /**
+     * What the meetings of a folder say together. A big folder needs a moment.
+     */
+open func folderOverview(id: String)async throws  -> FolderOverview  {
+    return
+        try  await uniffiRustCallAsync(
+            rustFutureFunc: {
+                uniffi_openstyle_core_fn_method_openstylecore_folder_overview(
+                        self.uniffiCloneHandle(),FfiConverterString.lower(id)
+                )
+            },
+            pollFunc: ffi_openstyle_core_rust_future_poll_rust_buffer,
+            completeFunc: ffi_openstyle_core_rust_future_complete_rust_buffer,
+            freeFunc: ffi_openstyle_core_rust_future_free_rust_buffer,
+            liftFunc: FfiConverterTypeFolderOverview_lift,
+            errorHandler: FfiConverterTypeCoreError_lift
+        )
+}
+    
+    /**
+     * The person takes a decision or a question away, or brings it back.
+     */
+open func hideFolderItem(folder: String, kind: FolderItemKind, key: String, hidden: Bool)throws   {try rustCallWithError(FfiConverterTypeCoreError_lift) {
+        uniffiCallStatus in
+    uniffi_openstyle_core_fn_method_openstylecore_hide_folder_item(
+            self.uniffiCloneHandle(),
+        FfiConverterString.lower(folder),
+        FfiConverterTypeFolderItemKind_lower(kind),
+        FfiConverterString.lower(key),
+        FfiConverterBool.lower(hidden),uniffiCallStatus
+    )
+}
 }
     
     /**
@@ -4830,6 +4975,18 @@ private let initializationResult: InitializationResult = {
     if (uniffi_openstyle_core_checksum_method_openstylecore_summarize_meeting() != 14610) {
         return InitializationResult.apiChecksumMismatch
     }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_folder_description() != 38268) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_cancel_folder_text() != 51808) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_suggest_folder_description() != 41009) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_write_folder_standing() != 31425) {
+        return InitializationResult.apiChecksumMismatch
+    }
     if (uniffi_openstyle_core_checksum_method_openstylecore_add_meeting_folder() != 16429) {
         return InitializationResult.apiChecksumMismatch
     }
@@ -4906,6 +5063,15 @@ private let initializationResult: InitializationResult = {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_start_meeting() != 21979) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_finish_folder_task() != 9730) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_folder_overview() != 18075) {
+        return InitializationResult.apiChecksumMismatch
+    }
+    if (uniffi_openstyle_core_checksum_method_openstylecore_hide_folder_item() != 37368) {
         return InitializationResult.apiChecksumMismatch
     }
     if (uniffi_openstyle_core_checksum_method_openstylecore_search_meetings() != 41696) {

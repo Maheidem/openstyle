@@ -321,6 +321,7 @@ import XCTest
         try sql(["review", "plan"].map(text).joined())
         let work = try XCTUnwrap(model.folders.first { $0.name == "Work" })
         model.show(folder: work.id)
+        await screen.until("the first answer") { self.model.about?.overview != nil }
         says("STILL TO DO")
         says("wait for an AI model")
         try view.picture("folder-work-no-model")
@@ -773,6 +774,12 @@ import XCTest
         override func llmRuns(meeting: String, most: UInt32) throws -> [LlmRun] { calls.append("runs"); return [] }
         override func llmRun(meeting: String, run: String) throws -> LlmRun? { calls.append("run"); return nil }
         override func llmCalls(meeting: String, which: LlmCalls, whole: Bool, most: UInt32) throws -> [LlmCall] { calls.append("calls"); return [] }
+        override func folderOverview(id: String) async throws -> FolderOverview { calls.append("overview"); throw CoreError.Cancelled }
+        override func writeFolderStanding(id: String) async throws -> FolderStanding { calls.append("standing"); throw CoreError.Cancelled }
+        override func suggestFolderDescription(id: String) async throws -> String { calls.append("description"); return "" }
+        override func cancelFolderText(id: String) { calls.append("cancel text") }
+        override func finishFolderTask(folder: String, key: String, done: Bool) throws { calls.append("task") }
+        override func hideFolderItem(folder: String, kind: FolderItemKind, key: String, hidden: Bool) throws { calls.append("hide") }
         override func searchStatus() throws -> SearchStatus { calls.append("search status"); return SearchStatus(model: "m", ready: 1, meetings: 2, failed: 0) }
         override func searchWords(question: String) -> [String] { calls.append("search words"); return [] }
         override func searchMeetings(question: String, within: MeetingsIn, tags: [String], most: UInt32) async throws -> [SearchHit] { calls.append("search"); return [] }
@@ -890,6 +897,29 @@ import XCTest
         XCTAssertEqual(all.subtracting(core.calls), [])
         model.close()
         flow.close()
+    }
+
+    /// SwiftUI can hold the overview of a folder a moment longer than the page.
+    func testTheOverviewOfAFolderEnds() async throws {
+        let core = CountingCore(), about = FolderModel(core, "f")
+        let item = FolderItem(key: "k", text: "t", owner: nil, due: nil, done: false, meetings: [])
+        func all() async throws {
+            about.load()
+            about.write()
+            about.cancel()
+            about.finish(item, true)
+            about.hide(item, .decision)
+            about.bringBack()
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try await all()
+        XCTAssertEqual(Set(core.calls), ["overview", "standing", "cancel text", "task", "hide"])
+        about.load()
+        about.close()
+        core.calls = []
+        try await all()
+        await about.watch()
+        XCTAssertEqual(core.calls, [])
     }
 
     /// Each way back to the core is closed after the end: a load, a look, the watch of a job, the end of a recording, and a start that answers late.

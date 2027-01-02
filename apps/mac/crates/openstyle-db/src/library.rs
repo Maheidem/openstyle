@@ -62,7 +62,7 @@ pub struct Version {
     pub partial: bool,
 }
 
-const GONE: Error = Error::Invalid("This folder is not there any more.");
+pub(crate) const GONE: Error = Error::Invalid("This folder is not there any more.");
 const NO_MEETING: Error = Error::Invalid("This meeting is not there any more.");
 
 fn space(c: char) -> bool {

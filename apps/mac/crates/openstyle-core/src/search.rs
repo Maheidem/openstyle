@@ -88,6 +88,8 @@ pub enum Within {
     NoFolder,
     /// With the folders in it.
     Folder(String),
+    /// Without the folders in it.
+    OnlyFolder(String),
     Meeting(String),
 }
 
@@ -510,7 +512,7 @@ impl Core {
     }
 
     /// The best places first.
-    async fn find(
+    pub(crate) async fn find(
         &self,
         ask: Ask<'_>,
         scope: &Scope,
@@ -528,6 +530,7 @@ impl Core {
                 Some(all) => Some(all),
                 None => return Ok(vec![]),
             },
+            Within::OnlyFolder(id) => Some(vec![id.clone()]),
             Within::All | Within::Meeting(_) => None,
         };
         let mut only = match &scope.within {

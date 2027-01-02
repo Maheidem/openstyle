@@ -7,6 +7,7 @@ mod helpers;
 mod keys;
 mod library;
 mod meetings;
+mod overview;
 pub mod search;
 mod setup;
 mod transcripts;
@@ -75,6 +76,7 @@ struct Core {
     batch: Mutex<batch::Batch>,
     finder: Finder,
     search: search::Search,
+    folders: enhance::folder::Folders,
 }
 
 impl Core {
@@ -221,6 +223,7 @@ impl OpenstyleCore {
             speech,
             finder: Finder::new(http.clone(), programs.clone(), pool.clone()),
             search: search::Search::new(quick),
+            folders: enhance::folder::Folders::new(quick),
             models: Arc::new(Models::new(programs)),
             cleanup: Cleanup::new(http.clone(), pool.clone(), lanes.clone()),
             gateway,

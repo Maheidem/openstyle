@@ -184,6 +184,7 @@ enum LlmWords {
         case "interrupted_before_checkpoint": "Openstyle closed before the run saved anything."
         case "graph_changed": "Openstyle was updated while the run was stopped."
         case "transcript_changed": "The transcript changed while the run was stopped."
+        case "folder_changed": "The folder of the meeting changed while the run was stopped."
         default: "The cause is not known."
         }
     }

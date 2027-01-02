@@ -1,9 +1,12 @@
 //! Enhance and Summarize (`meetings/workflow`): better words, names for the voices, a summary, tags and a
 //! title. After each step there is a save point, so that a run goes on after the app stopped.
 
+pub(crate) mod folder;
+
 use crate::{
     Core, OpenstyleCore, RT, database,
     dictation::stored,
+    search::{Ask as About, Scope, Way, Within},
     transcripts::{Job, Slot, invalid},
 };
 use openstyle_db::{
@@ -26,6 +29,7 @@ use openstyle_meetings::{
         summary::{self, Stage, Summary},
         topics,
     },
+    memory::{self, Memory},
     merge, repeats,
 };
 use openstyle_model::*;
@@ -53,6 +57,8 @@ use tokio::sync::watch;
 const RESUMES: i64 = 1;
 /// The most tokens of one question for corrections.
 const PIECE: usize = 1_200;
+/// The model of the search can start first. Nobody waits longer for it.
+const MEMORY: Duration = Duration::from_secs(60);
 
 fn now() -> i64 {
     let now = SystemTime::now().duration_since(UNIX_EPOCH);
@@ -453,6 +459,45 @@ impl Flow {
         Ok(())
     }
 
+    /// What earlier meetings of the folder say about the same things. `None`: nothing, or the search cannot work now.
+    async fn memory(&self, folder: &str) -> Option<Memory> {
+        let core = &self.core;
+        let all = core.db().others_in(folder, &self.meeting).ok()?;
+        if all.iter().all(|m| m.is_later) {
+            return None;
+        }
+        let later = all.iter().filter(|m| m.is_later).map(|m| m.id.clone());
+        let scope = Scope {
+            within: Within::OnlyFolder(folder.into()),
+            not: std::iter::once(self.meeting.clone()).chain(later).collect(),
+            ..Scope::default()
+        };
+        let model = core.search_model()?.id.clone();
+        let mut halt = self.halt.subscribe();
+        let hits = tokio::select! {
+            hits = core.find(About::Like(&self.meeting), &scope, Way::Near, memory::PLACES) => hits.ok()?,
+            () = tokio::time::sleep(MEMORY) => return None,
+            _ = halt.wait_for(|h| *h != Halt::No) => return None,
+        };
+        let mut places = vec![];
+        for hit in hits.into_iter().filter(|h| h.piece.kind != "meta") {
+            let text = core.text_of(&hit.piece, memory::PLACE).ok()?;
+            let text = js::words(&text).join(" ");
+            let of = all.iter().find(|m| m.id == hit.piece.meeting);
+            if let Some(of) = of.filter(|_| !text.is_empty() && places.len() < memory::SHOWN) {
+                places.push(memory::Place {
+                    id: hit.piece.id,
+                    meeting: hit.piece.meeting,
+                    kind: hit.piece.kind,
+                    at: of.at,
+                    day: of.day.clone(),
+                    text,
+                });
+            }
+        }
+        memory::memory(&model, places)
+    }
+
     async fn prepare(&self, enhance: bool) -> Result<(Prepared, Models), Stop> {
         let (core, id) = (&self.core, &*self.meeting);
         let broken = |e: openstyle_db::Error| stop("internal", e.to_string());
@@ -501,7 +546,13 @@ impl Flow {
         }
         let models = self.models(&settings).await?;
         let setting = |key: &str| settings.get(key).map(String::as_str);
+        let memory = match &facts.folder_id {
+            Some(f) if setting("meeting_project_memory") != Some("false") => self.memory(f).await,
+            _ => None,
+        };
         let terms: Vec<String> = vocabulary.into_iter().map(|(term, _)| term).collect();
+        // Only names go to the corrections, and no text of another meeting.
+        let terms = memory::with_terms(terms, memory.as_ref().map_or(&[], |m| &m.terms));
         let system = prompts::correct(facts.language.as_deref(), &terms);
         let size = match models.enhance.window {
             None => PIECE,
@@ -546,9 +597,11 @@ impl Flow {
         let prepared = Prepared {
             language: facts.language,
             title: facts.title,
+            folder: facts.folder_id,
             with_folder,
             context: facts.context,
             terms,
+            memory,
             guests: guests.map(Into::into).collect(),
             owner: (!owner.is_empty()).then(|| owner.into()),
             regulars: facts.regulars,
@@ -864,7 +917,7 @@ impl Flow {
             language: p.language.as_deref(),
             instructions: &p.instructions,
             context: p.context.as_deref(),
-            earlier: None,
+            earlier: p.memory.as_ref().map(|m| &*m.text),
         };
         const STAGES: [Stage; 4] = [
             Stage::Decisions,
@@ -1094,7 +1147,13 @@ impl Flow {
                 .write(|db| db.save_summary(&self.meeting, Some(&self.id), &own, &links))
                 .await
             {
-                Ok(()) => saved.wrote = true,
+                Ok(()) => {
+                    saved.wrote = true;
+                    let facts = self.core.db().enhance_facts(&self.meeting);
+                    if let Some(folder) = facts.ok().flatten().and_then(|f| f.folder_id) {
+                        self.core.folder_changed(&folder);
+                    }
+                }
                 Err(true) => {
                     return Saved {
                         gone: true,
@@ -1875,6 +1934,23 @@ impl Core {
         }
     }
 
+    /// The meeting, and the earlier ones that the run read, are in the same folder as at its start. Else the run
+    /// would bring texts of one folder into another one.
+    fn still_in_folder(&self, id: &str, p: &Prepared) -> Result<bool, openstyle_db::Error> {
+        let db = self.db();
+        if db.enhance_facts(id)?.and_then(|f| f.folder_id) != p.folder {
+            return Ok(false);
+        }
+        let (Some(folder), Some(memory)) = (&p.folder, &p.memory) else {
+            return Ok(true);
+        };
+        let there = db.others_in(folder, id)?;
+        Ok(memory
+            .meeting_ids
+            .iter()
+            .all(|m| there.iter().any(|t| t.id == *m)))
+    }
+
     /// Goes on from the save point. One of the Electron app, or of another version, is not read: that run
     /// ends, and the person can start again. All results that it wrote stay.
     fn resume(self: &Arc<Self>, run: &openstyle_db::runs::Run) -> Result<(), CoreError> {
@@ -1906,6 +1982,13 @@ impl Core {
         if run.input_hash.as_ref().is_some_and(|h| *h != same) {
             let text = "The transcript changed since this run started.";
             self.end_run(&run.id, "transcript_changed", text);
+            return Err(invalid(text));
+        }
+        if let Some(p) = &state.prepared
+            && !self.still_in_folder(id, p).map_err(database)?
+        {
+            let text = "The folder of the meeting changed since this run started. Start again.";
+            self.end_run(&run.id, "folder_changed", text);
             return Err(invalid(text));
         }
         self.db().resume_run(&run.id).map_err(database)?;

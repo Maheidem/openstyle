@@ -85,6 +85,15 @@ fn json(all: &[String]) -> String {
     serde_json::to_string(all).unwrap_or_default()
 }
 
+/// Another meeting of the same folder.
+#[derive(Clone, Debug)]
+pub struct Other {
+    pub id: String,
+    pub at: Option<i64>,
+    pub day: Option<String>,
+    pub is_later: bool,
+}
+
 impl Db {
     pub fn index_state(&self, meeting: &str) -> Result<Option<IndexState>, Error> {
         let sql = "SELECT model_id, source_hash, folder_key, chunk_count, indexed_at, error_kind, attempts
@@ -449,6 +458,26 @@ impl Db {
         let rows = rows.query_map([id], |r| r.get(0))?;
         let all: Vec<String> = rows.collect::<Result<_, _>>()?;
         Ok((!all.is_empty()).then_some(all))
+    }
+
+    /// The other meetings of a folder with their time and its date on this Mac, and whether they came after this one.
+    /// One without a time counts as earlier.
+    pub fn others_in(&self, folder: &str, meeting: &str) -> Result<Vec<Other>, Error> {
+        let sql = "SELECT o.id, o.at, date(o.at / 1000.0, 'unixepoch', 'localtime'), COALESCE(o.at > own.at, 0)
+            FROM (SELECT id, COALESCE(started_at, created_at) AS at FROM meetings WHERE folder_id = ?1 AND id <> ?2) o,
+                 (SELECT COALESCE(started_at, created_at) AS at FROM meetings WHERE id = ?2) own ORDER BY o.id";
+        let row = |r: &rusqlite::Row| {
+            Ok(Other {
+                id: r.get(0)?,
+                at: r.get(1)?,
+                day: r.get(2)?,
+                is_later: r.get(3)?,
+            })
+        };
+        let mut rows = self.conn.prepare_cached(sql)?;
+        Ok(rows
+            .query_map([folder, meeting], row)?
+            .collect::<Result<_, _>>()?)
     }
 
     /// The meetings with one of these tags, and those that started in this time.

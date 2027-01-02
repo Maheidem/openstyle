@@ -70,6 +70,12 @@ pub struct Prepared {
     /// Also with its folder.
     pub with_folder: Option<String>,
     pub terms: Vec<String>,
+    /// Its folder at that time. What the run knows about it stays in this folder.
+    #[serde(default)]
+    pub folder: Option<String>,
+    /// Of earlier meetings in the folder.
+    #[serde(default)]
+    pub memory: Option<crate::memory::Memory>,
     pub guests: Vec<String>,
     pub owner: Option<String>,
     pub regulars: Vec<String>,
@@ -239,12 +245,18 @@ impl State {
 
     /// The record of an Enhance run shows these numbers.
     pub fn counts(&self) -> Option<Value> {
-        let saved = self.saved.as_ref().filter(|_| self.enhance)?;
-        Some(json!({
-            "correctedCount": saved.corrected,
-            "droppedCount": saved.dropped,
-            "suggestionCount": saved.suggested,
-        }))
+        let mut all = serde_json::Map::new();
+        if let Some(saved) = self.saved.as_ref().filter(|_| self.enhance) {
+            all.insert("correctedCount".into(), json!(saved.corrected));
+            all.insert("droppedCount".into(), json!(saved.dropped));
+            all.insert("suggestionCount".into(), json!(saved.suggested));
+        }
+        // Only the ids: no text of another meeting stays in the record.
+        if let Some(m) = self.prepared.as_ref().and_then(|p| p.memory.as_ref()) {
+            let ids = json!({"modelId": m.model_id, "meetingIds": m.meeting_ids, "chunkIds": m.chunk_ids});
+            all.insert("retrieval".into(), ids);
+        }
+        (!all.is_empty()).then_some(Value::Object(all))
     }
 }
 
