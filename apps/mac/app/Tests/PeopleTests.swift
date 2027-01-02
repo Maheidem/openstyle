@@ -220,7 +220,7 @@ import XCTest
         model.load()
         try await Task.sleep(for: .milliseconds(300))
         XCTAssertNotNil(model.fault(at: .aliases))
-        try editor("people-names-fault", person)
+        try editor("people-names-fault", person, says: "Another person has this name already.")
         model.setAliases(person, person.aliases + ["soren@example.com"])
         XCTAssertNil(model.answer)
         XCTAssertEqual(model.alias, "")
@@ -466,13 +466,14 @@ import XCTest
 
     private func scrolls(_ view: NSView) -> [NSScrollView] { (view as? NSScrollView).map { [$0] } ?? view.subviews.flatMap(scrolls) }
     /// A popover is a window of its own, so the pictures show its content alone.
-    private func editor(_ name: String, _ person: Person) throws { try alone(name, NSSize(width: 320, height: 260), AliasEditor(model: model, person: person)) }
-    private func alone(_ name: String, _ size: NSSize, _ content: some View) throws {
+    private func editor(_ name: String, _ person: Person, says words: String? = nil) throws { try alone(name, NSSize(width: 320, height: 260), AliasEditor(model: model, person: person), says: words) }
+    private func alone(_ name: String, _ size: NSSize, _ content: some View, says words: String? = nil) throws {
         let host = NSHostingView(rootView: content.padding(OSSpace.space4).frame(width: size.width, height: size.height, alignment: .topLeading).background(OSColor.Neutral.background))
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.titled], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.contentView = host
         host.settle()
+        if let words { XCTAssertTrue(host.voices.contains { $0.label.contains(words) || $0.value.contains(words) }, words) }
         try host.picture(name)
         window.close()
     }
