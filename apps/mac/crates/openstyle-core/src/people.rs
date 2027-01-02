@@ -801,7 +801,9 @@ impl OpenstyleCore {
             if db.person_named(&norm)?.is_some_and(|p| p.id != id) {
                 return Err(Error::Exists("There is a person with this name already."));
             }
-            let aliases = voices::aliases(&person.aliases);
+            let mut aliases = voices::aliases(&person.aliases);
+            // The meetings keep the old name, and they still belong to this person.
+            aliases.push(person.name.clone());
             let aliases = voices::clean_aliases(aliases.iter().map(String::as_str), Some(name));
             db.save_person(&Row {
                 name: name.into(),

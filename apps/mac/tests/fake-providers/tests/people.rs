@@ -799,6 +799,22 @@ async fn only_here() {
         "{left:?}"
     );
 
+    // A new name takes no meeting away.
+    sql(
+        &case.file,
+        "UPDATE meeting_speakers SET display_name = 'other', confirmed_at = 1 WHERE rowid IN (SELECT rowid FROM meeting_speakers LIMIT 2);",
+    );
+    let before = case.core.people().await.unwrap().persons.remove(0);
+    case.core
+        .rename_person(before.id.clone(), "Another name".into())
+        .unwrap();
+    let after = case.core.people().await.unwrap().persons.remove(0);
+    assert!(
+        before.meetings > 0 && after.meetings == before.meetings,
+        "{before:?} {after:?}"
+    );
+    assert!(after.name == "Another name" && after.aliases.contains(&"other".to_owned()));
+
     // The sound of a folder that is not of this app is never opened.
     let texts = sql(
         &case.file,

@@ -41,7 +41,18 @@ const rules = {
     bytes(people.extractSpeakerAudioClip(db, meeting, label)),
   personSample: (name) =>
     bytes(people.extractVoiceprintAudioClip(db, id(name))),
-  rename: (name, next) => voices.renameVoiceprint(db, id(name), next).ok,
+  // The native app keeps the old name as another name. Else the person loses the meetings.
+  rename: (name, next) => {
+    const person = id(name);
+    const old = db
+      .prepare(
+        "SELECT display_name AS name, aliases_json AS aliases FROM speaker_voiceprints WHERE id = ?",
+      )
+      .get(person);
+    if (!voices.renameVoiceprint(db, person, next).ok) return false;
+    const all = [...voices.parseAliases(old.aliases), old.name];
+    return Boolean(voices.updateVoiceprintAliases(db, person, all));
+  },
   aliases: (name, all) =>
     Boolean(voices.updateVoiceprintAliases(db, id(name), all)),
   merge: (from, into) => voices.mergeVoiceprints(db, id(from), id(into)).ok,

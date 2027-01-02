@@ -37,6 +37,11 @@ import XCTest
         try view.picture(name + "-small")
         window.setContentSize(size); view.settle()
     }
+    private func form(_ name: String) throws {
+        let window = screen.app.window!, size = window.contentView!.frame.size
+        for (end, small) in [("", NSSize(width: 1_080, height: 760)), ("-small", NSSize(width: 760, height: 480))] { window.setContentSize(small); view.settle(); try view.picture(name + end) }
+        window.setContentSize(size); view.settle()
+    }
     private func eachControlHasAName(_ place: String) {
         for control in view.voices where control.isControl { XCTAssertFalse(control.label.isEmpty, "\(place): \(control.role?.rawValue ?? "") without a name") }
     }
@@ -129,7 +134,7 @@ import XCTest
 
         try press("Name the voice in 2 meetings")
         await screen.until("the form") { self.view.voices.contains { $0.label == "Name" && $0.isControl } }
-        try view.picture("people-name")
+        try form("people-name")
         model.save(name: "Zoe")
         await screen.until("a new person") { self.model.people?.persons.contains { $0.name == "Zoe" && $0.meetings == 2 } == true }
         XCTAssertNil(model.naming)
@@ -152,7 +157,7 @@ import XCTest
         await screen.until("the form") { self.labels().contains { $0.contains("Are they one person?") } }
         XCTAssertNil(model.merging?.keep, "the person chooses")
         XCTAssertEqual(view.voices.first { $0.label == "Merge" && $0.isControl }?.enabled, false)
-        try view.picture("people-merge")
+        try form("people-merge")
         model.merging?.keep = "soren"
         view.settle()
         try press("Merge")
@@ -164,7 +169,7 @@ import XCTest
         // From the menu: first the other person.
         model.merging = .init(first: try XCTUnwrap(model.person("ana")))
         await screen.until("the choice") { self.labels().contains { $0.contains("Who is the same person as Ana Souza?") } }
-        try view.picture("people-merge-who")
+        try form("people-merge-who")
         model.merging = nil
     }
 
@@ -181,14 +186,15 @@ import XCTest
         model.rename("soren", "Søren B. Lind")
         await screen.until("the new name") { self.model.detail?.person.name == "Søren B. Lind" }
         XCTAssertFalse(model.renames)
+        XCTAssertEqual(model.detail?.meetings.count, 2, "the meetings stay")
         let person = try XCTUnwrap(model.detail?.person)
         view.settle()
         XCTAssertFalse(screen.app.window?.firstResponder is NSTextView, "no field takes the cursor by itself")
-        try press("Add a name")
+        try press("Change the other names")
         XCTAssertTrue(model.editsAliases)
         try await Task.sleep(for: .milliseconds(300))
         model.editsAliases = false
-        model.setAliases(person, ["soren@example.com"])
+        model.setAliases(person, person.aliases + ["soren@example.com"])
         model.setOwner(person, true)
         await screen.until("me") { self.model.people?.persons.first?.id == "soren" }
         XCTAssertEqual(model.people?.persons.filter(\.isOwner).count, 1)
@@ -205,7 +211,7 @@ import XCTest
 
         model.toRemove = .person(try XCTUnwrap(model.person("soren")))
         view.settle()
-        try view.picture("people-forget")
+        try form("people-forget")
         try press("Forget")
         await screen.until("forgotten") { self.model.people?.persons.contains { $0.id == "soren" } == false }
         XCTAssertEqual(model.open, .nothing)
