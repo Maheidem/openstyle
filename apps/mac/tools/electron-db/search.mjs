@@ -3,6 +3,7 @@
 //   node search.mjs <file> index              makes the index of all meetings
 //   node search.mjs <file> ask < questions    what it finds, one JSON line for each
 //   node search.mjs <file> memory < meetings  what a summary reads of earlier meetings
+//   node search.mjs <file> context < questions  what Ask reads before it answers
 //
 // The environment gives the false programs and the folder of the models.
 import { readFileSync, realpathSync } from "node:fs";
@@ -28,6 +29,32 @@ const say = (value) => console.log(`\u001e${JSON.stringify(value)}`);
 if (mode === "index") {
   for (const { id } of db.prepare("SELECT id FROM meetings ORDER BY id").all())
     say([id, await indexMeeting(id)]);
+} else if (mode === "context") {
+  const { buildAskContext } = await server("chat/context-builder.ts");
+  const { chatProfile } = await server("chat/profile.ts");
+  for (const line of readFileSync(0, "utf8").split("\n").filter(Boolean)) {
+    const { scope, question, before, model, now } = JSON.parse(line);
+    const context = await buildAskContext({
+      db,
+      scope,
+      question,
+      history: before.map((content) => ({ role: "user", content })),
+      profile: chatProfile(model),
+      now,
+      signal: new AbortController().signal,
+    });
+    say({
+      heading: context.scopeHeading,
+      fixed: context.staticContext,
+      found: context.dynamicContext,
+      cites: context.sources.allCites(),
+      turns: [...context.sources.segments.entries()].map(([label, all]) => [
+        label,
+        all.map((s) => [s.startMs, s.text]),
+      ]),
+      steps: context.steps.map(({ name, rows, note }) => [name, rows, note]),
+    });
+  }
 } else if (mode === "memory") {
   const { loadFolderMemory } = await server(
     "meetings/workflow/folder-memory.ts",
@@ -54,4 +81,5 @@ if (mode === "index") {
 await stopMlxEmbedWorker();
 await stopMlxRerankWorker();
 closeDb();
-process.exit();
+// A long answer is still on its way.
+process.stdout.write("", () => process.exit());

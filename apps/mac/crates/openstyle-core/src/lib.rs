@@ -1,5 +1,6 @@
 //! What Swift can ask from the core.
 
+mod ask;
 mod batch;
 mod dictation;
 mod enhance;

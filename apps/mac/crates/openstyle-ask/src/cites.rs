@@ -132,6 +132,11 @@ pub fn simple(text: &str) -> String {
     js::words(&text).join(" ")
 }
 
+/// Small letters, no accents, single spaces. Other than `simple`, it keeps the punctuation.
+pub fn small_name(name: &str) -> String {
+    js::words(&no_accents(name)).join(" ")
+}
+
 fn words(text: &str) -> Vec<String> {
     let text = no_accents(text);
     let all = re!(r"[\p{L}\p{N}]{2,}", "u").matches(&text).into_iter();

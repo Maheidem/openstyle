@@ -45,6 +45,9 @@ impl SecretStore for NoSecrets {
 
 struct Random(u64);
 impl Random {
+    fn pick<'t, T>(&mut self, from: &'t [T]) -> &'t T {
+        &from[self.below(from.len())]
+    }
     fn below(&mut self, n: usize) -> usize {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
@@ -1076,4 +1079,200 @@ async fn the_memory_of_a_folder() {
     let calls = case.sql("SELECT messages_json, result_json FROM llm_calls c JOIN llm_runs r ON r.id = c.run_id WHERE r.scope_id = 'm17'");
     assert!(!calls.contains("retrieval") && !calls.contains("Earlier meetings in this folder"));
     assert!(calls.len() > 100, "the summary comes without it too");
+}
+
+/// What Ask reads before it answers: one meeting, a folder and all of them, for models of three sizes, with and without
+/// the search.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_same_context_as_the_electron_app() {
+    let case = Case::new();
+    case.fill(24);
+    let mut random = Random(77);
+    let quoted = |t: &str| format!("'{}'", t.replace('\'', "''"));
+    let names = [
+        "Ana Souza",
+        "Søren Lind",
+        "  Zoe ",
+        "Élodie",
+        "Bo",
+        "ana  souza",
+    ];
+    let mut sql = String::from(
+        "INSERT INTO settings (key, value) VALUES ('owner_name', ' Dora '); UPDATE meeting_folders SET description = 'All about  the offers. ' || hex(zeroblob(90)) WHERE id = 'work'; UPDATE meetings SET started_at = 1790000000000 + rowid * 86400000 * 3, duration_ms = CASE rowid % 3 WHEN 0 THEN NULL ELSE rowid * 100000 END WHERE rowid % 7 <> 2; UPDATE meeting_segments SET speaker_label = '1' WHERE source = 'system' AND idx % 3 = 0; UPDATE meeting_segments SET speaker_label = '2' WHERE source = 'system' AND idx % 3 = 1; UPDATE meeting_segments SET status = 'empty' WHERE idx % 11 = 5; UPDATE meeting_segments SET end_ms = end_ms + 60000, start_ms = start_ms + 60000 WHERE idx > 9;",
+    );
+    for m in 0..24 {
+        for (label, into) in [
+            ("1", None),
+            ("2", (m % 5 == 0).then_some("1")),
+            ("3", Some("2")),
+        ] {
+            let name = if random.below(4) == 0 {
+                "NULL".into()
+            } else {
+                quoted(random.pick(&names))
+            };
+            let into = into.map_or("NULL".into(), quoted);
+            sql += &format!(
+                "INSERT INTO meeting_speakers (meeting_id, speaker_label, display_name, merged_into, updated_at) VALUES ('m{m:02}', '{label}', {name}, {into}, 1);"
+            );
+        }
+        let guests = json!([{"name": random.pick(&names), "email": "x@example.com"}, {"name": " ", "email": "guest@example.com"}, 3]);
+        if m % 2 == 0 {
+            sql += &format!(
+                "UPDATE meetings SET calendar_attendees = {} WHERE id = 'm{m:02}';",
+                quoted(&guests.to_string())
+            );
+        }
+        if m % 4 != 1 {
+            let list =
+                |r: &mut Random| (0..r.below(4)).map(|_| json!(r.text(9))).collect::<Value>();
+            let tasks: Value = (0..random.below(4)).map(|n| json!({"task": format!("Do {n} {}", random.text(5)), "owner": ([None, Some(*random.pick(&names))][random.below(2)]), "due": ([None, Some("Friday")][random.below(2)])})).collect();
+            let summary = json!({"overview": random.text(60), "keyPoints": list(&mut random), "decisions": list(&mut random), "openQuestions": list(&mut random), "actionItems": tasks});
+            sql += &format!(
+                "INSERT OR REPLACE INTO meeting_summaries (meeting_id, summary_json, markdown, created_at) VALUES ('m{m:02}', {}, '# Old  text', 1);",
+                quoted(&summary.to_string())
+            );
+        }
+    }
+    case.sql(&format!("BEGIN; {sql} COMMIT;"));
+    let mut questions: Vec<Value> = vec![];
+    let asked = [
+        "What did we decide in September?",
+        "and Ana?",
+        "What are the open tasks of Søren Lind?",
+        "Tell me about Talk 7",
+        "decisões da semana passada?",
+        "back to the first question: who pays for it",
+        "What about the offer and the price of the garden trees in the long plan for next year, please",
+        "Work",
+        "what is open",
+        "2026-10-04",
+        "é",
+        "   ",
+        "What happened in March 1999?",
+    ];
+    for (at, question) in asked.iter().enumerate() {
+        for scope in [
+            json!({"kind": "all", "id": null}),
+            json!({"kind": "folder", "id": "work"}),
+            json!({"kind": "folder", "id": "inner"}),
+            json!({"kind": "folder", "id": "home"}),
+            json!({"kind": "meeting", "id": format!("m{:02}", at % 24)}),
+            json!({"kind": "meeting", "id": format!("m{:02}", (at * 7 + 1) % 24)}),
+        ] {
+            for (model, local, window) in [
+                ("gemma-4-e2b", true, Some(2_500)),
+                ("gemma-4-26b", true, Some(32_768)),
+                ("claude", false, None),
+            ] {
+                let before: Vec<&str> = (0..at % 3).map(|i| asked[i * 2 + 1]).collect();
+                questions.push(json!({"scope": scope, "question": question, "before": before, "model": {"modelId": model, "isLocal": local, "contextWindow": window}, "now": 1_792_300_000_000_i64}));
+            }
+        }
+    }
+    let compare = async |when: &str| {
+        let copy = case.dir.path().join(format!("{when}.db"));
+        case.sql(&format!("VACUUM INTO '{}';", text(&copy)));
+        let theirs = case
+            .electron(&copy, "context", &questions)
+            .into_iter()
+            .map(|mut all| {
+                // The second model of the search is not there: one app says why, and the other one only that.
+                let note = all["steps"][0][2]
+                    .as_str()
+                    .map(|n| n.replace("hybrid:error", "hybrid:unavailable"));
+                all["steps"][0][2] = json!(note);
+                all
+            });
+        let theirs: Vec<Value> = theirs.collect();
+        let (mut ways, mut kinds) = (
+            std::collections::BTreeMap::<String, usize>::new(),
+            std::collections::HashSet::new(),
+        );
+        for (q, theirs) in questions.iter().zip(&theirs) {
+            let before: Vec<&str> = q["before"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|b| b.as_str().unwrap())
+                .collect();
+            let model = (
+                q["model"]["modelId"].as_str().unwrap(),
+                q["model"]["isLocal"].as_bool().unwrap(),
+                q["model"]["contextWindow"].as_u64().map(|w| w as usize),
+            );
+            let own = case
+                .core
+                .ask_reads(
+                    &q["scope"],
+                    q["question"].as_str().unwrap(),
+                    &before,
+                    model,
+                    q["now"].as_i64().unwrap(),
+                )
+                .await
+                .unwrap();
+            for key in ["heading", "fixed", "found", "cites", "steps"] {
+                assert_eq!(own[key], theirs[key], "{when}: {key} of {q}");
+            }
+            let sorted = |v: &Value| {
+                let mut all = v["turns"].as_array().unwrap().clone();
+                all.sort_by_key(Value::to_string);
+                all
+            };
+            assert_eq!(sorted(&own), sorted(theirs), "{when}: {q}");
+            *ways
+                .entry(format!(
+                    "{} {}",
+                    own["steps"][0][0],
+                    own["steps"][0][2]
+                        .as_str()
+                        .unwrap_or_default()
+                        .split(' ')
+                        .next()
+                        .unwrap_or_default()
+                        .replace(|c: char| c.is_ascii_digit(), "")
+                ))
+                .or_default() += 1;
+            kinds.insert(own["found"].to_string());
+        }
+        println!(
+            "{when}: {} questions, {} different texts, {ways:?}",
+            questions.len(),
+            kinds.len()
+        );
+        (ways, kinds.len())
+    };
+    compare("without").await;
+    case.ready().await;
+    case.until("the index", |s| s.ready == 24).await;
+    compare("with").await;
+    case.sql("INSERT INTO ledger_meetings (meeting_id, writer_model, marks, written_at) VALUES ('m01', 'x', 2, 1);
+        INSERT INTO ledger_items (id, folder_id, kind, text, first_meeting_id, created_at) VALUES ('i1', 'work', 'action', 'Send the offer', 'm01', 1), ('i2', 'work', 'question', 'Who pays?', 'm01', 2), ('i3', 'work', 'decision', 'We ship', 'm05', 3);
+        INSERT INTO ledger_marks (id, item_id, meeting_id, meeting_date, status, owner, reason, blocked_by, quote, quote_ok, writer_model, written_at) VALUES ('k1', 'i1', 'm01', 5, 'open', 'Ana Souza', 'late', NULL, 'q', 1, 'x', 1), ('k2', 'i1', 'm05', 9, 'changed', NULL, 'new', 'Bo', 'q', 0, 'x', 1), ('k3', 'i2', 'm01', 9, 'raised', NULL, NULL, NULL, 'q', 1, 'x', 1), ('k4', 'i3', 'm05', 2, 'done', NULL, NULL, NULL, 'q', 1, 'x', 1);");
+    let (ways, kinds) = compare("with_items").await;
+    assert!(ways.len() == 4 && kinds > 100, "{ways:?} {kinds}");
+    let open = case
+        .core
+        .ask_reads(
+            &json!({"kind": "all"}),
+            "What is open?",
+            &[],
+            ("claude", false, None),
+            1,
+        )
+        .await
+        .unwrap();
+    assert!(
+        open["found"]
+            .as_str()
+            .unwrap()
+            .contains("[action] Send the offer (owner: Ana Souza)"),
+        "{}",
+        open["found"]
+    );
+    // The search is off, and its index is still there: only the words count.
+    case.core.use_search_model(None).await.unwrap();
+    let (ways, _) = compare("off").await;
+    println!("{ways:?}");
 }
