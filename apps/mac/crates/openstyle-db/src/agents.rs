@@ -1,6 +1,6 @@
 //! The rows as the tools of the agents give them: each column with its name, as the routes of the Electron app.
-use crate::{Db, Error};
-use rusqlite::{Params, Row, params_from_iter, types::ValueRef};
+use crate::{Db, Error, library::Within};
+use rusqlite::{OptionalExtension, Params, Row, params, params_from_iter, types::ValueRef};
 use serde_json::{Map, Value};
 
 fn json(row: &Row) -> rusqlite::Result<Value> {
@@ -19,6 +19,24 @@ fn json(row: &Row) -> rusqlite::Result<Value> {
     }
     Ok(out.into())
 }
+
+/// A mark that an agent writes on an open item.
+#[derive(Debug, Clone)]
+pub struct NewMark<'a> {
+    pub meeting: &'a str,
+    pub status: &'a str,
+    pub quote: &'a str,
+    /// Where the meeting says it. Only when one segment has all of it.
+    pub quote_at: Option<i64>,
+    /// The meeting says it.
+    pub quote_ok: bool,
+    pub owner: Option<&'a str>,
+    pub reason: Option<&'a str>,
+    pub writer: &'a str,
+}
+
+/// The start of a segment, its raw text, and the corrected one.
+pub type Twice = (i64, Option<String>, Option<String>);
 
 /// One page of a list of the agents.
 #[derive(Debug, Clone, Copy)]
@@ -121,5 +139,119 @@ impl Db {
     pub fn agent_dictation(&self, id: i64) -> Result<Option<Value>, Error> {
         let sql = "SELECT * FROM transcription_history WHERE id = ?1";
         Ok(self.rows(sql, [id])?.pop())
+    }
+
+    /// When the folder came, and its last change.
+    pub fn folder_times(&self, id: &str) -> Result<(i64, i64), Error> {
+        let sql = "SELECT created_at, updated_at FROM meeting_folders WHERE id = ?1";
+        let mut query = self.conn.prepare_cached(sql)?;
+        Ok(query.query_row([id], |r| Ok((r.get(0)?, r.get(1)?)))?)
+    }
+
+    /// When a meeting of these folders began, or when somebody wrote its summary: the last of all.
+    pub fn last_activity(&self, folder: &str) -> Result<Option<i64>, Error> {
+        let (within, id) = Within::Folder(folder).sql();
+        let sql = format!(
+            "SELECT NULLIF(MAX(MAX(COALESCE(m.started_at, 0), COALESCE(s.created_at, 0))), 0)
+             FROM meetings m LEFT JOIN meeting_summaries s ON s.meeting_id = m.id WHERE m.{within}"
+        );
+        Ok(self.conn.query_row(&sql, [id], |r| r.get(0))?)
+    }
+
+    /// The marks that the meetings of this list made on the open items, with the item. The items and the marks of each
+    /// one are in the order of time.
+    pub fn agent_marks(&self, within: Within, kind: Option<&str>) -> Result<Vec<Value>, Error> {
+        let (within, id) = within.sql();
+        let sql = format!(
+            "SELECT i.id, i.kind, i.text, k.meeting_id AS meetingId, k.meeting_date AS date, k.status, k.owner, k.reason,
+               k.blocked_by AS blockedBy, k.quote, k.quote_ok AS quoteOk
+             FROM ledger_items i JOIN ledger_marks k ON k.item_id = i.id
+             WHERE k.meeting_id IN (SELECT id FROM meetings WHERE {within}) AND (?2 IS NULL OR i.kind = ?2)
+             ORDER BY i.created_at, i.id, k.meeting_date, k.written_at, k.id"
+        );
+        self.rows(&sql, params![id, kind])
+    }
+
+    /// The folder of a meeting. `None`: no such meeting.
+    pub fn folder_of_meeting(&self, id: &str) -> Result<Option<Option<String>>, Error> {
+        let sql = "SELECT folder_id FROM meetings WHERE id = ?1";
+        let mut query = self.conn.prepare_cached(sql)?;
+        Ok(query.query_row([id], |r| r.get(0)).optional()?)
+    }
+
+    /// The folder of an open item. `None`: no such item.
+    pub fn folder_of_item(&self, id: &str) -> Result<Option<Option<String>>, Error> {
+        let sql = "SELECT folder_id FROM ledger_items WHERE id = ?1";
+        let mut query = self.conn.prepare_cached(sql)?;
+        Ok(query.query_row([id], |r| r.get(0)).optional()?)
+    }
+
+    /// A new open item in the folder of its meeting, with its first mark. Gives both ids.
+    pub fn add_item(
+        &self,
+        kind: &str,
+        text: &str,
+        mark: &NewMark,
+    ) -> Result<(String, String), Error> {
+        self.together(|db| {
+            let id = db.new_meeting_id()?;
+            db.conn.execute(
+                "INSERT INTO ledger_items (id, folder_id, kind, text, first_meeting_id, created_at)
+                 SELECT ?1, folder_id, ?2, ?3, id, COALESCE(started_at, created_at) FROM meetings WHERE id = ?4",
+                params![id, kind, text, mark.meeting],
+            )?;
+            let mark = db.add_mark(&id, mark)?;
+            Ok((id, mark))
+        })
+    }
+
+    /// Gives its id. The marks before it stay.
+    pub fn add_mark(&self, item: &str, mark: &NewMark) -> Result<String, Error> {
+        let id = self.new_meeting_id()?;
+        self.conn.execute(
+            "INSERT INTO ledger_marks (id, item_id, meeting_id, meeting_date, status, owner, reason, blocked_by,
+               quote, quote_start_ms, quote_ok, writer_model, written_at)
+             SELECT ?1, ?2, id, COALESCE(started_at, created_at), ?4, ?5, ?6, NULL, ?7, ?8, ?9, ?10,
+               CAST(unixepoch('subsec') * 1000 AS INTEGER) FROM meetings WHERE id = ?3",
+            params![
+                id,
+                item,
+                mark.meeting,
+                mark.status,
+                mark.owner,
+                mark.reason,
+                mark.quote,
+                mark.quote_at,
+                mark.quote_ok,
+                mark.writer
+            ],
+        )?;
+        Ok(id)
+    }
+
+    /// `None` keeps what is there. False: no such item.
+    pub fn change_item(
+        &self,
+        id: &str,
+        text: Option<&str>,
+        kind: Option<&str>,
+    ) -> Result<bool, Error> {
+        let sql = "UPDATE ledger_items SET text = COALESCE(?2, text), kind = COALESCE(?3, kind) WHERE id = ?1";
+        Ok(self.conn.execute(sql, params![id, text, kind])? > 0)
+    }
+
+    /// Its marks go too. False: no such item.
+    pub fn delete_item(&self, id: &str) -> Result<bool, Error> {
+        let sql = "DELETE FROM ledger_items WHERE id = ?1";
+        Ok(self.conn.execute(sql, [id])? > 0)
+    }
+
+    /// What a meeting says.
+    pub fn said_twice(&self, meeting: &str) -> Result<Vec<Twice>, Error> {
+        let sql = "SELECT start_ms, text, enhanced_text FROM meeting_segments
+            WHERE meeting_id = ?1 AND status = 'ok' ORDER BY start_ms, idx, id";
+        let mut query = self.conn.prepare_cached(sql)?;
+        let rows = query.query_map([meeting], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
     }
 }

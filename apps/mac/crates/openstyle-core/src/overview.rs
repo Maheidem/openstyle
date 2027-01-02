@@ -43,6 +43,12 @@ fn kind(kind: FolderItemKind) -> Kind {
     }
 }
 
+/// What is written about the folder, one line each.
+pub(crate) fn points(saved: &Standing) -> Vec<String> {
+    let all: Vec<String> = serde_json::from_str(&saved.points).unwrap_or_default();
+    standing::points(all.iter().map(String::as_str))
+}
+
 impl Folder {
     pub fn input(&self) -> Option<Input> {
         let language = overview::main_language(self.newest());
@@ -138,6 +144,18 @@ impl Folder {
             })
         });
         Some(all.collect())
+    }
+
+    /// Something changed after a model or a person wrote about the folder.
+    pub fn is_old(&self, saved: &Standing) -> bool {
+        self.input().is_none_or(|i| i.hash != saved.input_hash)
+    }
+
+    /// How many decisions and questions the summaries have, without what the person took away.
+    pub fn raw_counts(&self) -> [usize; 2] {
+        let (decisions, _, questions) = overview::collect(&self.meetings);
+        [(Kind::Decision, decisions), (Kind::Question, questions)]
+            .map(|(kind, items)| self.raw(kind, &items).len())
     }
 
     /// Each key with the folder of its own meeting.
@@ -258,7 +276,7 @@ impl Core {
 }
 
 impl Core {
-    fn folder_overview(&self, id: &str) -> Result<FolderOverview, CoreError> {
+    pub(crate) fn folder_overview(&self, id: &str) -> Result<FolderOverview, CoreError> {
         let folder = self.folder(id)?;
         let (speakers, tags) = {
             let db = self.db();
@@ -270,14 +288,8 @@ impl Core {
         let (decisions, tasks, questions) = overview::collect(&folder.meetings);
         let input = folder.input();
         let saved = folder.standing.as_ref();
-        let written = saved
-            .and_then(|s| serde_json::from_str::<Vec<String>>(&s.points).ok())
-            .map(|p| {
-                standing::points(p.iter().map(String::as_str))
-                    .iter()
-                    .map(|p| standing::shown(p))
-                    .collect::<Vec<_>>()
-            });
+        let written = saved.map(points);
+        let written = written.map(|p| p.iter().map(|p| standing::shown(p)).collect::<Vec<_>>());
         let curated = (
             folder.curated(Kind::Decision, saved.and_then(|s| s.decisions.as_ref())),
             folder.curated(Kind::Question, saved.and_then(|s| s.questions.as_ref())),
@@ -314,7 +326,7 @@ impl Core {
                 .map(|(points, s)| FolderStanding {
                     points,
                     written_at: s.at,
-                    is_old: input.as_ref().is_none_or(|i| i.hash != s.input_hash),
+                    is_old: folder.is_old(s),
                 }),
             can_write: input.is_some(),
             is_writing: self.folders.writes(id),
@@ -343,6 +355,27 @@ impl Core {
     }
 }
 
+impl Core {
+    /// False: the folder has no such task.
+    pub(crate) fn finish_task(
+        &self,
+        folder: &str,
+        key: &String,
+        done: bool,
+    ) -> Result<bool, CoreError> {
+        let folder = self.folder(folder)?;
+        let tasks = overview::collect(&folder.meetings).1;
+        let all = overview::group(&tasks, &folder.meetings, true);
+        let Some(item) = all.iter().find(|i| i.keys.contains(key)) else {
+            return Ok(false);
+        };
+        let marks = folder.marks_of(item, &tasks);
+        let db = self.db();
+        db.mark_done(&marks, done, now_ms()).map_err(database)?;
+        Ok(true)
+    }
+}
+
 #[uniffi::export]
 impl OpenstyleCore {
     /// What the meetings of a folder say together. A big folder needs a moment.
@@ -359,16 +392,10 @@ impl OpenstyleCore {
         key: String,
         done: bool,
     ) -> Result<(), CoreError> {
-        let folder = self.0.folder(&folder)?;
-        let tasks = overview::collect(&folder.meetings).1;
-        let all = overview::group(&tasks, &folder.meetings, true);
-        let item = all.iter().find(|i| i.keys.contains(&key));
-        let item = item.ok_or_else(|| invalid("This task is not there any more."))?;
-        let marks = folder.marks_of(item, &tasks);
-        self.0
-            .db()
-            .mark_done(&marks, done, now_ms())
-            .map_err(database)
+        match self.0.finish_task(&folder, &key, done)? {
+            true => Ok(()),
+            false => Err(invalid("This task is not there any more.")),
+        }
     }
 
     /// The person takes a decision or a question away, or brings it back.

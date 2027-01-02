@@ -56,7 +56,7 @@ impl Core {
         db.change_vocabulary(id, new.as_deref(), notes.as_deref())
             .map_err(|e| match e {
                 openstyle_db::Error::Invalid(_) => {
-                    No("Conflict (409): A vocabulary entry with this term already exists".into())
+                    No::conflict("A vocabulary entry with this term already exists")
                 }
                 e => e.into(),
             })?;

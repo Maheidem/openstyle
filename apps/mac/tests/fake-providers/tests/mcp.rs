@@ -269,6 +269,14 @@ impl Names {
     }
 }
 
+/// Both texts around the first place where they differ.
+fn differ(real: &str, own: &str) -> String {
+    let same = real.chars().zip(own.chars()).take_while(|(a, b)| a == b);
+    let from = same.count().saturating_sub(150);
+    let part = |text: &str| text.chars().skip(from).take(450).collect::<String>();
+    format!("  real {}\n  own  {}", part(real), part(own))
+}
+
 /// Both apps, each with its copy of one database.
 struct Both {
     _folder: tempfile::TempDir,
@@ -334,7 +342,8 @@ impl Both {
             Answer::Off(text) => panic!("{text}"),
         };
         // The Electron app gives no reason when the route refuses the input. The new app gives one.
-        let vague = real["wrong"] == "Error (400): HTTP 400";
+        let vague = ["Error (400): HTTP 400", "Error (400): Invalid request"];
+        let vague = vague.iter().any(|v| real["wrong"] == *v);
         let says = own["wrong"].as_str().unwrap_or_default();
         let named = vague && says.starts_with("Error (400): ") && says.len() > 20;
         let mut both = [real, own.clone()];
@@ -342,10 +351,14 @@ impl Both {
             names.plain(value, self.started);
         }
         // As text: the order of the keys counts too.
-        let [real, plain] = both.map(|v| v.to_string());
+        let [mut real, plain] = both.map(|v| v.to_string());
+        if tool.starts_with("get_folder") {
+            // Only the model knew the names that it gave the meetings. The new app does not show them.
+            real = real.replace(" [M1]", "").replace(" [M2]", "");
+        }
         if !named && real != plain {
             self.other
-                .push(format!("{tool} {args}\n  real {real}\n  own  {plain}"));
+                .push(format!("{tool} {args}\n{}", differ(&real, &plain)));
         }
         own
     }
@@ -361,7 +374,7 @@ impl Both {
             let [real, own] = both.map(|v| v.to_string());
             if real != own {
                 self.other
-                    .push(format!("rows of {table}\n  real {real}\n  own  {own}"));
+                    .push(format!("rows of {table}\n{}", differ(&real, &own)));
             }
         }
         println!("{} calls", self.calls);
@@ -418,7 +431,7 @@ async fn vocabulary_and_dictations_are_the_ones_of_the_electron_app() {
     }
     for args in [
         json!({ "vocabulary_id": 3, "term": " Third " }),
-        json!({ "vocabulary_id": 4, "notes": "" }),
+        json!({ "vocabulary_id": 2, "notes": "" }),
         json!({ "vocabulary_id": 5, "term": "Term 06" }),
         json!({ "vocabulary_id": 6, "term": " " }),
         json!({ "vocabulary_id": 7 }),
@@ -466,5 +479,329 @@ async fn vocabulary_and_dictations_are_the_ones_of_the_electron_app() {
     both.end(&[
         ("vocabulary", "id, term, notes, updated_at"),
         ("transcription_history", "id, raw_text"),
+    ]);
+}
+
+/// Folders in two levels, and meetings with each state, summary and sound.
+fn library() -> String {
+    let mut rows = String::from(
+        "INSERT INTO meeting_folders (id, name, description, color, parent_id, created_at, updated_at) VALUES
+           ('work', 'Work', 'All of it', 'teal', NULL, 1767000000000, 1767000000001),
+           ('art', 'art', NULL, NULL, NULL, 1767000000002, 1767000000002),
+           ('album', 'Álbum', NULL, 'puce', NULL, 1767000000003, 1767000000003),
+           ('plan', 'Plan', NULL, 'red', 'work', 1767000000004, 1767000000004),
+           ('empty', 'Empty', '', NULL, 'work', 1767000000005, 1767000000005);
+         INSERT INTO tags (id, name, created_at) VALUES (1, 'budget', 1), (2, 'ação', 1);\n",
+    );
+    for i in 0..24 {
+        let id = format!("m{i:02}");
+        let folder = ["NULL", "'work'", "'plan'", "'art'", "'plan'"][i % 5];
+        let status = [
+            "recorded",
+            "transcribed",
+            "summarized",
+            "failed",
+            "summarized",
+            "interrupted",
+        ][i % 6];
+        let sound = if i % 4 == 0 { "NULL" } else { "'/nowhere'" };
+        let title = ["'Weekly plan'", "NULL", "'Review é'", "'Audio 12'"][i % 4];
+        let guests = json!([{ "name": "Ana Souza", "email": "a@example.com" }, { "name": "", "email": "b@example.com" }]);
+        let at = 1_768_000_000_000i64 + i as i64 * 3_600_000;
+        rows += &format!(
+            "INSERT INTO meetings (id, title, title_source, status, audio_dir, folder_id, started_at, duration_ms, created_at, calendar_attendees, language)
+             VALUES ('{id}', {title}, '{}', '{status}', {sound}, {folder}, {at}, {}, {at}, '{}', 'en');\n",
+            ["default", "user", "file"][i % 3],
+            60_000 * (i + 1),
+            if i % 3 == 0 { guests } else { json!([]) },
+        );
+        for (s, text) in [
+            "Ana will send the new budget on Friday.",
+            "We decided to ship in May,",
+            "because São Paulo is ready.",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let state = if i % 7 == 3 && s == 1 { "failed" } else { "ok" };
+            let better = if s == 2 {
+                "'because São Paulo is really ready.'"
+            } else {
+                "NULL"
+            };
+            rows += &format!(
+                "INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, enhanced_text, status, speaker_label)
+                 VALUES ('{id}-{s}', '{id}', 'system', {s}, {}, {}, '{text}', {better}, '{state}', 'S{}');\n",
+                s * 5000,
+                s * 5000 + 4000,
+                1 + s % 2
+            );
+        }
+        rows += &format!(
+            "INSERT INTO meeting_speakers (meeting_id, speaker_label, display_name, updated_at) VALUES ('{id}', 'S1', '{}', 1);\n",
+            ["Zoe", "ana souza", "Émile"][i % 3]
+        );
+        rows += &format!(
+            "INSERT INTO meeting_tags (meeting_id, tag_id, source, created_at) VALUES ('{id}', {}, 'user', 1);\n",
+            1 + i % 2
+        );
+        if status == "summarized" {
+            let summary = json!({
+                "overview": "The team looked at the budget.",
+                "keyPoints": ["Budget"],
+                "decisions": ["Ship in May", format!("Only here {i}")],
+                "actionItems": [{ "task": "Send the budget", "owner": "Ana", "due": "Friday" }, { "task": format!("Own task {i}"), "owner": null, "due": null }],
+                "openQuestions": ["Who pays?"],
+            });
+            rows += &format!(
+                "INSERT INTO meeting_summaries (meeting_id, summary_json, markdown, created_at) VALUES ('{id}', '{summary}', '# Notes {i}', {});\n",
+                at + 90_000_000
+            );
+        }
+    }
+    rows
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_folders_are_the_ones_of_the_electron_app() {
+    let list = |kind: &str| {
+        json!([
+            { "text": format!("A {kind} of two [M1]"), "source_ids": ["m02", "m04"] },
+            { "text": "Of a meeting that is gone", "source_ids": ["m99"] },
+        ])
+    };
+    let rows = format!(
+        "{}INSERT INTO folder_standing (folder_id, input_hash, bullets_json, decisions_json, questions_json, generated_at)
+         VALUES ('work', 'old', '[\"It goes on [M2]\"]', '{}', '{}', 1769000000000);\n",
+        library(),
+        list("decision"),
+        list("question")
+    );
+    let mut both = Both::new(&rows);
+    for args in [
+        json!({}),
+        json!({ "limit": 2, "offset": 1 }),
+        json!({ "offset": 9 }),
+    ] {
+        both.call("list_folders", args).await;
+    }
+    let refs = [
+        json!({ "folder_id": "work" }),
+        json!({ "path": "WORK" }),
+        json!({ "path": " work / plan " }),
+        json!({ "path": "álbum" }),
+        json!({ "path": "Plan" }),
+        json!({ "path": "a/b/c" }),
+        json!({ "path": "Work/" }),
+        json!({ "folder_id": "nope" }),
+        json!({ "folder_id": "work", "path": "Work" }),
+        json!({}),
+    ];
+    for args in &refs {
+        both.call("get_folder_overview", args.clone()).await;
+        both.call("get_folder_standing", args.clone()).await;
+    }
+    let long = "x".repeat(61);
+    for args in [
+        json!({ "name": " New " }),
+        json!({ "name": "new" }),
+        json!({ "name": "New", "parent": "work", "color": "pink", "description": "  text " }),
+        json!({ "name": "Deep", "parent": "Work/Plan" }),
+        json!({ "name": "Deep", "parent": "nowhere" }),
+        json!({ "name": "a/b" }),
+        json!({ "name": " " }),
+        json!({ "name": long }),
+    ] {
+        both.call("create_folder", args).await;
+    }
+    for args in [
+        json!({ "folder_id": "art", "name": "Art", "description": "New", "color": "blue" }),
+        json!({ "folder_id": "art", "description": null, "color": null }),
+        json!({ "folder_id": "art", "name": "work" }),
+        json!({ "folder_id": "art" }),
+        json!({ "path": "Work/Plan", "parent": "Art" }),
+        json!({ "path": "Art/Plan", "parent": "", "name": "Top plan" }),
+        json!({ "folder_id": "plan", "parent": "plan" }),
+        json!({ "folder_id": "work", "parent": "art" }),
+        json!({ "folder_id": "plan", "parent": "work", "name": "empty" }),
+        json!({ "folder_id": "plan", "parent": "work" }),
+        json!({ "folder_id": "nope", "name": "x" }),
+        json!({ "path": "New", "parent": "Work" }),
+    ] {
+        both.call("update_folder", args).await;
+    }
+    for args in [
+        json!({ "folder_id": "work" }),
+        json!({ "folder_id": "work", "confirm": true }),
+        json!({ "folder_id": "plan", "confirm": true }),
+        json!({ "folder_id": "empty", "confirm": true }),
+        json!({ "folder_id": "empty", "confirm": true }),
+    ] {
+        both.call("delete_folder", args).await;
+    }
+    let bullets = json!([
+        "- One  line",
+        "2. one line",
+        "Two [M1]",
+        " ",
+        "y".repeat(240)
+    ]);
+    for args in [
+        json!({ "folder_id": "work", "bullets": bullets }),
+        json!({ "folder_id": "album", "bullets": ["Nothing yet"] }),
+        json!({ "folder_id": "work", "bullets": [" ", "- "] }),
+        json!({ "folder_id": "nope", "bullets": ["x"] }),
+    ] {
+        both.call("set_folder_standing", args).await;
+    }
+    for folder in ["work", "album"] {
+        both.call("get_folder_standing", json!({ "folder_id": folder }))
+            .await;
+    }
+    let view = both
+        .call("get_folder_overview", json!({ "folder_id": "work" }))
+        .await;
+    let tasks = view["action_items"].as_array().unwrap().clone();
+    assert!(tasks.len() > 3);
+    for (key, done) in [
+        (&tasks[0]["key"], true),
+        (&tasks[1]["key"], true),
+        (&tasks[1]["key"], false),
+        (&json!("0123456789abcdef"), true),
+        (&json!("no key"), true),
+    ] {
+        both.call(
+            "set_action_item_done",
+            json!({ "folder_id": "work", "key": key, "done": done }),
+        )
+        .await;
+    }
+    both.call("get_folder_overview", json!({ "folder_id": "work" }))
+        .await;
+    // A change after the text makes it old.
+    both.call(
+        "update_folder",
+        json!({ "folder_id": "work", "description": "Other" }),
+    )
+    .await;
+    both.call("get_folder_standing", json!({ "folder_id": "work" }))
+        .await;
+    both.end(&[
+        (
+            "meeting_folders",
+            "name, description, color, created_at, updated_at, parent_id IS NULL",
+        ),
+        (
+            "folder_standing",
+            "folder_id, input_hash, bullets_json, decisions_json, generated_at",
+        ),
+        (
+            "folder_action_item_state",
+            "folder_id, item_key, done, updated_at",
+        ),
+    ]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_open_items_are_the_ones_of_the_electron_app() {
+    let mut rows = library();
+    for (i, kind) in ["action", "decision", "question", "action"]
+        .iter()
+        .enumerate()
+    {
+        let (folder, meeting) = [
+            ("'plan'", "m02"),
+            ("'work'", "m01"),
+            ("NULL", "m00"),
+            ("'plan'", "m04"),
+        ][i];
+        rows += &format!(
+            "INSERT INTO ledger_items VALUES ('i{i}', {folder}, '{kind}', 'Item {i}', '{meeting}', {});\n",
+            1_768_000_000_000i64 - i as i64
+        );
+        let states = [
+            ["raised", "done"],
+            ["raised", "open"],
+            ["raised", "changed"],
+            ["raised", "dropped"],
+        ][i];
+        for (k, state) in states.iter().enumerate() {
+            let owner = if k == 1 { "'Ana'" } else { "NULL" };
+            rows += &format!(
+                "INSERT INTO ledger_marks VALUES ('k{i}{k}', 'i{i}', '{meeting}', {}, '{state}', {owner}, NULL, NULL, 'a quote', NULL, {k}, 'x', {k});\n",
+                1_768_000_000_000i64 + (i % 3 * 10 + k) as i64
+            );
+        }
+    }
+    let mut both = Both::new(&rows);
+    for args in [
+        json!({}),
+        json!({ "status": "all" }),
+        json!({ "status": "all", "limit": 1, "offset": 1 }),
+        json!({ "status": "done", "path": "work" }),
+        json!({ "folder_id": "none" }),
+        json!({ "folder_id": "nope" }),
+        json!({ "kind": "action", "status": "all" }),
+        json!({ "folder_id": "work", "path": "work" }),
+    ] {
+        both.call("list_open_items", args).await;
+    }
+    let quotes = [
+        "send the NEW budget",
+        "ship in May, because Sao Paulo",
+        "sao paulo is really ready",
+        "budget",
+        "nobody said this line",
+        " ",
+    ];
+    for (i, quote) in quotes.iter().enumerate() {
+        let meeting = ["m06", "m07", "m02", "m03", "m10"][i % 5];
+        let args = json!({ "meeting_id": meeting, "kind": "action", "text": format!(" New {i} "), "quote": quote, "owner": "Zoe " });
+        both.call("create_open_item", args).await;
+    }
+    for args in [
+        json!({ "meeting_id": "nope", "kind": "action", "text": "x", "quote": "a good quote" }),
+        json!({ "meeting_id": "m01", "kind": "decision", "text": "  ", "quote": "a good quote" }),
+        json!({ "meeting_id": "m01", "kind": "decision", "text": "x", "quote": "a good quote", "owner": " " }),
+    ] {
+        both.call("create_open_item", args).await;
+    }
+    for args in [
+        json!({ "item_id": "i0", "text": " Better " }),
+        json!({ "item_id": "i0", "kind": "question" }),
+        json!({ "item_id": "i0" }),
+        json!({ "item_id": "nope", "text": "x" }),
+    ] {
+        both.call("update_open_item", args).await;
+    }
+    for (item, meeting) in [
+        ("i1", "m01"),
+        ("i1", "m02"),
+        ("i0", "m01"),
+        ("i0", "m02"),
+        ("i2", "m05"),
+        ("i2", "m01"),
+        ("i1", "m00"),
+        ("nope", "m01"),
+        ("i1", "nope"),
+    ] {
+        let args = json!({ "item_id": item, "meeting_id": meeting, "status": "changed", "quote": "We decided to ship", "reason": " Later " });
+        both.call("add_open_item_mark", args).await;
+    }
+    for args in [
+        json!({ "item_id": "i3" }),
+        json!({ "item_id": "i3", "confirm": true }),
+        json!({ "item_id": "i3", "confirm": true }),
+    ] {
+        both.call("delete_open_item", args).await;
+    }
+    both.call(
+        "list_open_items",
+        json!({ "status": "all", "folder_id": "work" }),
+    )
+    .await;
+    both.end(&[
+        ("ledger_items", "text, kind, folder_id, first_meeting_id, created_at"),
+        ("ledger_marks", "meeting_id, meeting_date, status, owner, reason, quote, quote_start_ms, quote_ok, writer_model, item_id IS NULL"),
     ]);
 }

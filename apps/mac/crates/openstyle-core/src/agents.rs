@@ -1,11 +1,14 @@
 //! The tools that the agents call through the door (`openstyle-agents`). The names, the answers and the sentences are
 //! those of the Electron app.
+mod folders;
 mod history;
+mod items;
 mod vocabulary;
 
 use crate::{Core, CoreError, OpenstyleCore, database};
 use openstyle_agents::{ACCESS_OFF, check, door::Answer, door::Question, tool};
 use openstyle_db::agents::Cut;
+use openstyle_providers::js;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -19,6 +22,10 @@ impl No {
         Self(format!("Not found (404): {what}"))
     }
 
+    fn conflict(why: impl std::fmt::Display) -> Self {
+        Self(format!("Conflict (409): {why}"))
+    }
+
     fn bad(why: impl std::fmt::Display) -> Self {
         Self(format!("Error (400): {why}"))
     }
@@ -28,7 +35,7 @@ impl From<CoreError> for No {
     fn from(error: CoreError) -> Self {
         match error {
             CoreError::Invalid { text } | CoreError::Setup { text } => Self::bad(text),
-            CoreError::Conflict { text } => Self(format!("Conflict (409): {text}")),
+            CoreError::Conflict { text } => Self::conflict(text),
             other => Self(format!("Error (500): {other}")),
         }
     }
@@ -53,6 +60,19 @@ impl Args {
         self.text(key).unwrap_or_default()
     }
 
+    /// `None`: the field is not there. `Some(None)`: it is null.
+    fn nullable(&self, key: &str) -> Option<Option<&str>> {
+        self.0.get(key).map(Value::as_str)
+    }
+
+    /// Without the spaces at both ends. An empty one is an error.
+    fn line(&self, key: &str) -> Result<Option<&str>, No> {
+        match self.text(key).map(js::trim) {
+            Some("") => Err(No::bad(format!("{key} is empty"))),
+            text => Ok(text),
+        }
+    }
+
     fn number(&self, key: &str) -> Option<i64> {
         self.0[key].as_i64()
     }
@@ -75,6 +95,13 @@ fn page(cut: Cut, (items, total): (Vec<Value>, i64)) -> Value {
         "next_offset": (end < total).then_some(end),
         "items": items,
     })
+}
+
+/// One page of a list that is here with all its items.
+fn page_of(cut: Cut, all: Vec<Value>) -> Value {
+    let total = all.len() as i64;
+    let all = all.into_iter().skip(cut.offset.max(0) as usize);
+    page(cut, (all.take(cut.limit as usize).collect(), total))
 }
 
 impl Core {
@@ -104,13 +131,21 @@ impl Core {
         }
     }
 
-    async fn run_tool(
-        self: &Arc<Self>,
-        name: &str,
-        args: &Args,
-        _agent: &str,
-    ) -> Result<Value, No> {
+    async fn run_tool(self: &Arc<Self>, name: &str, args: &Args, agent: &str) -> Result<Value, No> {
         match name {
+            "list_folders" => self.list_folders(args),
+            "create_folder" => self.create_folder(args),
+            "update_folder" => self.update_folder(args),
+            "delete_folder" => self.delete_folder(args),
+            "get_folder_overview" => self.get_folder_overview(args),
+            "set_action_item_done" => self.set_action_item_done(args),
+            "get_folder_standing" => self.get_folder_standing(args),
+            "set_folder_standing" => self.set_folder_standing(args),
+            "list_open_items" => self.list_open_items(args),
+            "create_open_item" => self.create_open_item(args, agent),
+            "update_open_item" => self.update_open_item(args),
+            "add_open_item_mark" => self.add_open_item_mark(args, agent),
+            "delete_open_item" => self.delete_open_item(args),
             "list_vocabulary" => self.list_vocabulary(args),
             "add_vocabulary" => self.add_vocabulary(args),
             "update_vocabulary" => self.update_vocabulary(args),
