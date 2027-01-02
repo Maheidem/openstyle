@@ -1770,6 +1770,20 @@ async fn the_same_tools_as_the_electron_app() {
                 .contains(&c["started_at"].as_i64().unwrap())),
         "{found}"
     );
+    // Nothing is found in a time without meetings, also not with the words alone.
+    let later = json!({"query": "Friday", "date_from": "2031-01-01"});
+    let found = case
+        .core
+        .ask_tools(&scopes[0], "", &[("search", later)])
+        .await
+        .unwrap();
+    assert!(
+        found["texts"][0]
+            .as_str()
+            .unwrap()
+            .starts_with("No passages"),
+        "{found}"
+    );
     // What the schemas refuse is a text for the model.
     let wrong = [
         ("search", json!({"k": 3})),
@@ -1816,7 +1830,7 @@ async fn the_same_answers_as_the_electron_app() {
                 say("and Ana?", json!([{"content": "Ana said  nothing ."}])),
                 say(
                     "third",
-                    json!([{"content": "x ", "repeat": 3000, "finish": "length"}]),
+                    json!([{"content": "x ", "repeat": 5000, "finish": "length"}]),
                 ),
                 say("Who pays?", json!([{"content": "Nobody [S3]"}])),
             ],
@@ -2046,7 +2060,7 @@ async fn the_person_and_an_answer() {
     };
 
     // A stop keeps the text. Its proposals do not count.
-    let long = json!([{"content": ["One [S1]. ", "```openstyle-action\n{\"type\":\"rename_meeting\",\"meeting\":\"M1\",\"title\":\"T\"}\n```\n", "a", "b", "c", "d", "e", "f"], "gap": 250}]);
+    let long = json!([{"content": ["One [S1].\n", "```openstyle-action\n{\"type\":\"rename_meeting\",\"meeting\":\"M1\",\"title\":\"T\"}\n```\n", "a", "b", "c", "d", "e", "f"], "gap": 250}]);
     ask("rename it", long.clone()).unwrap();
     assert!(refused("Hi").contains("has no answer yet"));
     assert!(core.delete_ask_thread(thread.clone()).is_err());
@@ -2061,7 +2075,7 @@ async fn the_person_and_an_answer() {
     let last = c.messages.last().unwrap();
     assert!(
         last.end == AskEnd::Stopped
-            && last.text.starts_with("One [S1]. ")
+            && last.text.starts_with("One [S1].\na")
             && last.proposals.is_empty(),
         "{last:?}"
     );
@@ -2197,6 +2211,50 @@ async fn the_person_and_an_answer() {
     let last = end().await.messages.pop().unwrap();
     assert_eq!(of(&last), [AskChangeState::Waits]);
 
+    // It also counts for a folder in that one. But nothing changes a meeting while the app works on it.
+    core.apply_ask_change(thread.clone(), last.proposals[0].id.clone(), true)
+        .unwrap();
+    let inner = core
+        .new_ask_thread(AskScope::Meeting { id: "m02".into() })
+        .unwrap()
+        .id;
+    let script = json!([{"content": rename("Inside")}]);
+    let rename_inner = async || {
+        core.ask(inner.clone(), format!("rename <say>{script}</say>"))
+            .unwrap();
+        while core.ask_live(inner.clone(), u64::MAX).await.is_some() {}
+        let last = core
+            .ask_conversation(inner.clone())
+            .unwrap()
+            .messages
+            .pop()
+            .unwrap();
+        of(&last).remove(0)
+    };
+    assert_eq!(
+        rename_inner().await,
+        AskChangeState::Done { by_itself: true }
+    );
+    let default = |model: &str| {
+        case.sql(&format!(
+            "UPDATE model_configs SET model_id = 'server/s/{model}';"
+        ))
+    };
+    default("notes-4000");
+    core.enhance_meeting("m02".into()).unwrap();
+    default("gemma-4-26b");
+    let busy = rename_inner().await;
+    assert!(
+        matches!(&busy, AskChangeState::Failed { text } if text.contains("works on this meeting now")),
+        "{busy:?}"
+    );
+    core.cancel_meeting_job("m02".into());
+    // A server that is busy for a moment gets another try.
+    default("busy-twice");
+    ask("Again", json!([{"content": "At last."}])).unwrap();
+    assert_eq!(end().await.messages.last().unwrap().text, "At last.");
+    default("gemma-4-26b");
+
     // What does not work any more says why, and the person can try it again.
     let all = core.new_ask_thread(AskScope::All).unwrap().id;
     let script = json!([{"content": "Yes [S1].\n".to_owned() + &rename("Five")}]);
@@ -2299,4 +2357,143 @@ async fn an_answer_at_the_end_of_the_app() {
         "{rows}"
     );
     assert!(case.core.ask(thread, "Again".into()).is_err());
+}
+
+/// The 190 questions of the old chat eval with the real models: Gemma 4 E2B, the search and its second model. Both apps
+/// ask at temperature 0. They must send the same words to the model. Fictional data.
+///
+///   OPENSTYLE_REAL_WORKER=<program> OPENSTYLE_REAL_HF_HOME=<folder with hub/> \
+///   cargo nextest run -p fake-providers --test search --run-ignored only --no-capture real_answers
+///
+/// Take the GPU lock first. The models must be in that folder.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs the real worker, real models and the GPU"]
+async fn real_answers() {
+    let var = |name: &str| std::env::var(name).unwrap_or_else(|_| panic!("set {name}"));
+    let (worker, home) = (var("OPENSTYLE_REAL_WORKER"), var("OPENSTYLE_REAL_HF_HOME"));
+    let programs = Programs {
+        mlx_worker: Some(worker.clone()),
+        hf_home: Some(home),
+        offline: true,
+        ..Programs::default()
+    };
+    let case = Case::of(
+        tempfile::tempdir().unwrap(),
+        Fake::start(),
+        worker.into(),
+        programs,
+    );
+    let tool = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../tools/electron-db/chat-corpus.mjs"
+    );
+    let out = Command::new("node")
+        .arg(tool)
+        .arg(case.file())
+        .arg("questions")
+        .env("TMPDIR", std::env::temp_dir())
+        .output()
+        .unwrap();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = String::from_utf8(out.stdout).unwrap();
+    let mut questions: Vec<Value> = out
+        .lines()
+        .filter_map(|l| l.strip_prefix('\u{1e}'))
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(questions.len(), 190);
+    if let Ok(most) = std::env::var("OPENSTYLE_REAL_MOST") {
+        questions.truncate(most.parse().unwrap());
+    }
+    case.sql("INSERT INTO model_configs (type, provider, model_id, model_name, is_default) VALUES ('llm', 'local-mlx-llm', 'local-mlx-llm/gemma-4-e2b-qat-4bit', 'x', 1);
+        INSERT INTO settings (key, value) VALUES ('llm_profile_links_migrated', '1'), ('llm_profile_links', '{\"local-mlx-llm::gemma-4-e2b-qat-4bit\":{\"meetingChat\":{\"mode\":\"custom\",\"params\":{\"temperature\":0}}}}');");
+    case.core
+        .use_search_model(Some(MODEL.into()))
+        .await
+        .unwrap();
+    case.until("the index", |s| s.ready == 30).await;
+    let copy = case.dir.path().join("copy.db");
+    case.sql(&format!("VACUUM INTO '{}';", text(&copy)));
+
+    let quoted = |t: &str| format!("'{}'", t.replace('\'', "''"));
+    let began = std::time::Instant::now();
+    let mut own = vec![];
+    let mut asked = vec![];
+    for q in &questions {
+        let id = q["scope"]["id"].as_str().unwrap_or_default().to_owned();
+        let scope = match q["scope"]["kind"].as_str().unwrap() {
+            "meeting" => AskScope::Meeting { id },
+            "folder" => AskScope::Folder { id },
+            _ => AskScope::All,
+        };
+        let thread = case.core.new_ask_thread(scope).unwrap().id;
+        let mut before = vec![];
+        for turn in q["history"].as_array().unwrap() {
+            before.push(json!(["user", turn["q"]]));
+            before.push(json!(["assistant", turn["a"]]));
+        }
+        for m in &before {
+            case.sql(&format!("INSERT INTO chat_messages (thread_id, role, content, blocks_json, cites_json, created_at) VALUES ('{thread}', {}, {}, '[]', '[]', 1);", quoted(m[0].as_str().unwrap()), quoted(m[1].as_str().unwrap())));
+        }
+        let question = q["text"].as_str().unwrap().to_owned();
+        case.core.ask(thread.clone(), question.clone()).unwrap();
+        while case.core.ask_live(thread.clone(), u64::MAX).await.is_some() {}
+        own.push(thread);
+        asked.push(json!({"scope": q["scope"], "before": before, "questions": [question]}));
+    }
+    println!("this app: {:.0?}", began.elapsed());
+    let core = case.core.clone();
+    tokio::task::spawn_blocking(move || core.stop())
+        .await
+        .unwrap();
+    let began = std::time::Instant::now();
+    let theirs = case.electron(&copy, "answers", &asked);
+    println!("the Electron app: {:.0?}", began.elapsed());
+
+    let calls = |file: &Path, thread: &str| -> Value {
+        let rows = case.sql_in(
+            file,
+            &format!(
+                "SELECT messages_json AS messages FROM llm_calls WHERE scope_id = '{thread}';"
+            ),
+        );
+        let rows: Value = serde_json::from_str(&rows).unwrap_or_default();
+        serde_json::from_str(rows[0]["messages"].as_str().unwrap_or("null")).unwrap()
+    };
+    let (mut same_words, mut same_answers, mut with_sources) = (0, 0, 0);
+    for ((q, thread), theirs) in questions.iter().zip(&own).zip(&theirs) {
+        let other = theirs["messages"].as_array().unwrap().last().unwrap();
+        let (ours, its) = (
+            calls(&case.file(), thread),
+            calls(&copy, other["thread_id"].as_str().unwrap()),
+        );
+        // The Electron app keeps the instructions in another row.
+        let ours = ours.as_array().unwrap();
+        let skip = usize::from(its[0]["role"] != "system");
+        let equal = json!(ours[skip..]) == its;
+        same_words += usize::from(equal);
+        let rows = case.sql(&format!("SELECT role, content, cites_json AS cites FROM chat_messages WHERE thread_id = '{thread}' ORDER BY id DESC LIMIT 1;"));
+        let row: Value = serde_json::from_str(&rows).unwrap();
+        let cites: Value = serde_json::from_str(row[0]["cites"].as_str().unwrap()).unwrap();
+        let same = row[0]["role"] == other["role"]
+            && row[0]["content"] == other["content"]
+            && cites == other["cites"];
+        same_answers += usize::from(same);
+        with_sources += usize::from(!cites.as_array().unwrap().is_empty());
+        if !equal || !same {
+            println!(
+                "{} words {equal} answer {same}: {}\n  this app: {}\n  Electron: {}",
+                q["id"], q["text"], row[0]["content"], other["content"]
+            );
+        }
+    }
+    let all = questions.len();
+    println!(
+        "{all} questions: {same_words} with the same words, {same_answers} with the same answer, {with_sources} with sources"
+    );
+    assert_eq!(same_words, all);
 }

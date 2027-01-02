@@ -111,8 +111,10 @@ if (mode === "index") {
   const { runAskTurn } = await server("chat/engine.ts");
   const store = await server("chat/store.ts");
   for (const line of readFileSync(0, "utf8").split("\n").filter(Boolean)) {
-    const { scope, questions, now } = JSON.parse(line);
+    const { scope, questions, now, before = [] } = JSON.parse(line);
     const thread = store.createThread(db, scope);
+    for (const [role, content] of before)
+      store.appendMessage(db, thread.id, { role, content });
     const events = [];
     for (const question of questions) {
       const user = store.appendMessage(db, thread.id, {
