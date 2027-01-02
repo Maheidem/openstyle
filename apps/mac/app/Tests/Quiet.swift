@@ -7,6 +7,8 @@ import ObjectiveC
 @objc(Quiet) final class Quiet: NSObject {
     /// The window that a person would type in. The system does not know about it.
     nonisolated(unsafe) static weak var key: NSWindow?
+    /// What the newest open panel does after a click in another app. The real clicks of the person do not come here: they closed the panels in the middle of a test.
+    nonisolated(unsafe) static var clickOutside: ((NSEvent) -> Void)?
     override init() { super.init(); MainActor.assumeIsolated { Self.start() } }
     @MainActor static func start() {
         NSApp.setActivationPolicy(.accessory)
@@ -26,6 +28,7 @@ import ObjectiveC
         put(w, "makeKeyWindow") { _ in { (x: NSWindow) in take(x) } as @convention(block) (NSWindow) -> Void }
         put(w, "isKeyWindow") { _ in { (x: NSWindow) in key === x } as @convention(block) (NSWindow) -> Bool }
         put(NSApplication.self, "keyWindow") { _ in { (_: NSApplication) in key } as @convention(block) (NSApplication) -> NSWindow? }
+        put(object_getClass(NSEvent.self)!, "addGlobalMonitorForEventsMatchingMask:handler:") { _ in { (_: AnyClass, _: UInt64, handler: @escaping (NSEvent) -> Void) in clickOutside = handler; return nil } as @convention(block) (AnyClass, UInt64, @escaping (NSEvent) -> Void) -> Any? }
     }
     private static func hide(_ x: NSWindow) { x.animationBehavior = .none; x.ignoresMouseEvents = true; x.alphaValue = 0 }
     private static func take(_ x: NSWindow) { guard x.canBecomeKey, key !== x else { return }; if let k = key { resign(k) }; key = x; x.becomeKey() }

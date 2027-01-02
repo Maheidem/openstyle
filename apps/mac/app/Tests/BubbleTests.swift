@@ -278,6 +278,23 @@ import XCTest
         XCTAssertTrue(model.messages.isEmpty)
     }
 
+    /// A click in another app closes the window, and the answer goes on.
+    func testAClickOutside() async throws {
+        try fill()
+        turnOn()
+        await down(key)
+        model.send(try question("When do we ship?", [["content": "On Friday. ", "repeat": 6, "gap": 200]]))
+        XCTAssertTrue(isOpen)
+        let click = try XCTUnwrap(NSEvent.mouseEvent(with: .leftMouseDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1))
+        try XCTUnwrap(Quiet.clickOutside)(click)
+        XCTAssertFalse(isOpen)
+        XCTAssertTrue(model.isBusy)
+        await answered()
+        await down(key)
+        view?.settle()
+        says("On Friday. On Friday.")
+    }
+
     /// The page took the conversation, so the small window does not show it again. Words on the page stay.
     func testThePageKeepsItsOwnWords() async throws {
         try fill()
