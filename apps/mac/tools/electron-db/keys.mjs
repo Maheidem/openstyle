@@ -3,8 +3,12 @@ import { main, repo } from "./source.mjs";
 
 globalThis.__dirname = repo; // the build of the app gives it
 const { NativeKeyListener } = await main("key-listener.ts");
-const { isValidAccelerator, normalizeAccelerator } =
-  await main("hotkey-utils.ts");
+const {
+  chatHotkeyFromSettings,
+  isChordPrefix,
+  isValidAccelerator,
+  normalizeAccelerator,
+} = await main("hotkey-utils.ts");
 
 const NAMES = `Control+Alt|ctrl + option+space|Fn|globe|cmd+k|RightOption|rightalt|RightCommand|rightcmd|mouse4|MouseButton5|
 a|F5|f13|shift+f5|Alt++|+|control+|é+alt|Meta+Enter|esc+shift|CmdOrCtrl+del|super+x|rightmeta|Control+backspace|Shift+right|Tab|ctrl+ `;
@@ -12,6 +16,15 @@ const names = NAMES.split("|").map((name) => [
   name,
   normalizeAccelerator(name),
   isValidAccelerator(name),
+]);
+
+// Which one has a key, and after which ones it comes.
+const chords = names.map(([, name]) => [
+  chatHotkeyFromSettings(
+    { meeting_chat_enabled: "true", chat_hotkey: name },
+    "darwin",
+  ),
+  names.map(([, other]) => isChordPrefix(name, other)),
 ]);
 
 let seed = 7;
@@ -78,4 +91,4 @@ const runs = hotkeys.flatMap((hotkey) =>
     return { hotkey, steps };
   }),
 );
-process.stdout.write(JSON.stringify({ names, runs }));
+process.stdout.write(JSON.stringify({ names, chords, runs }));

@@ -62,6 +62,52 @@ pub fn valid(accelerator: &str) -> bool {
         })
 }
 
+/// The modifiers of an accelerator, where a side does not count, and its key.
+fn parts(accelerator: &str) -> (BTreeSet<&'static str>, Option<String>) {
+    let (mut modifiers, mut key) = (BTreeSet::new(), None);
+    let parts = accelerator.split('+').map(|p| p.trim().to_lowercase());
+    for part in parts.filter(|p| !p.is_empty()) {
+        let kind = match part.as_str() {
+            "alt" | "option" | "rightalt" | "rightoption" => "option",
+            "control" | "ctrl" | "rightcontrol" | "rightctrl" => "control",
+            "shift" | "rightshift" => "shift",
+            "command" | "cmd" | "meta" | "super" | "win" | "rightcommand" | "rightcmd"
+            | "rightsuper" | "rightwin" | "rightmeta" => "command",
+            "commandorcontrol" | "cmdorctrl" => "commandorcontrol",
+            "fn" | "globe" => "fn",
+            _ => {
+                key = Some(part);
+                continue;
+            }
+        };
+        modifiers.insert(kind);
+    }
+    (modifiers, key)
+}
+
+/// It has a key, and not only modifiers.
+pub fn has_key(accelerator: &str) -> bool {
+    parts(accelerator).1.is_some()
+}
+
+/// The same keys, in any order.
+pub fn same(a: &str, b: &str) -> bool {
+    let sorted = |h: &str| {
+        let all = normalize(h);
+        let mut all: Vec<String> = all.split('+').map(Into::into).collect();
+        all.sort();
+        all
+    };
+    sorted(a) == sorted(b)
+}
+
+/// Who presses `longer` also presses `first`: Control and Option come before Control, Option and K.
+pub fn comes_before(first: &str, longer: &str) -> bool {
+    let (own, key) = parts(first);
+    let (all, longer_key) = parts(longer);
+    key.is_none() && !own.is_empty() && longer_key.is_some() && own.is_subset(&all)
+}
+
 fn category(token: &str) -> Option<&'static str> {
     Some(match token {
         "alt" | "option" => "option",
@@ -299,6 +345,24 @@ mod tests {
             assert_eq!(normalize(&from), text(&name[1]), "{from}");
             assert_eq!(valid(&from), name[2].as_bool().unwrap(), "{from}");
         }
+        let (mut before, mut with_key) = (0, 0);
+        for (i, from) in all["names"].as_array().unwrap().iter().enumerate() {
+            let from = text(&from[1]);
+            let (chat, others) = (&all["chords"][i][0], all["chords"][i][1].as_array());
+            // An empty one is the usual one.
+            if !from.is_empty() {
+                let own = (valid(&from) && has_key(&from)).then_some(&*from);
+                assert_eq!(own, chat.as_str(), "{from}");
+                with_key += usize::from(own.is_some());
+            }
+            for (other, is) in all["names"].as_array().unwrap().iter().zip(others.unwrap()) {
+                let other = text(&other[1]);
+                let is = is.as_bool().unwrap();
+                assert_eq!(comes_before(&from, &other), is, "{from} {other}");
+                before += usize::from(is);
+            }
+        }
+        assert!(before >= 20 && with_key > 8, "{before} {with_key}");
         let mut edges = std::collections::BTreeMap::new();
         for run in all["runs"].as_array().unwrap() {
             let hotkey = text(&run["hotkey"]);

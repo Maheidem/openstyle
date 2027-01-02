@@ -35,6 +35,8 @@ uniffi::setup_scaffolding!("openstyle_core");
 /// The core has its own threads: its work goes on when no window waits for it.
 /// The hotkey of a person who chose none: Control and Option.
 const HOTKEY: &str = "Control+Alt";
+/// The setting for the hotkey of Ask, and the usual one.
+const ASK_HOTKEY: (&str, &str) = ("chat_hotkey", "Control+Alt+K");
 
 static RT: LazyLock<tokio::runtime::Runtime> = LazyLock::new(|| {
     tokio::runtime::Builder::new_multi_thread()
@@ -364,6 +366,42 @@ impl OpenstyleCore {
             }
         }
         Ok(all)
+    }
+
+    /// Off until the person turns it on, as in the Electron app.
+    pub fn ask_hotkey(&self) -> Result<AskHotkey, CoreError> {
+        let good = |h: &String| keys::valid(h) && keys::has_key(h);
+        let own = self.setting(ASK_HOTKEY.0.into())?.filter(good);
+        let accelerator = keys::normalize(own.as_deref().unwrap_or(ASK_HOTKEY.1));
+        let all = self.dictation_hotkeys()?.into_iter().map(|h| h.accelerator);
+        let all: Vec<String> = all.collect();
+        Ok(AskHotkey {
+            is_on: self.setting("meeting_chat_enabled".into())?.as_deref() == Some("true"),
+            is_taken: all.iter().any(|h| keys::same(h, &accelerator)),
+            after: all
+                .into_iter()
+                .filter(|h| keys::comes_before(h, &accelerator))
+                .collect(),
+            accelerator,
+        })
+    }
+
+    /// `None`: the usual one.
+    pub fn set_ask_hotkey(&self, accelerator: Option<String>) -> Result<(), CoreError> {
+        let invalid = |text: &str| Err(CoreError::Invalid { text: text.into() });
+        if let Some(new) = &accelerator {
+            if !keys::valid(new) || !keys::has_key(new) {
+                return invalid(
+                    "This shortcut needs a modifier and a key, for example Control, Option and K.",
+                );
+            }
+            let all = self.dictation_hotkeys()?;
+            if all.iter().any(|h| keys::same(&h.accelerator, new)) {
+                return invalid("A dictation has this shortcut already.");
+            }
+        }
+        let new = accelerator.map(|a| keys::normalize(&a));
+        self.set_setting(ASK_HOTKEY.0.into(), new)
     }
 
     /// The keys and values are those of the Electron app. `None` gives the default back.

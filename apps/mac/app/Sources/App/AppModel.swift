@@ -15,6 +15,8 @@ enum Page: Int, CaseIterable {
 @MainActor @Observable final class AppModel {
     let core: OpenstyleCore, devices: Devices, output: TextOutput, flow: DictationFlow, meeting: MeetingFlow
     let dictations: DictationsModel, vocabulary: VocabularyModel, tone: ToneModel, settings: SettingsModel, models: ModelsModel, meetings: MeetingsModel, people: PeopleModel, ask: AskModel
+    /// The question in the small window over the other apps.
+    let quick: AskModel
     /// The sound of a meeting does not go on without its page.
     var page = Page.home { didSet { if page != .meetings { meetings.page?.quiet() }; if page != .people { people.quiet() } } }
     /// The step of the first run. `nil`: the normal window.
@@ -27,8 +29,17 @@ enum Page: Int, CaseIterable {
     private(set) var hotkeyFault = false
     /// The main window. The tray calls it.
     @ObservationIgnored var openWindow: () -> Void = {}
+    /// The main window is there.
+    @ObservationIgnored var hasWindow: () -> Bool = { false }
+    /// The hotkey of Ask does not work now.
+    private(set) var askHotkeyFault = false
+    @ObservationIgnored var toggleBubble: () -> Void = {}
+    @ObservationIgnored var closeBubble: () -> Void = {}
     @ObservationIgnored private var stops: [() -> Void] = []
-    @ObservationIgnored private var listening: [DictationHotkey] = []
+    /// What the app listens to. `ask`: the hotkey for the small window.
+    private struct Listening: Equatable { var all: [DictationHotkey] = [], ask: AskHotkey? }
+    @ObservationIgnored private var listening = Listening()
+    @ObservationIgnored private let hold = HotkeyGuard()
 
     init(_ core: OpenstyleCore, _ devices: Devices) {
         (self.core, self.devices) = (core, devices)
@@ -38,6 +49,7 @@ enum Page: Int, CaseIterable {
         meetings = MeetingsModel(core, player: devices.player)
         people = PeopleModel(core, player: devices.samples())
         ask = AskModel(core, board: devices.board)
+        quick = AskModel(core, board: devices.board)
         (dictations, vocabulary) = (DictationsModel(core), VocabularyModel(core))
         (tone, settings, models) = (ToneModel(core, devices), SettingsModel(core), ModelsModel(core))
         setup = ((try? core.setting(key: "native_setup_done")) ?? nil) == "true" ? nil : .welcome
@@ -45,7 +57,7 @@ enum Page: Int, CaseIterable {
         settings.changed = { [weak self] in self?.settingsChanged() }
         meetings.inSight = { [weak self] in self?.page == .meetings }
         meeting.onChanged = { [weak self] in self?.meetings.load() }
-        ask.onChanged = { [weak self] in self?.meetings.load(); self?.settings.load() }
+        for model in [ask, quick] { model.onChanged = { [weak self] in self?.meetings.load(); self?.settings.load() } }
         meeting.onStart = { [weak self] in self?.meetings.page?.quiet(); self?.people.quiet() }
         meeting.onAttention = { [weak self] in self?.open(.meetings) }
         flow.onSaved = { [weak self] in self?.dictations.load() }
@@ -91,16 +103,57 @@ enum Page: Int, CaseIterable {
     /// Without the permission, the helper would start and hear nothing.
     private func listen() {
         if stopped { return }
-        let wanted = accessibilityAllowed && !recordsHotkey ? hotkeys : []
+        var wanted = Listening()
+        if accessibilityAllowed, !recordsHotkey {
+            wanted = Listening(all: hotkeys, ask: (try? core.askHotkey()).flatMap { $0.isOn && !$0.isTaken ? $0 : nil })
+        }
         guard wanted != listening else { return }
         stops.forEach { $0() }
-        (listening, hotkeyFault) = (wanted, false)
-        stops = wanted.map { hotkey in
-            devices.listen(hotkey.accelerator, HotkeyCalls(key: { [weak self] in self?.flow.key(down: $0, language: hotkey.language) }, fault: { [weak self] in
+        hold.cancel() // the key-up would never come
+        (listening, hotkeyFault, askHotkeyFault) = (wanted, false, false)
+        stops = wanted.all.map { hotkey in
+            devices.listen(hotkey.accelerator, HotkeyCalls(key: { [weak self] in self?.dictationKey(down: $0, hotkey) }, fault: { [weak self] in
                 if hotkey.language == nil { self?.hotkeyFault = $0 != nil }
             }))
         }
+        if let ask = wanted.ask {
+            stops.append(devices.listen(ask.accelerator, HotkeyCalls(key: { [weak self] in if $0 { self?.askKey() } }, fault: { [weak self] in
+                self?.askHotkeyFault = $0 != nil
+                if $0 != nil { self?.hold.release() } // the last key cannot come
+            })))
+        }
     }
+
+    private func dictationKey(down: Bool, _ hotkey: DictationHotkey) {
+        let waits = !askHotkeyFault && listening.ask?.after.contains(hotkey.accelerator) == true
+        // The end of a dictation never waits.
+        if down, waits, !flow.recording { return hold.hold { [weak self] in self?.flow.key(down: true, language: hotkey.language) } }
+        hold.release()
+        flow.key(down: down, language: hotkey.language)
+    }
+
+    /// A dictation that runs keeps its keys.
+    private func askKey() { if hold.cancel() || !flow.recording { toggleBubble() } }
+
+    /// What the person looks at: the open meeting or folder, else all meetings.
+    var inSight: AskScope {
+        guard page == .meetings, hasWindow() else { return .all }
+        return switch meetings.open {
+        case let .meeting(id): .meeting(id: id)
+        case let .folder(id): .folder(id: id)
+        case .nothing: .all
+        }
+    }
+    func leaveBubble(to page: Page) { closeBubble(); open(page) }
+    /// The same conversation with all its room. A question that did not go yet comes along.
+    func openInAsk() {
+        ask.show(quick.scope)
+        ask.open(quick.open)
+        if !quick.text.isEmpty { (ask.text, quick.text) = (quick.text, "") }
+        leaveBubble(to: .ask)
+    }
+    /// The page can show what the small window wrote.
+    func bubbleClosed() { if page == .ask { ask.load() } }
 
     func allowMicrophone() async {
         if microphoneAllowed == nil { microphoneAllowed = await devices.askForMicrophone() } else { devices.openSettings(.microphone) }
@@ -117,7 +170,6 @@ enum Page: Int, CaseIterable {
 
     /// The place behind a mark of an answer.
     func show(_ source: AskSource) { if source.isThere { page = .meetings; meetings.show(source) } }
-    func show(source label: String, of message: AskMessage) { if let source = message.sources.first(where: { $0.label == label }) { show(source) } }
     /// Goes to the page for questions, from a meeting, a folder or a person.
     func ask(about scope: AskScope, draft: String = "") { ask.begin(scope, draft: draft); page = .ask }
 
@@ -138,6 +190,9 @@ enum Page: Int, CaseIterable {
     /// Before the app ends: what the person typed is saved, the other apps get their sound back, and no process stays.
     func stop() async {
         stopped = true // nothing listens again while the rest ends
+        hold.cancel()
+        closeBubble()
+        quick.close()
         rearm?.cancel()
         meeting.close()
         meetings.close()
@@ -151,7 +206,7 @@ enum Page: Int, CaseIterable {
         await flow.stop() // it can save a dictation
         dictations.close()
         stops.forEach { $0() }
-        (stops, listening) = ([], [])
+        (stops, listening) = ([], Listening())
         await output.settle()
         await devices.releaseSound() // again, when the first one failed
     }

@@ -149,7 +149,7 @@ import XCTest
         let time = try XCTUnwrap(answer.sources.cites.first { $0.id == source.label }?.time), number = try XCTUnwrap(answer.sources.firstIndex { $0.label == source.label }) + 1
         XCTAssertNotNil(view.voices.first { $0.label.hasPrefix("Open: \(number) · Transcript \(time), ") && $0.isControl }, "\(labels())")
         try picture("ask-source-time")
-        screen.model.show(source: source.label, of: answer)
+        screen.model.show(source)
         XCTAssertEqual(screen.model.page, .meetings)
         await screen.until("the meeting") { self.screen.model.meetings.page?.id == source.meeting }
         let page = try XCTUnwrap(screen.model.meetings.page), line = try XCTUnwrap(page.lines.first { $0.id == page.found?.id })

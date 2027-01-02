@@ -89,7 +89,7 @@ private struct Conversation: View {
                 VStack(alignment: .leading, spacing: OSSpace.space6) {
                     if model.messages.isEmpty { start } else { all }
                     if narrow, let fault = model.readFault { OSNotice(fault, tone: .destructive) }
-                    if let fault = model.fault, fault.place == .answer, !model.hasCard(fault) { notice(fault) }
+                    if let fault = model.fault, fault.place == .answer, !model.hasCard(fault) { AskFault(fault: fault) { app.page = .models } }
                 }
                 .padding(.horizontal, OSSpace.space8)
                 .padding(.vertical, OSSpace.space8)
@@ -142,9 +142,18 @@ private struct Conversation: View {
     @ViewBuilder private var all: some View {
         let last = model.messages.last { !$0.isUser }?.id
         ForEach(model.messages, id: \.id) { message in
-            if message.isUser { OSQuestion(message.text) } else { AnswerView(app: app, model: model, message: message, isLast: message.id == last) }
+            if message.isUser { OSQuestion(message.text) } else { AnswerView(model: model, message: message, isLast: message.id == last) { app.show($0) } }
         }
-        if model.isBusy { LiveAnswer(app: app, model: model) } else if let question = model.unanswered, model.fault?.place != .answer {
+        if model.isBusy { LiveAnswer(model: model) { app.show($0) } } else { NoAnswer(model: model) }
+    }
+}
+
+/// The last question has no answer, and none comes.
+struct NoAnswer: View {
+    let model: AskModel
+
+    var body: some View {
+        if let question = model.unanswered, model.fault?.place != .answer {
             if let why = model.conversation?.failure {
                 OSNotice(why.beforeTryAgain, tone: .destructive) { OSButton("Try again", size: .xs) { model.send(question) } }
             } else {
@@ -152,10 +161,16 @@ private struct Conversation: View {
             }
         }
     }
+}
 
-    private func notice(_ fault: AskModel.Fault) -> some View {
+/// Why a question did not go, or what did not work.
+struct AskFault: View {
+    let fault: AskModel.Fault
+    let onModels: () -> Void
+
+    var body: some View {
         OSNotice(fault.words, tone: fault.needsModel ? .neutral : .destructive) {
-            if fault.needsModel { OSButton("Open Models", size: .xs) { app.page = .models } }
+            if fault.needsModel { OSButton("Open Models", size: .xs, action: onModels) }
         }
     }
 }
@@ -182,22 +197,22 @@ private struct ScopeSelect: View {
 
 /// An answer that is complete.
 struct AnswerView: View {
-    let app: AppModel
     let model: AskModel
     let message: AskMessage
     let isLast: Bool
     var compact = false
+    let onSource: (AskSource) -> Void
 
     var body: some View {
         let cites = message.sources.cites
         let question = model.messages.last { $0.isUser && $0.id < message.id }?.text
         OSAnswer("Openstyle", details: message.details) {
-            if !message.text.isEmpty { OSAnswerText(message.text, cites: cites, compact: compact) { app.show(source: $0.id, of: message) } }
+            if !message.text.isEmpty { OSAnswerText(message.text, cites: cites, compact: compact) { show($0) } }
             if message.end == .stopped { Text("You stopped this answer.").osText(.caption, OSColor.Neutral.mutedForeground) }
             if message.end == .cut { OSNotice("The AI model did not finish this answer.", tone: .warning) }
             ForEach(message.proposals, id: \.id) { ProposalView(model: model, proposal: $0) }
             if model.opened.contains(message.id) {
-                ForEach(cites) { cite in OSSourceCard(cite, open: "Open", removed: "This meeting was deleted") { app.show(source: $0.id, of: message) } }
+                ForEach(cites) { cite in OSSourceCard(cite, open: "Open", removed: "This meeting was deleted") { show($0) } }
             }
         } actions: {
             if !message.text.isEmpty { OSIconButton(model.copied == message.id ? "Copied" : "Copy the answer", symbol: model.copied == message.id ? .check : .copy) { model.copy(message) } }
@@ -208,19 +223,21 @@ struct AnswerView: View {
             }
         }
     }
+
+    private func show(_ cite: OSCite) { if let source = message.sources.first(where: { $0.label == cite.id }) { onSource(source) } }
 }
 
 /// An answer that still comes.
 struct LiveAnswer: View {
-    let app: AppModel
     let model: AskModel
     var compact = false
+    let onSource: (AskSource) -> Void
 
     var body: some View {
         OSAnswer("Openstyle", status: status) {
             if let live = model.live, !live.text.isEmpty {
                 OSAnswerText(live.text, cites: live.sources.cites, streaming: true, compact: compact) { cite in
-                    if let source = live.sources.first(where: { $0.label == cite.id }) { app.show(source) }
+                    if let source = live.sources.first(where: { $0.label == cite.id }) { onSource(source) }
                 }
             }
         }

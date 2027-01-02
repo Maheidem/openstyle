@@ -84,7 +84,8 @@ import OpenstyleDesignSystem
         guard let own = folders.first(where: { $0.id == folder }) else { return "A folder" }
         return folders.first { $0.id == own.parent }.map { "\($0.name) / \(own.name)" } ?? own.name
     }
-    var scopeName: String {
+    var scopeName: String { name(of: scope) }
+    func name(of scope: AskScope) -> String {
         switch scope {
         case .all: "all meetings"
         case let .folder(id): name(of: id)
@@ -187,6 +188,23 @@ import OpenstyleDesignSystem
     var hasText: Bool { !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
     /// What the person wrote stays.
     func draft(_ draft: String) { if !draft.isEmpty, !hasText { text = draft } }
+
+    /// One step wider: a meeting, its folder, the folder around it, all meetings. `nil`: nothing is wider.
+    var wider: AskScope? {
+        let folder: String? = switch scope {
+        case .all: nil
+        case .meeting: meeting?.folder
+        case let .folder(id): folders.first { $0.id == id }?.parent
+        }
+        return scope == .all ? nil : folder.map { .folder(id: $0) } ?? .all
+    }
+    /// Looks there, as a new conversation. The last question goes again.
+    func widen() {
+        guard let wider, !isBusy else { return }
+        let question = messages.last(where: \.isUser)?.text
+        begin(wider)
+        if let question { send(question) }
+    }
 
     // MARK: a question
 

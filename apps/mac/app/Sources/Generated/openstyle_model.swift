@@ -814,6 +814,91 @@ public func FfiConverterTypeAskFolder_lift(_ buf: RustBuffer) throws -> AskFolde
 
 
 /**
+ * The hotkey that opens the small window for a question.
+ */
+public struct AskHotkey: Equatable, Hashable {
+    public var accelerator: String
+    /**
+     * The person wants it.
+     */
+    public var isOn: Bool
+    /**
+     * A dictation has the same keys, and it goes first.
+     */
+    public var isTaken: Bool
+    /**
+     * The hotkeys of a dictation that go down before this one: Control and Option before Control, Option and K. Such
+     * a dictation must wait a moment for the last key.
+     */
+    public var after: [String]
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(accelerator: String, 
+        /**
+         * The person wants it.
+         */isOn: Bool, 
+        /**
+         * A dictation has the same keys, and it goes first.
+         */isTaken: Bool, 
+        /**
+         * The hotkeys of a dictation that go down before this one: Control and Option before Control, Option and K. Such
+         * a dictation must wait a moment for the last key.
+         */after: [String]) {
+        self.accelerator = accelerator
+        self.isOn = isOn
+        self.isTaken = isTaken
+        self.after = after
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AskHotkey: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAskHotkey: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AskHotkey {
+        return
+            try AskHotkey(
+                accelerator: FfiConverterString.read(from: &buf), 
+                isOn: FfiConverterBool.read(from: &buf), 
+                isTaken: FfiConverterBool.read(from: &buf), 
+                after: FfiConverterSequenceString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AskHotkey, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.accelerator, into: &buf)
+        FfiConverterBool.write(value.isOn, into: &buf)
+        FfiConverterBool.write(value.isTaken, into: &buf)
+        FfiConverterSequenceString.write(value.after, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAskHotkey_lift(_ buf: RustBuffer) throws -> AskHotkey {
+    return try FfiConverterTypeAskHotkey.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAskHotkey_lower(_ value: AskHotkey) -> RustBuffer {
+    return FfiConverterTypeAskHotkey.lower(value)
+}
+
+
+/**
  * An answer that still comes.
  */
 public struct AskLive: Equatable, Hashable {

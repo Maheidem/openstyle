@@ -9,6 +9,7 @@ import SwiftUI
     private(set) var window: NSWindow?
     private(set) var pill: PillPanel!
     private(set) var tray: Tray!
+    private(set) var bubble: AskBubble!
     private(set) var watch: Timer?
     /// Of the last window, for the next one.
     private var frame: NSRect?
@@ -74,7 +75,9 @@ import SwiftUI
         model.showTheme()
         window = nil // it would show the old model
         model.openWindow = { [weak self] in self?.openWindow() }
+        model.hasWindow = { [weak self] in self?.window != nil }
         pill = PillPanel(model.flow, model.meeting)
+        bubble = AskBubble(model)
         tray = Tray(model) { NSApp.terminate(nil) }
         openWindow()
     }
