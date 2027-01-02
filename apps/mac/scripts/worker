@@ -1,0 +1,19 @@
+#!/bin/bash
+# Names the program for the MLX models that this app needs: build/mlx-worker/mlx-worker.json. Xcode puts it into the app, and the signature covers it.
+#   scripts/worker <archive>        the archive goes into the app too, so the app needs no download for it
+#   scripts/worker <archive> <url>  the app downloads it from there. Its content must be that of the archive.
+# The archive: scripts/build_mlx_asr_worker.sh of the repository makes dist/mlx_asr_worker-darwin-arm64.tar.gz
+set -euo pipefail; ARCHIVE=$(realpath "$1"); URL=${2:-}; cd "$(dirname "$0")/.."
+[ -z "$URL" ] || [[ "$URL" == https://* ]] || { echo "The address must begin with https://"; exit 1; }
+# As the Electron app counts it (mlx-asr/runtime.ts): the libraries, and the script.
+SPEC=$(sed -n '/^export const MLX_WORKER_BUILD_SPEC =/{n;s/^ *"\(.*\)";$/\1/p;}' ../server/src/lib/mlx-asr/runtime.ts)
+[ -n "$SPEC" ] || { echo "MLX_WORKER_BUILD_SPEC is not in runtime.ts"; exit 1; }
+VERSION=$( (printf '%s\0' "$SPEC"; cat ../../scripts/mlx_asr_server.py) | shasum -a 256 | cut -c1-16)
+# The script in the archive must be the one of this source.
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+tar -tzf "$ARCHIVE" > "$T/list"; grep -qx 'mlx_asr_worker/mlx_asr_worker' "$T/list" || { echo "This is no archive of the worker."; exit 1; }
+rm -rf build/mlx-worker; mkdir -p build/mlx-worker
+SIZE=$(stat -f %z "$ARCHIVE"); SHA=$(shasum -a 256 "$ARCHIVE" | cut -d' ' -f1)
+[ -n "$URL" ] || { cp "$ARCHIVE" build/mlx-worker/worker.tar.gz; URL=worker.tar.gz; }
+printf '{"version":"%s","url":"%s","sha256":"%s","size":%s}\n' "$VERSION" "$URL" "$SHA" "$SIZE" > build/mlx-worker/mlx-worker.json
+cat build/mlx-worker/mlx-worker.json
