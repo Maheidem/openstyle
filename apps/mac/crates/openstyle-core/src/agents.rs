@@ -122,6 +122,13 @@ impl Core {
         self.door.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// The person turned the access off. No work for an agent goes on after this call.
+    pub(crate) fn agents_off(&self) {
+        if let Some(door) = &*self.door() {
+            door.cut(ACCESS_OFF);
+        }
+    }
+
     async fn answer_agent(self: &Arc<Self>, question: Question) -> Answer {
         // No row means on, as in the Electron app. An error keeps the door closed.
         match self.db().setting("mcp_enabled") {

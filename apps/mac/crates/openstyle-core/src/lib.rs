@@ -326,7 +326,7 @@ impl OpenstyleCore {
             .iter()
             .filter_map(Weak::upgrade)
             .for_each(|c| c.cancel());
-        // No agent comes in any more.
+        // No agent comes in any more, and no work for one goes on.
         drop(self.0.door().take());
         // In this order, so that no job can start unseen.
         self.0.meetings.refuse();
@@ -425,6 +425,10 @@ impl OpenstyleCore {
         db.set_setting(&key, value.as_deref()).map_err(database)?;
         if key == "history_retention_days" {
             db.purge_history().map_err(database)?;
+        }
+        drop(db); // a call that ends now can hold it
+        if key == "mcp_enabled" && value.as_deref() == Some("false") {
+            self.0.agents_off();
         }
         Ok(())
     }

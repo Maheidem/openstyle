@@ -28,7 +28,7 @@ import XCTest
         return String(decoding: try file.readToEnd() ?? Data(), as: UTF8.self)
     }
     private func call(_ tool: String, _ args: [String: any Sendable]) async throws -> String {
-        let path = screen.dir.appending(path: "agents.sock").path
+        let path = screen.dir.appending(path: "agents/app.sock").path
         return try await Task.detached { try Self.ask(path, tool, args) }.value
     }
 

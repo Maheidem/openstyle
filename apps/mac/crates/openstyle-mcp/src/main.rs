@@ -19,7 +19,7 @@ use rmcp::{
 use serde_json::{Value, json};
 use std::{
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock},
+    sync::{Arc, LazyLock, Mutex},
     time::Duration,
 };
 use tokio::sync::watch;
@@ -45,10 +45,21 @@ fn as_tool(value: &Value) -> Tool {
 /// Which list the agent has: `None` before the first one, then if it is the real one.
 type Shown = Option<bool>;
 
+/// A task that ends with this value.
+struct Tells(tokio::task::JoinHandle<()>);
+
+impl Drop for Tells {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
+}
+
 struct Server {
     folder: PathBuf,
     version: String,
     shown: Arc<watch::Sender<Shown>>,
+    /// Tells the agent about another list. It goes with the connection.
+    tells: Mutex<Option<Tells>>,
 }
 
 impl Server {
@@ -138,7 +149,7 @@ impl ServerHandler for Server {
     /// The agents before the protocol of 2026-07-28 hear of a new list without a question.
     async fn on_initialized(&self, context: NotificationContext<RoleServer>) {
         let mut shown = self.shown.subscribe();
-        tokio::spawn(async move {
+        let tells = tokio::spawn(async move {
             loop {
                 if changed(&mut shown).await
                     && context.peer.notify_tool_list_changed().await.is_err()
@@ -147,6 +158,8 @@ impl ServerHandler for Server {
                 }
             }
         });
+        let mut own = self.tells.lock().unwrap_or_else(|e| e.into_inner());
+        *own = Some(Tells(tells));
     }
 
     /// The later ones ask for it.
@@ -221,11 +234,13 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         folder: folder(&name),
         version,
         shown: shown.clone(),
+        tells: Mutex::default(),
     };
     let look = Server {
         folder: server.folder.clone(),
         version: String::new(),
         shown: shown.clone(),
+        tells: Mutex::default(),
     };
     tokio::spawn(async move {
         loop {
@@ -242,4 +257,59 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         .await?;
     // The thread that waits for stdin does not end by itself.
     std::process::exit(0);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+
+    /// The agent goes away, and no list changed in all that time.
+    #[tokio::test]
+    async fn no_task_stays_after_the_connection() {
+        let folder = std::env::temp_dir().join("openstyle-no-app-here");
+        let shown = Arc::new(watch::Sender::new(None));
+        for _ in 0..5 {
+            let server = Server {
+                folder: folder.clone(),
+                version: "1".into(),
+                shown: shown.clone(),
+                tells: Mutex::default(),
+            };
+            let (agent, own) = tokio::io::duplex(1 << 16);
+            let (from, mut to) = tokio::io::split(agent);
+            let hello = json!({ "jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {
+                "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "a", "version": "1" },
+            } });
+            let ready = json!({ "jsonrpc": "2.0", "method": "notifications/initialized" });
+            to.write_all(format!("{hello}\n{ready}\n").as_bytes())
+                .await
+                .unwrap();
+            let service = server.serve(own).await.unwrap();
+            BufReader::new(from)
+                .lines()
+                .next_line()
+                .await
+                .unwrap()
+                .unwrap();
+            let some = async {
+                while shown.receiver_count() == 0 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(5), some)
+                .await
+                .expect("it listens");
+            drop(to);
+            service.waiting().await.unwrap();
+            let none = async {
+                while shown.receiver_count() > 0 {
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(5), none)
+                .await
+                .expect("a task stays");
+        }
+    }
 }

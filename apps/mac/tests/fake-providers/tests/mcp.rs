@@ -1233,10 +1233,97 @@ fn the_door_is_open_until_the_app_ends() {
         Answer::Off(openstyle_agents::ACCESS_OFF.into())
     );
     own.stop();
-    assert!(!data.join("agents.sock").exists());
+    assert!(!data.join("agents/app.sock").exists());
     assert_eq!(ask("list_folders", json!({})), closed);
     own.open_to_agents(heard.clone()).unwrap();
-    assert!(!data.join("agents.sock").exists(), "the app ends");
+    assert!(!data.join("agents/app.sock").exists(), "the app ends");
+}
+
+/// A tool is at work when the app ends, or when the person turns the access off. Then nothing of it goes on.
+#[test]
+fn no_work_for_an_agent_goes_on_after_the_end() {
+    use std::os::unix::fs::PermissionsExt;
+    for off in [false, true] {
+        let folder = tempfile::tempdir_in("/tmp").unwrap();
+        let path = |name: &str| folder.path().join(name);
+        // It finds the voices of a meeting, and never comes to an end.
+        std::fs::create_dir(path("helpers")).unwrap();
+        let helper = path("helpers/fluidaudio-diarize");
+        let text = format!(
+            "#!/bin/sh\ntouch '{}'\nexec sleep 600\n",
+            path("began").display()
+        );
+        std::fs::write(&helper, text).unwrap();
+        std::fs::set_permissions(&helper, PermissionsExt::from_mode(0o755)).unwrap();
+        let (data, text) = (path("data"), |p: PathBuf| p.to_string_lossy().into_owned());
+        let programs = Programs {
+            helpers: Some(text(path("helpers"))),
+            voice_models: Some(text(path("helpers"))),
+            ..Programs::default()
+        };
+        let core = OpenstyleCore::new(
+            text(data.clone()),
+            VEC0.into(),
+            programs,
+            Arc::new(NoSecrets),
+        )
+        .unwrap();
+        let meeting = data.join("meetings/m1");
+        std::fs::create_dir_all(&meeting).unwrap();
+        let mut wav =
+            b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data"
+                .to_vec();
+        wav.extend(64_000u32.to_le_bytes());
+        wav.resize(44 + 64_000, 1);
+        std::fs::write(meeting.join("system.wav"), wav).unwrap();
+        let file = data.join("openstyle-native.sqlite");
+        sql(&file, &format!("INSERT INTO meetings (id, title, status, audio_dir, created_at) VALUES ('m1', 'One', 'transcribed', '{}', 1);
+            INSERT INTO meeting_segments (id, meeting_id, source, idx, start_ms, end_ms, text, status, speaker_label) VALUES ('s', 'm1', 'system', 0, 0, 1000, 'Hello.', 'ok', '1');", meeting.display()));
+        let heard = Arc::new(Heard::default());
+        core.open_to_agents(heard.clone()).unwrap();
+        let count = || heard.0.load(std::sync::atomic::Ordering::SeqCst);
+        let rows = || {
+            sql(
+                &file,
+                "SELECT m.status, m.title, s.speaker_label FROM meetings m JOIN meeting_segments s ON s.meeting_id = m.id;",
+            )
+        };
+        let before = rows();
+
+        let (to, began) = (data.clone(), std::time::Instant::now());
+        let asked = std::thread::spawn(move || {
+            let question = Question {
+                agent: "test/1".into(),
+                tool: Some("start_meeting_job".into()),
+                args: json!({ "meeting_id": "m1", "kind": "diarize" }),
+            };
+            let rt = tokio::runtime::Runtime::new().unwrap();
+            rt.block_on(openstyle_agents::door::ask(&to, &question))
+        });
+        while !path("began").exists() {
+            assert!(
+                !asked.is_finished() && began.elapsed().as_secs() < 20,
+                "{:?}",
+                asked.join()
+            );
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let why = match off {
+            true => {
+                core.set_setting("mcp_enabled".into(), Some("false".into()))
+                    .unwrap();
+                openstyle_agents::ACCESS_OFF
+            }
+            false => {
+                core.stop();
+                openstyle_agents::NOT_RUNNING
+            }
+        };
+        assert_eq!(asked.join().unwrap(), Answer::Off(why.into()));
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!((count(), rows()), (0, before), "off: {off}");
+        core.stop();
+    }
 }
 
 /// By hand, because it needs Claude Code on this Mac. Its settings are in an empty folder, never those of the person, and
