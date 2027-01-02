@@ -22,6 +22,7 @@ pub use meetings::{MeetingListener, MeetingRecording, MeetingStart};
 
 use openstyle_db::{Db, Error, Model};
 pub use openstyle_model::*;
+use openstyle_providers::worker::{Managed, Release};
 use openstyle_providers::{
     cleanup::Cleanup, finder::Finder, gateway::Gateway, http, lanes::Lanes, local, models::Models,
     pool::Pool, servers, speech::Speech,
@@ -214,6 +215,13 @@ impl OpenstyleCore {
         let apps = agents::apps::Apps::new(programs.agents.clone());
         let programs = local::Programs {
             mlx: programs.mlx_worker.map(Into::into),
+            worker: programs
+                .mlx_release
+                .as_ref()
+                .zip(programs.mlx_cache)
+                .and_then(|(file, folder)| {
+                    Some(Managed::new(folder.into(), Release::read(file.as_ref())?))
+                }),
             whisper: programs.whisper_server.map(Into::into),
             whisper_models: programs.whisper_models.map(Into::into),
             coreml: programs.coreml_worker.map(Into::into),
@@ -252,6 +260,7 @@ impl OpenstyleCore {
             door: Mutex::default(),
             apps,
         });
+        core.renew_worker();
         core.go_on();
         core.keep_index();
         Ok(Arc::new(Self(core)))

@@ -61,7 +61,7 @@ impl Finder {
     }
 
     pub fn has(&self, model: &FindModel) -> bool {
-        self.programs.mlx.is_some()
+        self.programs.has_mlx()
             && self
                 .programs
                 .has_version(&model.hf_id, Some(&model.revision))

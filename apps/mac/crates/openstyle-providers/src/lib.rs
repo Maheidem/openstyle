@@ -25,3 +25,5 @@ pub mod stream;
 pub mod structured;
 pub mod talk;
 pub mod text;
+
+pub mod worker;

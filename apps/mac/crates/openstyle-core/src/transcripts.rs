@@ -900,7 +900,7 @@ impl Core {
         // The person is not asked: the first meeting gets the aligner in the background, for the next ones.
         let programs = self.models.programs();
         let native = speech::has_word_times(&voice.model.provider, &voice.model.id);
-        if voices.is_some() && !native && programs.mlx.is_some() && !self.speech.can_align() {
+        if voices.is_some() && !native && programs.runs_mlx() && !self.speech.can_align() {
             self.want_aligner(id);
         }
         let turns = voices

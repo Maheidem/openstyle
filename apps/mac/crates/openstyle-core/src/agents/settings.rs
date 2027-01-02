@@ -136,7 +136,7 @@ impl Core {
         drop(db);
         let tasks = tasks.filter(|t| !t.is_empty());
         let tasks = tasks.map(|t| serde_json::from_str(&t).unwrap_or(Value::String(t)));
-        let can = self.models.programs().mlx.is_some();
+        let can = self.models.programs().runs_mlx();
         let models = DATA.llm_models.iter().filter_map(|m| self.own_llm(&m.id));
         Ok(json!({
             "configured": configured,

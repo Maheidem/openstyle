@@ -22,6 +22,12 @@ pub struct FoundationStatus {
 pub struct Programs {
     #[uniffi(default)]
     pub mlx_worker: Option<String>,
+    /// The file in the app that names the MLX worker of this build, and the folder where the app keeps it. Both or
+    /// none. `mlx_worker` goes first.
+    #[uniffi(default)]
+    pub mlx_release: Option<String>,
+    #[uniffi(default)]
+    pub mlx_cache: Option<String>,
     #[uniffi(default)]
     pub whisper_server: Option<String>,
     /// The folder with the `ggml-….bin` files.
