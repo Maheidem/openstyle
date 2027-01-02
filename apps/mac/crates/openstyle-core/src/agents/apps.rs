@@ -1,5 +1,5 @@
 //! Adds this app to the AI apps of the person: Claude Code, pi and Codex (`agent-install.ts`). It runs the command of
-//! each app and never writes a file of it. Nothing runs before a screen asks.
+//! each app and never writes a file of it. It reads the files of pi and Claude Code, to see and to keep what is there. Nothing runs before a screen asks.
 use crate::{Core, CoreError, OpenstyleCore, meetings::run};
 use openstyle_model::{AgentApp, AgentAppRow, AgentAppState, AgentProgram};
 use serde_json::{Value, json};
@@ -72,6 +72,17 @@ fn add_command(app: AgentApp, own: &AgentProgram) -> String {
 
 fn remove_command(app: AgentApp, own: &AgentProgram) -> String {
     format!("{} {}", name(app), remove_args(app, own).join(" "))
+}
+
+/// Where Claude Code keeps the entries of the person.
+fn claude_file(own: &AgentProgram) -> PathBuf {
+    let folder = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|f| !f.is_empty());
+    let folder = own
+        .claude
+        .clone()
+        .map(PathBuf::from)
+        .or(folder.map(Into::into));
+    folder.unwrap_or_else(home).join(".claude.json")
 }
 
 /// What an app has under our name.
@@ -223,6 +234,38 @@ impl Core {
         vec![claude, pi, codex]
     }
 
+    /// Takes the place of another entry. After a fault the other one is there again.
+    async fn replace_in_claude(&self, file: &Path, path: &str, own: &AgentProgram) {
+        let run = async |args: &[&str]| self.run_app(file, path, args).await.is_some();
+        // What is there, as it is. The command only prints a part of it, so this reads the file and writes nothing. An
+        // entry of a project is not in it, and then there is nothing to remove.
+        let Ok(text) = std::fs::read(claude_file(own)) else {
+            return;
+        };
+        let all: Value = serde_json::from_slice(&text).unwrap_or_default();
+        let old = all["mcpServers"].get(&own.name).map(Value::to_string);
+        let add = |name: &str, entry: &str| {
+            ["mcp", "add-json", "-s", "user", name, entry].map(str::to_owned)
+        };
+        let new = claude_entry(own);
+        if let Some(old) = &old {
+            // First under another name. When that does not work, the old entry stays where it is.
+            let (trial, entry) = (format!("{}-trial", own.name), &new);
+            let works = run(&add(&trial, entry).each_ref().map(|a| &**a)).await;
+            run(&["mcp", "remove", "-s", "user", &trial]).await;
+            if !works || !run(&remove_args(AgentApp::Claude, own)).await {
+                return;
+            }
+            for entry in [entry, old, old, old] {
+                if run(&add(&own.name, entry).each_ref().map(|a| &**a)).await {
+                    return;
+                }
+            }
+            return;
+        }
+        run(&add(&own.name, &new).each_ref().map(|a| &**a)).await;
+    }
+
     async fn change_app(&self, app: AgentApp, add: Option<bool>) -> Result<AgentAppRow, CoreError> {
         let none = || CoreError::Helper {
             text: "This build has no program for the agents.".into(),
@@ -242,11 +285,12 @@ impl Core {
                 if before.state == AgentAppState::Added {
                     return Ok(before);
                 }
-                // Claude Code refuses a name that is there.
+                // Claude Code refuses a name that is there. The others replace it in one step.
                 if app == AgentApp::Claude && before.state == AgentAppState::Other {
-                    self.run_app(&file, &path, &remove_args(app, own)).await;
+                    self.replace_in_claude(&file, &path, own).await;
+                } else {
+                    self.run_app(&file, &path, &add_args(app, own)).await;
                 }
-                self.run_app(&file, &path, &add_args(app, own)).await;
                 (true, "add")
             }
             None => {

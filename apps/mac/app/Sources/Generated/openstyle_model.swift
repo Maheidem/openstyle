@@ -705,6 +705,10 @@ public struct AgentProgram: Equatable, Hashable {
      * Only for tests: the folder with the settings of pi.
      */
     public var pi: String?
+    /**
+     * Only for tests: the folder with the settings of Claude Code.
+     */
+    public var claude: String?
 
     // Default memberwise initializers are never public by default, so we
     // declare one manually.
@@ -717,12 +721,16 @@ public struct AgentProgram: Equatable, Hashable {
          */path: String? = nil, 
         /**
          * Only for tests: the folder with the settings of pi.
-         */pi: String? = nil) {
+         */pi: String? = nil, 
+        /**
+         * Only for tests: the folder with the settings of Claude Code.
+         */claude: String? = nil) {
         self.name = name
         self.program = program
         self.args = args
         self.path = path
         self.pi = pi
+        self.claude = claude
     }
 
     
@@ -745,7 +753,8 @@ public struct FfiConverterTypeAgentProgram: FfiConverterRustBuffer {
                 program: FfiConverterString.read(from: &buf), 
                 args: FfiConverterSequenceString.read(from: &buf), 
                 path: FfiConverterOptionString.read(from: &buf), 
-                pi: FfiConverterOptionString.read(from: &buf)
+                pi: FfiConverterOptionString.read(from: &buf), 
+                claude: FfiConverterOptionString.read(from: &buf)
         )
     }
 
@@ -755,6 +764,7 @@ public struct FfiConverterTypeAgentProgram: FfiConverterRustBuffer {
         FfiConverterSequenceString.write(value.args, into: &buf)
         FfiConverterOptionString.write(value.path, into: &buf)
         FfiConverterOptionString.write(value.pi, into: &buf)
+        FfiConverterOptionString.write(value.claude, into: &buf)
     }
 }
 

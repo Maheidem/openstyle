@@ -41,17 +41,28 @@ here = os.path.dirname(os.path.dirname(os.path.abspath(sys.argv[0])))
 name, args = os.path.basename(sys.argv[0]), sys.argv[1:]
 with open(f"{here}/{name}.calls", "a") as calls: calls.write(json.dumps(args) + "\n")
 if os.path.exists(f"{here}/slow"): time.sleep(600)
-file = f"{here}/pi/mcp.json" if name == "pi" else f"{here}/{name}.json"
-entry = json.load(open(file))["mcpServers"].get("openstyle") if os.path.exists(file) else None
-def save(value):
-    json.dump({"mcpServers": {"openstyle": value} if value else {}}, open(file, "w"))
+file = f"{here}/pi/mcp.json" if name == "pi" else f"{here}/.{name}.json"
+all = json.load(open(file)) if os.path.exists(file) else {"mcpServers": {}}
 what = args[1]
+target = {"get": 2, "add": 2, "add-json": 4, "remove": len(args) - 1}[what]
+target = args[target]
+entry = all["mcpServers"].get(target)
+def save(value):
+    all["mcpServers"].pop(target, None)
+    if value: all["mcpServers"][target] = value
+    json.dump(all, open(file, "w"))
 if what == "get":
     if not entry: sys.exit("no such server")
     if name == "claude": print("openstyle:\n  Scope: User config\n  Type: stdio\n  Command: " + entry["command"] + "\n  Args: x")
     else: print(json.dumps({"name": "openstyle", "transport": {"type": "stdio", **entry}}))
     sys.exit()
 if os.path.exists(f"{here}/broken"): sys.exit("it does not work")
+# The n-th add of the folder fails, and the ones after it.
+if what.startswith("add") and os.path.exists(f"{here}/adds"):
+    left = int(open(f"{here}/adds").read())
+    open(f"{here}/adds", "w").write(str(left - 1))
+    if left == 0: sys.exit("not now")
+    if left < 0 and os.path.exists(f"{here}/adds-stay"): sys.exit("not now")
 if what == "add-json":
     if entry: sys.exit("MCP server openstyle already exists in user config")
     save(json.loads(args[5]))
@@ -84,7 +95,7 @@ impl Side {
         let file = if app == "pi" {
             "pi/mcp.json".into()
         } else {
-            format!("{app}.json")
+            format!(".{app}.json")
         };
         fs::write(self.path(&file), text).unwrap();
     }
@@ -93,7 +104,7 @@ impl Side {
         let file = if app == "pi" {
             "pi/mcp.json".into()
         } else {
-            format!("{app}.json")
+            format!(".{app}.json")
         };
         let entry = fs::read_to_string(self.path(&file)).unwrap_or_default();
         let calls = fs::read_to_string(self.path(&format!("{app}.calls"))).unwrap_or_default();
@@ -107,6 +118,7 @@ impl Side {
             args: ARGS.map(Into::into).into(),
             path: Some(format!("{}:/usr/bin:/bin", text("bin"))),
             pi: Some(text("pi")),
+            claude: Some(text("")),
         };
         let programs = Programs {
             agents: Some(agents),
@@ -189,12 +201,19 @@ async fn the_same_calls_as_the_electron_app() {
                 assert_eq!(theirs.0, ours.0, "{what}");
                 // Only the calls that change something. This app looks more often, and it removes nothing that is not its own.
                 let changes = |calls: &str| -> Vec<String> {
-                    let all = calls.lines().filter(|c| !c.contains("\"get\""));
+                    // Nor the trial before it replaces an entry.
+                    let all = calls
+                        .lines()
+                        .filter(|c| !c.contains("\"get\"") && !c.contains("openstyle-trial"));
                     all.map(Into::into).collect()
                 };
                 let mut theirs = changes(&theirs.1);
                 if broken && before != Some(PROGRAM) {
                     theirs.pop();
+                }
+                // The Electron app removes the other entry before it knows that the add works.
+                if broken && app == AgentApp::Claude && before.is_some_and(|b| b != PROGRAM) {
+                    theirs.clear();
                 }
                 assert_eq!(changes(&ours.1), theirs, "{what}");
             }
@@ -223,6 +242,38 @@ async fn another_openstyle_stays_until_the_person_agrees() {
             side.end(name).0["mcpServers"]["openstyle"]["command"],
             PROGRAM
         );
+    }
+}
+
+/// The command of Claude Code fails in the middle. The entry of the other program is there as before, with all its fields.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_fault_keeps_the_entry_of_another_openstyle() {
+    let other = json!({ "type": "stdio", "command": "/other/openstyle-mcp", "args": ["a b", "--x"], "env": { "KEY": "it's \"1\"" } });
+    // `adds`: how many work before one fails. The first one is the trial, and the second one is the real one.
+    for (adds, stays) in [(0, true), (0, false), (1, false)] {
+        let side = Side::new();
+        command(side.0.path(), "claude");
+        let all = json!({ "mcpServers": { "openstyle": other, "more": { "command": "x" } } });
+        fs::write(side.path(".claude.json"), all.to_string()).unwrap();
+        fs::write(side.path("adds"), adds.to_string()).unwrap();
+        if stays {
+            fs::write(side.path("adds-stay"), "").unwrap();
+        }
+        let core = side.core();
+        assert!(
+            core.add_agent_app(AgentApp::Claude, true).await.is_err(),
+            "{adds} {stays}"
+        );
+        assert_eq!(side.end("claude").0, all, "{adds} {stays}");
+        let state = core.agent_apps().await[0].state;
+        assert_eq!(state, AgentAppState::Other);
+        // Then it works, and the trial is gone.
+        fs::remove_file(side.path("adds")).unwrap();
+        let row = core.add_agent_app(AgentApp::Claude, true).await.unwrap();
+        assert_eq!(row.state, AgentAppState::Added);
+        let end = side.end("claude").0;
+        assert_eq!(end["mcpServers"].as_object().unwrap().len(), 2);
+        assert_eq!(end["mcpServers"]["openstyle"]["command"], PROGRAM);
     }
 }
 

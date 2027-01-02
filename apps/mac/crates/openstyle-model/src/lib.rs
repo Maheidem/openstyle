@@ -67,6 +67,9 @@ pub struct AgentProgram {
     /// Only for tests: the folder with the settings of pi.
     #[uniffi(default)]
     pub pi: Option<String>,
+    /// Only for tests: the folder with the settings of Claude Code.
+    #[uniffi(default)]
+    pub claude: Option<String>,
 }
 
 /// Another AI app that can use this one.
