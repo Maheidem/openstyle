@@ -2,6 +2,7 @@
 //! cutover changes no data. The caller gives every path. There is no default, so no test and no
 //! development build can open the data of the released app by mistake.
 
+pub mod ask;
 pub mod enhance;
 pub mod index;
 pub mod library;

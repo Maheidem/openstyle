@@ -52,6 +52,7 @@ pub struct IndexState {
 
 #[derive(Default)]
 pub struct Find<'a> {
+    /// Empty: of any model. Only for the words.
     pub model: &'a str,
     pub count: usize,
     /// Only these meetings.
@@ -384,7 +385,7 @@ impl Db {
         let sql = format!(
             "SELECT {PIECE} FROM meeting_chunks_fts
                 JOIN meeting_chunks c ON c.id = meeting_chunks_fts.rowid JOIN meetings m ON m.id = c.meeting_id
-              WHERE meeting_chunks_fts MATCH ?1 AND c.model_id = ?2
+              WHERE meeting_chunks_fts MATCH ?1 AND (?2 = '' OR c.model_id = ?2)
                 AND (?3 IS NULL OR c.meeting_id IN (SELECT value FROM json_each(?3)))
                 AND c.meeting_id NOT IN (SELECT value FROM json_each(?4))
                 AND (?5 IS NULL OR COALESCE(m.folder_id, '') IN (SELECT value FROM json_each(?5)))
