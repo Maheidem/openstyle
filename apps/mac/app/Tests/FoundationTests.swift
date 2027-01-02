@@ -63,7 +63,7 @@ import XCTest
             XCTAssertFalse((Bundle.main.object(forInfoDictionaryKey: key) as? String ?? "").isEmpty, "without \(key), macOS ends the app when it asks")
         }
         var all = ["macos-meeting-capture", "macos-calendar"]
-        let programs = Programs.inTheApp
+        let programs = Programs.inTheApp(URL(fileURLWithPath: "/"))
         if let ffmpeg = programs.ffmpeg {
             all.append("ffmpeg")
             XCTAssertTrue(ffmpeg.hasSuffix("Contents/Helpers/ffmpeg"))

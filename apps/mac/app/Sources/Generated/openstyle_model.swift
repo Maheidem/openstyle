@@ -619,6 +619,171 @@ fileprivate struct FfiConverterString: FfiConverter {
 }
 
 
+public struct AgentAppRow: Equatable, Hashable {
+    public var app: AgentApp
+    public var state: AgentAppState
+    /**
+     * The commands for Terminal.
+     */
+    public var add: String
+    public var remove: String
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(app: AgentApp, state: AgentAppState, 
+        /**
+         * The commands for Terminal.
+         */add: String, remove: String) {
+        self.app = app
+        self.state = state
+        self.add = add
+        self.remove = remove
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AgentAppRow: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAgentAppRow: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AgentAppRow {
+        return
+            try AgentAppRow(
+                app: FfiConverterTypeAgentApp.read(from: &buf), 
+                state: FfiConverterTypeAgentAppState.read(from: &buf), 
+                add: FfiConverterString.read(from: &buf), 
+                remove: FfiConverterString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AgentAppRow, into buf: inout [UInt8]) {
+        FfiConverterTypeAgentApp.write(value.app, into: &buf)
+        FfiConverterTypeAgentAppState.write(value.state, into: &buf)
+        FfiConverterString.write(value.add, into: &buf)
+        FfiConverterString.write(value.remove, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAgentAppRow_lift(_ buf: RustBuffer) throws -> AgentAppRow {
+    return try FfiConverterTypeAgentAppRow.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAgentAppRow_lower(_ value: AgentAppRow) -> RustBuffer {
+    return FfiConverterTypeAgentAppRow.lower(value)
+}
+
+
+/**
+ * What an AI app of the person gets to know about this app.
+ */
+public struct AgentProgram: Equatable, Hashable {
+    /**
+     * The name of the entry.
+     */
+    public var name: String
+    public var program: String
+    public var args: [String]
+    /**
+     * Only for tests: the folders with the commands, in the place of those of the person.
+     */
+    public var path: String?
+    /**
+     * Only for tests: the folder with the settings of pi.
+     */
+    public var pi: String?
+    /**
+     * Only for tests: the folder with the settings of Claude Code.
+     */
+    public var claude: String?
+
+    // Default memberwise initializers are never public by default, so we
+    // declare one manually.
+    public init(
+        /**
+         * The name of the entry.
+         */name: String, program: String, args: [String], 
+        /**
+         * Only for tests: the folders with the commands, in the place of those of the person.
+         */path: String? = nil, 
+        /**
+         * Only for tests: the folder with the settings of pi.
+         */pi: String? = nil, 
+        /**
+         * Only for tests: the folder with the settings of Claude Code.
+         */claude: String? = nil) {
+        self.name = name
+        self.program = program
+        self.args = args
+        self.path = path
+        self.pi = pi
+        self.claude = claude
+    }
+
+    
+
+    
+}
+
+#if compiler(>=6)
+extension AgentProgram: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAgentProgram: FfiConverterRustBuffer {
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AgentProgram {
+        return
+            try AgentProgram(
+                name: FfiConverterString.read(from: &buf), 
+                program: FfiConverterString.read(from: &buf), 
+                args: FfiConverterSequenceString.read(from: &buf), 
+                path: FfiConverterOptionString.read(from: &buf), 
+                pi: FfiConverterOptionString.read(from: &buf), 
+                claude: FfiConverterOptionString.read(from: &buf)
+        )
+    }
+
+    public static func write(_ value: AgentProgram, into buf: inout [UInt8]) {
+        FfiConverterString.write(value.name, into: &buf)
+        FfiConverterString.write(value.program, into: &buf)
+        FfiConverterSequenceString.write(value.args, into: &buf)
+        FfiConverterOptionString.write(value.path, into: &buf)
+        FfiConverterOptionString.write(value.pi, into: &buf)
+        FfiConverterOptionString.write(value.claude, into: &buf)
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAgentProgram_lift(_ buf: RustBuffer) throws -> AgentProgram {
+    return try FfiConverterTypeAgentProgram.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAgentProgram_lower(_ value: AgentProgram) -> RustBuffer {
+    return FfiConverterTypeAgentProgram.lower(value)
+}
+
+
 /**
  * A cloud with a key. The key itself never comes back.
  */
@@ -5678,6 +5843,10 @@ public struct Programs: Equatable, Hashable {
     public var voiceModels: String?
     public var ffmpeg: String?
     /**
+     * How the AI apps of the person start our program. `None`: Openstyle looks for none of them.
+     */
+    public var agents: AgentProgram?
+    /**
      * No download and no question to models.dev. The variable `HF_HUB_OFFLINE` does the same.
      */
     public var offline: Bool
@@ -5704,6 +5873,9 @@ public struct Programs: Equatable, Hashable {
          * The folder with the models of `fluidaudio-diarize`.
          */voiceModels: String? = nil, ffmpeg: String? = nil, 
         /**
+         * How the AI apps of the person start our program. `None`: Openstyle looks for none of them.
+         */agents: AgentProgram? = nil, 
+        /**
          * No download and no question to models.dev. The variable `HF_HUB_OFFLINE` does the same.
          */offline: Bool = false) {
         self.mlxWorker = mlxWorker
@@ -5716,6 +5888,7 @@ public struct Programs: Equatable, Hashable {
         self.helpers = helpers
         self.voiceModels = voiceModels
         self.ffmpeg = ffmpeg
+        self.agents = agents
         self.offline = offline
     }
 
@@ -5745,6 +5918,7 @@ public struct FfiConverterTypePrograms: FfiConverterRustBuffer {
                 helpers: FfiConverterOptionString.read(from: &buf), 
                 voiceModels: FfiConverterOptionString.read(from: &buf), 
                 ffmpeg: FfiConverterOptionString.read(from: &buf), 
+                agents: FfiConverterOptionTypeAgentProgram.read(from: &buf), 
                 offline: FfiConverterBool.read(from: &buf)
         )
     }
@@ -5760,6 +5934,7 @@ public struct FfiConverterTypePrograms: FfiConverterRustBuffer {
         FfiConverterOptionString.write(value.helpers, into: &buf)
         FfiConverterOptionString.write(value.voiceModels, into: &buf)
         FfiConverterOptionString.write(value.ffmpeg, into: &buf)
+        FfiConverterOptionTypeAgentProgram.write(value.agents, into: &buf)
         FfiConverterBool.write(value.offline, into: &buf)
     }
 }
@@ -7080,6 +7255,168 @@ public func FfiConverterTypeVoicesFound_lift(_ buf: RustBuffer) throws -> Voices
 @Sendable public func FfiConverterTypeVoicesFound_lower(_ value: VoicesFound) -> RustBuffer {
     return FfiConverterTypeVoicesFound.lower(value)
 }
+
+
+/**
+ * Another AI app that can use this one.
+ */
+
+public enum AgentApp: Equatable, Hashable {
+    
+    case claude
+    case pi
+    case codex
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension AgentApp: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAgentApp: FfiConverterRustBuffer {
+    typealias SwiftType = AgentApp
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AgentApp {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .claude
+        
+        case 2: return .pi
+        
+        case 3: return .codex
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AgentApp, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .claude:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .pi:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .codex:
+            writeInt(&buf, Int32(3))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAgentApp_lift(_ buf: RustBuffer) throws -> AgentApp {
+    return try FfiConverterTypeAgentApp.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAgentApp_lower(_ value: AgentApp) -> RustBuffer {
+    return FfiConverterTypeAgentApp.lower(value)
+}
+
+
+
+
+public enum AgentAppState: Equatable, Hashable {
+    
+    /**
+     * The app is not on this Mac.
+     */
+    case notFound
+    case notAdded
+    /**
+     * It has our name, but with another program.
+     */
+    case other
+    case added
+
+
+
+
+
+}
+
+#if compiler(>=6)
+extension AgentAppState: Sendable {}
+#endif
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public struct FfiConverterTypeAgentAppState: FfiConverterRustBuffer {
+    typealias SwiftType = AgentAppState
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> AgentAppState {
+        let variant: Int32 = try readInt(&buf)
+        switch variant {
+        
+        case 1: return .notFound
+        
+        case 2: return .notAdded
+        
+        case 3: return .other
+        
+        case 4: return .added
+        
+        default: throw UniffiInternalError.unexpectedEnumCase
+        }
+    }
+
+    public static func write(_ value: AgentAppState, into buf: inout [UInt8]) {
+        switch value {
+        
+        
+        case .notFound:
+            writeInt(&buf, Int32(1))
+        
+        
+        case .notAdded:
+            writeInt(&buf, Int32(2))
+        
+        
+        case .other:
+            writeInt(&buf, Int32(3))
+        
+        
+        case .added:
+            writeInt(&buf, Int32(4))
+        
+        }
+    }
+}
+
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+public func FfiConverterTypeAgentAppState_lift(_ buf: RustBuffer) throws -> AgentAppState {
+    return try FfiConverterTypeAgentAppState.lift(buf)
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+@Sendable public func FfiConverterTypeAgentAppState_lower(_ value: AgentAppState) -> RustBuffer {
+    return FfiConverterTypeAgentAppState.lower(value)
+}
+
 
 
 /**
@@ -10115,6 +10452,30 @@ fileprivate struct FfiConverterOptionString: FfiConverterRustBuffer {
         switch try readInt(&buf) as Int8 {
         case 0: return nil
         case 1: return try FfiConverterString.read(from: &buf)
+        default: throw UniffiInternalError.unexpectedOptionalTag
+        }
+    }
+}
+
+#if swift(>=5.8)
+@_documentation(visibility: private)
+#endif
+fileprivate struct FfiConverterOptionTypeAgentProgram: FfiConverterRustBuffer {
+    typealias SwiftType = AgentProgram?
+
+    public static func write(_ value: SwiftType, into buf: inout [UInt8]) {
+        guard let value = value else {
+            writeInt(&buf, Int8(0))
+            return
+        }
+        writeInt(&buf, Int8(1))
+        FfiConverterTypeAgentProgram.write(value, into: &buf)
+    }
+
+    public static func read(from buf: inout (data: Data, offset: Data.Index)) throws -> SwiftType {
+        switch try readInt(&buf) as Int8 {
+        case 0: return nil
+        case 1: return try FfiConverterTypeAgentProgram.read(from: &buf)
         default: throw UniffiInternalError.unexpectedOptionalTag
         }
     }

@@ -323,6 +323,7 @@ import XCTest
         let thread = try XCTUnwrap(model.threads.last)
         model.rename(thread)
         view.settle()
+        await screen.until("the cursor is in the name", .seconds(3)) { (self.screen.app.window?.firstResponder as? NSTextView)?.string == thread.name }
         try picture("ask-rename")
         model.save("  ", of: thread.id)
         XCTAssertNotNil(model.nameFault)

@@ -5,7 +5,7 @@ import AppKit
     static func make(_ target: AppDelegate) -> NSMenu {
         func item(_ title: String, _ action: Selector?, _ key: String, _ more: NSEvent.ModifierFlags = [], tag: Int = 0, _ target: AnyObject? = nil) -> NSMenuItem {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
-            item.keyEquivalentModifierMask = more.union(.command)
+            item.keyEquivalentModifierMask = key.isEmpty ? [] : more.union(.command)
             (item.tag, item.target) = (tag, target)
             return item
         }
@@ -26,8 +26,9 @@ import AppKit
                 item("Cut", #selector(NSText.cut), "x"), item("Copy", #selector(NSText.copy(_:)), "c"),
                 item("Paste", #selector(NSText.paste), "v"), item("Select All", #selector(NSText.selectAll), "a"),
             ]),
-            menu("Go", Page.allCases.map { item($0.title, #selector(AppDelegate.go), $0.key, tag: $0.rawValue, target) }),
+            menu("Go", Page.allCases.filter { $0 != .help }.map { item($0.title, #selector(AppDelegate.go), $0.key ?? "", tag: $0.rawValue, target) }),
             menu("Window", [item("Close", #selector(NSWindow.performClose), "w"), item("Minimize", #selector(NSWindow.performMiniaturize), "m")]),
+            menu("Help", [item("Openstyle Help", #selector(AppDelegate.go), "", tag: Page.help.rawValue, target)]),
         ]
         return main
     }

@@ -1,8 +1,9 @@
 //! One dictation, as `transcription-pipeline.ts` does it: speech, the echo of the vocabulary, the
 //! cleanup, the history. No row is written when the speech engine fails.
 
-use crate::{Cancel, Core, RT, database};
+use crate::{Cancel, Core, OpenstyleCore, RT, database};
 use openstyle_db::{Error as DbError, NewHistory};
+use openstyle_meetings::{import, tracks};
 use openstyle_model::{CoreError, Dictation, DictationOptions, DictationPhase, DictationStatus};
 use openstyle_providers::{
     bias, cleanup,
@@ -17,6 +18,8 @@ use openstyle_providers::{
 };
 use std::{
     collections::HashMap,
+    os::unix::fs::DirBuilderExt,
+    path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
     time::Instant,
 };
@@ -595,5 +598,70 @@ mod tests {
         assert!(pool.stays(new), "the second one still runs");
         drop(second);
         assert!(!pool.stays(new));
+    }
+}
+
+impl Core {
+    /// The sound of a file as a recording. The file stays as it is, and nothing else stays.
+    async fn sound_of_file(
+        self: Arc<Self>,
+        file: PathBuf,
+        cancel: Arc<Cancel>,
+    ) -> Result<Vec<u8>, CoreError> {
+        /// The sound of the person does not stay in this folder.
+        struct Folder(PathBuf);
+        impl Drop for Folder {
+            fn drop(&mut self) {
+                let _ = std::fs::remove_dir_all(&self.0);
+            }
+        }
+        let _hold = self.meetings.hold()?;
+        let told = cancel.told().ok_or(CoreError::Cancelled)?;
+        self.plan()?; // without a voice model, before a long work
+        let id = self.db().new_meeting_id().map_err(database)?;
+        let folder = Folder(std::env::temp_dir().join(format!("openstyle-import-{id}")));
+        let made = std::fs::DirBuilder::new().mode(0o700).create(&folder.0);
+        let fault = |e: std::io::Error| CoreError::Invalid {
+            text: format!("The file cannot be read or saved: {e}"),
+        };
+        made.map_err(fault)?;
+        let works = self.meetings.works().apart();
+        let ms = tokio::select! {
+            biased;
+            () = works.stops() => Err(CoreError::Cancelled),
+            _ = told => Err(CoreError::Cancelled),
+            ms = import::import(&works, self.meetings.ffmpeg.as_deref(), &file, &folder.0) => ms.map_err(|e| CoreError::Invalid {
+                text: e.to_string(),
+            }),
+        };
+        // Nothing writes into the folder any more when it goes away.
+        works.ended().await;
+        if ms? == 0 {
+            return Err(CoreError::Invalid {
+                text: "This file has no sound.".into(),
+            });
+        }
+        let sound = folder.0.join(tracks::SYSTEM);
+        // As the import of a meeting: a track can be a gigabyte.
+        let read = tokio::task::spawn_blocking(move || std::fs::read(sound));
+        read.await
+            .map_err(std::io::Error::other)
+            .and_then(|r| r)
+            .map_err(fault)
+    }
+}
+
+#[uniffi::export]
+impl OpenstyleCore {
+    /// The text of a sound or video file, as if the person had dictated it. A cancel leaves nothing.
+    pub async fn dictate_file(
+        &self,
+        file: String,
+        cancel: Arc<Cancel>,
+    ) -> Result<Dictation, CoreError> {
+        let sound = self.0.clone().sound_of_file(file.into(), cancel.clone());
+        let sound = crate::meetings::run(sound).await?;
+        self.dictate(sound, DictationOptions::default(), cancel, None)
+            .await
     }
 }

@@ -997,3 +997,24 @@ Other AI apps of the person (Claude Code, pi, Codex) read and change the data of
 - `meeting_chat_enabled` is the small window here.
 
 **Not proven:** a whole conversation of an agent with its own model through these tools, and the program in a shipped app. This build has no usual data folder, so the program needs `--user-data`.
+
+## 30. Phase 3-5b Evidence: Import, the AI Apps, Help (2027-01-02)
+
+With `OpenstyleDesignSystem` 1.5.9.
+
+| What | File |
+|---|---|
+| A file to text | `crates/openstyle-core/src/dictation.rs` (`dictate_file`), `app/Sources/Screens/ImportModel.swift`, `ImportView.swift` |
+| Openstyle in Claude Code, pi and Codex | `crates/openstyle-core/src/agents/apps.rs`, `app/Sources/Screens/AgentsModel.swift` |
+| The help | `app/Sources/Screens/HelpView.swift` |
+| The sidebar, the menus, the first run | `app/Sources/Shell/MainView.swift`, `App/Menus.swift`, `Screens/SetupView.swift` |
+
+- **Import (⌘6):** a sound or video file becomes text as a dictation does: the same voice model, vocabulary, cleanup and history. Before it starts, the page says which model hears the sound and where the sound and the text go. The file stays as it is. The copy for the work is in a folder of its own for this user, and it goes away at the end, also after a fault or a cancel. The work goes on when another page shows, and the result stays there. A meeting with speakers still comes in on the page Meetings.
+- **Agents (MCP), in the settings:** one switch for the access, and a row for each app. Openstyle adds itself with the command of the app (`claude mcp add-json`, `pi mcp add`, `codex mcp add`) and never writes a file of it. It reads the files of pi and Claude Code, to see and to keep what is there. Nothing looks for the apps before this section or the step "Voice model" of the first run shows. Only what the app says after a command counts as "Added". Another program with our name stays until the person presses "Use this one". Claude Code cannot replace an entry, so Openstyle first tries the add under another name, keeps the old entry with all its fields, and puts it back when the add fails. After a fault the page shows the command for Terminal.
+- **The words about a delete are true:** Openstyle tells the agents to ask first, but it cannot check that they did. The Electron app still promises it (`en.json`, `settings.agents.accessDesc`).
+- **The first run** offers it in the last step, in one row, only when one of these apps is on the Mac.
+- **Help** has the shortcuts as the person set them, the pages, the links to GitHub without data of the person, and the version. It is also in the menu Help.
+- **Compared with the Electron code:** the calls of the three commands, what they leave, the states and the commands for Terminal: equal in 18 cases, with false commands (`tests/fake-providers/tests/agents.rs`, `tools/electron-db/agents.mjs`).
+- **Different from the Electron app, on purpose:** an entry of another program is not "Not added" but has its own words, and "Remove" leaves it alone. A build for the work on the app adds itself as `openstyle-native-dev`, so it never takes the place of the real one.
+
+**Not proven:** the real commands of Claude Code, pi and Codex through these buttons. The tests never touch the settings of a person.

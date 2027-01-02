@@ -62,7 +62,14 @@ registerHooks({
     // The main process imports its own files without an ending. No test here starts a program, so
     // Electron itself is not needed.
     if (name === "electron") {
-      const url = "data:text/javascript,export const app={},screen={}";
+      const names = [
+        ...["app", "BrowserWindow", "clipboard", "desktopCapturer", "dialog"],
+        ...["globalShortcut", "ipcMain", "Menu", "nativeImage", "nativeTheme"],
+        ...["net", "Notification", "powerMonitor", "protocol", "screen"],
+        ...["session", "shell", "systemPreferences", "Tray", "utilityProcess"],
+      ];
+      const none = names.map((name) => `${name}={}`).join();
+      const url = `data:text/javascript,export const ${none}`;
       return { url, shortCircuit: true };
     }
     const own =

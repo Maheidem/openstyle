@@ -42,7 +42,7 @@ pub struct Meetings {
     folders: Folders,
     capture: Option<PathBuf>,
     calendar: Option<PathBuf>,
-    ffmpeg: Option<PathBuf>,
+    pub ffmpeg: Option<PathBuf>,
     /// Who speaks, and where somebody speaks.
     pub diarizer: Option<Diarizer>,
     /// A recording starts or runs. There is only one.

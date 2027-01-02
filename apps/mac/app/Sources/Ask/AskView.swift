@@ -98,7 +98,7 @@ private struct Conversation: View {
                 .disabled(!enabled)
             }
             // The end of the answer stays in sight while it grows, until the person scrolls.
-            .defaultScrollAnchor(.bottom)
+            .defaultScrollAnchor(model.messages.isEmpty ? .top : .bottom)
             .defaultScrollAnchor(.top, for: .alignment)
             .environment(\.isEnabled, true)
             .id(model.open)

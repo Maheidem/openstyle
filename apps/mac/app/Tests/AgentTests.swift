@@ -33,7 +33,7 @@ import XCTest
     }
 
     func testTheAppShowsWhatAnAgentChanged() async throws {
-        XCTAssertNil(app.agentsFault)
+        XCTAssertNil(app.agents.fault)
         app.page = .vocabulary
         app.vocabulary.edit(nil)
         app.vocabulary.draft?.term = "My own"
