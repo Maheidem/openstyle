@@ -47,7 +47,10 @@ impl Case {
             env!("CARGO_MANIFEST_DIR"),
             "/../../../electron/node_modules/sqlite-vec-darwin-arm64/vec0.dylib"
         );
+        let ffmpeg = dir.path().join("ffmpeg");
+        std::os::unix::fs::symlink(common::PROGRAM, &ffmpeg).unwrap();
         let programs = Programs {
+            ffmpeg: Some(ffmpeg.to_string_lossy().into()),
             false_cloud: Some(format!("{}/v1", fake.url)),
             mlx_worker: Some(worker.to_string_lossy().into()),
             hf_home: Some(
@@ -664,4 +667,99 @@ async fn a_live_connection_that_is_never_ready_becomes_a_file() {
         done.text.replace('\n', " "),
         "Send the report tomorrow at 9 AM."
     );
+}
+
+/// The folders with the sound of a file, while it works.
+fn temporary() -> Vec<std::path::PathBuf> {
+    let all = std::fs::read_dir(std::env::temp_dir()).unwrap().flatten();
+    let ours = all.filter(|e| {
+        e.file_name()
+            .to_string_lossy()
+            .starts_with("openstyle-import-")
+    });
+    ours.map(|e| e.path()).collect()
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_text_of_a_file() {
+    let case = Case::new();
+    let folder = case._dir.path().join("files");
+    std::fs::create_dir(&folder).unwrap();
+    let file = |name: &str, bytes: &[u8]| {
+        std::fs::write(folder.join(name), bytes).unwrap();
+        folder.join(name).to_string_lossy().into_owned()
+    };
+    // 16 kHz with one channel, so it needs no other program. And one that does.
+    let size = 64_000u32;
+    let mut plain =
+        b"RIFF\x24\xfa\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x80\x3e\0\0\0\x7d\0\0\x02\0\x10\0data"
+            .to_vec();
+    plain.extend(size.to_le_bytes());
+    plain.resize(44 + size as usize, 0);
+    let wav = file("A talk.wav", &plain);
+    std::fs::write(case._dir.path().join("sound"), &plain).unwrap();
+    for (rows, path) in [(1, &wav), (2, &file("A talk.M4A", b"some other sound"))] {
+        let done = case
+            .core
+            .dictate_file(path.clone(), Cancel::new())
+            .await
+            .unwrap();
+        assert_eq!(done.text, "Send the report tomorrow at 9 AM.");
+        assert!(done.audio_ms > 0);
+        assert_eq!((case.rows(), done.history_id.is_some()), (rows, true));
+        assert_eq!(temporary(), Vec::<std::path::PathBuf>::new());
+    }
+    assert_eq!(std::fs::read(&wav).unwrap(), plain, "the file stays");
+    // It is not saved when the person wants no history.
+    case.set("history_paused", "true");
+    let done = case
+        .core
+        .dictate_file(wav.clone(), Cancel::new())
+        .await
+        .unwrap();
+    assert_eq!((case.rows(), done.history_id), (2, None));
+
+    let fault = |path: String| {
+        let core = case.core.clone();
+        async move {
+            core.dictate_file(path, Cancel::new())
+                .await
+                .unwrap_err()
+                .to_string()
+        }
+    };
+    for (path, words) in [
+        (file("a.pdf", b"x"), "kind"),
+        (file("empty.mp3", b""), "sound"),
+        (
+            folder.join("gone.mp3").to_string_lossy().into_owned(),
+            "file",
+        ),
+    ] {
+        let why = fault(path).await;
+        assert!(why.to_lowercase().contains(words), "{why}");
+    }
+    std::fs::write(case._dir.path().join("ffmpeg.mode"), "fail").unwrap();
+    let why = fault(file("b.mp3", b"x")).await;
+    assert_eq!(why, "This file has no sound that Openstyle can read.");
+
+    // A cancel: before the call, while the other program works, and while the model hears it.
+    let early = Cancel::new();
+    early.cancel();
+    let end = case.core.dictate_file(wav.clone(), early).await;
+    assert!(matches!(end, Err(CoreError::Cancelled)));
+    std::fs::write(case._dir.path().join("ffmpeg.mode"), "wait").unwrap();
+    case.set("history_paused", "false");
+    for (path, model) in [(file("c.mp3", b"x"), "speech"), (wav, "slow")] {
+        case.model(ModelKind::Voice, model);
+        let (core, cancel) = (case.core.clone(), Cancel::new());
+        let (own, began) = (cancel.clone(), std::time::Instant::now());
+        let work = tokio::spawn(async move { core.dictate_file(path, own).await });
+        tokio::time::sleep(Duration::from_millis(400)).await;
+        assert!(!work.is_finished(), "{model}");
+        cancel.cancel();
+        assert!(matches!(work.await.unwrap(), Err(CoreError::Cancelled)));
+        assert!(began.elapsed() < Duration::from_secs(5));
+        assert_eq!((case.rows(), temporary().len()), (2, 0));
+    }
 }
